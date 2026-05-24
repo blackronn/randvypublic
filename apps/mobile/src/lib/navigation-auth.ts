@@ -19,7 +19,7 @@ export function isGuestAllowedSegments(segments: string[]): boolean {
 
 export function getGuestAuthRedirect(segments: string[]): '/(auth)/login' | null {
   const root = segments[0];
-  if (root === 'business-panel' || root === 'appointment') {
+  if (root === 'business-panel' || root === 'appointment' || root === '(business-panel)') {
     return '/(auth)/login';
   }
   if (root === '(tabs)' && segments[1] && PROTECTED_TAB_SCREENS.has(segments[1])) {

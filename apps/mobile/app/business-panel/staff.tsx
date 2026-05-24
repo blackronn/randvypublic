@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
-import { StyleSheet, Text, View, FlatList, Switch, RefreshControl, Alert } from 'react-native';
+import { StyleSheet, Text, View, FlatList, Switch, RefreshControl } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
@@ -9,7 +9,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
 import { Avatar, Button, Card, EmptyState, Input, LoadingSpinner } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
-import { colors, fontSize, fontWeight, spacing } from '@/constants/theme';
+import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { PanelService, PanelStaff } from '@/types/business-panel';
 
 export default function BusinessStaffScreen() {
@@ -71,10 +71,10 @@ export default function BusinessStaffScreen() {
     }
   };
 
-  const toggleActive = async (member: PanelStaff, isActive: boolean) => {
+  const toggleAvailable = async (member: PanelStaff) => {
     if (!businessId) return;
     try {
-      await api.put(`/api/businesses/${businessId}/staff/${member.id}`, { isActive });
+      await api.patch(`/api/businesses/${businessId}/staff/${member.id}/availability`, {});
       void queryClient.invalidateQueries();
     } catch {
       Toast.show({ type: 'error', text1: 'Güncelleme başarısız' });
@@ -102,12 +102,25 @@ export default function BusinessStaffScreen() {
             <View style={styles.row}>
               <Avatar firstName={item.firstName} lastName={item.lastName} source={item.avatarUrl} size="md" />
               <View style={{ flex: 1, marginLeft: spacing[3] }}>
-                <Text style={styles.name}>
-                  {item.firstName} {item.lastName}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <View style={[styles.colorDot, { backgroundColor: item.color ?? colors.primary }]} />
+                  <Text style={styles.name}>
+                    {item.firstName} {item.lastName}
+                  </Text>
+                </View>
+                <Text style={styles.meta}>
+                  {item.services.length} hizmet
+                  {item.isAvailable === false ? ' · Müsait değil' : ''}
                 </Text>
-                <Text style={styles.meta}>{item.services.length} hizmet</Text>
               </View>
-              {isOwner && <Switch value={item.isActive} onValueChange={(v) => toggleActive(item, v)} />}
+              {isOwner && (
+                <Switch
+                  value={item.isAvailable !== false}
+                  onValueChange={() => toggleAvailable(item)}
+                  trackColor={{ false: colors.border, true: colors.primaryLight }}
+                  thumbColor={item.isAvailable !== false ? colors.primary : colors.outline}
+                />
+              )}
             </View>
           </Card>
         )}
@@ -143,4 +156,5 @@ const styles = StyleSheet.create({
   name: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary },
   meta: { fontSize: fontSize.sm, color: colors.textSecondary },
   label: { fontSize: fontSize.sm, fontWeight: fontWeight.medium, color: colors.textPrimary, marginVertical: spacing[2] },
+  colorDot: { width: 10, height: 10, borderRadius: 5 },
 });

@@ -14,6 +14,8 @@ export interface PanelAppointment {
   totalPrice: number;
   currency: string;
   notes?: string | null;
+  isManual?: boolean;
+  walkInName?: string | null;
   customer: {
     id: string;
     firstName: string;
@@ -21,9 +23,9 @@ export interface PanelAppointment {
     email: string;
     phone?: string | null;
     avatarUrl?: string | null;
-  };
+  } | null;
   service: { id: string; name: string; durationMinutes: number; price: number };
-  staff: { id: string; firstName: string; lastName: string; avatarUrl?: string | null };
+  staff: { id: string; firstName: string; lastName: string; avatarUrl?: string | null; color?: string | null };
 }
 
 export interface PanelService {
@@ -43,6 +45,8 @@ export interface PanelStaff {
   avatarUrl?: string | null;
   bio?: string | null;
   isActive: boolean;
+  isAvailable?: boolean;
+  color?: string | null;
   services: { id: string; name: string }[];
 }
 

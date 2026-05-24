@@ -162,7 +162,11 @@ export default function BusinessDashboardScreen() {
         pending.map((ap) => (
           <Card key={ap.id} padding="md" style={styles.pendingCard}>
             <Text style={styles.customerName}>
-              {ap.customer.firstName} {ap.customer.lastName}
+              {ap.isManual && ap.walkInName
+                ? ap.walkInName
+                : ap.customer
+                  ? `${ap.customer.firstName} ${ap.customer.lastName}`
+                  : 'Kapıdan Müşteri'}
             </Text>
             <Text style={styles.muted}>
               {ap.service.name} · {formatAppointmentDate(ap.startTime)}
@@ -199,7 +203,11 @@ export default function BusinessDashboardScreen() {
               ]}
             >
               <Text style={styles.blockTitle}>
-                {ap.customer.firstName} {ap.customer.lastName}
+                {ap.isManual && ap.walkInName
+                  ? ap.walkInName
+                  : ap.customer
+                    ? `${ap.customer.firstName} ${ap.customer.lastName}`
+                    : 'Kapıdan Müşteri'}
               </Text>
               <Text style={styles.muted}>{ap.service.name}</Text>
               <Badge label={ap.status} variant={ap.status === 'PENDING' ? 'warning' : 'success'} />

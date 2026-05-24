@@ -19,11 +19,14 @@ import Toast from 'react-native-toast-message';
 
 SplashScreen.preventAutoHideAsync();
 
+const BUSINESS_ROLES = new Set(['BUSINESS_OWNER', 'STAFF']);
+
 function AuthGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const segments = useSegments();
   const isHydrated = useAuthStore((s) => s.isHydrated);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const role = useAuthStore((s) => s.user?.role);
   const hydrate = useAuthStore((s) => s.hydrate);
 
   useEffect(() => {
@@ -34,6 +37,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
     if (!isHydrated) return;
 
     const inAuthGroup = segments[0] === '(auth)';
+    const inBusinessPanel = segments[0] === 'business-panel';
     const segmentList = segments as string[];
 
     if (!isAuthenticated) {
@@ -44,9 +48,14 @@ function AuthGate({ children }: { children: React.ReactNode }) {
         router.replace('/(tabs)');
       }
     } else if (isAuthenticated && inAuthGroup) {
-      router.replace('/(tabs)');
+      // Redirect business users straight to their panel after login
+      if (role && BUSINESS_ROLES.has(role)) {
+        router.replace('/business-panel');
+      } else {
+        router.replace('/(tabs)');
+      }
     }
-  }, [isAuthenticated, isHydrated, segments, router]);
+  }, [isAuthenticated, isHydrated, segments, router, role]);
 
   if (!isHydrated) {
     return <LoadingSpinner fullScreen message="Yükleniyor..." />;
