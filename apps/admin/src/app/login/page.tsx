@@ -76,7 +76,8 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={loading}
-          className="mt-6 w-full rounded-lg bg-primary py-3 font-semibold text-white hover:opacity-90 disabled:opacity-60"
+          className="mt-6 w-full appearance-none rounded-lg bg-primary py-3 font-semibold text-white hover:opacity-90 disabled:opacity-60"
+          style={{ backgroundColor: '#6C47FF', color: '#ffffff' }}
         >
           {loading ? 'Giriş yapılıyor...' : 'Giriş Yap'}
         </button>

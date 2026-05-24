@@ -9,6 +9,8 @@ export const listBusinessesValidator = [
   query('radius').optional().isFloat({ min: 0.1, max: 500 }),
   query('page').optional().isInt({ min: 1 }).toInt(),
   query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
+  query('date').optional().matches(/^\d{4}-\d{2}-\d{2}$/).withMessage('date YYYY-MM-DD formatında olmalı'),
+  query('time').optional().matches(/^([01]\d|2[0-3]):[0-5]\d$/).withMessage('time HH:mm formatında olmalı'),
 ];
 
 export const slugParamValidator = [param('slug').trim().notEmpty()];

@@ -7,7 +7,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
@@ -77,22 +77,26 @@ export function Button({
   style,
   ...props
 }: ButtonProps) {
+  const [pressed, setPressed] = useState(false);
   const isDisabled = disabled || loading;
   const vs = getVariantStyles(variant, !!isDisabled);
   const sz = sizeStyles[size];
+  const hasBorder = vs.border !== 'transparent';
 
   return (
     <Pressable
       accessibilityRole="button"
       disabled={isDisabled}
-      style={({ pressed }) => [
+      onPressIn={() => { if (!isDisabled) setPressed(true); }}
+      onPressOut={() => setPressed(false)}
+      style={[
         styles.base,
         {
           height: sz.height,
           paddingHorizontal: sz.paddingH,
           backgroundColor: vs.bg,
-          borderColor: vs.border,
-          // Subtle opacity change on press - no heavy shadows
+          borderColor: hasBorder ? vs.border : undefined,
+          borderWidth: hasBorder ? 1 : 0,
           opacity: pressed && !isDisabled ? 0.88 : 1,
         },
         fullWidth && styles.fullWidth,
@@ -120,7 +124,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing[2],
     borderRadius: radius.md, // 0.5rem - standard UI elements
-    borderWidth: 1,
   },
   fullWidth: { width: '100%' },
   label: { fontWeight: fontWeight.semibold },

@@ -24,41 +24,74 @@ const links = [
 export function Sidebar() {
   const pathname = usePathname();
 
+  const handleLogout = () => {
+    clearToken();
+    window.location.href = '/login';
+  };
+
   return (
-    <aside className="flex w-56 shrink-0 flex-col bg-sidebar text-white min-h-screen">
-      <div className="border-b border-white/10 px-5 py-6">
-        <p className="text-lg font-bold">Appointly</p>
-        <p className="text-xs text-white/60">Admin Panel</p>
-      </div>
-      <nav className="flex-1 space-y-1 p-3">
+    <>
+      {/* ── Desktop sidebar (md ve üzeri) ── */}
+      <aside className="hidden md:flex w-56 shrink-0 flex-col bg-sidebar text-white min-h-screen">
+        <div className="border-b border-white/10 px-5 py-6">
+          <p className="text-lg font-bold">Appointly</p>
+          <p className="text-xs text-white/60">Admin Panel</p>
+        </div>
+        <nav className="flex-1 space-y-1 p-3">
+          {links.map(({ href, label, icon: Icon }) => {
+            const active = pathname === href || (href !== '/dashboard' && pathname.startsWith(href));
+            return (
+              <Link
+                key={href}
+                href={href}
+                className={cn(
+                  'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition',
+                  active ? 'bg-primary text-white' : 'text-white/80 hover:bg-white/10',
+                )}
+              >
+                <Icon size={18} />
+                {label}
+              </Link>
+            );
+          })}
+        </nav>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="m-3 flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white/70 hover:bg-white/10"
+        >
+          <LogOut size={18} />
+          Çıkış
+        </button>
+      </aside>
+
+      {/* ── Mobile bottom navigation bar (md altı) ── */}
+      <nav className="fixed bottom-0 left-0 right-0 z-50 flex items-center justify-around border-t border-slate-200 bg-white px-2 py-2 md:hidden">
         {links.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href || pathname.startsWith(`${href}/`);
+          const active = pathname === href || (href !== '/dashboard' && pathname.startsWith(href));
           return (
             <Link
               key={href}
               href={href}
               className={cn(
-                'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition',
-                active ? 'bg-primary text-white' : 'text-white/80 hover:bg-white/10',
+                'flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[10px] transition',
+                active ? 'text-primary' : 'text-slate-400',
               )}
             >
-              <Icon size={18} />
-              {label}
+              <Icon size={20} />
+              <span className="leading-tight">{label}</span>
             </Link>
           );
         })}
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[10px] text-slate-400"
+        >
+          <LogOut size={20} />
+          <span className="leading-tight">Çıkış</span>
+        </button>
       </nav>
-      <button
-        type="button"
-        onClick={() => {
-          clearToken();
-          window.location.href = '/login';
-        }}
-        className="m-3 flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white/70 hover:bg-white/10"
-      >
-        <LogOut size={18} />
-        Çıkış
-      </button>
-    </aside>
+    </>
   );
 }

@@ -10,7 +10,9 @@ interface SearchScreenHeaderProps {
   city: string;
   onCityChange: (city: string) => void;
   onFilterPress: () => void;
+  onWhenPress: () => void;
   filtersActive: boolean;
+  whenActive?: boolean;
   scrollY?: Animated.Value;
 }
 
@@ -20,7 +22,9 @@ export function SearchScreenHeader({
   city,
   onCityChange,
   onFilterPress,
+  onWhenPress,
   filtersActive,
+  whenActive = false,
   scrollY,
 }: SearchScreenHeaderProps) {
   const insets = useSafeAreaInsets();
@@ -136,9 +140,13 @@ export function SearchScreenHeader({
             </TouchableOpacity>
           ) : null}
         </View>
-        <TouchableOpacity style={styles.whenBtn} activeOpacity={0.8}>
-          <Feather name="clock" size={16} color={colors.textSecondary} />
-          <Text style={styles.whenText}>Ne zaman?</Text>
+        <TouchableOpacity
+          style={[styles.whenBtn, whenActive && styles.whenBtnActive]}
+          onPress={onWhenPress}
+          activeOpacity={0.8}
+        >
+          <Feather name="clock" size={16} color={whenActive ? colors.white : colors.textSecondary} />
+          <Text style={[styles.whenText, whenActive && styles.whenTextActive]}>Ne zaman?</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.filterIconBtn} onPress={onFilterPress} activeOpacity={0.8}>
           <Feather
@@ -220,9 +228,16 @@ const styles = StyleSheet.create({
     height: 44,
     gap: spacing[2],
   },
+  whenBtnActive: {
+    backgroundColor: colors.primary,
+  },
   whenText: {
     fontSize: fontSize.sm,
     color: colors.textTertiary,
+  },
+  whenTextActive: {
+    color: colors.white,
+    fontWeight: fontWeight.medium,
   },
   filterIconBtn: {
     width: 44,

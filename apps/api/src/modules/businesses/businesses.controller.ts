@@ -16,6 +16,8 @@ export class BusinessesController {
       radius: req.query.radius !== undefined ? Number(req.query.radius) : undefined,
       page: req.query.page !== undefined ? Number(req.query.page) : undefined,
       limit: req.query.limit !== undefined ? Number(req.query.limit) : undefined,
+      date: req.query.date as string | undefined,
+      time: req.query.time as string | undefined,
     });
 
     sendSuccess(res, result);

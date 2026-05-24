@@ -17,7 +17,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useApiQuery } from '@/hooks/useApi';
 import { useUserLocation } from '@/hooks/useUserLocation';
 import { BusinessCard } from '@/components/business/BusinessCard';
-import { ExploreHero } from '@/components/discovery/ExploreHero';
+import { ExploreHero, HERO_FULL_HEIGHT } from '@/components/discovery/ExploreHero';
 import { SectionHeader } from '@/components/discovery/SectionHeader';
 import { getApiConnectionHint, resolveApiBaseUrl } from '@/utils/api-config';
 
@@ -68,7 +68,7 @@ export default function ExploreScreen() {
   const { user, isAuthenticated } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const scrollY = useRef(new Animated.Value(0)).current;
-  
+
   const {
     coords,
     permissionStatus,
@@ -124,78 +124,32 @@ export default function ExploreScreen() {
 
   const handleScroll = Animated.event(
     [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-    { useNativeDriver: false }
+    { useNativeDriver: false },
   );
-
-  const searchButtonOpacity = useMemo(() => {
-    return scrollY.interpolate({
-      inputRange: [0, 50],
-      outputRange: [0, 1],
-      extrapolate: 'clamp',
-    });
-  }, [scrollY]);
-
-  const searchButtonTop = useMemo(() => {
-    return scrollY.interpolate({
-      inputRange: [0, 250],
-      outputRange: [300, 60],
-      extrapolate: 'clamp',
-    });
-  }, [scrollY]);
-
-  const bodyMarginTop = useMemo(() => {
-    return scrollY.interpolate({
-      inputRange: [0, 250],
-      outputRange: [-spacing[4], -250],
-      extrapolate: 'clamp',
-    });
-  }, [scrollY]);
 
   return (
     <View style={styles.container}>
-      <ExploreHero
-        locationLabel={locationLabel}
-        locationHint={locationError ?? apiHint}
-        showLocationButton={permissionStatus === 'denied'}
-        onEnableLocation={() => void requestLocation()}
-        categories={categories}
-        selectedCategorySlug={selectedCategory}
-        onCategoryPress={setSelectedCategory}
-        onProfilePress={() =>
-          router.push(isAuthenticated ? '/(tabs)/profile' : '/(auth)/login')
-        }
-        userName={user?.firstName}
-        scrollY={scrollY}
-      />
-
-      {/* Sticky Arama Butonu */}
-      <Animated.View
-        style={[
-          styles.stickySearch,
-          {
-            opacity: searchButtonOpacity,
-            top: searchButtonTop,
-          }
-        ]}
-      >
-        <TouchableOpacity
-          style={styles.searchPill}
-          activeOpacity={0.9}
-          onPress={() => router.push('/(tabs)/search')}
-        >
-          <Feather name="search" size={20} color={colors.textSecondary} />
-          <Text style={styles.searchPlaceholder}>Hizmet veya işletme ara</Text>
-        </TouchableOpacity>
-      </Animated.View>
-
+      {/*
+       * ScrollView önce render edilir; ExploreHero absolute olduğu için
+       * zIndex:10 ile içeriğin üstünde oturur.
+       *
+       * paddingTop: HERO_FULL_HEIGHT → içerik hero'nun altından başlar.
+       * Hero daralınca içerik senkronize olarak yükselir.
+       */}
       <Animated.ScrollView
-        style={[styles.body, { marginTop: bodyMarginTop }]}
+        style={styles.body}
+        contentContainerStyle={styles.bodyContent}
         showsVerticalScrollIndicator={false}
         nestedScrollEnabled
         onScroll={handleScroll}
         scrollEventThrottle={16}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[colors.primary]}
+            progressViewOffset={HERO_FULL_HEIGHT}
+          />
         }
       >
         {apiFailed ? (
@@ -263,6 +217,23 @@ export default function ExploreScreen() {
 
         <View style={{ height: spacing[10] }} />
       </Animated.ScrollView>
+
+      {/* Hero — absolute, zIndex 10, scrollY ile daralır */}
+      <ExploreHero
+        locationLabel={locationLabel}
+        locationHint={locationError ?? apiHint}
+        showLocationButton={permissionStatus === 'denied'}
+        onEnableLocation={() => void requestLocation()}
+        categories={categories}
+        selectedCategorySlug={selectedCategory}
+        onCategoryPress={setSelectedCategory}
+        onProfilePress={() =>
+          router.push(isAuthenticated ? '/(tabs)/profile' : '/(auth)/login')
+        }
+        onSearchPress={() => router.push('/(tabs)/search')}
+        userName={user?.firstName}
+        scrollY={scrollY}
+      />
     </View>
   );
 }
@@ -272,41 +243,12 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  stickySearch: {
-    position: 'absolute',
-    left: spacing[4],
-    right: spacing[4],
-    zIndex: 100,
-  },
-  searchPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.white,
-    borderRadius: radius.full,
-    paddingHorizontal: spacing[5],
-    paddingVertical: spacing[4],
-    gap: spacing[3],
-    ...Platform.select({
-      ios: {
-        shadowColor: colors.primaryContainer,
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.15,
-        shadowRadius: 12,
-      },
-      android: { elevation: 4 },
-      default: {},
-    }),
-  },
-  searchPlaceholder: {
-    flex: 1,
-    fontSize: fontSize.md,
-    color: colors.textTertiary,
-  },
   body: {
     flex: 1,
     backgroundColor: colors.background,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
+  },
+  bodyContent: {
+    paddingTop: HERO_FULL_HEIGHT,
   },
   horizontalList: {
     minHeight: 300,

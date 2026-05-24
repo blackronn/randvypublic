@@ -1,25 +1,31 @@
-import { ScrollView, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 
-const DEFAULT_SERVICES = [
-  'Saç Kesimi',
-  'Manikür',
-  'Masaj',
-  'Sakal Tıraşı',
-  'Cilt Bakımı',
-  'Kaş & Kirpik',
-  'Saç Boyama',
-  'Pedikür',
+export interface ServiceItem {
+  label: string;
+  icon: keyof typeof Feather.glyphMap;
+}
+
+export const DEFAULT_SERVICES: ServiceItem[] = [
+  { label: 'Saç Kesimi',   icon: 'scissors' },
+  { label: 'Manikür',      icon: 'droplet'  },
+  { label: 'Masaj',        icon: 'activity' },
+  { label: 'Sakal Tıraşı', icon: 'feather'  },
+  { label: 'Cilt Bakımı',  icon: 'sun'      },
+  { label: 'Kaş & Kirpik', icon: 'eye'      },
+  { label: 'Saç Boyama',   icon: 'edit-2'   },
+  { label: 'Pedikür',      icon: 'anchor'   },
 ];
 
 interface ServicePillsProps {
-  selected?: string;
-  onSelect: (service: string) => void;
-  services?: string[];
+  selectedLabel?: string;
+  onSelect: (label: string) => void;
+  services?: ServiceItem[];
 }
 
 export function ServicePills({
-  selected,
+  selectedLabel,
   onSelect,
   services = DEFAULT_SERVICES,
 }: ServicePillsProps) {
@@ -28,17 +34,27 @@ export function ServicePills({
       horizontal
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={styles.scroll}
+      style={styles.scrollWrap}
     >
-      {services.map((label) => {
-        const active = selected === label;
+      {services.map((item) => {
+        const active = selectedLabel === item.label;
         return (
           <TouchableOpacity
-            key={label}
-            onPress={() => onSelect(label)}
+            key={item.label}
+            onPress={() => onSelect(item.label)}
             style={[styles.pill, active && styles.pillActive]}
             activeOpacity={0.8}
           >
-            <Text style={[styles.pillText, active && styles.pillTextActive]}>{label}</Text>
+            <View style={styles.pillInner}>
+              <Feather
+                name={item.icon}
+                size={13}
+                color={active ? colors.white : colors.textSecondary}
+              />
+              <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                {item.label}
+              </Text>
+            </View>
           </TouchableOpacity>
         );
       })}
@@ -47,13 +63,18 @@ export function ServicePills({
 }
 
 const styles = StyleSheet.create({
+  // flexGrow:0 → ScrollView yüksekliği içeriğiyle sınırlı kalır, asla şişmez
+  scrollWrap: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   scroll: {
     paddingHorizontal: spacing[4],
     paddingVertical: spacing[3],
     gap: spacing[2],
   },
   pill: {
-    paddingHorizontal: spacing[4],
+    paddingHorizontal: spacing[3],
     paddingVertical: spacing[2],
     borderRadius: radius.full,
     borderWidth: 1,
@@ -62,8 +83,13 @@ const styles = StyleSheet.create({
     marginRight: spacing[2],
   },
   pillActive: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  pillInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[1],
   },
   pillText: {
     fontSize: fontSize.sm,

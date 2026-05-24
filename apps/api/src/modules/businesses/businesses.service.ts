@@ -14,6 +14,8 @@ export interface ListBusinessesQuery {
   radius?: number;
   page?: number;
   limit?: number;
+  date?: string;
+  time?: string;
 }
 
 export interface CreateBusinessInput {
@@ -65,13 +67,23 @@ export class BusinessesService {
       where: {
         isActive: true,
         ...(query.search && {
-          name: { contains: query.search, mode: 'insensitive' },
+          OR: [
+            { name: { contains: query.search, mode: 'insensitive' } },
+            {
+              services: {
+                some: {
+                  name: { contains: query.search, mode: 'insensitive' },
+                  isActive: true,
+                },
+              },
+            },
+          ],
         }),
         ...(query.category && {
           category: { slug: query.category },
         }),
         ...(query.city && {
-          address: { city: { equals: query.city, mode: 'insensitive' } },
+          address: { city: { contains: query.city, mode: 'insensitive' } },
         }),
       },
       include: {
@@ -104,6 +116,45 @@ export class BusinessesService {
         .sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0));
     } else {
       rows.sort((a, b) => b.avgRating - a.avgRating);
+    }
+
+    // Date/time availability filter
+    if (query.date && query.time) {
+      const requestedTimeMin = parseTimeToMinutes(query.time);
+      const dayOfWeek = new Date(`${query.date}T12:00:00`).getDay();
+      const slotStart = new Date(`${query.date}T${query.time}:00`);
+
+      const available: Row[] = [];
+      for (const business of rows) {
+        const dayHours = await prisma.businessHour.findUnique({
+          where: { businessId_dayOfWeek: { businessId: business.id, dayOfWeek } },
+        });
+        if (!dayHours || dayHours.isClosed) continue;
+        const openMin = parseTimeToMinutes(dayHours.openTime);
+        const closeMin = parseTimeToMinutes(dayHours.closeTime);
+        if (requestedTimeMin < openMin || requestedTimeMin >= closeMin) continue;
+
+        const staffList = await prisma.staff.findMany({
+          where: { businessId: business.id, isActive: true },
+          select: { id: true },
+        });
+        if (staffList.length === 0) continue;
+
+        let hasFreeStaff = false;
+        for (const staff of staffList) {
+          const conflict = await prisma.appointment.findFirst({
+            where: {
+              staffId: staff.id,
+              status: { in: [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED] },
+              startTime: { lte: slotStart },
+              endTime: { gt: slotStart },
+            },
+          });
+          if (!conflict) { hasFreeStaff = true; break; }
+        }
+        if (hasFreeStaff) available.push(business);
+      }
+      rows = available;
     }
 
     const total = rows.length;

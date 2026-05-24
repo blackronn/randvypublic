@@ -1,6 +1,7 @@
 import { Tabs, router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/stores/auth.store';
 import { colors, fontSize, fontWeight } from '@/constants/theme';
 
@@ -26,11 +27,15 @@ function TabIcon({
 }
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const role = useAuthStore((s) => s.user?.role);
   const isBusinessPanelUser = role === 'BUSINESS_OWNER' || role === 'STAFF';
   const unread = useAuthStore((s) => s.unreadNotifications);
   const guestMode = !isAuthenticated;
+
+  // Safe area aware tab bar: 52pt visible area + bottom inset (home indicator / gesture bar)
+  const bottomPad = Math.max(insets.bottom, 8);
 
   return (
     <Tabs
@@ -38,7 +43,7 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.heroDark,
         tabBarInactiveTintColor: colors.textTertiary,
-        tabBarStyle: styles.tabBar,
+        tabBarStyle: [styles.tabBar, { height: 52 + bottomPad, paddingBottom: bottomPad }],
         tabBarLabelStyle: styles.tabLabel,
       }}
     >
@@ -108,9 +113,9 @@ const styles = StyleSheet.create({
   tabBar: {
     backgroundColor: colors.background,
     borderTopColor: colors.border,
-    height: 60,
-    paddingBottom: 8,
     paddingTop: 8,
+    // height ve paddingBottom dinamik olarak hesaplanır (useSafeAreaInsets)
+    // Sabit height tanımlanmıyor — home indicator / gesture bar için yer bırakır
   },
   tabLabel: { fontSize: fontSize.xs, fontWeight: fontWeight.medium },
   badge: {
