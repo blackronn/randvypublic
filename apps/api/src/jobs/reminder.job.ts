@@ -1,0 +1,120 @@
+import cron from 'node-cron';
+import { prisma } from '@appointly/database';
+import { AppointmentStatus } from '@prisma/client';
+import { appointmentReminderEmail, sendEmail } from '../utils/email.service.js';
+import { appointmentReminderSMS, sendSMS } from '../utils/sms.service.js';
+import { sendPushNotification } from '../utils/push.service.js';
+import { notificationsService } from '../modules/notifications/notifications.service.js';
+
+function formatDateTR(date: Date): string {
+  return date.toLocaleDateString('tr-TR', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+}
+
+function formatTimeTR(date: Date): string {
+  return date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function getTomorrowRange(): { start: Date; end: Date } {
+  const start = new Date();
+  start.setDate(start.getDate() + 1);
+  start.setHours(0, 0, 0, 0);
+
+  const end = new Date(start);
+  end.setHours(23, 59, 59, 999);
+
+  return { start, end };
+}
+
+async function sendReminders(): Promise<void> {
+  console.log('[reminder-job] Başlıyor...');
+
+  const { start, end } = getTomorrowRange();
+
+  const appointments = await prisma.appointment.findMany({
+    where: {
+      status: AppointmentStatus.CONFIRMED,
+      reminderSentAt: null,
+      startTime: { gte: start, lte: end },
+    },
+    include: {
+      customer: { select: { id: true, email: true, phone: true, firstName: true } },
+      business: { select: { name: true, phone: true } },
+      service: { select: { name: true } },
+    },
+  });
+
+  console.log(`[reminder-job] ${appointments.length} randevu bulundu`);
+
+  for (const appointment of appointments) {
+    try {
+      const dateStr = formatDateTR(appointment.startTime);
+      const timeStr = formatTimeTR(appointment.startTime);
+      const customerName = appointment.customer.firstName;
+
+      const emailTpl = appointmentReminderEmail(
+        customerName,
+        appointment.business.name,
+        dateStr,
+        timeStr,
+        appointment.business.phone,
+      );
+
+      void sendEmail({
+        to: appointment.customer.email,
+        subject: emailTpl.subject,
+        html: emailTpl.html,
+      });
+
+      if (appointment.customer.phone) {
+        void sendSMS(
+          appointment.customer.phone,
+          appointmentReminderSMS(appointment.business.name, dateStr, timeStr),
+        );
+      }
+
+      void sendPushNotification(
+        appointment.customer.id,
+        'Yarın randevunuz var',
+        `${appointment.business.name} — ${dateStr} ${timeStr}`,
+        { appointmentId: appointment.id },
+      );
+
+      notificationsService.dispatchAsync({
+        userId: appointment.customer.id,
+        type: 'APPOINTMENT_REMINDER',
+        title: 'Yarın randevunuz var',
+        body: `${appointment.business.name} — ${dateStr} ${timeStr}`,
+        data: { appointmentId: appointment.id },
+        sendPush: false,
+      });
+
+      await prisma.appointment.update({
+        where: { id: appointment.id },
+        data: { reminderSentAt: new Date() },
+      });
+    } catch (err) {
+      console.error('[reminder-job] Randevu hatırlatma hatası:', appointment.id, err);
+    }
+  }
+
+  console.log('[reminder-job] Tamamlandı');
+}
+
+export function startReminderJob(): void {
+  const enabled = process.env.REMINDER_CRON_ENABLED !== 'false';
+  if (!enabled) {
+    console.log('[reminder-job] Devre dışı (REMINDER_CRON_ENABLED=false)');
+    return;
+  }
+
+  cron.schedule('0 20 * * *', () => {
+    void sendReminders();
+  });
+
+  console.log('[reminder-job] Zamanlandı: her gün 20:00');
+}

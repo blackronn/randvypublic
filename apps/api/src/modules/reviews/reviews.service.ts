@@ -1,0 +1,188 @@
+import { prisma } from '@appointly/database';
+import { AppointmentStatus, Prisma } from '@prisma/client';
+import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { dispatchInAppNotification } from '../../utils/notify.helpers.js';
+import { AppError, ErrorCodes } from '../../utils/errors.js';
+
+const REVIEW_WINDOW_DAYS = 30;
+
+export interface CreateReviewInput {
+  appointmentId: string;
+  rating: number;
+  comment?: string;
+}
+
+export class ReviewsService {
+  async create(customerId: string, data: CreateReviewInput) {
+    const appointment = await prisma.appointment.findUnique({
+      where: { id: data.appointmentId },
+      include: {
+        review: true,
+        business: { select: { id: true, ownerId: true, name: true } },
+      },
+    });
+
+    if (!appointment) {
+      throw new AppError('Randevu bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    if (appointment.customerId !== customerId) {
+      throw new AppError('Bu randevuya yorum yapamazsınız', 403, ErrorCodes.FORBIDDEN);
+    }
+
+    if (appointment.status !== AppointmentStatus.COMPLETED) {
+      throw new AppError('Yalnızca tamamlanmış randevular değerlendirilebilir', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    if (appointment.review) {
+      throw new AppError('Bu randevu için zaten değerlendirme yapılmış', 409, ErrorCodes.CONFLICT);
+    }
+
+    const completedAt = appointment.updatedAt;
+    const daysSince =
+      (Date.now() - completedAt.getTime()) / (1000 * 60 * 60 * 24);
+    if (daysSince > REVIEW_WINDOW_DAYS) {
+      throw new AppError(
+        `Değerlendirme süresi dolmuş (en fazla ${REVIEW_WINDOW_DAYS} gün)`,
+        400,
+        ErrorCodes.BAD_REQUEST,
+      );
+    }
+
+    const review = await prisma.$transaction(async (tx) => {
+      const created = await tx.review.create({
+        data: {
+          appointmentId: data.appointmentId,
+          customerId,
+          businessId: appointment.businessId,
+          rating: data.rating,
+          comment: data.comment,
+        },
+        include: {
+          customer: { select: { firstName: true, lastName: true, avatarUrl: true } },
+        },
+      });
+
+      const aggregate = await tx.review.aggregate({
+        where: { businessId: appointment.businessId, isVisible: true },
+        _avg: { rating: true },
+        _count: { id: true },
+      });
+
+      await tx.business.update({
+        where: { id: appointment.businessId },
+        data: {
+          avgRating: aggregate._avg.rating ?? 0,
+          reviewCount: aggregate._count.id,
+        },
+      });
+
+      return created;
+    });
+
+    dispatchInAppNotification({
+      userId: appointment.business.ownerId,
+      type: 'NEW_REVIEW',
+      title: 'Yeni değerlendirme',
+      body: `${appointment.business.name} işletmenize ${data.rating} yıldız verildi.`,
+      data: { reviewId: review.id, appointmentId: appointment.id },
+    });
+
+    return review;
+  }
+
+  async listByBusiness(
+    businessId: string,
+    query: { page?: number; limit?: number; rating?: number },
+  ) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+    const skip = (page - 1) * limit;
+
+    const business = await prisma.business.findFirst({
+      where: { id: businessId, isActive: true },
+    });
+    if (!business) {
+      throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    const where: Prisma.ReviewWhereInput = {
+      businessId,
+      isVisible: true,
+      ...(query.rating !== undefined && { rating: query.rating }),
+    };
+
+    const [items, total] = await Promise.all([
+      prisma.review.findMany({
+        where,
+        select: {
+          id: true,
+          rating: true,
+          comment: true,
+          ownerReply: true,
+          ownerRepliedAt: true,
+          createdAt: true,
+          customer: { select: { firstName: true, avatarUrl: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      prisma.review.count({ where }),
+    ]);
+
+    return {
+      items: items.map((r) => ({
+        id: r.id,
+        rating: r.rating,
+        comment: r.comment,
+        ownerReply: r.ownerReply,
+        ownerRepliedAt: r.ownerRepliedAt,
+        createdAt: r.createdAt,
+        customer: {
+          firstName: r.customer.firstName,
+          avatarUrl: r.customer.avatarUrl,
+        },
+      })),
+      total,
+      page,
+      limit,
+      hasNext: skip + limit < total,
+    };
+  }
+
+  async reply(reviewId: string, userId: string, role: string, reply: string) {
+    const review = await prisma.review.findUnique({
+      where: { id: reviewId },
+      include: { business: { select: { ownerId: true } } },
+    });
+
+    if (!review) {
+      throw new AppError('Değerlendirme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    await assertBusinessOwnerOrAdmin(review.businessId, userId, role);
+
+    if (review.ownerReply) {
+      throw new AppError('Bu değerlendirmeye zaten cevap verilmiş', 409, ErrorCodes.CONFLICT);
+    }
+
+    return prisma.review.update({
+      where: { id: reviewId },
+      data: {
+        ownerReply: reply,
+        ownerRepliedAt: new Date(),
+      },
+      select: {
+        id: true,
+        rating: true,
+        comment: true,
+        ownerReply: true,
+        ownerRepliedAt: true,
+        createdAt: true,
+      },
+    });
+  }
+}
+
+export const reviewsService = new ReviewsService();

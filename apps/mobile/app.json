@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "Appointly",
+    "slug": "appointly",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "appointly",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.appointly.mobile",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Yakındaki kuaför ve güzellik işletmelerini göstermek için konumunuza ihtiyacımız var."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#ffffff"
+      },
+      "package": "com.appointly.mobile",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Yakındaki işletmeleri göstermek için konumunuza ihtiyacımız var."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Profil fotoğrafı yüklemek için galeri erişimi gerekir."
+        }
+      ],
+      "expo-notifications",
+      "expo-font"
+    ]
+  }
+}

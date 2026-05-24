@@ -1,0 +1,801 @@
+import React, { useState, useRef } from 'react';
+import {
+  StyleSheet,
+  Text,
+  View,
+  ScrollView,
+  TouchableOpacity,
+  Linking,
+  ActivityIndicator,
+  TextInput,
+  Alert,
+} from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
+import GorhomBottomSheet from '@gorhom/bottom-sheet';
+import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
+import { useApiQuery, useApiMutation } from '@/hooks/useApi';
+import { ScreenShell } from '@/components/ScreenShell';
+import { Badge, EmptyState, Avatar, Button, StarRating, AppBottomSheet } from '@/components/ui';
+import { formatAppointmentDate } from '@/utils/date';
+
+interface Service {
+  id: string;
+  name: string;
+  durationMinutes: number;
+  price: number;
+  currency: string;
+}
+
+interface Staff {
+  id: string;
+  firstName: string;
+  lastName: string;
+  avatarUrl?: string | null;
+}
+
+interface Business {
+  id: string;
+  name: string;
+  slug: string;
+  avatarUrl?: string | null;
+  phone?: string | null;
+}
+
+interface Review {
+  id: string;
+  rating: number;
+  comment?: string | null;
+}
+
+interface Appointment {
+  id: string;
+  customerId: string;
+  businessId: string;
+  staffId: string;
+  serviceId: string;
+  startTime: string;
+  endTime: string;
+  status: 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'NO_SHOW' | 'CANCELLED_BY_CUSTOMER' | 'CANCELLED_BY_BUSINESS';
+  notes?: string | null;
+  cancellationReason?: string | null;
+  totalPrice: number;
+  currency: string;
+  createdAt: string;
+  updatedAt: string;
+  service: Service;
+  staff: Staff;
+  business: Business;
+  review?: Review | null;
+}
+
+const CANCEL_REASONS = [
+  'Planlarım değişti',
+  'Başka bir tarih seçeceğim',
+  'Hizmete ihtiyaç kalmadı',
+  'Fiyat / Bütçe sorunu',
+  'Diğer',
+];
+
+export default function AppointmentDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+
+  // Bottom Sheet Refs
+  const cancelSheetRef = useRef<GorhomBottomSheet>(null);
+  const reviewSheetRef = useRef<GorhomBottomSheet>(null);
+
+  // States
+  const [selectedReason, setSelectedReason] = useState(CANCEL_REASONS[0]);
+  const [customReason, setCustomReason] = useState('');
+  
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+
+  // Queries & Mutations
+  const {
+    data: detailData,
+    isLoading,
+    error,
+    refetch,
+  } = useApiQuery<{ appointment: Appointment }>(['appointment-detail', id], `/api/appointments/${id}`);
+
+  const cancelMutation = useApiMutation<any, { cancellationReason: string }>(
+    'put',
+    `/api/appointments/${id}/cancel`
+  );
+
+  const reviewMutation = useApiMutation<any, { appointmentId: string; rating: number; comment?: string }>(
+    'post',
+    '/api/reviews'
+  );
+
+  if (isLoading) {
+    return (
+      <ScreenShell title="Randevu Detayı" subtitle="Yükleniyor...">
+        <View style={styles.centerContainer}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={styles.loadingText}>Randevu detayları yükleniyor...</Text>
+        </View>
+      </ScreenShell>
+    );
+  }
+
+  if (error || !detailData?.appointment) {
+    return (
+      <ScreenShell title="Randevu Detayı" subtitle="Hata oluştu">
+        <View style={styles.centerContainer}>
+          <EmptyState
+            icon={<Feather name="alert-triangle" size={48} color={colors.error} />}
+            title="Randevu Bulunamadı"
+            description={error?.message || 'Aradığınız randevu bulunamadı veya erişim yetkiniz yok.'}
+            action={
+              <Button
+                title="Geri Dön"
+                size="sm"
+                onPress={() => router.back()}
+              />
+            }
+          />
+        </View>
+      </ScreenShell>
+    );
+  }
+
+  const appointment = detailData.appointment;
+
+  const handleCallBusiness = () => {
+    if (appointment.business.phone) {
+      void Linking.openURL(`tel:${appointment.business.phone}`);
+    } else {
+      Alert.alert('Bilgi', 'Bu işletmenin telefon numarası bulunamadı.');
+    }
+  };
+
+  const handleOpenCancel = () => {
+    // Check if less than 2 hours left
+    const startTimeMs = new Date(appointment.startTime).getTime();
+    const hoursLeft = (startTimeMs - Date.now()) / (1000 * 60 * 60);
+
+    if (hoursLeft < 2) {
+      Alert.alert(
+        'İptal Edilemez',
+        'Randevunuza 2 saatten az süre kaldığı için mobil uygulama üzerinden iptal işlemi gerçekleştiremezsiniz. Lütfen işletme ile iletişime geçiniz.'
+      );
+      return;
+    }
+
+    cancelSheetRef.current?.expand();
+  };
+
+  const handleConfirmCancel = async () => {
+    const reason = selectedReason === 'Diğer' ? customReason.trim() : selectedReason;
+    if (selectedReason === 'Diğer' && !customReason.trim()) {
+      Alert.alert('Hata', 'Lütfen iptal nedenini belirtin.');
+      return;
+    }
+
+    try {
+      await cancelMutation.mutateAsync({ cancellationReason: reason });
+      cancelSheetRef.current?.close();
+      Alert.alert('Başarılı', 'Randevunuz iptal edildi.');
+      void refetch();
+    } catch (err: any) {
+      Alert.alert('Hata', err.message || 'Randevu iptal edilirken bir hata oluştu.');
+    }
+  };
+
+  const handleOpenReview = () => {
+    reviewSheetRef.current?.expand();
+  };
+
+  const handleConfirmReview = async () => {
+    try {
+      await reviewMutation.mutateAsync({
+        appointmentId: appointment.id,
+        rating: reviewRating,
+        comment: reviewComment.trim() || undefined,
+      });
+      reviewSheetRef.current?.close();
+      Alert.alert('Başarılı', 'Değerlendirmeniz başarıyla kaydedildi.');
+      void refetch();
+    } catch (err: any) {
+      Alert.alert('Hata', err.message || 'Değerlendirme kaydedilirken bir hata oluştu.');
+    }
+  };
+
+  const getStatusInfo = (status: Appointment['status']) => {
+    switch (status) {
+      case 'PENDING':
+        return { label: 'Bekliyor', color: colors.warning, bg: '#FEF3C7' };
+      case 'CONFIRMED':
+        return { label: 'Onaylandı', color: colors.primary, bg: colors.primaryLight };
+      case 'COMPLETED':
+        return { label: 'Tamamlandı', color: colors.success, bg: '#DCFCE7' };
+      case 'NO_SHOW':
+        return { label: 'Katılmadı', color: colors.error, bg: '#FEE2E2' };
+      case 'CANCELLED_BY_CUSTOMER':
+        return { label: 'İptal (Sizin tarafınızdan)', color: colors.error, bg: '#FEE2E2' };
+      case 'CANCELLED_BY_BUSINESS':
+        return { label: 'İptal (İşletme tarafından)', color: colors.error, bg: '#FEE2E2' };
+      default:
+        return { label: status, color: colors.textSecondary, bg: colors.surface };
+    }
+  };
+
+  const statusInfo = getStatusInfo(appointment.status);
+  const isCancellable = appointment.status === 'PENDING' || appointment.status === 'CONFIRMED';
+  const isCompleted = appointment.status === 'COMPLETED';
+
+  return (
+    <ScreenShell title="Randevu Detayı" subtitle={`Kod: #${appointment.id.slice(0, 8).toUpperCase()}`}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        
+        {/* Status Banner */}
+        <View style={[styles.statusBanner, { backgroundColor: statusInfo.bg }]}>
+          <Feather name="info" size={16} color={statusInfo.color} />
+          <Text style={[styles.statusBannerText, { color: statusInfo.color }]}>
+            Randevu Durumu: {statusInfo.label}
+          </Text>
+        </View>
+
+        {/* Business Card */}
+        <View style={styles.sectionCard}>
+          <View style={styles.businessHeader}>
+            <Avatar
+              name={appointment.business.name}
+              url={appointment.business.avatarUrl || undefined}
+              size="lg"
+            />
+            <View style={styles.businessTextContainer}>
+              <Text style={styles.businessName}>{appointment.business.name}</Text>
+              <Text style={styles.businessSub}>Hızlı İletişim & Profil</Text>
+            </View>
+          </View>
+          <View style={styles.businessActions}>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => router.push(`/business/${appointment.business.slug}`)}
+              style={[styles.actionBtn, styles.actionBtnOutline]}
+            >
+              <Feather name="home" size={16} color={colors.primary} />
+              <Text style={styles.actionBtnTextOutline}>Profili Gör</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={handleCallBusiness}
+              style={[styles.actionBtn, styles.actionBtnPrimary]}
+            >
+              <Feather name="phone" size={16} color={colors.white} />
+              <Text style={styles.actionBtnTextPrimary}>Ara</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Date & Time Card */}
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionTitle}>Randevu Zamanı</Text>
+          <View style={styles.dateRow}>
+            <View style={styles.iconCircleBg}>
+              <Feather name="calendar" size={20} color={colors.primary} />
+            </View>
+            <View style={styles.dateTextCol}>
+              <Text style={styles.dateTimeText}>
+                {formatAppointmentDate(appointment.startTime)}
+              </Text>
+              <Text style={styles.durationText}>
+                Süre: {appointment.service.durationMinutes} Dakika
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Service & Staff Card */}
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionTitle}>Hizmet ve Personel</Text>
+          
+          {/* Service detail */}
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Seçilen Hizmet</Text>
+            <View style={styles.infoValueRow}>
+              <Text style={styles.infoValueBold}>{appointment.service.name}</Text>
+              <Text style={styles.infoPrice}>
+                {appointment.totalPrice} {appointment.currency === 'TRY' ? 'TL' : appointment.currency}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.cardDivider} />
+
+          {/* Staff detail */}
+          <View style={styles.staffDetailRow}>
+            <Avatar
+              name={appointment.staff.firstName}
+              url={appointment.staff.avatarUrl || undefined}
+              size="sm"
+            />
+            <View>
+              <Text style={styles.staffLabel}>Uzman Personel</Text>
+              <Text style={styles.staffName}>
+                {appointment.staff.firstName} {appointment.staff.lastName}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Notes Card */}
+        {appointment.notes ? (
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Randevu Notu</Text>
+            <View style={styles.notesContainer}>
+              <Text style={styles.notesText}>{appointment.notes}</Text>
+            </View>
+          </View>
+        ) : null}
+
+        {/* Cancellation Reason Card */}
+        {appointment.cancellationReason ? (
+          <View style={[styles.sectionCard, styles.cancellationCard]}>
+            <Text style={[styles.sectionTitle, { color: colors.error }]}>İptal Nedeni</Text>
+            <View style={styles.notesContainer}>
+              <Text style={[styles.notesText, { color: colors.error }]}>
+                {appointment.cancellationReason}
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
+        {/* Reviews Section Card */}
+        {isCompleted && (
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Hizmet Değerlendirmesi</Text>
+            {appointment.review ? (
+              <View style={styles.reviewContainer}>
+                <View style={styles.reviewStarsRow}>
+                  <StarRating value={appointment.review.rating} size={18} readonly />
+                  <Text style={styles.reviewDate}>Değerlendirildi</Text>
+                </View>
+                {appointment.review.comment ? (
+                  <Text style={styles.reviewComment}>{appointment.review.comment}</Text>
+                ) : (
+                  <Text style={styles.reviewNoComment}>Yorum yazılmadı.</Text>
+                )}
+              </View>
+            ) : (
+              <View style={styles.emptyReviewCol}>
+                <Text style={styles.emptyReviewText}>
+                  Bu randevuyu henüz değerlendirmediniz. Deneyiminizi paylaşarak diğer kullanıcılara yardımcı olun!
+                </Text>
+                <Button
+                  title="Şimdi Değerlendir"
+                  size="md"
+                  leftIcon={<Feather name="star" size={16} color={colors.white} />}
+                  onPress={handleOpenReview}
+                />
+              </View>
+            )}
+          </View>
+        )}
+
+        {/* Actions Button */}
+        {isCancellable && (
+          <View style={styles.cancelBtnContainer}>
+            <Button
+              title="Randevuyu İptal Et"
+              variant="danger"
+              loading={cancelMutation.isPending}
+              leftIcon={<Feather name="x-circle" size={18} color={colors.white} />}
+              onPress={handleOpenCancel}
+            />
+            <Text style={styles.cancellationWarning}>
+              * Randevuya son 2 saat kalaya kadar ücretsiz iptal edebilirsiniz.
+            </Text>
+          </View>
+        )}
+
+      </ScrollView>
+
+      {/* Cancellation Bottom Sheet */}
+      <AppBottomSheet ref={cancelSheetRef} title="Randevuyu İptal Et" snapPoints={['65%']}>
+        <Text style={styles.sheetSub}>Randevunuzu iptal etmek istediğinizden emin misiniz? Lütfen bir iptal nedeni seçin:</Text>
+        <ScrollView style={styles.reasonsList} showsVerticalScrollIndicator={false}>
+          {CANCEL_REASONS.map((reason) => {
+            const isSelected = selectedReason === reason;
+            return (
+              <TouchableOpacity
+                key={reason}
+                activeOpacity={0.7}
+                onPress={() => setSelectedReason(reason)}
+                style={[styles.reasonItem, isSelected && styles.reasonItemActive]}
+              >
+                <View style={[styles.radioCircle, isSelected && styles.radioCircleActive]}>
+                  {isSelected && <View style={styles.radioInner} />}
+                </View>
+                <Text style={[styles.reasonText, isSelected && styles.reasonTextActive]}>
+                  {reason}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+
+          {selectedReason === 'Diğer' && (
+            <View style={styles.customReasonContainer}>
+              <TextInput
+                placeholder="Lütfen iptal nedenini buraya yazın..."
+                placeholderTextColor={colors.textTertiary}
+                multiline
+                numberOfLines={3}
+                style={styles.customTextInput}
+                value={customReason}
+                onChangeText={setCustomReason}
+              />
+            </View>
+          )}
+        </ScrollView>
+
+        <View style={styles.sheetActions}>
+          <Button
+            title="Vazgeç"
+            variant="outline"
+            style={{ flex: 1 }}
+            onPress={() => cancelSheetRef.current?.close()}
+          />
+          <Button
+            title="İptali Onayla"
+            variant="danger"
+            style={{ flex: 1.5 }}
+            loading={cancelMutation.isPending}
+            onPress={handleConfirmCancel}
+          />
+        </View>
+      </AppBottomSheet>
+
+      {/* Review Bottom Sheet */}
+      <AppBottomSheet ref={reviewSheetRef} title="Hizmeti Değerlendir" snapPoints={['55%']}>
+        <Text style={styles.sheetSub}>Aldığınız hizmetten memnun kaldınız mı? Puan verin ve deneyiminizi yazın:</Text>
+        
+        <View style={styles.starRatingContainer}>
+          <StarRating
+            value={reviewRating}
+            readonly={false}
+            size={36}
+            onChange={(val) => setReviewRating(val)}
+          />
+          <Text style={styles.ratingLabel}>
+            {reviewRating === 5 ? 'Harika! 😍' : reviewRating === 4 ? 'Çok İyi 😊' : reviewRating === 3 ? 'İyi 😐' : reviewRating === 2 ? 'Kötü 🙁' : 'Çok Kötü 😡'}
+          </Text>
+        </View>
+
+        <TextInput
+          placeholder="Hizmet ve personel hakkında yorumunuzu buraya yazabilirsiniz (isteğe bağlı)..."
+          placeholderTextColor={colors.textTertiary}
+          multiline
+          numberOfLines={4}
+          style={[styles.customTextInput, { height: 100 }]}
+          value={reviewComment}
+          onChangeText={setReviewComment}
+        />
+
+        <View style={styles.sheetActions}>
+          <Button
+            title="Vazgeç"
+            variant="outline"
+            style={{ flex: 1 }}
+            onPress={() => reviewSheetRef.current?.close()}
+          />
+          <Button
+            title="Değerlendirmeyi Gönder"
+            variant="primary"
+            style={{ flex: 2 }}
+            loading={reviewMutation.isPending}
+            onPress={handleConfirmReview}
+          />
+        </View>
+      </AppBottomSheet>
+    </ScreenShell>
+  );
+}
+
+const styles = StyleSheet.create({
+  centerContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: spacing[6],
+  },
+  loadingText: {
+    marginTop: spacing[3],
+    fontSize: fontSize.md,
+    color: colors.textSecondary,
+  },
+  scrollContent: {
+    paddingBottom: spacing[12],
+    gap: spacing[4],
+  },
+  statusBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+    padding: spacing[3],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.05)',
+  },
+  statusBannerText: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+  },
+  sectionCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    padding: spacing[4],
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadow.sm,
+  },
+  cancellationCard: {
+    borderColor: '#FEE2E2',
+    backgroundColor: '#FFFDFD',
+  },
+  businessHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    marginBottom: spacing[4],
+  },
+  businessTextContainer: {
+    flex: 1,
+    gap: 2,
+  },
+  businessName: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+  },
+  businessSub: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+  },
+  businessActions: {
+    flexDirection: 'row',
+    gap: spacing[3],
+  },
+  actionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    height: 40,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  actionBtnPrimary: {
+    backgroundColor: colors.primary,
+  },
+  actionBtnOutline: {
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    backgroundColor: colors.white,
+  },
+  actionBtnTextPrimary: {
+    color: colors.white,
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+  },
+  actionBtnTextOutline: {
+    color: colors.primary,
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+  },
+  sectionTitle: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+    marginBottom: spacing[3],
+  },
+  dateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+  },
+  iconCircleBg: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.full,
+    backgroundColor: colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dateTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  dateTimeText: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+  },
+  durationText: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+  },
+  infoRow: {
+    gap: 2,
+  },
+  infoLabel: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+  },
+  infoValueRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  infoValueBold: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+  },
+  infoPrice: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.bold,
+    color: colors.primary,
+  },
+  cardDivider: {
+    height: 1,
+    backgroundColor: colors.border,
+    marginVertical: spacing[3],
+  },
+  staffDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+  },
+  staffLabel: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+  },
+  staffName: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.semibold,
+    color: colors.textPrimary,
+  },
+  notesContainer: {
+    backgroundColor: colors.surface,
+    padding: spacing[3],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  notesText: {
+    fontSize: fontSize.sm,
+    color: colors.textPrimary,
+    lineHeight: 20,
+  },
+  cancelBtnContainer: {
+    gap: spacing[2],
+    marginTop: spacing[2],
+  },
+  cancellationWarning: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
+  reviewContainer: {
+    backgroundColor: colors.surface,
+    padding: spacing[4],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: spacing[2],
+  },
+  reviewStarsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  reviewDate: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+  },
+  reviewComment: {
+    fontSize: fontSize.sm,
+    color: colors.textPrimary,
+    lineHeight: 20,
+    fontWeight: fontWeight.medium,
+  },
+  reviewNoComment: {
+    fontSize: fontSize.sm,
+    color: colors.textTertiary,
+    fontStyle: 'italic',
+  },
+  emptyReviewCol: {
+    alignItems: 'center',
+    gap: spacing[3],
+    paddingVertical: spacing[2],
+  },
+  emptyReviewText: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  sheetSub: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    lineHeight: 20,
+    marginBottom: spacing[2],
+  },
+  reasonsList: {
+    maxHeight: 240,
+    marginBottom: spacing[2],
+  },
+  reasonItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing[3],
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    gap: spacing[3],
+  },
+  reasonItemActive: {
+    borderBottomColor: colors.primaryLight,
+  },
+  radioCircle: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: colors.textTertiary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioCircleActive: {
+    borderColor: colors.primary,
+  },
+  radioInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.primary,
+  },
+  reasonText: {
+    fontSize: fontSize.md,
+    color: colors.textSecondary,
+  },
+  reasonTextActive: {
+    color: colors.textPrimary,
+    fontWeight: fontWeight.semibold,
+  },
+  customReasonContainer: {
+    marginTop: spacing[3],
+    marginBottom: spacing[1],
+  },
+  customTextInput: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    padding: spacing[3],
+    fontSize: fontSize.md,
+    color: colors.textPrimary,
+    textAlignVertical: 'top',
+  },
+  sheetActions: {
+    flexDirection: 'row',
+    gap: spacing[3],
+    marginTop: spacing[2],
+  },
+  starRatingContainer: {
+    alignItems: 'center',
+    gap: spacing[2],
+    marginVertical: spacing[4],
+  },
+  ratingLabel: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+  },
+});
+

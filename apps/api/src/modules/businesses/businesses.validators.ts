@@ -1,0 +1,66 @@
+import { body, param, query } from 'express-validator';
+
+export const listBusinessesValidator = [
+  query('category').optional().isString().trim(),
+  query('city').optional().isString().trim(),
+  query('search').optional().isString().trim(),
+  query('lat').optional().isFloat({ min: -90, max: 90 }),
+  query('lng').optional().isFloat({ min: -180, max: 180 }),
+  query('radius').optional().isFloat({ min: 0.1, max: 500 }),
+  query('page').optional().isInt({ min: 1 }).toInt(),
+  query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
+];
+
+export const slugParamValidator = [param('slug').trim().notEmpty()];
+
+export const businessIdParamValidator = [
+  param('id').isUUID().withMessage('Geçerli bir işletme ID girin'),
+];
+
+export const businessIdNestedParamValidator = [
+  param('businessId').isUUID().withMessage('Geçerli bir işletme ID girin'),
+];
+
+export const createBusinessValidator = [
+  body('name').trim().notEmpty().isLength({ max: 200 }),
+  body('description').optional({ values: 'null' }).isString().isLength({ max: 2000 }),
+  body('categoryId').isUUID().withMessage('Geçerli bir kategori ID girin'),
+  body('phone').trim().notEmpty(),
+  body('email').optional({ values: 'null' }).isEmail().normalizeEmail(),
+  body('website').optional({ values: 'null' }).isURL(),
+  body('address.street').trim().notEmpty(),
+  body('address.city').trim().notEmpty(),
+  body('address.district').optional({ values: 'null' }).isString(),
+  body('address.latitude').isFloat({ min: -90, max: 90 }),
+  body('address.longitude').isFloat({ min: -180, max: 180 }),
+  body('address.postalCode').optional({ values: 'null' }).isString(),
+];
+
+export const updateBusinessValidator = [
+  param('id').isUUID(),
+  body('name').optional().trim().notEmpty().isLength({ max: 200 }),
+  body('description').optional({ values: 'null' }).isString().isLength({ max: 2000 }),
+  body('phone').optional().trim().notEmpty(),
+  body('email').optional({ values: 'null' }).isEmail().normalizeEmail(),
+  body('website').optional({ values: 'null' }).isURL(),
+  body('avatarUrl').optional({ values: 'null' }).isURL(),
+  body('coverUrl').optional({ values: 'null' }).isURL(),
+];
+
+export const updateHoursValidator = [
+  param('id').isUUID(),
+  body('hours')
+    .isArray({ min: 7, max: 7 })
+    .withMessage('7 günün tamamı gönderilmelidir'),
+  body('hours.*.dayOfWeek').isInt({ min: 0, max: 6 }),
+  body('hours.*.openTime').matches(/^([01]\d|2[0-3]):[0-5]\d$/).withMessage('openTime HH:mm formatında olmalı'),
+  body('hours.*.closeTime').matches(/^([01]\d|2[0-3]):[0-5]\d$/).withMessage('closeTime HH:mm formatında olmalı'),
+  body('hours.*.isClosed').isBoolean(),
+];
+
+export const availabilityValidator = [
+  param('id').isUUID(),
+  query('staffId').isUUID().withMessage('staffId zorunludur'),
+  query('serviceId').isUUID().withMessage('serviceId zorunludur'),
+  query('date').matches(/^\d{4}-\d{2}-\d{2}$/).withMessage('date YYYY-MM-DD formatında olmalı'),
+];

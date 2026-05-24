@@ -1,0 +1,41 @@
+import { body, param, query } from 'express-validator';
+import { AppointmentStatus } from '@prisma/client';
+
+const appointmentStatuses = Object.values(AppointmentStatus);
+
+export const createAppointmentValidator = [
+  body('businessId').isUUID().withMessage('Geçerli bir işletme ID girin'),
+  body('staffId').isUUID().withMessage('Geçerli bir personel ID girin'),
+  body('serviceId').isUUID().withMessage('Geçerli bir hizmet ID girin'),
+  body('startTime').isISO8601().withMessage('startTime ISO 8601 formatında olmalıdır'),
+  body('notes').optional({ values: 'null' }).isString().isLength({ max: 500 }),
+];
+
+export const listMyAppointmentsValidator = [
+  query('status')
+    .optional()
+    .isIn(appointmentStatuses)
+    .withMessage('Geçersiz randevu durumu'),
+  query('page').optional().isInt({ min: 1 }).toInt(),
+  query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
+];
+
+export const appointmentIdParamValidator = [param('id').isUUID()];
+
+export const cancelAppointmentValidator = [
+  param('id').isUUID(),
+  body('cancellationReason')
+    .trim()
+    .notEmpty()
+    .withMessage('İptal nedeni zorunludur')
+    .isLength({ max: 500 }),
+];
+
+export const businessCalendarValidator = [
+  param('businessId').isUUID(),
+  query('date').optional().matches(/^\d{4}-\d{2}-\d{2}$/),
+  query('staffId').optional().isUUID(),
+  query('status').optional().isIn(appointmentStatuses),
+  query('page').optional().isInt({ min: 1 }).toInt(),
+  query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
+];

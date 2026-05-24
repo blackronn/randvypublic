@@ -1,0 +1,43 @@
+import { Router } from 'express';
+import { prisma } from '@appointly/database';
+import { asyncHandler, sendSuccess } from '../utils/errors.js';
+import { appointmentsRouter } from '../modules/appointments/appointments.routes.js';
+import { authRouter } from '../modules/auth/auth.routes.js';
+import { businessesRouter } from '../modules/businesses/businesses.routes.js';
+import { reviewsRouter } from '../modules/reviews/reviews.routes.js';
+import {
+  deviceTokensRouter,
+  notificationsRouter,
+} from '../modules/notifications/notifications.routes.js';
+import { uploadRouter } from '../modules/upload/upload.routes.js';
+import { adminRouter } from '../modules/admin/admin.routes.js';
+
+export const router = Router();
+
+router.get('/health', (_req, res) => {
+  res.json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+  });
+});
+
+router.get(
+  '/api/categories',
+  asyncHandler(async (_req, res) => {
+    const categories = await prisma.businessCategory.findMany({
+      where: { isActive: true },
+      orderBy: { sortOrder: 'asc' },
+    });
+    sendSuccess(res, categories);
+  })
+);
+
+router.use('/api/auth', authRouter);
+router.use('/api/appointments', appointmentsRouter);
+router.use('/api/reviews', reviewsRouter);
+router.use('/api/businesses', businessesRouter);
+router.use('/api/notifications', notificationsRouter);
+router.use('/api/device-tokens', deviceTokensRouter);
+router.use('/api/upload', uploadRouter);
+router.use('/api/admin', adminRouter);
+

@@ -1,0 +1,346 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum UserRole {
+  CUSTOMER
+  BUSINESS_OWNER
+  STAFF
+  ADMIN
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED_BY_CUSTOMER
+  CANCELLED_BY_BUSINESS
+  COMPLETED
+  NO_SHOW
+}
+
+enum NotificationType {
+  APPOINTMENT_CONFIRMED
+  APPOINTMENT_CANCELLED
+  APPOINTMENT_REMINDER
+  NEW_REVIEW
+  SYSTEM
+}
+
+enum DevicePlatform {
+  IOS
+  ANDROID
+}
+
+// ---------------------------------------------------------------------------
+// Auth & Users
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  phone        String?  @unique
+  passwordHash String   @map("password_hash")
+  firstName    String   @map("first_name")
+  lastName     String   @map("last_name")
+  avatarUrl    String?  @map("avatar_url")
+  role         UserRole @default(CUSTOMER)
+  isVerified   Boolean  @default(false) @map("is_verified")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  emailVerifications EmailVerification[]
+  passwordResets     PasswordReset[]
+  ownedBusiness      Business?           @relation("BusinessOwner")
+  staffProfiles      Staff[]
+  appointments       Appointment[]       @relation("CustomerAppointments")
+  reviews            Review[]
+  notifications      Notification[]
+  deviceTokens       DeviceToken[]
+
+  @@map("users")
+}
+
+model EmailVerification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  token     String    @unique
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("email_verifications")
+}
+
+model PasswordReset {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  token     String    @unique
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_resets")
+}
+
+// ---------------------------------------------------------------------------
+// Business domain
+// ---------------------------------------------------------------------------
+
+model BusinessCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  slug      String   @unique
+  iconUrl   String?  @map("icon_url")
+  parentId  String?  @map("parent_id") @db.Uuid
+  isActive  Boolean  @default(true) @map("is_active")
+  sortOrder Int      @default(0) @map("sort_order")
+
+  parent   BusinessCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children BusinessCategory[] @relation("CategoryHierarchy")
+  businesses Business[]
+
+  @@index([parentId])
+  @@index([isActive, sortOrder])
+  @@map("business_categories")
+}
+
+model Business {
+  id           String   @id @default(uuid()) @db.Uuid
+  ownerId      String   @unique @map("owner_id") @db.Uuid
+  name         String
+  slug         String   @unique
+  description  String?
+  categoryId   String   @map("category_id") @db.Uuid
+  phone        String
+  email        String?
+  website      String?
+  avatarUrl    String?  @map("avatar_url")
+  coverUrl     String?  @map("cover_url")
+  isActive     Boolean  @default(true) @map("is_active")
+  isVerified   Boolean  @default(false) @map("is_verified")
+  avgRating    Float    @default(0) @map("avg_rating")
+  reviewCount  Int      @default(0) @map("review_count")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  owner        User              @relation("BusinessOwner", fields: [ownerId], references: [id])
+  category     BusinessCategory  @relation(fields: [categoryId], references: [id])
+  address      BusinessAddress?
+  hours        BusinessHour[]
+  services     Service[]
+  staff        Staff[]
+  appointments Appointment[]
+  reviews      Review[]
+
+  @@index([categoryId])
+  @@index([isActive, isVerified])
+  @@index([avgRating])
+  @@map("businesses")
+}
+
+model BusinessAddress {
+  id         String  @id @default(uuid()) @db.Uuid
+  businessId String  @unique @map("business_id") @db.Uuid
+  street     String
+  city       String
+  district   String?
+  country    String  @default("TR")
+  postalCode String? @map("postal_code")
+  latitude   Float
+  longitude  Float
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([city])
+  @@index([latitude, longitude])
+  @@map("business_addresses")
+}
+
+model BusinessHour {
+  id         String  @id @default(uuid()) @db.Uuid
+  businessId String  @map("business_id") @db.Uuid
+  dayOfWeek  Int     @map("day_of_week")
+  openTime   String  @map("open_time")
+  closeTime  String  @map("close_time")
+  isClosed   Boolean @default(false) @map("is_closed")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, dayOfWeek])
+  @@index([businessId])
+  @@map("business_hours")
+}
+
+// ---------------------------------------------------------------------------
+// Services & Staff
+// ---------------------------------------------------------------------------
+
+model Service {
+  id              String   @id @default(uuid()) @db.Uuid
+  businessId      String   @map("business_id") @db.Uuid
+  name            String
+  description     String?
+  durationMinutes Int      @map("duration_minutes")
+  price           Decimal  @db.Decimal(10, 2)
+  currency        String   @default("TRY")
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  business     Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  staffServices StaffService[]
+  appointments Appointment[]
+
+  @@index([businessId, isActive])
+  @@map("services")
+}
+
+model Staff {
+  id         String   @id @default(uuid()) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  firstName  String   @map("first_name")
+  lastName   String   @map("last_name")
+  avatarUrl  String?  @map("avatar_url")
+  bio        String?
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  business      Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  staffServices StaffService[]
+  appointments  Appointment[]
+
+  @@index([businessId, isActive])
+  @@index([userId])
+  @@map("staff")
+}
+
+model StaffService {
+  staffId   String @map("staff_id") @db.Uuid
+  serviceId String @map("service_id") @db.Uuid
+
+  staff   Staff   @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([staffId, serviceId])
+  @@index([serviceId])
+  @@map("staff_services")
+}
+
+// ---------------------------------------------------------------------------
+// Appointments & Reviews
+// ---------------------------------------------------------------------------
+
+model Appointment {
+  id                 String            @id @default(uuid()) @db.Uuid
+  customerId         String            @map("customer_id") @db.Uuid
+  businessId         String            @map("business_id") @db.Uuid
+  staffId            String            @map("staff_id") @db.Uuid
+  serviceId          String            @map("service_id") @db.Uuid
+  startTime          DateTime          @map("start_time")
+  endTime            DateTime          @map("end_time")
+  status             AppointmentStatus @default(PENDING)
+  notes              String?
+  cancellationReason String?           @map("cancellation_reason")
+  totalPrice         Decimal           @map("total_price") @db.Decimal(10, 2)
+  currency           String            @default("TRY")
+  reminderSentAt     DateTime?         @map("reminder_sent_at")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+
+  customer User     @relation("CustomerAppointments", fields: [customerId], references: [id])
+  business Business @relation(fields: [businessId], references: [id])
+  staff    Staff    @relation(fields: [staffId], references: [id])
+  service  Service  @relation(fields: [serviceId], references: [id])
+  review   Review?
+
+  @@index([startTime])
+  @@index([businessId])
+  @@index([customerId])
+  @@index([staffId])
+  @@index([businessId, startTime])
+  @@index([status])
+  @@map("appointments")
+}
+
+model Review {
+  id             String    @id @default(uuid()) @db.Uuid
+  appointmentId  String    @unique @map("appointment_id") @db.Uuid
+  customerId     String    @map("customer_id") @db.Uuid
+  businessId     String    @map("business_id") @db.Uuid
+  rating         Int
+  comment        String?
+  ownerReply     String?   @map("owner_reply")
+  ownerRepliedAt DateTime? @map("owner_replied_at")
+  isVisible      Boolean   @default(true) @map("is_visible")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  customer    User        @relation(fields: [customerId], references: [id])
+  business    Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, isVisible])
+  @@index([customerId])
+  @@index([rating])
+  @@map("reviews")
+}
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType
+  title     String
+  body      String
+  data      Json?
+  isRead    Boolean          @default(false) @map("is_read")
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([userId, createdAt])
+  @@index([type])
+  @@map("notifications")
+}
+
+model DeviceToken {
+  id        String         @id @default(uuid()) @db.Uuid
+  userId    String         @map("user_id") @db.Uuid
+  token     String
+  platform  DevicePlatform
+  isActive  Boolean        @default(true) @map("is_active")
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, token])
+  @@index([userId, isActive])
+  @@map("device_tokens")
+}

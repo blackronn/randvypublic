@@ -1,0 +1,507 @@
+import { prisma } from '@appointly/database';
+import {
+  AppointmentStatus,
+  Prisma,
+  type Appointment,
+} from '@prisma/client';
+import {
+  assertBusinessOwnerForAppointment,
+  assertCanViewAppointment,
+  getAppointmentOrThrow,
+} from '../../lib/appointment-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  dispatchInAppNotification,
+  notifyAppointmentCancelled,
+  notifyAppointmentConfirmed,
+} from '../../utils/notify.helpers.js';
+import {
+  getLocalDayOfWeek,
+  getLocalMinutesFromDate,
+  parseTimeToMinutes,
+} from '../../utils/time.js';
+import { AppError, ErrorCodes } from '../../utils/errors.js';
+
+const ACTIVE_STATUSES: AppointmentStatus[] = [
+  AppointmentStatus.PENDING,
+  AppointmentStatus.CONFIRMED,
+];
+
+const CANCELLATION_MIN_HOURS = 2;
+
+const appointmentInclude = {
+  service: {
+    select: { id: true, name: true, durationMinutes: true, price: true, currency: true },
+  },
+  staff: { select: { id: true, firstName: true, lastName: true, avatarUrl: true } },
+  business: { select: { id: true, name: true, slug: true, avatarUrl: true, phone: true } },
+  customer: {
+    select: { id: true, firstName: true, lastName: true, email: true, phone: true, avatarUrl: true },
+  },
+  review: true,
+} as const;
+
+function decimalToNumber(value: { toNumber(): number } | number): number {
+  return typeof value === 'number' ? value : value.toNumber();
+}
+
+function formatAppointment(appointment: Appointment & Record<string, unknown>) {
+  const service = appointment.service as {
+    id: string;
+    name: string;
+    durationMinutes: number;
+    price: { toNumber(): number };
+    currency: string;
+  };
+
+  return {
+    id: appointment.id,
+    customerId: appointment.customerId,
+    businessId: appointment.businessId,
+    staffId: appointment.staffId,
+    serviceId: appointment.serviceId,
+    startTime: appointment.startTime,
+    endTime: appointment.endTime,
+    status: appointment.status,
+    notes: appointment.notes,
+    cancellationReason: appointment.cancellationReason,
+    totalPrice: decimalToNumber(appointment.totalPrice as { toNumber(): number }),
+    currency: appointment.currency,
+    createdAt: appointment.createdAt,
+    updatedAt: appointment.updatedAt,
+    service: service
+      ? { ...service, price: decimalToNumber(service.price) }
+      : undefined,
+    staff: appointment.staff,
+    business: appointment.business,
+    customer: appointment.customer,
+    review: appointment.review,
+  };
+}
+
+export interface CreateAppointmentInput {
+  businessId: string;
+  staffId: string;
+  serviceId: string;
+  startTime: string;
+  notes?: string;
+}
+
+export class AppointmentsService {
+  private validateWorkingHours(
+    startTime: Date,
+    endTime: Date,
+    hours: { openTime: string; closeTime: string; isClosed: boolean } | null,
+  ) {
+    if (!hours || hours.isClosed) {
+      throw new AppError('İşletme bu gün kapalı', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const openMin = parseTimeToMinutes(hours.openTime);
+    const closeMin = parseTimeToMinutes(hours.closeTime);
+    const startMin = getLocalMinutesFromDate(startTime);
+    const endMin = getLocalMinutesFromDate(endTime);
+
+    if (startMin < openMin || endMin > closeMin) {
+      throw new AppError('Randevu saati çalışma saatleri dışında', 400, ErrorCodes.BAD_REQUEST);
+    }
+  }
+
+  async create(customerId: string, data: CreateAppointmentInput) {
+    const startTime = new Date(data.startTime);
+    if (Number.isNaN(startTime.getTime())) {
+      throw new AppError('Geçersiz başlangıç zamanı', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    if (startTime <= new Date()) {
+      throw new AppError('Randevu geçmiş bir zamana alınamaz', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const [business, service, staff, staffService] = await Promise.all([
+      prisma.business.findFirst({
+        where: { id: data.businessId, isActive: true },
+        include: { owner: { select: { id: true } } },
+      }),
+      prisma.service.findFirst({
+        where: { id: data.serviceId, businessId: data.businessId, isActive: true },
+      }),
+      prisma.staff.findFirst({
+        where: { id: data.staffId, businessId: data.businessId, isActive: true },
+      }),
+      prisma.staffService.findUnique({
+        where: {
+          staffId_serviceId: { staffId: data.staffId, serviceId: data.serviceId },
+        },
+      }),
+    ]);
+
+    if (!business) {
+      throw new AppError('İşletme bulunamadı veya aktif değil', 404, ErrorCodes.NOT_FOUND);
+    }
+    if (!service) {
+      throw new AppError('Hizmet bulunamadı veya bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+    }
+    if (!staff) {
+      throw new AppError('Personel bulunamadı veya bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+    }
+    if (!staffService) {
+      throw new AppError('Bu personel seçilen hizmeti vermiyor', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const endTime = new Date(startTime.getTime() + service.durationMinutes * 60 * 1000);
+
+    const dayHours = await prisma.businessHour.findUnique({
+      where: {
+        businessId_dayOfWeek: {
+          businessId: data.businessId,
+          dayOfWeek: getLocalDayOfWeek(startTime),
+        },
+      },
+    });
+
+    this.validateWorkingHours(startTime, endTime, dayHours);
+
+    const appointment = await prisma.$transaction(
+      async (tx) => {
+        const staffConflicts = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM appointments
+          WHERE staff_id = ${data.staffId}::uuid
+          AND status IN ('PENDING', 'CONFIRMED')
+          AND NOT (end_time <= ${startTime} OR start_time >= ${endTime})
+          FOR UPDATE
+        `;
+
+        if (staffConflicts.length > 0) {
+          throw new AppError(
+            'Seçilen personel bu saat diliminde müsait değil',
+            409,
+            ErrorCodes.CONFLICT,
+          );
+        }
+
+        const customerConflicts = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM appointments
+          WHERE customer_id = ${customerId}::uuid
+          AND status IN ('PENDING', 'CONFIRMED')
+          AND NOT (end_time <= ${startTime} OR start_time >= ${endTime})
+          FOR UPDATE
+        `;
+
+        if (customerConflicts.length > 0) {
+          throw new AppError(
+            'Bu saat diliminde başka bir randevunuz var',
+            409,
+            ErrorCodes.CONFLICT,
+          );
+        }
+
+        return tx.appointment.create({
+          data: {
+            customerId,
+            businessId: data.businessId,
+            staffId: data.staffId,
+            serviceId: data.serviceId,
+            startTime,
+            endTime,
+            notes: data.notes,
+            totalPrice: service.price,
+            currency: service.currency,
+            status: AppointmentStatus.PENDING,
+          },
+          include: appointmentInclude,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+
+    dispatchInAppNotification({
+      userId: business.owner.id,
+      type: 'SYSTEM',
+      title: 'Yeni randevu isteği',
+      body: `${appointment.customer.firstName} ${appointment.customer.lastName} — ${service.name} (${startTime.toLocaleString('tr-TR')})`,
+      data: { appointmentId: appointment.id, businessId: business.id },
+    });
+
+    dispatchInAppNotification({
+      userId: customerId,
+      type: 'APPOINTMENT_CONFIRMED',
+      title: 'Randevunuz alındı',
+      body: `${business.name} işletmesindeki randevu talebiniz oluşturuldu. Onay bekleniyor.`,
+      data: { appointmentId: appointment.id },
+    });
+
+    return { appointment: formatAppointment(appointment as Appointment & Record<string, unknown>) };
+  }
+
+  async listMine(userId: string, role: string, query: { status?: AppointmentStatus; page?: number; limit?: number }) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const skip = (page - 1) * limit;
+
+    let where: Prisma.AppointmentWhereInput = {};
+
+    if (role === 'CUSTOMER') {
+      where = { customerId: userId };
+    } else if (role === 'BUSINESS_OWNER') {
+      const business = await prisma.business.findUnique({ where: { ownerId: userId } });
+      if (!business) {
+        return { items: [], total: 0, page, limit, hasNext: false };
+      }
+      where = { businessId: business.id };
+    } else if (role === 'STAFF') {
+      const staffProfile = await prisma.staff.findFirst({ where: { userId, isActive: true } });
+      if (!staffProfile) {
+        return { items: [], total: 0, page, limit, hasNext: false };
+      }
+      where = { staffId: staffProfile.id };
+    } else if (role === 'ADMIN') {
+      where = {};
+    }
+
+    if (query.status) {
+      where.status = query.status;
+    }
+
+    const [items, total] = await Promise.all([
+      prisma.appointment.findMany({
+        where,
+        include: appointmentInclude,
+        orderBy: { startTime: 'desc' },
+        skip,
+        take: limit,
+      }),
+      prisma.appointment.count({ where }),
+    ]);
+
+    return {
+      items: items.map((a) => formatAppointment(a as Appointment & Record<string, unknown>)),
+      total,
+      page,
+      limit,
+      hasNext: skip + limit < total,
+    };
+  }
+
+  async getById(appointmentId: string, userId: string, role: string) {
+    const appointment = await getAppointmentOrThrow(appointmentId);
+    await assertCanViewAppointment(appointment, userId, role);
+    const full = await prisma.appointment.findUniqueOrThrow({
+      where: { id: appointmentId },
+      include: appointmentInclude,
+    });
+    return formatAppointment(full as Appointment & Record<string, unknown>);
+  }
+
+  async confirm(appointmentId: string, userId: string, role: string) {
+    const appointment = await getAppointmentOrThrow(appointmentId);
+    await assertBusinessOwnerForAppointment(appointment.businessId, userId, role);
+
+    if (appointment.status !== AppointmentStatus.PENDING) {
+      throw new AppError('Yalnızca bekleyen randevular onaylanabilir', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const updated = await prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { status: AppointmentStatus.CONFIRMED },
+      include: appointmentInclude,
+    });
+
+    dispatchInAppNotification({
+      userId: updated.customerId,
+      type: 'APPOINTMENT_CONFIRMED',
+      title: 'Randevunuz onaylandı',
+      body: `${updated.business.name} işletmesindeki randevunuz onaylandı.`,
+      data: { appointmentId: updated.id },
+    });
+
+    setImmediate(() => {
+      void notifyAppointmentConfirmed({
+        customerId: updated.customerId,
+        customerEmail: updated.customer.email,
+        customerPhone: updated.customer.phone,
+        customerName: updated.customer.firstName,
+        businessName: updated.business.name,
+        serviceName: updated.service.name,
+        staffName: `${updated.staff.firstName} ${updated.staff.lastName}`,
+        startTime: updated.startTime,
+        endTime: updated.endTime,
+        appointmentId: updated.id,
+      });
+    });
+
+    return formatAppointment(updated as Appointment & Record<string, unknown>);
+  }
+
+  async cancel(
+    appointmentId: string,
+    userId: string,
+    role: string,
+    cancellationReason: string,
+  ) {
+    const appointment = await getAppointmentOrThrow(appointmentId);
+
+    if (!ACTIVE_STATUSES.includes(appointment.status)) {
+      throw new AppError('Bu randevu iptal edilemez', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const isCustomer = appointment.customerId === userId;
+    const isOwner = appointment.business.ownerId === userId;
+    const isAdmin = role === 'ADMIN';
+
+    if (!isCustomer && !isOwner && !isAdmin) {
+      throw new AppError('Bu randevuyu iptal etme yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
+    }
+
+    if (isCustomer && !isOwner && !isAdmin) {
+      const hoursUntil =
+        (appointment.startTime.getTime() - Date.now()) / (1000 * 60 * 60);
+      if (hoursUntil < CANCELLATION_MIN_HOURS) {
+        throw new AppError(
+          `Randevuya ${CANCELLATION_MIN_HOURS} saatten az kaldığı için iptal edilemez`,
+          400,
+          ErrorCodes.BAD_REQUEST,
+        );
+      }
+    }
+
+    const status = isCustomer && !isOwner && !isAdmin
+      ? AppointmentStatus.CANCELLED_BY_CUSTOMER
+      : AppointmentStatus.CANCELLED_BY_BUSINESS;
+
+    const updated = await prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { status, cancellationReason },
+      include: appointmentInclude,
+    });
+
+    const notifyUserId = isCustomer ? appointment.business.ownerId : appointment.customerId;
+
+    dispatchInAppNotification({
+      userId: notifyUserId,
+      type: 'APPOINTMENT_CANCELLED',
+      title: 'Randevu iptal edildi',
+      body: `${updated.business.name} randevusu iptal edildi: ${cancellationReason}`,
+      data: { appointmentId: updated.id },
+    });
+
+    setImmediate(() => {
+      void (async () => {
+        const recipient = await prisma.user.findUnique({
+          where: { id: notifyUserId },
+          select: { id: true, email: true, phone: true, firstName: true },
+        });
+        if (!recipient?.email) return;
+        await notifyAppointmentCancelled({
+          recipientUserId: recipient.id,
+          recipientEmail: recipient.email,
+          recipientPhone: recipient.phone,
+          recipientName: recipient.firstName,
+          businessName: updated.business.name,
+          appointmentDate: updated.startTime.toLocaleDateString('tr-TR'),
+          reason: cancellationReason,
+        });
+      })();
+    });
+
+    return formatAppointment(updated as Appointment & Record<string, unknown>);
+  }
+
+  async complete(appointmentId: string, userId: string, role: string) {
+    const appointment = await getAppointmentOrThrow(appointmentId);
+    await assertBusinessOwnerForAppointment(appointment.businessId, userId, role);
+
+    if (appointment.status !== AppointmentStatus.CONFIRMED) {
+      throw new AppError('Yalnızca onaylanmış randevular tamamlanabilir', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    if (appointment.startTime > new Date()) {
+      throw new AppError('Randevu başlamadan tamamlanamaz', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const updated = await prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { status: AppointmentStatus.COMPLETED },
+      include: appointmentInclude,
+    });
+
+    dispatchInAppNotification({
+      userId: updated.customerId,
+      type: 'SYSTEM',
+      title: 'Randevunuz tamamlandı',
+      body: `${updated.business.name} randevunuzu değerlendirmek ister misiniz?`,
+      data: { appointmentId: updated.id, inviteReview: true },
+    });
+
+    return formatAppointment(updated as Appointment & Record<string, unknown>);
+  }
+
+  async markNoShow(appointmentId: string, userId: string, role: string) {
+    const appointment = await getAppointmentOrThrow(appointmentId);
+    await assertBusinessOwnerForAppointment(appointment.businessId, userId, role);
+
+    if (appointment.status !== AppointmentStatus.CONFIRMED) {
+      throw new AppError('Yalnızca onaylanmış randevular için no-show işaretlenebilir', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const updated = await prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { status: AppointmentStatus.NO_SHOW },
+      include: appointmentInclude,
+    });
+
+    return formatAppointment(updated as Appointment & Record<string, unknown>);
+  }
+
+  async listBusinessCalendar(
+    businessId: string,
+    userId: string,
+    role: string,
+    query: {
+      date?: string;
+      staffId?: string;
+      status?: AppointmentStatus;
+      page?: number;
+      limit?: number;
+    },
+  ) {
+    await assertBusinessMember(businessId, userId, role);
+
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 50;
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.AppointmentWhereInput = {
+      businessId,
+      ...(query.staffId && { staffId: query.staffId }),
+      ...(query.status && { status: query.status }),
+    };
+
+    if (query.date) {
+      const dayStart = new Date(`${query.date}T00:00:00`);
+      const dayEnd = new Date(`${query.date}T23:59:59.999`);
+      where.startTime = { gte: dayStart, lte: dayEnd };
+    }
+
+    const [items, total] = await Promise.all([
+      prisma.appointment.findMany({
+        where,
+        include: appointmentInclude,
+        orderBy: { startTime: 'asc' },
+        skip,
+        take: limit,
+      }),
+      prisma.appointment.count({ where }),
+    ]);
+
+    return {
+      items: items.map((a) => formatAppointment(a as Appointment & Record<string, unknown>)),
+      total,
+      page,
+      limit,
+      hasNext: skip + limit < total,
+      date: query.date ?? null,
+    };
+  }
+}
+
+export const appointmentsService = new AppointmentsService();

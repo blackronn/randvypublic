@@ -1,0 +1,29 @@
+import { body, param } from 'express-validator';
+
+export const businessIdParamValidator = [
+  param('businessId').isUUID().withMessage('Geçerli bir işletme ID girin'),
+];
+
+export const serviceIdParamValidator = [
+  param('businessId').isUUID(),
+  param('serviceId').isUUID(),
+];
+
+export const createServiceValidator = [
+  param('businessId').isUUID(),
+  body('name').trim().notEmpty().isLength({ max: 200 }),
+  body('description').optional({ values: 'null' }).isString().isLength({ max: 2000 }),
+  body('durationMinutes').isInt({ min: 5, max: 480 }),
+  body('price').isFloat({ min: 0 }),
+  body('currency').optional().isString().isLength({ min: 3, max: 3 }),
+];
+
+export const updateServiceValidator = [
+  param('businessId').isUUID(),
+  param('serviceId').isUUID(),
+  body('name').optional().trim().notEmpty().isLength({ max: 200 }),
+  body('description').optional({ values: 'null' }).isString(),
+  body('durationMinutes').optional().isInt({ min: 5, max: 480 }),
+  body('price').optional().isFloat({ min: 0 }),
+  body('isActive').optional().isBoolean(),
+];

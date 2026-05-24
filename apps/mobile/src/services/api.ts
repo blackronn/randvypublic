@@ -1,0 +1,118 @@
+import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import { router } from 'expo-router';
+import { useAuthStore } from '@/stores/auth.store';
+import { getSecureItem } from '@/utils/secure-storage';
+import { resolveApiBaseUrl } from '@/utils/api-config';
+
+export const API_URL = resolveApiBaseUrl();
+
+if (__DEV__) {
+  console.log('[api] baseURL:', API_URL);
+}
+
+export const api = axios.create({
+  baseURL: API_URL,
+  timeout: 15000,
+  headers: { 'Content-Type': 'application/json' },
+});
+
+export interface ApiSuccessResponse<T> {
+  success: boolean;
+  data: T;
+  error: string | null;
+  message: string | null;
+}
+
+let isRefreshing = false;
+let refreshQueue: Array<(token: string | null) => void> = [];
+
+function processQueue(token: string | null) {
+  refreshQueue.forEach((cb) => cb(token));
+  refreshQueue = [];
+}
+
+api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+  const token =
+    useAuthStore.getState().accessToken ??
+    (await getSecureItem('appointly_access_token'));
+
+  if (token && config.headers) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError<ApiSuccessResponse<unknown>>) => {
+    const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
+
+    if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
+      const hadToken =
+        useAuthStore.getState().accessToken ??
+        (await getSecureItem('appointly_access_token'));
+
+      if (!hadToken) {
+        return Promise.reject(error);
+      }
+
+      if (isRefreshing) {
+        return new Promise((resolve, reject) => {
+          refreshQueue.push((token) => {
+            if (!token) {
+              reject(error);
+              return;
+            }
+            if (originalRequest.headers) {
+              originalRequest.headers.Authorization = `Bearer ${token}`;
+            }
+            resolve(api(originalRequest));
+          });
+        });
+      }
+
+      originalRequest._retry = true;
+      isRefreshing = true;
+
+      try {
+        const refreshToken =
+          useAuthStore.getState().refreshToken ??
+          (await getSecureItem('appointly_refresh_token'));
+
+        if (!refreshToken) {
+          throw new Error('No refresh token');
+        }
+
+        const { data } = await axios.post<ApiSuccessResponse<{ accessToken: string; refreshToken: string }>>(
+          `${API_URL}/api/auth/refresh-token`,
+          { refreshToken },
+        );
+
+        const newAccess = data.data.accessToken;
+        const newRefresh = data.data.refreshToken;
+        await useAuthStore.getState().setTokens(newAccess, newRefresh);
+        processQueue(newAccess);
+        if (originalRequest.headers) {
+          originalRequest.headers.Authorization = `Bearer ${newAccess}`;
+        }
+        return api(originalRequest);
+      } catch {
+        processQueue(null);
+        await useAuthStore.getState().logout();
+        router.replace('/(auth)/login');
+        return Promise.reject(error);
+      } finally {
+        isRefreshing = false;
+      }
+    }
+
+    if (error.response?.status && error.response.status >= 500) {
+      const serverError = new Error('Sunucu hatası. Lütfen daha sonra tekrar deneyin.');
+      return Promise.reject(serverError);
+    }
+
+    const message =
+      error.response?.data?.message ?? error.message ?? 'Bir hata oluştu';
+    return Promise.reject(new Error(message));
+  },
+);

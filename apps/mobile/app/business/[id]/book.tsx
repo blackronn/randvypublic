@@ -1,0 +1,958 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  StyleSheet,
+  Text,
+  View,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  ActivityIndicator,
+  Platform,
+  KeyboardAvoidingView,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
+import Animated, { FadeIn, FadeOut, ZoomIn, Keyframe } from 'react-native-reanimated';
+import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
+import { useApiQuery, useApiMutation } from '@/hooks/useApi';
+import { useAuth } from '@/hooks/useAuth';
+import { useBookingStore } from '@/stores/booking.store';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { Avatar } from '@/components/ui/Avatar';
+import { api } from '@/services/api';
+import { format, addDays, isBefore, startOfDay } from 'date-fns';
+import { tr } from 'date-fns/locale';
+
+interface Staff {
+  id: string;
+  firstName: string;
+  lastName: string;
+  avatarUrl?: string | null;
+  services: Array<{ id: string }>;
+}
+
+interface BusinessDetail {
+  id: string;
+  name: string;
+  slug: string;
+  services: Array<{
+    id: string;
+    name: string;
+    durationMinutes: number;
+    price: number;
+    currency: string;
+  }>;
+  staff: Staff[];
+}
+
+interface Slot {
+  startTime: string;
+  endTime: string;
+  isAvailable: boolean;
+}
+
+export default function BookAppointmentScreen() {
+  const { id: businessId } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const { isAuthenticated } = useAuth();
+  const insets = useSafeAreaInsets();
+
+  // Booking store states
+  const {
+    service: selectedService,
+    staff: selectedStaff,
+    date: selectedDate,
+    timeSlot: selectedSlot,
+    notes,
+    step,
+    setBusiness,
+    setService,
+    setStaff,
+    setDate,
+    setTimeSlot,
+    setNotes,
+    setStep,
+    nextStep,
+    prevStep,
+    resetBooking,
+  } = useBookingStore();
+
+  // Debug logging
+  useEffect(() => {
+    console.log('🔍 DEBUG - Booking State:', {
+      step,
+      selectedService: selectedService?.name,
+      selectedStaff: selectedStaff?.firstName || 'Fark Etmez',
+      businessId,
+    });
+  }, [step, selectedService, selectedStaff, businessId]);
+
+  const [bookingSuccess, setBookingSuccess] = useState(false);
+  const [createdAppointmentId, setCreatedAppointmentId] = useState<string | null>(null);
+
+  // Fetch business details
+  const { data: business, isLoading: businessLoading } = useApiQuery<BusinessDetail>(
+    ['business-detail-booking', businessId],
+    `/api/businesses/${businessId}`
+  );
+
+  // Fetch slots when date and staff/service selected
+  const [slots, setSlots] = useState<Slot[]>([]);
+  const [slotsLoading, setSlotsLoading] = useState(false);
+
+  // Filter staff who perform selected service
+  const eligibleStaff = useMemo(() => {
+    if (!business || !selectedService) return [];
+    return business.staff.filter((s) =>
+      s.services.some((ser) => ser.id === selectedService.id)
+    );
+  }, [business, selectedService]);
+
+  // Determine actual staff id to fetch availability or book
+  // If "Fark etmez" (null), we will fetch availability using the first eligible staff
+  const activeStaffId = useMemo(() => {
+    if (selectedStaff) return selectedStaff.id;
+    if (eligibleStaff.length > 0) return eligibleStaff[0].id;
+    return '';
+  }, [selectedStaff, eligibleStaff]);
+
+  // Fetch slots from API
+  useEffect(() => {
+    if (!businessId || !selectedService || !selectedDate || !activeStaffId) {
+      setSlots([]);
+      return;
+    }
+
+    const serviceId = selectedService.id;
+
+    async function fetchSlots() {
+      setSlotsLoading(true);
+      try {
+        const res = await api.get<{ data: Slot[] }>(
+          `/api/businesses/${businessId}/availability?staffId=${activeStaffId}&serviceId=${serviceId}&date=${selectedDate}`
+        );
+        setSlots(res.data.data);
+      } catch {
+        setSlots([]);
+      } finally {
+        setSlotsLoading(false);
+      }
+    }
+
+    void fetchSlots();
+  }, [businessId, selectedService, selectedDate, activeStaffId]);
+
+  // Appointment creation mutation
+  const createAppointmentMutation = useApiMutation<{ id: string }, any>(
+    'post',
+    '/api/appointments'
+  );
+
+  if (businessLoading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text style={styles.loadingText}>Randevu ekranı yükleniyor...</Text>
+      </View>
+    );
+  }
+
+  if (!business) {
+    return (
+      <View style={styles.loadingContainer}>
+        <Text style={styles.loadingText}>İşletme bulunamadı.</Text>
+      </View>
+    );
+  }
+
+  // 7-day horizontal calendar dates starting from today
+  const calendarDates = Array.from({ length: 7 }, (_, i) => addDays(new Date(), i));
+
+  // Time slot grouping (Sabah < 12:00, Öğleden Sonra 12:00-17:00, Akşam >= 17:00)
+  const groupedSlots = {
+    morning: slots.filter((s) => s.startTime < '12:00'),
+    afternoon: slots.filter((s) => s.startTime >= '12:00' && s.startTime < '17:00'),
+    evening: slots.filter((s) => s.startTime >= '17:00'),
+  };
+
+  const handleConfirmBooking = async () => {
+    if (!selectedService || !selectedDate || !selectedSlot) return;
+
+    if (!isAuthenticated) {
+      router.push({
+        pathname: '/(auth)/login',
+        params: { returnTo: `/business/${businessId}/book` },
+      });
+      return;
+    }
+
+    // If staff is "Fark etmez" (null), assign the first eligible staff who performs this service
+    const finalStaffId = activeStaffId;
+    if (!finalStaffId) return;
+
+    // Combine date & slot time to construct ISO string
+    // date: YYYY-MM-DD, startTime: HH:MM -> "YYYY-MM-DDT(HH:MM):00" local time
+    const startTimeLocal = `${selectedDate}T${selectedSlot.startTime}:00`;
+    const startTimeIso = new Date(startTimeLocal).toISOString();
+
+    try {
+      const res = await createAppointmentMutation.mutateAsync({
+        businessId: business.id,
+        serviceId: selectedService.id,
+        staffId: finalStaffId,
+        startTime: startTimeIso,
+        notes: notes || undefined,
+      });
+
+      setCreatedAppointmentId(res.id);
+      setBookingSuccess(true);
+      
+      // Otomatik yönlendirme - 3 saniye sonra
+      setTimeout(() => {
+        resetBooking();
+        // Randevularım sayfasına yönlendir (detay sayfası hata veriyor)
+        router.replace('/(tabs)/appointments');
+      }, 3000);
+    } catch {
+      // handled by mutation handler
+    }
+  };
+
+  const handleDone = () => {
+    resetBooking();
+    if (createdAppointmentId) {
+      router.replace(`/appointment/${createdAppointmentId}`);
+    } else {
+      router.replace('/(tabs)/appointments');
+    }
+  };
+
+  // SUCCESS ANIMATION VIEW
+  if (bookingSuccess) {
+    return (
+      <View style={styles.successContainer}>
+        <Animated.View entering={ZoomIn.duration(500)} style={styles.successCircle}>
+          <Feather name="check" size={56} color={colors.white} />
+        </Animated.View>
+        <Animated.Text entering={FadeIn.delay(300)} style={styles.successTitle}>
+          Randevunuz Alındı!
+        </Animated.Text>
+        <Animated.Text entering={FadeIn.delay(500)} style={styles.successSubtitle}>
+          İşletme randevu isteğinizi aldığında sizi bilgilendireceğiz. Randevu durumunu 'Randevularım' sekmesinden takip edebilirsiniz.
+        </Animated.Text>
+        <Animated.View entering={FadeIn.delay(700)} style={{ width: '80%', marginTop: spacing[8] }}>
+          <Button title="Randevularıma Git" variant="primary" onPress={handleDone} />
+        </Animated.View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      {/* Header with Back and Next buttons */}
+      <View style={styles.headerSafeArea}>
+        <View style={[styles.header, { paddingTop: Math.max(insets.top, spacing[2]) }]}>
+          <TouchableOpacity
+            style={styles.headerBackButton}
+            onPress={() => router.back()}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Feather name="arrow-left" size={24} color={colors.textPrimary} />
+          </TouchableOpacity>
+          
+          <Text style={styles.headerTitle}>Randevu Al</Text>
+          
+          {step === 1 && selectedService ? (
+            <TouchableOpacity
+              style={styles.headerNextButton}
+              onPress={() => {
+                console.log('🔍 Header Devam Et tıklandı!');
+                nextStep();
+              }}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Text style={styles.headerButtonText}>Devam</Text>
+            </TouchableOpacity>
+          ) : step === 2 && selectedDate && selectedSlot ? (
+            <TouchableOpacity
+              style={styles.headerNextButton}
+              onPress={nextStep}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Text style={styles.headerButtonText}>Devam</Text>
+            </TouchableOpacity>
+          ) : step === 3 ? (
+            <TouchableOpacity
+              style={styles.headerNextButton}
+              onPress={handleConfirmBooking}
+              disabled={createAppointmentMutation.isPending}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Text style={[styles.headerButtonText, createAppointmentMutation.isPending && { opacity: 0.5 }]}>
+                {createAppointmentMutation.isPending ? '...' : 'Onayla'}
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.headerNextButton} />
+          )}
+        </View>
+      </View>
+
+      {/* Wizard Step Progress Indicator */}
+      <View style={styles.stepIndicatorRow}>
+        {[1, 2, 3].map((s) => (
+          <View
+            key={s}
+            style={[
+              styles.stepIndicatorLine,
+              step >= s ? styles.stepLineActive : styles.stepLineInactive,
+            ]}
+          />
+        ))}
+      </View>
+
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        {/* STEP 1: SERVICE & STAFF SELECTION */}
+        {step === 1 && (
+          <Animated.View entering={FadeIn} exiting={FadeOut} style={styles.stepContainer}>
+            <Text style={styles.stepTitle}>Hizmet Seçimi</Text>
+            {business.services.map((item) => {
+              const isSelected = selectedService?.id === item.id;
+              return (
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  key={item.id}
+                  style={[styles.serviceCard, isSelected && styles.serviceCardSelected]}
+                  onPress={() => {
+                    setService(item);
+                    setStaff(null); // Otomatik olarak "Fark Etmez" seç
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.serviceName, isSelected && styles.serviceTextSelected]}>
+                      {item.name}
+                    </Text>
+                    <Text style={styles.serviceDuration}>{`${item.durationMinutes} dakika`}</Text>
+                  </View>
+                  <Text style={[styles.servicePrice, isSelected && styles.serviceTextSelected]}>
+                    {`${item.price} TL`}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+
+            {selectedService && (
+              <>
+                <Text style={[styles.stepTitle, { marginTop: spacing[6] }]}>Uzman Seçimi</Text>
+                <Text style={styles.stepSubtitle}>
+                  Belirli bir uzman tercih etmiyorsanız "Fark Etmez" seçeneği ile devam edebilirsiniz.
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.staffScroll}>
+                  {/* "Fark etmez" Chip */}
+                  <TouchableOpacity
+                    style={[styles.staffCard, selectedStaff === null && styles.staffCardSelected]}
+                    onPress={() => setStaff(null)}
+                  >
+                    <View style={styles.anyStaffCircle}>
+                      <Feather
+                        name="users"
+                        size={20}
+                        color={selectedStaff === null ? colors.white : colors.primary}
+                      />
+                    </View>
+                    <Text style={styles.staffName}>Fark Etmez</Text>
+                  </TouchableOpacity>
+
+                  {/* Eligible individual staffs */}
+                  {eligibleStaff.map((s) => {
+                    const isSelected = selectedStaff?.id === s.id;
+                    return (
+                      <TouchableOpacity
+                        key={s.id}
+                        style={[styles.staffCard, isSelected && styles.staffCardSelected]}
+                        onPress={() => setStaff(s)}
+                      >
+                        <Avatar src={s.avatarUrl || undefined} name={`${s.firstName} ${s.lastName}`} size="md" />
+                        <Text style={styles.staffName} numberOfLines={1}>
+                          {s.firstName}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </>
+            )}
+          </Animated.View>
+        )}
+
+        {/* STEP 2: DATE & TIME SLOT SELECTION */}
+        {step === 2 && (
+          <Animated.View entering={FadeIn} exiting={FadeOut} style={styles.stepContainer}>
+            <Text style={styles.stepTitle}>Tarih Seçimi</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dateScroll}>
+              {calendarDates.map((d, index) => {
+                const dateString = format(d, 'yyyy-MM-dd');
+                const isSelected = selectedDate === dateString;
+                const isToday = index === 0;
+
+                return (
+                  <TouchableOpacity
+                    key={index}
+                    style={[styles.dateCard, isSelected && styles.dateCardSelected]}
+                    onPress={() => setDate(dateString)}
+                  >
+                    <Text style={[styles.dateDayName, isSelected && styles.dateTextSelected]}>
+                      {format(d, 'EEE', { locale: tr })}
+                    </Text>
+                    <Text style={[styles.dateDayNum, isSelected && styles.dateTextSelected]}>
+                      {format(d, 'd')}
+                    </Text>
+                    {isToday && (
+                      <Text style={[styles.todayLabel, isSelected && styles.todayLabelSelected]}>
+                        Bugün
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {selectedDate && (
+              <>
+                <Text style={[styles.stepTitle, { marginTop: spacing[6] }]}>Saat Seçimi</Text>
+                {slotsLoading ? (
+                  <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: spacing[6] }} />
+                ) : slots.length === 0 ? (
+                  <View style={styles.emptySlots}>
+                    <Feather name="calendar" size={24} color={colors.textTertiary} />
+                    <Text style={styles.emptySlotsText}>Seçilen tarihte uygun saat bulunmamaktadır.</Text>
+                  </View>
+                ) : (
+                  <View style={styles.slotsContainer}>
+                    {/* Sabah Slots */}
+                    {groupedSlots.morning.length > 0 && (
+                      <View style={styles.slotGroup}>
+                        <Text style={styles.slotGroupTitle}>Sabah</Text>
+                        <View style={styles.slotGrid}>
+                          {groupedSlots.morning.map((slot, i) => {
+                            const isSelected = selectedSlot?.startTime === slot.startTime;
+                            return (
+                              <TouchableOpacity
+                                key={i}
+                                style={[styles.slotChip, isSelected && styles.slotChipSelected]}
+                                onPress={() => setTimeSlot({ startTime: slot.startTime, endTime: slot.endTime })}
+                              >
+                                <Text style={[styles.slotText, isSelected && styles.slotTextSelected]}>
+                                  {slot.startTime}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    )}
+
+                    {/* Öğleden Sonra Slots */}
+                    {groupedSlots.afternoon.length > 0 && (
+                      <View style={styles.slotGroup}>
+                        <Text style={styles.slotGroupTitle}>Öğleden Sonra</Text>
+                        <View style={styles.slotGrid}>
+                          {groupedSlots.afternoon.map((slot, i) => {
+                            const isSelected = selectedSlot?.startTime === slot.startTime;
+                            return (
+                              <TouchableOpacity
+                                key={i}
+                                style={[styles.slotChip, isSelected && styles.slotChipSelected]}
+                                onPress={() => setTimeSlot({ startTime: slot.startTime, endTime: slot.endTime })}
+                              >
+                                <Text style={[styles.slotText, isSelected && styles.slotTextSelected]}>
+                                  {slot.startTime}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    )}
+
+                    {/* Akşam Slots */}
+                    {groupedSlots.evening.length > 0 && (
+                      <View style={styles.slotGroup}>
+                        <Text style={styles.slotGroupTitle}>Akşam</Text>
+                        <View style={styles.slotGrid}>
+                          {groupedSlots.evening.map((slot, i) => {
+                            const isSelected = selectedSlot?.startTime === slot.startTime;
+                            return (
+                              <TouchableOpacity
+                                key={i}
+                                style={[styles.slotChip, isSelected && styles.slotChipSelected]}
+                                onPress={() => setTimeSlot({ startTime: slot.startTime, endTime: slot.endTime })}
+                              >
+                                <Text style={[styles.slotText, isSelected && styles.slotTextSelected]}>
+                                  {slot.startTime}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    )}
+                  </View>
+                )}
+              </>
+            )}
+          </Animated.View>
+        )}
+
+        {/* STEP 3: CONFIRMATION SUMMARY */}
+        {step === 3 && selectedService && selectedDate && selectedSlot && (
+          <Animated.View entering={FadeIn} exiting={FadeOut} style={styles.stepContainer}>
+            <Text style={styles.stepTitle}>Randevu Özeti</Text>
+            
+            <Card style={styles.summaryCard}>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>İşletme</Text>
+                <Text style={styles.summaryVal}>{business.name}</Text>
+              </View>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Hizmet</Text>
+                <Text style={styles.summaryVal}>{selectedService.name}</Text>
+              </View>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Süre</Text>
+                <Text style={styles.summaryVal}>{`${selectedService.durationMinutes} dk`}</Text>
+              </View>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Uzman</Text>
+                <Text style={styles.summaryVal}>
+                  {selectedStaff ? `${selectedStaff.firstName} ${selectedStaff.lastName}` : 'Fark Etmez'}
+                </Text>
+              </View>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Tarih & Saat</Text>
+                <Text style={styles.summaryVal}>
+                  {`${format(new Date(selectedDate), 'dd MMMM yyyy', { locale: tr })} - ${selectedSlot.startTime}`}
+                </Text>
+              </View>
+              <View style={[styles.summaryRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
+                <Text style={styles.totalLabel}>Toplam Tutar</Text>
+                <Text style={styles.totalVal}>{`${selectedService.price} TL`}</Text>
+              </View>
+            </Card>
+
+            <Text style={[styles.stepTitle, { marginTop: spacing[6] }]}>Randevu Notu (İsteğe Bağlı)</Text>
+            <TextInput
+              placeholder="İşletmeye iletmek istediğiniz özel bir not var mı?"
+              placeholderTextColor={colors.textTertiary}
+              style={styles.notesInput}
+              multiline
+              numberOfLines={4}
+              maxLength={200}
+              value={notes}
+              onChangeText={setNotes}
+            />
+            <Text style={styles.notesLength}>{`${notes.length}/200`}</Text>
+          </Animated.View>
+        )}
+      </ScrollView>
+
+      {/* FOOTER WIZARD NAVIGATION BUTTONS */}
+      <View style={[styles.bookingFooter, { paddingBottom: Math.max(insets.bottom, spacing[3]) }]}>
+        {step > 1 ? (
+          <Button
+            title="Geri"
+            variant="outline"
+            style={{ flex: 1, marginRight: spacing[3] }}
+            onPress={prevStep}
+          />
+        ) : null}
+
+        {step === 1 && (
+          <Button
+            title="Devam Et"
+            variant="primary"
+            style={{ flex: 2 }}
+            disabled={!selectedService}
+            onPress={() => {
+              console.log('🔍 Devam Et tıklandı! Step:', step, 'Service:', selectedService?.name);
+              nextStep();
+            }}
+          />
+        )}
+
+        {step === 2 && (
+          <Button
+            title="Devam Et"
+            variant="primary"
+            style={{ flex: 2 }}
+            disabled={!selectedDate || !selectedSlot}
+            onPress={nextStep}
+          />
+        )}
+
+        {step === 3 && (
+          <Button
+            title={isAuthenticated ? 'Onayla ve Bitir' : 'Giriş Yap ve Onayla'}
+            variant="primary"
+            style={{ flex: 2 }}
+            loading={createAppointmentMutation.isPending}
+            onPress={handleConfirmBooking}
+          />
+        )}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  headerSafeArea: {
+    backgroundColor: colors.background,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing[4],
+    paddingBottom: spacing[3],
+    backgroundColor: colors.background,
+  },
+  headerBackButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerNextButton: {
+    minWidth: 70,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing[2],
+  },
+  headerButtonText: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.semibold,
+    color: colors.primary,
+  },
+  headerTitle: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+    flex: 1,
+    textAlign: 'center',
+  },
+  loadingContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingText: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    marginTop: spacing[2],
+  },
+  stepIndicatorRow: {
+    flexDirection: 'row',
+    height: 4,
+    backgroundColor: colors.border,
+  },
+  stepIndicatorLine: {
+    flex: 1,
+    height: '100%',
+  },
+  stepLineActive: {
+    backgroundColor: colors.primary,
+  },
+  stepLineInactive: {
+    backgroundColor: colors.border,
+  },
+  scrollContent: {
+    padding: spacing[4],
+    paddingBottom: 100,
+  },
+  stepContainer: {
+    flex: 1,
+  },
+  stepTitle: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+    marginBottom: spacing[3],
+  },
+  serviceCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: spacing[4],
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    marginBottom: spacing[3],
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  serviceCardSelected: {
+    backgroundColor: colors.primaryLight,
+    borderColor: colors.primary,
+  },
+  serviceName: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+  },
+  serviceDuration: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
+  servicePrice: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.bold,
+    color: colors.primary,
+  },
+  serviceTextSelected: {
+    color: colors.primary,
+  },
+  staffScroll: {
+    flexDirection: 'row',
+    paddingVertical: spacing[2],
+  },
+  staffCard: {
+    alignItems: 'center',
+    padding: spacing[3],
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    marginRight: spacing[3],
+    width: 100,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  staffCardSelected: {
+    backgroundColor: colors.primaryLight,
+    borderColor: colors.primary,
+  },
+  anyStaffCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing[2],
+  },
+  staffName: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
+    color: colors.textPrimary,
+    marginTop: spacing[1],
+    textAlign: 'center',
+  },
+  stepSubtitle: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    marginBottom: spacing[2],
+    lineHeight: fontSize.sm * 1.4,
+  },
+  dateScroll: {
+    flexDirection: 'row',
+    paddingVertical: spacing[2],
+    marginBottom: spacing[4],
+  },
+  dateCard: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 60,
+    height: 80,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    marginRight: spacing[3],
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  dateCardSelected: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  dateDayName: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+    textTransform: 'uppercase',
+  },
+  dateDayNum: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+    marginTop: 2,
+  },
+  dateTextSelected: {
+    color: colors.white,
+  },
+  todayLabel: {
+    fontSize: 9,
+    color: colors.primary,
+    fontWeight: fontWeight.bold,
+    marginTop: 2,
+  },
+  todayLabelSelected: {
+    color: colors.white,
+  },
+  emptySlots: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing[8],
+  },
+  emptySlotsText: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginTop: spacing[2],
+  },
+  slotsContainer: {
+    gap: spacing[4],
+  },
+  slotGroup: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    padding: spacing[4],
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  slotGroupTitle: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.bold,
+    color: colors.textSecondary,
+    marginBottom: spacing[3],
+  },
+  slotGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing[2],
+  },
+  slotChip: {
+    width: '23%',
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  slotChipSelected: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  slotText: {
+    fontSize: fontSize.sm,
+    color: colors.textPrimary,
+    fontWeight: fontWeight.semibold,
+  },
+  slotTextSelected: {
+    color: colors.white,
+  },
+  summaryCard: {
+    padding: spacing[4],
+    gap: spacing[3],
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingBottom: spacing[2],
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  summaryLabel: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+  },
+  summaryVal: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+  },
+  totalLabel: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+  },
+  totalVal: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.bold,
+    color: colors.primary,
+  },
+  notesInput: {
+    height: 100,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing[3],
+    fontSize: fontSize.sm,
+    color: colors.textPrimary,
+    textAlignVertical: 'top',
+  },
+  notesLength: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    alignSelf: 'flex-end',
+    marginTop: spacing[1],
+  },
+  bookingFooter: {
+    backgroundColor: colors.background,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    flexDirection: 'row',
+    paddingHorizontal: spacing[4],
+    paddingTop: spacing[3],
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: -2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 8,
+      },
+    }),
+  },
+  // SUCCESS PAGE STYLES
+  successContainer: {
+    flex: 1,
+    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing[6],
+  },
+  successCircle: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: colors.success,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing[6],
+    ...shadow.lg,
+  },
+  successTitle: {
+    fontSize: fontSize.xxl,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+    marginBottom: spacing[2],
+    textAlign: 'center',
+  },
+  successSubtitle: {
+    fontSize: fontSize.md,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: fontSize.md * 1.5,
+    paddingHorizontal: spacing[4],
+  },
+});

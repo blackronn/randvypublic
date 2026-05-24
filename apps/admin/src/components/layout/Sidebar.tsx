@@ -1,0 +1,64 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import {
+  LayoutDashboard,
+  Building2,
+  Users,
+  Calendar,
+  Tags,
+  LogOut,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { clearToken } from '@/lib/auth';
+
+const links = [
+  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/dashboard/businesses', label: 'İşletmeler', icon: Building2 },
+  { href: '/dashboard/users', label: 'Kullanıcılar', icon: Users },
+  { href: '/dashboard/appointments', label: 'Randevular', icon: Calendar },
+  { href: '/dashboard/categories', label: 'Kategoriler', icon: Tags },
+];
+
+export function Sidebar() {
+  const pathname = usePathname();
+
+  return (
+    <aside className="flex w-56 shrink-0 flex-col bg-sidebar text-white min-h-screen">
+      <div className="border-b border-white/10 px-5 py-6">
+        <p className="text-lg font-bold">Appointly</p>
+        <p className="text-xs text-white/60">Admin Panel</p>
+      </div>
+      <nav className="flex-1 space-y-1 p-3">
+        {links.map(({ href, label, icon: Icon }) => {
+          const active = pathname === href || pathname.startsWith(`${href}/`);
+          return (
+            <Link
+              key={href}
+              href={href}
+              className={cn(
+                'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition',
+                active ? 'bg-primary text-white' : 'text-white/80 hover:bg-white/10',
+              )}
+            >
+              <Icon size={18} />
+              {label}
+            </Link>
+          );
+        })}
+      </nav>
+      <button
+        type="button"
+        onClick={() => {
+          clearToken();
+          window.location.href = '/login';
+        }}
+        className="m-3 flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white/70 hover:bg-white/10"
+      >
+        <LogOut size={18} />
+        Çıkış
+      </button>
+    </aside>
+  );
+}

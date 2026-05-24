@@ -1,0 +1,123 @@
+import {
+  appointmentCancelledEmail,
+  appointmentConfirmedEmail,
+  buildIcsEvent,
+  passwordResetEmail,
+  sendEmail,
+  welcomeEmail,
+} from './email.service.js';
+import {
+  appointmentCancelledSMS,
+  appointmentConfirmedSMS,
+  sendSMS,
+} from './sms.service.js';
+import { notificationsService } from '../modules/notifications/notifications.service.js';
+import type { NotificationType, Prisma } from '@prisma/client';
+
+export async function notifyWelcomeEmail(
+  email: string,
+  firstName: string,
+  verificationLink: string,
+): Promise<void> {
+  const tpl = welcomeEmail(firstName, verificationLink);
+  await sendEmail({ to: email, subject: tpl.subject, html: tpl.html });
+}
+
+export async function notifyPasswordResetEmail(
+  email: string,
+  firstName: string,
+  resetLink: string,
+): Promise<void> {
+  const tpl = passwordResetEmail(firstName, resetLink);
+  await sendEmail({ to: email, subject: tpl.subject, html: tpl.html });
+}
+
+export async function notifyAppointmentConfirmed(params: {
+  customerId: string;
+  customerEmail: string;
+  customerPhone: string | null;
+  customerName: string;
+  businessName: string;
+  serviceName: string;
+  staffName: string;
+  startTime: Date;
+  endTime: Date;
+  appointmentId: string;
+  location?: string;
+}): Promise<void> {
+  const dateStr = params.startTime.toLocaleDateString('tr-TR');
+  const timeStr = params.startTime.toLocaleTimeString('tr-TR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  const ics = buildIcsEvent({
+    uid: `${params.appointmentId}@appointly`,
+    summary: `${params.serviceName} — ${params.businessName}`,
+    description: `${params.staffName} ile randevu`,
+    location: params.location ?? params.businessName,
+    start: params.startTime,
+    end: params.endTime,
+  });
+
+  const tpl = appointmentConfirmedEmail(
+    params.customerName,
+    params.businessName,
+    params.serviceName,
+    params.staffName,
+    dateStr,
+    timeStr,
+    ics,
+  );
+
+  void sendEmail({
+    to: params.customerEmail,
+    subject: tpl.subject,
+    html: tpl.html,
+    attachments: tpl.icsAttachment ? [tpl.icsAttachment] : undefined,
+  });
+
+  if (params.customerPhone) {
+    void sendSMS(
+      params.customerPhone,
+      appointmentConfirmedSMS(params.businessName, dateStr, timeStr),
+    );
+  }
+}
+
+export async function notifyAppointmentCancelled(params: {
+  recipientUserId: string;
+  recipientEmail: string;
+  recipientPhone: string | null;
+  recipientName: string;
+  businessName: string;
+  appointmentDate: string;
+  reason: string;
+}): Promise<void> {
+  const tpl = appointmentCancelledEmail(
+    params.recipientName,
+    params.businessName,
+    params.appointmentDate,
+    params.reason,
+  );
+
+  void sendEmail({
+    to: params.recipientEmail,
+    subject: tpl.subject,
+    html: tpl.html,
+  });
+
+  if (params.recipientPhone) {
+    void sendSMS(params.recipientPhone, appointmentCancelledSMS(params.businessName));
+  }
+}
+
+export function dispatchInAppNotification(input: {
+  userId: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  data?: Prisma.InputJsonValue;
+}): void {
+  notificationsService.dispatchAsync(input);
+}

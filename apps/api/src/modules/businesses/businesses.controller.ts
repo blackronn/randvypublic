@@ -1,0 +1,74 @@
+import type { Request, Response } from 'express';
+import { asyncHandler, sendSuccess } from '../../utils/errors.js';
+import { businessesService } from './businesses.service.js';
+
+export class BusinessesController {
+  list = asyncHandler(async (req: Request, res: Response) => {
+    const lat = req.query.lat !== undefined ? Number(req.query.lat) : undefined;
+    const lng = req.query.lng !== undefined ? Number(req.query.lng) : undefined;
+
+    const result = await businessesService.list({
+      category: req.query.category as string | undefined,
+      city: req.query.city as string | undefined,
+      search: req.query.search as string | undefined,
+      lat: Number.isFinite(lat) ? lat : undefined,
+      lng: Number.isFinite(lng) ? lng : undefined,
+      radius: req.query.radius !== undefined ? Number(req.query.radius) : undefined,
+      page: req.query.page !== undefined ? Number(req.query.page) : undefined,
+      limit: req.query.limit !== undefined ? Number(req.query.limit) : undefined,
+    });
+
+    sendSuccess(res, result);
+  });
+
+  getBySlug = asyncHandler(async (req: Request, res: Response) => {
+    const business = await businessesService.getBySlug(req.params.slug);
+    sendSuccess(res, business);
+  });
+
+  create = asyncHandler(async (req: Request, res: Response) => {
+    const business = await businessesService.create(req.user!.userId, req.body);
+    sendSuccess(res, business, 201, 'İşletme oluşturuldu');
+  });
+
+  update = asyncHandler(async (req: Request, res: Response) => {
+    const business = await businessesService.update(
+      req.params.id,
+      req.user!.userId,
+      req.user!.role,
+      req.body,
+    );
+    sendSuccess(res, business, 200, 'İşletme güncellendi');
+  });
+
+  updateHours = asyncHandler(async (req: Request, res: Response) => {
+    const hours = await businessesService.updateHours(
+      req.params.id,
+      req.user!.userId,
+      req.user!.role,
+      req.body.hours,
+    );
+    sendSuccess(res, hours, 200, 'Çalışma saatleri güncellendi');
+  });
+
+  getAvailability = asyncHandler(async (req: Request, res: Response) => {
+    const slots = await businessesService.getAvailability(
+      req.params.id,
+      req.query.staffId as string,
+      req.query.serviceId as string,
+      req.query.date as string,
+    );
+    sendSuccess(res, slots);
+  });
+
+  getStats = asyncHandler(async (req: Request, res: Response) => {
+    const stats = await businessesService.getDashboardStats(
+      req.params.id,
+      req.user!.userId,
+      req.user!.role,
+    );
+    sendSuccess(res, stats);
+  });
+}
+
+export const businessesController = new BusinessesController();

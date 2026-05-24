@@ -1,0 +1,530 @@
+import { prisma } from '@appointly/database';
+import { AppointmentStatus } from '@prisma/client';
+import { assertBusinessMember, assertBusinessOwnerOrAdmin, getBusinessOrThrow } from '../../lib/business-access.js';
+import { haversineDistanceKm } from '../../utils/haversine.js';
+import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { generateUniqueSlug, isUuid } from '../../utils/slug.js';
+
+export interface ListBusinessesQuery {
+  category?: string;
+  city?: string;
+  search?: string;
+  lat?: number;
+  lng?: number;
+  radius?: number;
+  page?: number;
+  limit?: number;
+}
+
+export interface CreateBusinessInput {
+  name: string;
+  description?: string;
+  categoryId: string;
+  phone: string;
+  email?: string;
+  website?: string;
+  address: {
+    street: string;
+    city: string;
+    district?: string;
+    latitude: number;
+    longitude: number;
+    postalCode?: string;
+  };
+}
+
+export interface BusinessHourInput {
+  dayOfWeek: number;
+  openTime: string;
+  closeTime: string;
+  isClosed: boolean;
+}
+
+function parseTimeToMinutes(time: string): number {
+  const [h, m] = time.split(':').map(Number);
+  return h * 60 + m;
+}
+
+function minutesToTime(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function decimalToNumber(value: { toNumber(): number } | number): number {
+  return typeof value === 'number' ? value : value.toNumber();
+}
+
+export class BusinessesService {
+  async list(query: ListBusinessesQuery) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const hasGeo = query.lat !== undefined && query.lng !== undefined;
+
+    const businesses = await prisma.business.findMany({
+      where: {
+        isActive: true,
+        ...(query.search && {
+          name: { contains: query.search, mode: 'insensitive' },
+        }),
+        ...(query.category && {
+          category: { slug: query.category },
+        }),
+        ...(query.city && {
+          address: { city: { equals: query.city, mode: 'insensitive' } },
+        }),
+      },
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        address: { select: { city: true, latitude: true, longitude: true } },
+      },
+    });
+
+    type Row = (typeof businesses)[number] & { distance?: number };
+
+    let rows: Row[] = businesses.map((b) => ({ ...b }));
+
+    if (hasGeo) {
+      const lat = query.lat!;
+      const lng = query.lng!;
+      const radius = query.radius ?? 50;
+
+      rows = rows
+        .map((b) => {
+          if (!b.address) return { ...b, distance: undefined };
+          const distance = haversineDistanceKm(
+            lat,
+            lng,
+            b.address.latitude,
+            b.address.longitude,
+          );
+          return { ...b, distance: Math.round(distance * 100) / 100 };
+        })
+        .filter((b) => b.distance !== undefined && b.distance <= radius)
+        .sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0));
+    } else {
+      rows.sort((a, b) => b.avgRating - a.avgRating);
+    }
+
+    const total = rows.length;
+    const start = (page - 1) * limit;
+    const items = rows.slice(start, start + limit).map((b) => ({
+      id: b.id,
+      name: b.name,
+      slug: b.slug,
+      avatarUrl: b.avatarUrl,
+      coverUrl: b.coverUrl,
+      category: b.category,
+      address: b.address ? { city: b.address.city } : null,
+      avgRating: b.avgRating,
+      reviewCount: b.reviewCount,
+      ...(b.distance !== undefined ? { distance: b.distance } : {}),
+    }));
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      hasNext: start + limit < total,
+    };
+  }
+
+  async getBySlug(slugOrId: string) {
+    const where = isUuid(slugOrId)
+      ? { id: slugOrId, isActive: true }
+      : { slug: slugOrId, isActive: true };
+
+    const business = await prisma.business.findFirst({
+      where,
+      include: {
+        category: { select: { id: true, name: true, slug: true, iconUrl: true } },
+        address: true,
+        hours: { orderBy: { dayOfWeek: 'asc' } },
+        services: {
+          where: { isActive: true },
+          orderBy: { name: 'asc' },
+        },
+        staff: {
+          where: { isActive: true },
+          include: {
+            staffServices: {
+              include: {
+                service: {
+                  select: {
+                    id: true,
+                    name: true,
+                    durationMinutes: true,
+                    price: true,
+                    currency: true,
+                  },
+                },
+              },
+            },
+          },
+          orderBy: { firstName: 'asc' },
+        },
+        reviews: {
+          where: { isVisible: true },
+          orderBy: { createdAt: 'desc' },
+          take: 5,
+          include: {
+            customer: { select: { firstName: true } },
+          },
+        },
+      },
+    });
+
+    if (!business) {
+      throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    return {
+      id: business.id,
+      name: business.name,
+      slug: business.slug,
+      description: business.description,
+      phone: business.phone,
+      email: business.email,
+      website: business.website,
+      avatarUrl: business.avatarUrl,
+      coverUrl: business.coverUrl,
+      isVerified: business.isVerified,
+      avgRating: business.avgRating,
+      reviewCount: business.reviewCount,
+      category: business.category,
+      address: business.address,
+      businessHours: business.hours,
+      services: business.services.map((s) => ({
+        ...s,
+        price: decimalToNumber(s.price),
+      })),
+      staff: business.staff.map((member) => ({
+        id: member.id,
+        firstName: member.firstName,
+        lastName: member.lastName,
+        avatarUrl: member.avatarUrl,
+        bio: member.bio,
+        services: member.staffServices.map((ss) => ({
+          ...ss.service,
+          price: decimalToNumber(ss.service.price),
+        })),
+      })),
+      reviews: business.reviews.map((r) => ({
+        rating: r.rating,
+        comment: r.comment,
+        customerFirstName: r.customer.firstName,
+        createdAt: r.createdAt,
+      })),
+    };
+  }
+
+  async resolveParam(param: string) {
+    if (isUuid(param)) {
+      return getBusinessOrThrow(param);
+    }
+    const business = await prisma.business.findFirst({ where: { slug: param } });
+    if (!business) {
+      throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+    return business;
+  }
+
+  async create(ownerId: string, data: CreateBusinessInput) {
+    const existing = await prisma.business.findUnique({ where: { ownerId } });
+    if (existing) {
+      throw new AppError('Bir kullanıcının yalnızca bir işletmesi olabilir', 409, ErrorCodes.CONFLICT);
+    }
+
+    const category = await prisma.businessCategory.findUnique({ where: { id: data.categoryId } });
+    if (!category?.isActive) {
+      throw new AppError('Geçersiz kategori', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const slug = await generateUniqueSlug(data.name, async (s) => {
+      const found = await prisma.business.findUnique({ where: { slug: s } });
+      return found !== null;
+    });
+
+    return prisma.$transaction(async (tx) => {
+      const business = await tx.business.create({
+        data: {
+          ownerId,
+          name: data.name,
+          slug,
+          description: data.description,
+          categoryId: data.categoryId,
+          phone: data.phone,
+          email: data.email,
+          website: data.website,
+        },
+        include: {
+          category: { select: { id: true, name: true, slug: true } },
+        },
+      });
+
+      const address = await tx.businessAddress.create({
+        data: {
+          businessId: business.id,
+          street: data.address.street,
+          city: data.address.city,
+          district: data.address.district,
+          latitude: data.address.latitude,
+          longitude: data.address.longitude,
+          postalCode: data.address.postalCode,
+        },
+      });
+
+      return { ...business, address };
+    });
+  }
+
+  async update(
+    businessId: string,
+    userId: string,
+    role: string,
+    data: {
+      name?: string;
+      description?: string | null;
+      phone?: string;
+      email?: string | null;
+      website?: string | null;
+      avatarUrl?: string | null;
+      coverUrl?: string | null;
+    },
+  ) {
+    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+
+    return prisma.business.update({
+      where: { id: businessId },
+      data: {
+        ...(data.name !== undefined && { name: data.name }),
+        ...(data.description !== undefined && { description: data.description }),
+        ...(data.phone !== undefined && { phone: data.phone }),
+        ...(data.email !== undefined && { email: data.email }),
+        ...(data.website !== undefined && { website: data.website }),
+        ...(data.avatarUrl !== undefined && { avatarUrl: data.avatarUrl }),
+        ...(data.coverUrl !== undefined && { coverUrl: data.coverUrl }),
+      },
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        address: true,
+      },
+    });
+  }
+
+  async updateHours(
+    businessId: string,
+    userId: string,
+    role: string,
+    hours: BusinessHourInput[],
+  ) {
+    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+
+    const days = new Set(hours.map((h) => h.dayOfWeek));
+    if (days.size !== 7) {
+      throw new AppError('7 farklı gün (0-6) gönderilmelidir', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    await prisma.$transaction(
+      hours.map((hour) =>
+        prisma.businessHour.upsert({
+          where: {
+            businessId_dayOfWeek: {
+              businessId,
+              dayOfWeek: hour.dayOfWeek,
+            },
+          },
+          update: {
+            openTime: hour.openTime,
+            closeTime: hour.closeTime,
+            isClosed: hour.isClosed,
+          },
+          create: {
+            businessId,
+            dayOfWeek: hour.dayOfWeek,
+            openTime: hour.openTime,
+            closeTime: hour.closeTime,
+            isClosed: hour.isClosed,
+          },
+        }),
+      ),
+    );
+
+    return prisma.businessHour.findMany({
+      where: { businessId },
+      orderBy: { dayOfWeek: 'asc' },
+    });
+  }
+
+  async getAvailability(
+    businessId: string,
+    staffId: string,
+    serviceId: string,
+    dateStr: string,
+  ) {
+    const business = await getBusinessOrThrow(businessId);
+
+    const [service, staff, dayHours] = await Promise.all([
+      prisma.service.findFirst({
+        where: { id: serviceId, businessId, isActive: true },
+      }),
+      prisma.staff.findFirst({
+        where: { id: staffId, businessId, isActive: true },
+      }),
+      prisma.businessHour.findUnique({
+        where: {
+          businessId_dayOfWeek: {
+            businessId,
+            dayOfWeek: new Date(`${dateStr}T12:00:00`).getDay(),
+          },
+        },
+      }),
+    ]);
+
+    if (!service) {
+      throw new AppError('Hizmet bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+    if (!staff) {
+      throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    const staffService = await prisma.staffService.findUnique({
+      where: { staffId_serviceId: { staffId, serviceId } },
+    });
+    if (!staffService) {
+      throw new AppError('Bu personel seçilen hizmeti vermiyor', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    if (!dayHours || dayHours.isClosed) {
+      return [];
+    }
+
+    const duration = service.durationMinutes;
+    const openMin = parseTimeToMinutes(dayHours.openTime);
+    const closeMin = parseTimeToMinutes(dayHours.closeTime);
+
+    const dayStart = new Date(`${dateStr}T00:00:00`);
+    const dayEnd = new Date(`${dateStr}T23:59:59.999`);
+
+    const appointments = await prisma.appointment.findMany({
+      where: {
+        staffId,
+        businessId: business.id,
+        status: { in: [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED] },
+        startTime: { gte: dayStart, lte: dayEnd },
+      },
+      select: { startTime: true, endTime: true },
+    });
+
+    const toLocalDateTime = (time: string) => new Date(`${dateStr}T${time}:00`);
+
+    const slots: { startTime: string; endTime: string; isAvailable: boolean }[] = [];
+    const now = new Date();
+    const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const isToday = dateStr === todayLocal;
+
+    for (let start = openMin; start + duration <= closeMin; start += duration) {
+      const end = start + duration;
+      const startLabel = minutesToTime(start);
+      const endLabel = minutesToTime(end);
+      const slotStart = toLocalDateTime(startLabel);
+      const slotEnd = toLocalDateTime(endLabel);
+
+      const overlaps = appointments.some(
+        (a) => slotStart < a.endTime && slotEnd > a.startTime,
+      );
+      if (overlaps) continue;
+
+      if (isToday && slotStart <= now) continue;
+
+      slots.push({
+        startTime: startLabel,
+        endTime: endLabel,
+        isAvailable: true,
+      });
+    }
+
+    return slots;
+  }
+
+  async getDashboardStats(businessId: string, userId: string, role: string) {
+    await assertBusinessMember(businessId, userId, role);
+
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const todayEnd = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000 - 1);
+    const weekStart = new Date(todayStart.getTime() - todayStart.getDay() * 24 * 60 * 60 * 1000);
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+
+    const completedStatuses = [AppointmentStatus.COMPLETED, AppointmentStatus.CONFIRMED];
+
+    const [
+      todayConfirmed,
+      pendingCount,
+      weekRevenue,
+      monthRevenue,
+      lastMonthRevenue,
+      business,
+    ] = await Promise.all([
+      prisma.appointment.count({
+        where: {
+          businessId,
+          status: AppointmentStatus.CONFIRMED,
+          startTime: { gte: todayStart, lte: todayEnd },
+        },
+      }),
+      prisma.appointment.count({
+        where: { businessId, status: AppointmentStatus.PENDING },
+      }),
+      prisma.appointment.aggregate({
+        where: {
+          businessId,
+          status: { in: completedStatuses },
+          startTime: { gte: weekStart, lte: todayEnd },
+        },
+        _sum: { totalPrice: true },
+      }),
+      prisma.appointment.aggregate({
+        where: {
+          businessId,
+          status: AppointmentStatus.COMPLETED,
+          startTime: { gte: monthStart },
+        },
+        _sum: { totalPrice: true },
+      }),
+      prisma.appointment.aggregate({
+        where: {
+          businessId,
+          status: AppointmentStatus.COMPLETED,
+          startTime: { gte: lastMonthStart, lte: lastMonthEnd },
+        },
+        _sum: { totalPrice: true },
+      }),
+      prisma.business.findUnique({
+        where: { id: businessId },
+        select: { avgRating: true, reviewCount: true },
+      }),
+    ]);
+
+    const weekRev = Number(weekRevenue._sum.totalPrice ?? 0);
+    const monthRev = Number(monthRevenue._sum.totalPrice ?? 0);
+    const lastRev = Number(lastMonthRevenue._sum.totalPrice ?? 0);
+    const monthTrend =
+      lastRev > 0 ? Math.round(((monthRev - lastRev) / lastRev) * 100) : monthRev > 0 ? 100 : 0;
+
+    return {
+      todayAppointments: todayConfirmed,
+      pendingCount,
+      weekRevenue: weekRev,
+      monthRevenue: monthRev,
+      monthRevenueTrendPercent: monthTrend,
+      avgRating: business?.avgRating ?? 0,
+      reviewCount: business?.reviewCount ?? 0,
+    };
+  }
+}
+
+export const businessesService = new BusinessesService();

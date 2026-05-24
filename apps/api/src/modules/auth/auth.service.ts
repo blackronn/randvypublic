@@ -1,0 +1,333 @@
+import { randomBytes, randomInt } from 'crypto';
+import { prisma } from '@appointly/database';
+import { UserRole } from '@prisma/client';
+import {
+  notifyPasswordResetEmail,
+  notifyWelcomeEmail,
+} from '../../utils/notify.helpers.js';
+import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { comparePassword, hashPassword } from '../../utils/hash.js';
+import { generateTokens, revokeRefreshToken, verifyRefreshToken } from '../../utils/jwt.js';
+
+const EMAIL_VERIFICATION_HOURS = 1;
+const PASSWORD_RESET_HOURS = 1;
+
+const publicUserSelect = {
+  id: true,
+  email: true,
+  phone: true,
+  firstName: true,
+  lastName: true,
+  avatarUrl: true,
+  role: true,
+  isVerified: true,
+  isActive: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+export interface RegisterInput {
+  email: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+  phone?: string;
+  role?: UserRole;
+}
+
+export interface UpdateMeInput {
+  firstName?: string;
+  lastName?: string;
+  phone?: string | null;
+  avatarUrl?: string | null;
+}
+
+function generateOtp(): string {
+  return String(randomInt(100000, 999999));
+}
+
+function generateResetToken(): string {
+  return randomBytes(32).toString('hex');
+}
+
+export class AuthService {
+  async register(data: RegisterInput) {
+    const existing = await prisma.user.findUnique({ where: { email: data.email } });
+    if (existing) {
+      throw new AppError('Bu e-posta adresi zaten kayıtlı', 409, ErrorCodes.CONFLICT);
+    }
+
+    if (data.phone) {
+      const phoneTaken = await prisma.user.findUnique({ where: { phone: data.phone } });
+      if (phoneTaken) {
+        throw new AppError('Bu telefon numarası zaten kayıtlı', 409, ErrorCodes.CONFLICT);
+      }
+    }
+
+    const passwordHash = await hashPassword(data.password);
+    const role = data.role ?? UserRole.CUSTOMER;
+
+    const user = await prisma.user.create({
+      data: {
+        email: data.email,
+        passwordHash,
+        firstName: data.firstName,
+        lastName: data.lastName,
+        phone: data.phone,
+        role,
+      },
+      select: publicUserSelect,
+    });
+
+    const otp = generateOtp();
+    const expiresAt = new Date(Date.now() + EMAIL_VERIFICATION_HOURS * 60 * 60 * 1000);
+
+    await prisma.emailVerification.create({
+      data: {
+        userId: user.id,
+        token: otp,
+        expiresAt,
+      },
+    });
+
+    const appUrl = process.env.APP_URL ?? 'http://localhost:4000';
+    const verificationLink = `${appUrl}/verify-email?token=${otp}`;
+    void notifyWelcomeEmail(user.email, user.firstName, verificationLink);
+
+    return user;
+  }
+
+  async verifyEmail(token: string) {
+    const verification = await prisma.emailVerification.findFirst({
+      where: {
+        token,
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      include: { user: true },
+    });
+
+    if (!verification) {
+      throw new AppError('Geçersiz veya süresi dolmuş doğrulama kodu', 400, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: verification.userId },
+        data: { isVerified: true },
+      }),
+      prisma.emailVerification.update({
+        where: { id: verification.id },
+        data: { usedAt: new Date() },
+      }),
+    ]);
+
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { id: verification.userId },
+      select: publicUserSelect,
+    });
+
+    return user;
+  }
+
+  async login(email: string, password: string) {
+    const user = await prisma.user.findUnique({ where: { email } });
+
+    if (!user) {
+      throw new AppError('E-posta veya şifre hatalı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    const passwordValid = await comparePassword(password, user.passwordHash);
+    if (!passwordValid) {
+      throw new AppError('E-posta veya şifre hatalı', 401, ErrorCodes.UNAUTHORIZED);
+    }
+
+    if (!user.isVerified) {
+      throw new AppError(
+        'E-posta adresiniz doğrulanmamış. Lütfen gelen kutunuzdaki doğrulama kodunu kullanın.',
+        403,
+        ErrorCodes.FORBIDDEN,
+      );
+    }
+
+    if (!user.isActive) {
+      throw new AppError('Hesabınız devre dışı bırakılmış', 403, ErrorCodes.FORBIDDEN);
+    }
+
+    const tokens = await generateTokens(user.id, user.email, user.role);
+
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        phone: user.phone,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        avatarUrl: user.avatarUrl,
+        role: user.role,
+        isVerified: user.isVerified,
+        isActive: user.isActive,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+      },
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+    };
+  }
+
+  async refreshToken(refreshToken: string) {
+    let payload;
+    try {
+      payload = await verifyRefreshToken(refreshToken);
+    } catch {
+      throw new AppError('Geçersiz veya süresi dolmuş refresh token', 401, ErrorCodes.UNAUTHORIZED);
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: payload.userId } });
+    if (!user || !user.isActive) {
+      await revokeRefreshToken(payload.userId);
+      throw new AppError('Hesap bulunamadı veya devre dışı', 401, ErrorCodes.UNAUTHORIZED);
+    }
+
+    await revokeRefreshToken(payload.userId);
+    const tokens = await generateTokens(user.id, user.email, user.role);
+
+    return tokens;
+  }
+
+  async logout(userId: string) {
+    await revokeRefreshToken(userId);
+  }
+
+  async forgotPassword(email: string) {
+    const user = await prisma.user.findUnique({ where: { email } });
+
+    if (user) {
+      const token = generateResetToken();
+      const expiresAt = new Date(Date.now() + PASSWORD_RESET_HOURS * 60 * 60 * 1000);
+
+      await prisma.passwordReset.create({
+        data: {
+          userId: user.id,
+          token,
+          expiresAt,
+        },
+      });
+
+      const appUrl = process.env.APP_URL ?? 'http://localhost:4000';
+      const resetUrl = `${appUrl}/reset-password?token=${token}`;
+      void notifyPasswordResetEmail(user.email, user.firstName, resetUrl);
+    }
+
+    return {
+      message:
+        'E-posta adresiniz kayıtlıysa şifre sıfırlama bağlantısı gönderildi. Gelen kutunuzu kontrol edin.',
+    };
+  }
+
+  async resetPassword(token: string, newPassword: string) {
+    const reset = await prisma.passwordReset.findFirst({
+      where: {
+        token,
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+    });
+
+    if (!reset) {
+      throw new AppError('Geçersiz veya süresi dolmuş sıfırlama token\'ı', 400, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: reset.userId },
+        data: { passwordHash },
+      }),
+      prisma.passwordReset.update({
+        where: { id: reset.id },
+        data: { usedAt: new Date() },
+      }),
+    ]);
+
+    await revokeRefreshToken(reset.userId);
+  }
+
+  async getMe(userId: string) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        ...publicUserSelect,
+        ownedBusiness: {
+          include: {
+            address: true,
+            category: {
+              select: { id: true, name: true, slug: true },
+            },
+          },
+        },
+        staffProfiles: {
+          where: { isActive: true },
+          take: 1,
+          include: {
+            business: {
+              include: {
+                address: true,
+                category: {
+                  select: { id: true, name: true, slug: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!user) {
+      throw new AppError('Kullanıcı bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    const { staffProfiles, ...rest } = user;
+    const staffBusiness = staffProfiles[0]?.business ?? null;
+
+    return {
+      ...rest,
+      ownedBusiness: rest.ownedBusiness ?? staffBusiness,
+    };
+  }
+
+  async updateMe(userId: string, data: UpdateMeInput) {
+    if (data.phone) {
+      const phoneTaken = await prisma.user.findFirst({
+        where: { phone: data.phone, NOT: { id: userId } },
+      });
+      if (phoneTaken) {
+        throw new AppError('Bu telefon numarası başka bir hesapta kayıtlı', 409, ErrorCodes.CONFLICT);
+      }
+    }
+
+    return prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...(data.firstName !== undefined && { firstName: data.firstName }),
+        ...(data.lastName !== undefined && { lastName: data.lastName }),
+        ...(data.phone !== undefined && { phone: data.phone }),
+        ...(data.avatarUrl !== undefined && { avatarUrl: data.avatarUrl }),
+      },
+      select: {
+        ...publicUserSelect,
+        ownedBusiness: {
+          include: {
+            address: true,
+            category: {
+              select: { id: true, name: true, slug: true },
+            },
+          },
+        },
+      },
+    });
+  }
+}
+
+export const authService = new AuthService();

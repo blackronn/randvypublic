@@ -1,0 +1,79 @@
+export interface SmsProvider {
+  sendSMS(to: string, message: string): Promise<void>;
+}
+
+export class ConsoleSmsProvider implements SmsProvider {
+  async sendSMS(to: string, message: string): Promise<void> {
+    console.log('[sms:console]', { to, message });
+  }
+}
+
+export class NetGsmProvider implements SmsProvider {
+  private usercode: string;
+  private password: string;
+  private msgheader: string;
+
+  constructor() {
+    this.usercode = process.env.NETGSM_USERCODE ?? '';
+    this.password = process.env.NETGSM_PASSWORD ?? '';
+    this.msgheader = process.env.NETGSM_MSGHEADER ?? 'APPOINTLY';
+  }
+
+  async sendSMS(to: string, message: string): Promise<void> {
+    // TODO: NetGSM REST entegrasyonu tamamlanacak
+    // GET https://api.netgsm.com.tr/sms/send/get
+    // ?usercode=&password=&gsmno=&message=&msgheader=
+    const params = new URLSearchParams({
+      usercode: this.usercode,
+      password: this.password,
+      gsmno: to.replace(/\D/g, ''),
+      message,
+      msgheader: this.msgheader,
+    });
+
+    const url = `https://api.netgsm.com.tr/sms/send/get?${params.toString()}`;
+    console.log('[sms:netgsm] TODO — istek hazır:', url.slice(0, 80) + '...');
+  }
+}
+
+function createSmsProvider(): SmsProvider {
+  const provider = process.env.SMS_PROVIDER ?? 'console';
+  if (provider === 'netgsm') {
+    return new NetGsmProvider();
+  }
+  return new ConsoleSmsProvider();
+}
+
+const provider = createSmsProvider();
+
+export function appointmentConfirmedSMS(
+  businessName: string,
+  date: string,
+  time: string,
+): string {
+  return `Appointly: ${businessName} randevunuz onaylandi. ${date} ${time}. Iptal icin uygulamayi kullanin.`;
+}
+
+export function appointmentReminderSMS(
+  businessName: string,
+  date: string,
+  time: string,
+): string {
+  return `Appointly hatirlatma: Yarin ${businessName} randevunuz var. ${date} ${time}`;
+}
+
+export function appointmentCancelledSMS(businessName: string): string {
+  return `Appointly: ${businessName} randevunuz iptal edildi.`;
+}
+
+export async function sendSMS(to: string, message: string): Promise<void> {
+  if (!to) {
+    console.warn('[sms] Telefon numarası yok, atlanıyor');
+    return;
+  }
+  try {
+    await provider.sendSMS(to, message);
+  } catch (err) {
+    console.error('[sms] Gönderim hatası:', err);
+  }
+}
