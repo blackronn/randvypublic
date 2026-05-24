@@ -28,11 +28,16 @@ export default function LoginPage() {
         password,
       });
       const data = body.data;
-      if (data.user.role !== 'ADMIN') {
-        setError('Sadece admin hesapları giriş yapabilir');
+      const allowedRoles = ['ADMIN', 'BUSINESS_OWNER', 'STAFF'];
+      if (!allowedRoles.includes(data.user.role)) {
+        setError('Giriş yapma yetkiniz bulunmuyor');
         return;
       }
       setToken(data.accessToken);
+      // Store user info for role-based UI
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('appointly_user', JSON.stringify(data.user));
+      }
       router.push('/dashboard');
     } catch (err: unknown) {
       const msg =
@@ -50,8 +55,8 @@ export default function LoginPage() {
         onSubmit={handleSubmit}
         className="w-full max-w-md rounded-2xl bg-white p-8 shadow-lg border border-slate-100"
       >
-        <h1 className="text-2xl font-bold text-slate-900">Admin Girişi</h1>
-        <p className="mt-1 text-sm text-slate-500">Appointly platform yönetimi</p>
+        <h1 className="text-2xl font-bold text-slate-900">Appointly Girişi</h1>
+        <p className="mt-1 text-sm text-slate-500">İşletme sahibi, personel veya platform yöneticisi</p>
 
         <label className="mt-6 block text-sm font-medium text-slate-700">E-posta</label>
         <input

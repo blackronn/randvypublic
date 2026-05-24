@@ -5,6 +5,7 @@ import {
   businessIdParamValidator,
   createStaffValidator,
   staffIdParamValidator,
+  updateStaffHoursValidator,
   updateStaffValidator,
 } from './staff.validators.js';
 
@@ -47,4 +48,28 @@ staffRouter.delete(
   staffIdParamValidator,
   validateRequest,
   staffController.remove,
+);
+
+staffRouter.get(
+  '/:staffId/hours',
+  authenticate,
+  staffIdParamValidator,
+  validateRequest,
+  staffController.getHours,
+);
+
+staffRouter.put(
+  '/:staffId/hours',
+  authenticate,
+  updateStaffHoursValidator,
+  validateRequest,
+  staffController.updateHours,
+);
+
+staffRouter.patch(
+  '/:staffId/availability',
+  authenticate,
+  staffIdParamValidator,
+  validateRequest,
+  staffController.toggleAvailability,
 );

@@ -47,6 +47,37 @@ export class StaffController {
     );
     sendSuccess(res, member, 200, 'Personel pasifleştirildi');
   });
+
+  getHours = asyncHandler(async (req: Request, res: Response) => {
+    const hours = await staffService.getStaffHours(
+      req.params.businessId,
+      req.params.staffId,
+      req.user!.userId,
+      req.user!.role,
+    );
+    sendSuccess(res, hours);
+  });
+
+  updateHours = asyncHandler(async (req: Request, res: Response) => {
+    const hours = await staffService.updateStaffHours(
+      req.params.businessId,
+      req.params.staffId,
+      req.user!.userId,
+      req.user!.role,
+      req.body.hours,
+    );
+    sendSuccess(res, hours, 200, 'Çalışma saatleri güncellendi');
+  });
+
+  toggleAvailability = asyncHandler(async (req: Request, res: Response) => {
+    const member = await staffService.toggleAvailability(
+      req.params.businessId,
+      req.params.staffId,
+      req.user!.userId,
+      req.user!.role,
+    );
+    sendSuccess(res, member, 200, member.isAvailable ? 'Müsait duruma getirildi' : 'Müsait değil duruma getirildi');
+  });
 }
 
 export const staffController = new StaffController();

@@ -221,18 +221,36 @@ model Staff {
   lastName   String   @map("last_name")
   avatarUrl  String?  @map("avatar_url")
   bio        String?
-  isActive   Boolean  @default(true) @map("is_active")
+  color       String?  @default("#6C47FF")
+  isAvailable Boolean  @default(true) @map("is_available")
+  isActive    Boolean  @default(true) @map("is_active")
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
 
-  business      Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  business      Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user          User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
   staffServices StaffService[]
   appointments  Appointment[]
+  workHours     StaffWorkHour[]
 
   @@index([businessId, isActive])
   @@index([userId])
   @@map("staff")
+}
+
+model StaffWorkHour {
+  id         String  @id @default(uuid()) @db.Uuid
+  staffId    String  @map("staff_id") @db.Uuid
+  dayOfWeek  Int     @map("day_of_week")
+  openTime   String  @map("open_time")
+  closeTime  String  @map("close_time")
+  isClosed   Boolean @default(false) @map("is_closed")
+
+  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@unique([staffId, dayOfWeek])
+  @@index([staffId])
+  @@map("staff_work_hours")
 }
 
 model StaffService {
@@ -253,7 +271,7 @@ model StaffService {
 
 model Appointment {
   id                 String            @id @default(uuid()) @db.Uuid
-  customerId         String            @map("customer_id") @db.Uuid
+  customerId         String?           @map("customer_id") @db.Uuid
   businessId         String            @map("business_id") @db.Uuid
   staffId            String            @map("staff_id") @db.Uuid
   serviceId          String            @map("service_id") @db.Uuid
@@ -261,6 +279,8 @@ model Appointment {
   endTime            DateTime          @map("end_time")
   status             AppointmentStatus @default(PENDING)
   notes              String?
+  walkInName         String?           @map("walk_in_name")
+  isManual           Boolean           @default(false) @map("is_manual")
   cancellationReason String?           @map("cancellation_reason")
   totalPrice         Decimal           @map("total_price") @db.Decimal(10, 2)
   currency           String            @default("TRY")
@@ -268,7 +288,7 @@ model Appointment {
   createdAt          DateTime          @default(now()) @map("created_at")
   updatedAt          DateTime          @updatedAt @map("updated_at")
 
-  customer User     @relation("CustomerAppointments", fields: [customerId], references: [id])
+  customer User?    @relation("CustomerAppointments", fields: [customerId], references: [id])
   business Business @relation(fields: [businessId], references: [id])
   staff    Staff    @relation(fields: [staffId], references: [id])
   service  Service  @relation(fields: [serviceId], references: [id])

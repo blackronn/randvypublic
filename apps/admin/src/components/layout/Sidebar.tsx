@@ -9,11 +9,16 @@ import {
   Calendar,
   Tags,
   LogOut,
+  UserCog,
+  Scissors,
+  Settings,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { clearToken } from '@/lib/auth';
+import { clearCurrentUser, getCurrentUser } from '@/lib/user';
+import { useEffect, useState } from 'react';
 
-const links = [
+const adminLinks = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/dashboard/businesses', label: 'İşletmeler', icon: Building2 },
   { href: '/dashboard/users', label: 'Kullanıcılar', icon: Users },
@@ -21,13 +26,42 @@ const links = [
   { href: '/dashboard/categories', label: 'Kategoriler', icon: Tags },
 ];
 
+const businessOwnerLinks = [
+  { href: '/dashboard/calendar', label: 'Takvim', icon: Calendar },
+  { href: '/dashboard/staff', label: 'Personel', icon: UserCog },
+  { href: '/dashboard/services', label: 'Hizmetler', icon: Scissors },
+  { href: '/dashboard/settings', label: 'Ayarlar', icon: Settings },
+];
+
+const staffLinks = [
+  { href: '/dashboard/calendar', label: 'Takvimim', icon: Calendar },
+  { href: '/dashboard/settings', label: 'Saatlerim', icon: Settings },
+];
+
 export function Sidebar() {
   const pathname = usePathname();
+  const [role, setRole] = useState<string | null>(null);
+
+  useEffect(() => {
+    const user = getCurrentUser();
+    setRole(user?.role ?? null);
+  }, []);
 
   const handleLogout = () => {
     clearToken();
+    clearCurrentUser();
     window.location.href = '/login';
   };
+
+  const links =
+    role === 'ADMIN'
+      ? adminLinks
+      : role === 'STAFF'
+        ? staffLinks
+        : businessOwnerLinks;
+
+  const roleLabel =
+    role === 'ADMIN' ? 'Admin Panel' : role === 'STAFF' ? 'Personel Paneli' : 'İşletme Paneli';
 
   return (
     <>
@@ -35,7 +69,7 @@ export function Sidebar() {
       <aside className="hidden md:flex w-56 shrink-0 flex-col bg-sidebar text-white min-h-screen">
         <div className="border-b border-white/10 px-5 py-6">
           <p className="text-lg font-bold">Appointly</p>
-          <p className="text-xs text-white/60">Admin Panel</p>
+          <p className="text-xs text-white/60">{roleLabel}</p>
         </div>
         <nav className="flex-1 space-y-1 p-3">
           {links.map(({ href, label, icon: Icon }) => {

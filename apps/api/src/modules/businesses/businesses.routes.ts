@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
-import { businessCalendarValidator } from '../appointments/appointments.validators.js';
+import {
+  businessCalendarValidator,
+  createManualAppointmentValidator,
+} from '../appointments/appointments.validators.js';
 import { appointmentsController } from '../appointments/appointments.controller.js';
 import { listBusinessReviewsValidator } from '../reviews/reviews.validators.js';
 import { reviewsController } from '../reviews/reviews.controller.js';
@@ -64,11 +67,26 @@ businessesRouter.put(
 );
 
 businessesRouter.get(
+  '/:id/hours',
+  authenticate,
+  businessesController.getHours,
+);
+
+businessesRouter.get(
   '/:businessId/appointments',
   authenticate,
   businessCalendarValidator,
   validateRequest,
   appointmentsController.listBusinessCalendar,
+);
+
+businessesRouter.post(
+  '/:businessId/appointments/manual',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF'),
+  createManualAppointmentValidator,
+  validateRequest,
+  appointmentsController.createManual,
 );
 
 businessesRouter.get(

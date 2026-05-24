@@ -1,6 +1,9 @@
 'use client';
 
+import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { useCurrentUser } from '@/components/providers/UserContext';
 import {
   BarChart,
   Bar,
@@ -47,12 +50,23 @@ interface DashboardData {
 const COLORS = ['#6C47FF', '#FF6B6B', '#4ECDC4', '#FFE66D', '#95E1D3'];
 
 export default function DashboardPage() {
+  const { user } = useCurrentUser();
+  const router = useRouter();
+
+  // Business owner and staff go straight to calendar
+  useEffect(() => {
+    if (user && user.role !== 'ADMIN') {
+      router.replace('/dashboard/calendar');
+    }
+  }, [user, router]);
+
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['admin-dashboard'],
     queryFn: async () => {
       const { data: body } = await api.get<ApiSuccess<DashboardData>>('/api/admin/dashboard');
       return body.data;
     },
+    enabled: user?.role === 'ADMIN',
   });
 
   const approve = async (id: string) => {

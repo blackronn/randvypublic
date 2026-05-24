@@ -71,6 +71,8 @@ export class AppointmentsController {
       req.user!.role,
       {
         date: req.query.date as string | undefined,
+        dateFrom: req.query.dateFrom as string | undefined,
+        dateTo: req.query.dateTo as string | undefined,
         staffId: req.query.staffId as string | undefined,
         status: req.query.status as AppointmentStatus | undefined,
         page: req.query.page !== undefined ? Number(req.query.page) : undefined,
@@ -78,6 +80,23 @@ export class AppointmentsController {
       },
     );
     sendSuccess(res, result);
+  });
+
+  createManual = asyncHandler(async (req: Request, res: Response) => {
+    const result = await appointmentsService.createManual(
+      req.params.businessId,
+      req.user!.userId,
+      req.user!.role,
+      {
+        staffId: req.body.staffId,
+        serviceId: req.body.serviceId,
+        startTime: req.body.startTime,
+        customerId: req.body.customerId,
+        walkInName: req.body.walkInName,
+        notes: req.body.notes,
+      },
+    );
+    sendSuccess(res, result, 201, 'Randevu oluşturuldu');
   });
 }
 

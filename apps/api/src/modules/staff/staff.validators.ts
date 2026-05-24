@@ -26,7 +26,19 @@ export const updateStaffValidator = [
   body('lastName').optional().trim().notEmpty().isLength({ max: 100 }),
   body('bio').optional({ values: 'null' }).isString(),
   body('avatarUrl').optional({ values: 'null' }).isURL(),
+  body('color').optional({ values: 'null' }).isString().isLength({ max: 20 }),
   body('serviceIds').optional().isArray({ min: 1 }),
   body('serviceIds.*').optional().isUUID(),
   body('isActive').optional().isBoolean(),
+  body('isAvailable').optional().isBoolean(),
+];
+
+export const updateStaffHoursValidator = [
+  param('businessId').isUUID(),
+  param('staffId').isUUID(),
+  body('hours').isArray({ min: 1 }),
+  body('hours.*.dayOfWeek').isInt({ min: 0, max: 6 }),
+  body('hours.*.openTime').matches(/^([01]\d|2[0-3]):[0-5]\d$/),
+  body('hours.*.closeTime').matches(/^([01]\d|2[0-3]):[0-5]\d$/),
+  body('hours.*.isClosed').isBoolean(),
 ];

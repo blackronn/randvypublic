@@ -63,6 +63,15 @@ export class BusinessesController {
     sendSuccess(res, slots);
   });
 
+  getHours = asyncHandler(async (req: Request, res: Response) => {
+    const hours = await businessesService.getHours(
+      req.params.id,
+      req.user!.userId,
+      req.user!.role,
+    );
+    sendSuccess(res, hours);
+  });
+
   getStats = asyncHandler(async (req: Request, res: Response) => {
     const stats = await businessesService.getDashboardStats(
       req.params.id,

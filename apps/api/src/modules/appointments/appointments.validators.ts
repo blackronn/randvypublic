@@ -34,8 +34,20 @@ export const cancelAppointmentValidator = [
 export const businessCalendarValidator = [
   param('businessId').isUUID(),
   query('date').optional().matches(/^\d{4}-\d{2}-\d{2}$/),
+  query('dateFrom').optional().matches(/^\d{4}-\d{2}-\d{2}$/),
+  query('dateTo').optional().matches(/^\d{4}-\d{2}-\d{2}$/),
   query('staffId').optional().isUUID(),
   query('status').optional().isIn(appointmentStatuses),
   query('page').optional().isInt({ min: 1 }).toInt(),
-  query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
+  query('limit').optional().isInt({ min: 1, max: 500 }).toInt(),
+];
+
+export const createManualAppointmentValidator = [
+  param('businessId').isUUID(),
+  body('staffId').isUUID().withMessage('Geçerli bir personel ID girin'),
+  body('serviceId').isUUID().withMessage('Geçerli bir hizmet ID girin'),
+  body('startTime').isISO8601().withMessage('startTime ISO 8601 formatında olmalıdır'),
+  body('customerId').optional({ values: 'null' }).isUUID(),
+  body('walkInName').optional({ values: 'null' }).isString().isLength({ max: 100 }),
+  body('notes').optional({ values: 'null' }).isString().isLength({ max: 500 }),
 ];

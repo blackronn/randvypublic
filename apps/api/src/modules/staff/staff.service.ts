@@ -12,6 +12,7 @@ export interface CreateStaffInput {
   lastName: string;
   bio?: string;
   avatarUrl?: string;
+  color?: string;
   serviceIds: string[];
 }
 
@@ -20,8 +21,17 @@ export interface UpdateStaffInput {
   lastName?: string;
   bio?: string | null;
   avatarUrl?: string | null;
+  color?: string | null;
   serviceIds?: string[];
   isActive?: boolean;
+  isAvailable?: boolean;
+}
+
+export interface StaffHourInput {
+  dayOfWeek: number;
+  openTime: string;
+  closeTime: string;
+  isClosed: boolean;
 }
 
 export class StaffService {
@@ -53,6 +63,7 @@ export class StaffService {
       lastName: member.lastName,
       avatarUrl: member.avatarUrl,
       bio: member.bio,
+      color: member.color,
       services: member.staffServices
         .filter((ss) => ss.service?.isActive)
         .map((ss) => ({
@@ -63,6 +74,39 @@ export class StaffService {
   }
 
   async listAll(businessId: string, userId: string, role: string) {
+    // STAFF can only see themselves
+    if (role === 'STAFF') {
+      const me = await prisma.staff.findFirst({
+        where: { businessId, userId, isActive: true },
+        include: {
+          staffServices: {
+            include: {
+              service: {
+                select: { id: true, name: true, durationMinutes: true, price: true, currency: true, isActive: true },
+              },
+            },
+          },
+          workHours: { orderBy: { dayOfWeek: 'asc' } },
+        },
+      });
+      if (!me) return [];
+      return [{
+        id: me.id,
+        firstName: me.firstName,
+        lastName: me.lastName,
+        avatarUrl: me.avatarUrl,
+        bio: me.bio,
+        color: me.color,
+        isActive: me.isActive,
+        isAvailable: me.isAvailable,
+        workHours: me.workHours,
+        services: me.staffServices.map((ss) => ({
+          ...ss.service!,
+          price: decimalToNumber(ss.service!.price),
+        })),
+      }];
+    }
+
     await assertBusinessOwnerOrAdmin(businessId, userId, role);
     const staff = await prisma.staff.findMany({
       where: { businessId },
@@ -81,6 +125,7 @@ export class StaffService {
             },
           },
         },
+        workHours: { orderBy: { dayOfWeek: 'asc' } },
       },
       orderBy: { firstName: 'asc' },
     });
@@ -91,7 +136,10 @@ export class StaffService {
       lastName: member.lastName,
       avatarUrl: member.avatarUrl,
       bio: member.bio,
+      color: member.color,
       isActive: member.isActive,
+      isAvailable: member.isAvailable,
+      workHours: member.workHours,
       services: member.staffServices.map((ss) => ({
         ...ss.service!,
         price: decimalToNumber(ss.service!.price),
@@ -124,6 +172,7 @@ export class StaffService {
           lastName: data.lastName,
           bio: data.bio,
           avatarUrl: data.avatarUrl,
+          color: data.color,
         },
       });
 
@@ -167,6 +216,7 @@ export class StaffService {
       lastName: member.lastName,
       avatarUrl: member.avatarUrl,
       bio: member.bio,
+      color: member.color,
       isActive: member.isActive,
       services: member.staffServices.map((ss) => ({
         ...ss.service,
@@ -203,7 +253,9 @@ export class StaffService {
           ...(data.lastName !== undefined && { lastName: data.lastName }),
           ...(data.bio !== undefined && { bio: data.bio }),
           ...(data.avatarUrl !== undefined && { avatarUrl: data.avatarUrl }),
+          ...(data.color !== undefined && { color: data.color }),
           ...(data.isActive !== undefined && { isActive: data.isActive }),
+          ...(data.isAvailable !== undefined && { isAvailable: data.isAvailable }),
         },
       });
 
@@ -259,6 +311,76 @@ export class StaffService {
     });
 
     return member;
+  }
+
+  async getStaffHours(businessId: string, staffId: string, userId: string, role: string) {
+    // STAFF can only get their own hours
+    if (role === 'STAFF') {
+      const me = await prisma.staff.findFirst({ where: { businessId, userId, isActive: true } });
+      if (!me || me.id !== staffId) {
+        throw new AppError('Yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
+      }
+    } else {
+      await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    }
+    return prisma.staffWorkHour.findMany({
+      where: { staffId },
+      orderBy: { dayOfWeek: 'asc' },
+    });
+  }
+
+  async updateStaffHours(
+    businessId: string,
+    staffId: string,
+    userId: string,
+    role: string,
+    hours: StaffHourInput[],
+  ) {
+    // STAFF can only update their own hours
+    if (role === 'STAFF') {
+      const me = await prisma.staff.findFirst({ where: { businessId, userId, isActive: true } });
+      if (!me || me.id !== staffId) {
+        throw new AppError('Yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
+      }
+    } else {
+      await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    }
+
+    const existing = await prisma.staff.findFirst({ where: { id: staffId, businessId } });
+    if (!existing) throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    await prisma.$transaction(
+      hours.map((h) =>
+        prisma.staffWorkHour.upsert({
+          where: { staffId_dayOfWeek: { staffId, dayOfWeek: h.dayOfWeek } },
+          update: { openTime: h.openTime, closeTime: h.closeTime, isClosed: h.isClosed },
+          create: { staffId, dayOfWeek: h.dayOfWeek, openTime: h.openTime, closeTime: h.closeTime, isClosed: h.isClosed },
+        }),
+      ),
+    );
+
+    return prisma.staffWorkHour.findMany({
+      where: { staffId },
+      orderBy: { dayOfWeek: 'asc' },
+    });
+  }
+
+  async toggleAvailability(businessId: string, staffId: string, userId: string, role: string) {
+    // STAFF can toggle own; owner can toggle any
+    if (role === 'STAFF') {
+      const me = await prisma.staff.findFirst({ where: { businessId, userId, isActive: true } });
+      if (!me || me.id !== staffId) {
+        throw new AppError('Yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
+      }
+    } else {
+      await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    }
+
+    const current = await prisma.staff.findFirstOrThrow({ where: { id: staffId, businessId } });
+    return prisma.staff.update({
+      where: { id: staffId },
+      data: { isAvailable: !current.isAvailable },
+    });
   }
 }
 

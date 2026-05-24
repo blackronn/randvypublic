@@ -364,6 +364,14 @@ export class BusinessesService {
     });
   }
 
+  async getHours(businessId: string, userId: string, role: string) {
+    await assertBusinessMember(businessId, userId, role);
+    return prisma.businessHour.findMany({
+      where: { businessId },
+      orderBy: { dayOfWeek: 'asc' },
+    });
+  }
+
   async updateHours(
     businessId: string,
     userId: string,
