@@ -1,26 +1,71 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Platform,
+  RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
-  View,
-  ScrollView,
   TouchableOpacity,
-  RefreshControl,
-  Platform,
+  View,
 } from 'react-native';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
 import { Feather } from '@expo/vector-icons';
-import { format, addDays, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, isToday } from 'date-fns';
+import {
+  addDays,
+  eachDayOfInterval,
+  endOfMonth,
+  format,
+  isSameDay,
+  isToday,
+  startOfMonth,
+} from 'date-fns';
 import { tr } from 'date-fns/locale';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
-import { Badge, Button, Card, EmptyState, Input, LoadingSpinner } from '@/components/ui';
+import { Badge, Button, Input, LoadingSpinner } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { PanelAppointment, PanelService, PanelStaff } from '@/types/business-panel';
+
+// ─── Grid Constants ────────────────────────────────────────────────────────────
+const START_HOUR = 7;
+const END_HOUR = 22;
+const TOTAL_MINUTES = (END_HOUR - START_HOUR) * 60; // 900 min
+const PX_PER_MIN = 1.6;
+const TOTAL_HEIGHT = TOTAL_MINUTES * PX_PER_MIN; // 1440px
+const TIME_GUTTER_W = 56;
+const STAFF_HEADER_H = 76;
+const COLUMN_W = 130;
+
+const STAFF_PALETTE = [
+  '#6C47FF', '#10b981', '#f59e0b', '#ef4444',
+  '#3b82f6', '#ec4899', '#14b8a6', '#f97316',
+  '#8b5cf6', '#06b6d4',
+];
+
+// ─── Helpers ───────────────────────────────────────────────────────────────────
+function minutesToY(relMin: number): number {
+  return Math.max(0, relMin * PX_PER_MIN);
+}
+
+function apptTopY(startTime: string): number {
+  const d = new Date(startTime);
+  const relMin = d.getHours() * 60 + d.getMinutes() - START_HOUR * 60;
+  return minutesToY(relMin);
+}
+
+function apptHeight(startTime: string, endTime: string): number {
+  const dur = (new Date(endTime).getTime() - new Date(startTime).getTime()) / 60000;
+  return Math.max(dur * PX_PER_MIN, 28);
+}
+
+function nowRelativeY(): number {
+  const now = new Date();
+  return minutesToY(now.getHours() * 60 + now.getMinutes() - START_HOUR * 60);
+}
 
 function appointmentDisplayName(ap: PanelAppointment): string {
   if (ap.isManual && ap.walkInName) return ap.walkInName;
@@ -47,36 +92,156 @@ function statusLabel(status: PanelAppointment['status']): string {
   }
 }
 
+function staffInitials(s: PanelStaff): string {
+  return `${s.firstName?.[0] ?? ''}${s.lastName?.[0] ?? ''}`.toUpperCase();
+}
+
+// ─── Per-column overlap layout ─────────────────────────────────────────────────
+interface PositionedAppt {
+  appt: PanelAppointment;
+  leftPct: number;
+  widthPct: number;
+}
+
+function positionAppointments(appointments: PanelAppointment[]): PositionedAppt[] {
+  if (appointments.length === 0) return [];
+  const sorted = [...appointments].sort(
+    (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
+  );
+  const colEnds: Date[] = [];
+  const apptCols: number[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const start = new Date(sorted[i].startTime);
+    const end = new Date(sorted[i].endTime);
+    let col = colEnds.findIndex((e) => e <= start);
+    if (col === -1) { col = colEnds.length; colEnds.push(end); }
+    else { colEnds[col] = end; }
+    apptCols[i] = col;
+  }
+  return sorted.map((appt, i) => {
+    const start = new Date(appt.startTime);
+    const end = new Date(appt.endTime);
+    let maxCol = 0;
+    sorted.forEach((other, j) => {
+      const oStart = new Date(other.startTime);
+      const oEnd = new Date(other.endTime);
+      if (oStart < end && oEnd > start) maxCol = Math.max(maxCol, apptCols[j]);
+    });
+    const colCount = maxCol + 1;
+    return { appt, leftPct: apptCols[i] / colCount, widthPct: 1 / colCount };
+  });
+}
+
+// ─── Appointment Card ──────────────────────────────────────────────────────────
+function AppointmentCard({
+  positioned,
+  staffColor,
+  onPress,
+  colWidth,
+}: {
+  positioned: PositionedAppt;
+  staffColor: string;
+  onPress: (appt: PanelAppointment) => void;
+  colWidth: number;
+}) {
+  const { appt, leftPct, widthPct } = positioned;
+  const top = apptTopY(appt.startTime);
+  const height = apptHeight(appt.startTime, appt.endTime);
+  const name = appointmentDisplayName(appt);
+  const startStr = format(new Date(appt.startTime), 'HH:mm');
+  const endStr = format(new Date(appt.endTime), 'HH:mm');
+  const showService = height >= 38;
+  const showTime = height >= 52;
+
+  const leftPx = colWidth * leftPct + 4;
+  const widthPx = colWidth * widthPct - 8;
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.85}
+      onPress={() => onPress(appt)}
+      style={[
+        styles.apptCard,
+        {
+          top,
+          height,
+          left: leftPx,
+          width: widthPx,
+          backgroundColor: staffColor + '20',
+          borderLeftColor: staffColor,
+        },
+      ]}
+    >
+      <Text style={[styles.apptCardName, { color: staffColor }]} numberOfLines={1}>
+        {name}
+      </Text>
+      {showService && (
+        <Text style={styles.apptCardService} numberOfLines={1}>
+          {appt.service.name}
+        </Text>
+      )}
+      {showTime && (
+        <Text style={styles.apptCardTime}>
+          {startStr}–{endStr}
+        </Text>
+      )}
+    </TouchableOpacity>
+  );
+}
+
+// ─── Main Screen ───────────────────────────────────────────────────────────────
 export default function BusinessCalendarScreen() {
   const queryClient = useQueryClient();
   const { businessId } = useOwnedBusiness();
-  const sheetRef = useRef<GorhomBottomSheet>(null);
+
+  const manualSheetRef = useRef<GorhomBottomSheet>(null);
+  const detailSheetRef = useRef<GorhomBottomSheet>(null);
+  const vScrollRef = useRef<ScrollView>(null);
 
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [staffFilter, setStaffFilter] = useState<string | 'ALL'>('ALL');
   const [refreshing, setRefreshing] = useState(false);
+  const [selectedAppt, setSelectedAppt] = useState<PanelAppointment | null>(null);
 
-  // Manual appointment form
+  // ── Now indicator ──────────────────────────────────────────────────────────
+  const [nowY, setNowY] = useState(() => nowRelativeY());
+  useEffect(() => {
+    const tick = () => setNowY(nowRelativeY());
+    tick();
+    const id = setInterval(tick, 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // ── Auto-scroll to now ─────────────────────────────────────────────────────
+  const scrollToNow = useCallback(() => {
+    const y = nowRelativeY() + STAFF_HEADER_H;
+    vScrollRef.current?.scrollTo({ y: Math.max(0, y - 160), animated: true });
+  }, []);
+
+  useEffect(() => {
+    if (!isToday(selectedDate)) return;
+    const t = setTimeout(scrollToNow, 500);
+    return () => clearTimeout(t);
+  }, [selectedDate, scrollToNow]);
+
+  // ── Manual form state ──────────────────────────────────────────────────────
   const [manualStaffId, setManualStaffId] = useState('');
   const [manualServiceId, setManualServiceId] = useState('');
   const [manualTime, setManualTime] = useState('09:00');
   const [manualWalkInName, setManualWalkInName] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // ── Date helpers ───────────────────────────────────────────────────────────
   const monthStart = startOfMonth(selectedDate);
   const monthEnd = endOfMonth(selectedDate);
   const days = eachDayOfInterval({ start: monthStart, end: monthEnd });
-
   const dateStr = format(selectedDate, 'yyyy-MM-dd');
+  const monthLabel = format(selectedDate, 'MMMM yyyy', { locale: tr });
 
-  const appointmentsUrl =
-    staffFilter === 'ALL'
-      ? `/api/businesses/${businessId}/appointments?date=${dateStr}&limit=100`
-      : `/api/businesses/${businessId}/appointments?date=${dateStr}&staffId=${staffFilter}&limit=100`;
-
+  // ── API ────────────────────────────────────────────────────────────────────
   const { data: appointments, isLoading, refetch } = useApiQuery<{ items: PanelAppointment[] }>(
-    ['business-calendar', businessId, dateStr, staffFilter],
-    appointmentsUrl,
+    ['business-calendar', businessId, dateStr],
+    `/api/businesses/${businessId}/appointments?date=${dateStr}&limit=200`,
     { enabled: !!businessId },
   );
 
@@ -98,12 +263,48 @@ export default function BusinessCalendarScreen() {
     setRefreshing(false);
   };
 
-  const openManualSheet = () => {
+  // ── Staff color map ────────────────────────────────────────────────────────
+  const staffColorMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    (staffList ?? []).forEach((s, i) => {
+      map[s.id] = s.color ?? STAFF_PALETTE[i % STAFF_PALETTE.length];
+    });
+    return map;
+  }, [staffList]);
+
+  // ── Appointments by staff ──────────────────────────────────────────────────
+  const allAppointments = appointments?.items ?? [];
+  const apptsByStaff = useMemo(() => {
+    const map: Record<string, PanelAppointment[]> = {};
+    allAppointments.forEach((appt) => {
+      const sid = appt.staff.id;
+      if (!map[sid]) map[sid] = [];
+      map[sid].push(appt);
+    });
+    return map;
+  }, [allAppointments]);
+
+  // ── Visible staff columns ──────────────────────────────────────────────────
+  const visibleStaff = useMemo(() => {
+    const list = staffList ?? [];
+    if (staffFilter === 'ALL') return list;
+    return list.filter((s) => s.id === staffFilter);
+  }, [staffList, staffFilter]);
+
+  const gridWidth = Math.max(visibleStaff.length * COLUMN_W, 240);
+
+  // ── Handlers ──────────────────────────────────────────────────────────────
+  const openManualSheet = (prefillTime?: string) => {
     setManualStaffId('');
     setManualServiceId('');
-    setManualTime('09:00');
+    setManualTime(prefillTime ?? '09:00');
     setManualWalkInName('');
-    sheetRef.current?.expand();
+    manualSheetRef.current?.expand();
+  };
+
+  const handleApptPress = (appt: PanelAppointment) => {
+    setSelectedAppt(appt);
+    detailSheetRef.current?.expand();
   };
 
   const handleCreateManual = async () => {
@@ -111,9 +312,7 @@ export default function BusinessCalendarScreen() {
       Toast.show({ type: 'error', text1: 'Personel ve hizmet seçin' });
       return;
     }
-    // Validate time format
-    const timeRegex = /^\d{2}:\d{2}$/;
-    if (!timeRegex.test(manualTime)) {
+    if (!/^\d{2}:\d{2}$/.test(manualTime)) {
       Toast.show({ type: 'error', text1: 'Saat formatı HH:mm olmalı' });
       return;
     }
@@ -127,7 +326,7 @@ export default function BusinessCalendarScreen() {
         walkInName: manualWalkInName.trim() || undefined,
       });
       Toast.show({ type: 'success', text1: 'Randevu oluşturuldu' });
-      sheetRef.current?.close();
+      manualSheetRef.current?.close();
       void queryClient.invalidateQueries();
     } catch {
       Toast.show({ type: 'error', text1: 'Randevu oluşturulamadı' });
@@ -136,142 +335,259 @@ export default function BusinessCalendarScreen() {
     }
   };
 
-  const monthLabel = format(selectedDate, 'MMMM yyyy', { locale: tr });
-
-  const sorted = useMemo(
-    () => [...(appointments?.items ?? [])].sort((a, b) => a.startTime.localeCompare(b.startTime)),
-    [appointments],
-  );
-
   const activeServices = (serviceList ?? []).filter((s) => s.isActive);
+  const todayFlag = isToday(selectedDate);
+  const showNow = todayFlag && nowY >= 0 && nowY <= TOTAL_HEIGHT;
 
+  // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <View style={styles.container}>
-      {/* Month header */}
-      <View style={styles.monthHeader}>
-        <TouchableOpacity onPress={() => setSelectedDate(addDays(selectedDate, -30))}>
-          <Text style={styles.navBtn}>‹</Text>
+
+      {/* ── Top bar ── */}
+      <View style={styles.topBar}>
+        <TouchableOpacity
+          style={styles.navArrow}
+          onPress={() => setSelectedDate(addDays(selectedDate, -30))}
+        >
+          <Feather name="chevron-left" size={20} color={colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.monthTitle}>{monthLabel}</Text>
-        <TouchableOpacity onPress={() => setSelectedDate(addDays(selectedDate, 30))}>
-          <Text style={styles.navBtn}>›</Text>
+        <TouchableOpacity
+          style={styles.navArrow}
+          onPress={() => setSelectedDate(addDays(selectedDate, 30))}
+        >
+          <Feather name="chevron-right" size={20} color={colors.textPrimary} />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.todayBtn} onPress={() => setSelectedDate(new Date())}>
-          <Text style={styles.todayText}>Bugün</Text>
+        <TouchableOpacity
+          style={styles.todayBtn}
+          onPress={() => { setSelectedDate(new Date()); setTimeout(scrollToNow, 400); }}
+        >
+          <Text style={styles.todayBtnText}>Bugün</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Day strip */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dayStrip}>
-        {days.map((day) => {
-          const selected = isSameDay(day, selectedDate);
-          const today = isToday(day);
-          return (
-            <TouchableOpacity
-              key={day.toISOString()}
-              style={[styles.dayCell, selected && styles.daySelected, today && !selected && styles.dayToday]}
-              onPress={() => setSelectedDate(day)}
-            >
-              <Text style={[styles.dayName, selected && styles.dayTextSelected]}>
-                {format(day, 'EEE', { locale: tr })}
-              </Text>
-              <Text style={[styles.dayNum, selected && styles.dayTextSelected]}>
-                {format(day, 'd')}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
-
-      {/* Staff filter strip */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.staffStrip}>
-        <TouchableOpacity
-          style={[styles.staffChip, staffFilter === 'ALL' && styles.staffChipActive]}
-          onPress={() => setStaffFilter('ALL')}
+      {/* ── Day strip ── */}
+      <View style={styles.dayStripWrapper}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.dayStripContent}
         >
-          <Text style={[styles.staffChipText, staffFilter === 'ALL' && styles.staffChipTextActive]}>
-            Tümü
-          </Text>
-        </TouchableOpacity>
-        {(staffList ?? []).map((s) => {
-          const chipColor = s.color ?? colors.primary;
-          const isActive = staffFilter === s.id;
-          return (
-            <TouchableOpacity
-              key={s.id}
-              style={[
-                styles.staffChip,
-                isActive && { backgroundColor: chipColor + '22', borderColor: chipColor },
-              ]}
-              onPress={() => setStaffFilter(s.id)}
-            >
-              <View style={[styles.staffDot, { backgroundColor: chipColor }]} />
-              <Text style={[styles.staffChipText, isActive && { color: chipColor, fontWeight: fontWeight.semibold }]}>
-                {s.firstName}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
-
-      {/* Appointment list */}
-      <ScrollView
-        style={styles.list}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
-      >
-        <View style={styles.listHeader}>
-          <Text style={styles.listTitle}>{format(selectedDate, 'd MMMM yyyy, EEEE', { locale: tr })}</Text>
-          <Text style={styles.listCount}>{sorted.length} randevu</Text>
-        </View>
-
-        {isLoading ? (
-          <LoadingSpinner />
-        ) : sorted.length === 0 ? (
-          <EmptyState
-            title="Bu gün randevu yok"
-            description="Kapıdan gelen müşteri için randevu oluşturabilirsiniz."
-          />
-        ) : (
-          sorted.map((ap) => {
-            const staffColor = ap.staff?.color ?? colors.primary;
+          {days.map((day) => {
+            const selected = isSameDay(day, selectedDate);
+            const today = isToday(day);
             return (
-              <View key={ap.id} style={[styles.apCard, { borderLeftColor: staffColor }]}>
-                {/* Time + name row */}
-                <View style={styles.apRow}>
-                  <Text style={[styles.time, { color: staffColor }]}>
-                    {format(new Date(ap.startTime), 'HH:mm')}
+              <TouchableOpacity
+                key={day.toISOString()}
+                style={styles.dayCell}
+                onPress={() => setSelectedDate(day)}
+              >
+                <Text style={[
+                  styles.dayName,
+                  today && !selected && styles.dayNameToday,
+                  selected && styles.dayNameSelected,
+                ]}>
+                  {format(day, 'EEE', { locale: tr }).toUpperCase()}
+                </Text>
+                <View style={[
+                  styles.dayNumCircle,
+                  selected && styles.dayNumCircleSelected,
+                  today && !selected && styles.dayNumCircleToday,
+                ]}>
+                  <Text style={[
+                    styles.dayNum,
+                    selected && styles.dayNumSelected,
+                    today && !selected && styles.dayNumToday,
+                  ]}>
+                    {format(day, 'd')}
                   </Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.apName}>{appointmentDisplayName(ap)}</Text>
-                    <Text style={styles.apMeta}>
-                      {ap.service.name} · {ap.staff.firstName} {ap.staff.lastName}
-                    </Text>
-                    {ap.isManual && (
-                      <Text style={styles.walkInBadge}>Kapıdan Müşteri</Text>
-                    )}
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* ── Date label bar ── */}
+      <View style={styles.dateBar}>
+        <Text style={styles.dateLabel}>
+          {format(selectedDate, 'd MMMM, EEEE', { locale: tr })}
+        </Text>
+        <View style={styles.apptCountPill}>
+          <Text style={styles.apptCountText}>{allAppointments.length} randevu</Text>
+        </View>
+      </View>
+
+      {/* ── Calendar grid ── */}
+      {isLoading ? (
+        <LoadingSpinner />
+      ) : (
+        <ScrollView
+          ref={vScrollRef}
+          style={styles.gridScroll}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.primary}
+            />
+          }
+        >
+          <View style={{ flexDirection: 'row' }}>
+
+            {/* ── Fixed time gutter ── */}
+            <View style={styles.timeGutter}>
+              {/* Spacer aligning with staff header row */}
+              <View style={{ height: STAFF_HEADER_H, borderBottomWidth: 1, borderColor: colors.border + '40' }} />
+
+              {/* Hour labels */}
+              <View style={{ height: TOTAL_HEIGHT, position: 'relative' }}>
+                {Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, i) => (
+                  <Text
+                    key={START_HOUR + i}
+                    style={[styles.hourLabel, { top: minutesToY(i * 60) - 8 }]}
+                  >
+                    {String(START_HOUR + i).padStart(2, '0')}:00
+                  </Text>
+                ))}
+
+                {/* Now badge */}
+                {showNow && (
+                  <View style={[styles.nowGutterBadge, { top: nowY - 10 }]}>
+                    <Text style={styles.nowGutterText}>{format(new Date(), 'HH:mm')}</Text>
                   </View>
-                  <Badge label={statusLabel(ap.status)} variant={statusVariant(ap.status)} />
+                )}
+              </View>
+            </View>
+
+            {/* ── Horizontal staff columns ── */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={{ flex: 1 }}
+            >
+              <View style={{ width: gridWidth }}>
+
+                {/* Staff header row */}
+                <View style={styles.staffHeaderRow}>
+                  {visibleStaff.length === 0 ? (
+                    <View style={[styles.staffColHeader, { width: gridWidth }]}>
+                      <Text style={styles.staffColName}>Personel yok</Text>
+                    </View>
+                  ) : (
+                    visibleStaff.map((s) => {
+                      const color = staffColorMap[s.id] ?? colors.primary;
+                      const count = (apptsByStaff[s.id] ?? []).length;
+                      const isActive = staffFilter === s.id;
+                      return (
+                        <TouchableOpacity
+                          key={s.id}
+                          style={[
+                            styles.staffColHeader,
+                            { width: COLUMN_W },
+                            isActive && styles.staffColHeaderActive,
+                          ]}
+                          onPress={() => setStaffFilter(isActive ? 'ALL' : s.id)}
+                        >
+                          {/* Avatar circle */}
+                          <View style={[styles.staffAvatar, { backgroundColor: color }]}>
+                            <Text style={styles.staffAvatarText}>{staffInitials(s)}</Text>
+                          </View>
+                          <Text style={styles.staffColName} numberOfLines={1}>
+                            {s.firstName}
+                          </Text>
+                          <Text style={styles.staffColCount}>{count} randevu</Text>
+                        </TouchableOpacity>
+                      );
+                    })
+                  )}
                 </View>
 
-                {/* End time */}
-                <Text style={styles.endTime}>
-                  {format(new Date(ap.startTime), 'HH:mm')} – {format(new Date(ap.endTime), 'HH:mm')} · {ap.service.durationMinutes} dk
-                </Text>
+                {/* Grid body */}
+                <View style={{ height: TOTAL_HEIGHT, flexDirection: 'row', position: 'relative' }}>
+
+                  {/* Hour and half-hour lines */}
+                  {Array.from({ length: (END_HOUR - START_HOUR) * 2 + 1 }, (_, i) => {
+                    const isHour = i % 2 === 0;
+                    return (
+                      <View
+                        key={i}
+                        style={[
+                          styles.gridLine,
+                          { top: minutesToY(i * 30), width: gridWidth },
+                          isHour ? styles.gridLineHour : styles.gridLineHalf,
+                        ]}
+                      />
+                    );
+                  })}
+
+                  {/* Now indicator line */}
+                  {showNow && (
+                    <View style={[styles.nowLine, { top: nowY, width: gridWidth }]}>
+                      <View style={styles.nowCircle} />
+                      <View style={[styles.nowBar, { flex: 1 }]} />
+                    </View>
+                  )}
+
+                  {/* Staff appointment columns */}
+                  {visibleStaff.map((s, idx) => {
+                    const color = staffColorMap[s.id] ?? colors.primary;
+                    const staffAppts = apptsByStaff[s.id] ?? [];
+                    const positioned = positionAppointments(staffAppts);
+                    return (
+                      <View
+                        key={s.id}
+                        style={[
+                          styles.staffColumn,
+                          idx > 0 && styles.staffColumnBorder,
+                        ]}
+                      >
+                        {positioned.map((pos) => (
+                          <AppointmentCard
+                            key={pos.appt.id}
+                            positioned={pos}
+                            staffColor={color}
+                            onPress={handleApptPress}
+                            colWidth={COLUMN_W}
+                          />
+                        ))}
+                      </View>
+                    );
+                  })}
+                </View>
               </View>
-            );
-          })
-        )}
+            </ScrollView>
+          </View>
 
-        <View style={{ height: 100 }} />
-      </ScrollView>
+          {/* Empty state */}
+          {allAppointments.length === 0 && (
+            <View style={styles.emptyState}>
+              <View style={styles.emptyIcon}>
+                <Feather name="calendar" size={28} color={colors.textTertiary} />
+              </View>
+              <Text style={styles.emptyTitle}>Bu gün randevu yok</Text>
+              <Text style={styles.emptyDesc}>
+                + butonuna basarak kapıdan müşteri ekleyebilirsiniz
+              </Text>
+            </View>
+          )}
 
-      {/* FAB — create manual appointment (owner & staff both allowed) */}
-      <TouchableOpacity style={styles.fab} onPress={openManualSheet} activeOpacity={0.85}>
+          <View style={{ height: 120 }} />
+        </ScrollView>
+      )}
+
+      {/* ── FAB ── */}
+      <TouchableOpacity
+        style={styles.fab}
+        onPress={() => openManualSheet()}
+        activeOpacity={0.85}
+      >
         <Feather name="plus" size={24} color={colors.white} />
       </TouchableOpacity>
 
-      {/* Manual Appointment Bottom Sheet */}
-      <AppBottomSheet ref={sheetRef} title="Randevu Oluştur" snapPoints={['80%']}>
+      {/* ── Manual Appointment Sheet ── */}
+      <AppBottomSheet ref={manualSheetRef} title="Randevu Oluştur" snapPoints={['80%']}>
         <Text style={styles.sheetDate}>
           {format(selectedDate, 'd MMMM yyyy, EEEE', { locale: tr })}
         </Text>
@@ -294,7 +610,7 @@ export default function BusinessCalendarScreen() {
         <Text style={styles.fieldLabel}>Personel</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.selectorStrip}>
           {(staffList ?? []).map((s) => {
-            const chipColor = s.color ?? colors.primary;
+            const chipColor = staffColorMap[s.id] ?? colors.primary;
             const isSelected = manualStaffId === s.id;
             return (
               <TouchableOpacity
@@ -305,6 +621,7 @@ export default function BusinessCalendarScreen() {
                 ]}
                 onPress={() => setManualStaffId(s.id)}
               >
+                <View style={[styles.selectorChipDot, { backgroundColor: isSelected ? '#fff' : chipColor }]} />
                 <Text style={[styles.selectorChipText, isSelected && { color: colors.white }]}>
                   {s.firstName} {s.lastName}
                 </Text>
@@ -324,7 +641,9 @@ export default function BusinessCalendarScreen() {
                 onPress={() => setManualServiceId(s.id)}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.serviceName, isSelected && { color: colors.primary }]}>{s.name}</Text>
+                  <Text style={[styles.serviceName, isSelected && { color: colors.primary }]}>
+                    {s.name}
+                  </Text>
                   <Text style={styles.serviceMeta}>{s.durationMinutes} dk · ₺{s.price}</Text>
                 </View>
                 {isSelected && <Feather name="check" size={16} color={colors.primary} />}
@@ -341,109 +660,412 @@ export default function BusinessCalendarScreen() {
           style={{ marginTop: spacing[4] }}
         />
       </AppBottomSheet>
+
+      {/* ── Appointment Detail Sheet ── */}
+      <AppBottomSheet ref={detailSheetRef} title="Randevu Detayı" snapPoints={['55%']}>
+        {selectedAppt && (() => {
+          const appt = selectedAppt;
+          const staffColor = staffColorMap[appt.staff.id] ?? colors.primary;
+          const start = new Date(appt.startTime);
+          const end = new Date(appt.endTime);
+          const name = appointmentDisplayName(appt);
+          return (
+            <View>
+              <View style={[styles.detailAccent, { backgroundColor: staffColor }]} />
+              <Text style={styles.detailName}>{name}</Text>
+              <Text style={styles.detailService}>
+                {appt.service.name} · {appt.service.durationMinutes} dk
+              </Text>
+              <View style={styles.detailInfo}>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailIcon}>🕐</Text>
+                  <Text style={styles.detailText}>
+                    {format(start, 'HH:mm')} – {format(end, 'HH:mm')}
+                  </Text>
+                </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailIcon}>👤</Text>
+                  <Text style={styles.detailText}>
+                    {appt.staff.firstName} {appt.staff.lastName}
+                  </Text>
+                </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailIcon}>💰</Text>
+                  <Text style={styles.detailText}>₺{appt.totalPrice}</Text>
+                </View>
+                {appt.isManual && (
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailIcon}>✏️</Text>
+                    <Text style={[styles.detailText, { color: colors.warning }]}>Manuel Randevu</Text>
+                  </View>
+                )}
+              </View>
+              <View style={styles.detailBadgeRow}>
+                <Badge label={statusLabel(appt.status)} variant={statusVariant(appt.status)} />
+              </View>
+              {!['COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_BUSINESS'].includes(appt.status) && (
+                <View style={styles.detailActions}>
+                  {appt.status === 'PENDING' && (
+                    <TouchableOpacity
+                      style={[styles.actionBtn, { backgroundColor: '#10b981' }]}
+                      onPress={async () => {
+                        try {
+                          await api.patch(`/api/appointments/${appt.id}/status`, { status: 'CONFIRMED' });
+                          Toast.show({ type: 'success', text1: 'Randevu onaylandı' });
+                          detailSheetRef.current?.close();
+                          void queryClient.invalidateQueries();
+                        } catch {
+                          Toast.show({ type: 'error', text1: 'İşlem başarısız' });
+                        }
+                      }}
+                    >
+                      <Text style={styles.actionBtnText}>✓ Onayla</Text>
+                    </TouchableOpacity>
+                  )}
+                  {appt.status === 'CONFIRMED' && (
+                    <TouchableOpacity
+                      style={[styles.actionBtn, { backgroundColor: '#6366f1' }]}
+                      onPress={async () => {
+                        try {
+                          await api.patch(`/api/appointments/${appt.id}/status`, { status: 'COMPLETED' });
+                          Toast.show({ type: 'success', text1: 'Tamamlandı' });
+                          detailSheetRef.current?.close();
+                          void queryClient.invalidateQueries();
+                        } catch {
+                          Toast.show({ type: 'error', text1: 'İşlem başarısız' });
+                        }
+                      }}
+                    >
+                      <Text style={styles.actionBtnText}>✓ Tamamlandı</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    style={[styles.actionBtn, styles.actionBtnOutline]}
+                    onPress={async () => {
+                      try {
+                        await api.patch(`/api/appointments/${appt.id}/status`, { status: 'CANCELLED_BY_BUSINESS' });
+                        Toast.show({ type: 'info', text1: 'Randevu iptal edildi' });
+                        detailSheetRef.current?.close();
+                        void queryClient.invalidateQueries();
+                      } catch {
+                        Toast.show({ type: 'error', text1: 'İşlem başarısız' });
+                      }
+                    }}
+                  >
+                    <Text style={[styles.actionBtnText, { color: colors.error }]}>İptal Et</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          );
+        })()}
+      </AppBottomSheet>
     </View>
   );
 }
 
+// ─── Styles ────────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: {
+    flex: 1,
+    backgroundColor: colors.white,
+  },
 
-  monthHeader: {
+  // ── Top bar ──
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing[4],
     paddingTop: spacing[3],
     paddingBottom: spacing[2],
-    gap: spacing[2],
+    backgroundColor: colors.white,
+    borderBottomWidth: 1,
+    borderColor: colors.border + '30',
+    gap: spacing[1],
   },
-  navBtn: { fontSize: 24, color: colors.primary, paddingHorizontal: spacing[2] },
+  navArrow: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
   monthTitle: {
     flex: 1,
     fontSize: fontSize.md,
-    fontWeight: fontWeight.semibold,
+    fontWeight: fontWeight.semibold as any,
     color: colors.textPrimary,
     textAlign: 'center',
+    textTransform: 'capitalize',
   },
   todayBtn: {
     paddingHorizontal: spacing[3],
-    paddingVertical: spacing[1],
-    backgroundColor: colors.primaryLight,
+    paddingVertical: 7,
     borderRadius: radius.full,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
   },
-  todayText: { fontSize: fontSize.xs, color: colors.primary, fontWeight: fontWeight.semibold },
-
-  dayStrip: { paddingHorizontal: spacing[4], maxHeight: 72 },
-  dayCell: {
-    width: 48,
-    alignItems: 'center',
-    paddingVertical: spacing[2],
-    marginRight: spacing[2],
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
+  todayBtnText: {
+    fontSize: fontSize.xs,
+    color: colors.primary,
+    fontWeight: fontWeight.semibold as any,
   },
-  daySelected: { backgroundColor: colors.primary },
-  dayToday: { borderWidth: 2, borderColor: colors.primary },
-  dayName: { fontSize: fontSize.xs, color: colors.textSecondary },
-  dayNum: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
-  dayTextSelected: { color: colors.white },
 
-  staffStrip: { paddingHorizontal: spacing[4], marginTop: spacing[3], maxHeight: 44 },
-  staffChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  // ── Day strip ──
+  dayStripWrapper: {
+    backgroundColor: colors.white,
+    borderBottomWidth: 1,
+    borderColor: colors.border + '30',
+  },
+  dayStripContent: {
     paddingHorizontal: spacing[3],
     paddingVertical: spacing[2],
-    borderRadius: radius.full,
-    backgroundColor: colors.surface,
-    marginRight: spacing[2],
-    borderWidth: 1,
-    borderColor: colors.border,
   },
-  staffChipActive: { backgroundColor: colors.primaryLight, borderColor: colors.primary },
-  staffChipText: { fontSize: fontSize.sm, color: colors.textSecondary },
-  staffChipTextActive: { color: colors.primary, fontWeight: fontWeight.semibold },
-  staffDot: { width: 8, height: 8, borderRadius: 4 },
+  dayCell: {
+    width: 44,
+    alignItems: 'center',
+    marginHorizontal: 3,
+  },
+  dayName: {
+    fontSize: 10,
+    color: colors.textTertiary,
+    fontWeight: fontWeight.medium as any,
+    marginBottom: 4,
+    letterSpacing: 0.3,
+  },
+  dayNameToday: { color: colors.primary },
+  dayNameSelected: { color: colors.primary },
+  dayNumCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayNumCircleSelected: {
+    backgroundColor: colors.primary,
+  },
+  dayNumCircleToday: {
+    borderWidth: 2,
+    borderColor: colors.primary,
+  },
+  dayNum: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold as any,
+    color: colors.textPrimary,
+  },
+  dayNumSelected: { color: colors.white },
+  dayNumToday: { color: colors.primary },
 
-  list: { flex: 1, paddingHorizontal: spacing[4], paddingTop: spacing[3] },
-  listHeader: {
+  // ── Date bar ──
+  dateBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing[3],
+    paddingHorizontal: spacing[4],
+    paddingVertical: spacing[2],
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderColor: colors.border + '30',
   },
-  listTitle: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-  listCount: { fontSize: fontSize.sm, color: colors.textSecondary },
+  dateLabel: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold as any,
+    color: colors.textPrimary,
+    textTransform: 'capitalize',
+  },
+  apptCountPill: {
+    backgroundColor: colors.border + '44',
+    paddingHorizontal: spacing[3],
+    paddingVertical: 3,
+    borderRadius: radius.full,
+  },
+  apptCountText: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    fontWeight: fontWeight.medium as any,
+  },
 
-  apCard: {
+  // ── Grid ──
+  gridScroll: { flex: 1, backgroundColor: colors.white },
+
+  // Time gutter
+  timeGutter: {
+    width: TIME_GUTTER_W,
     backgroundColor: colors.white,
-    borderRadius: radius.md,
-    padding: spacing[3],
-    marginBottom: spacing[2],
-    borderLeftWidth: 4,
-    borderLeftColor: colors.primary,
+    borderRightWidth: 1,
+    borderColor: colors.border + '40',
+    zIndex: 2,
+  },
+  hourLabel: {
+    position: 'absolute',
+    right: 8,
+    fontSize: 10,
+    color: colors.textTertiary,
+    fontWeight: fontWeight.medium as any,
+  },
+  nowGutterBadge: {
+    position: 'absolute',
+    right: 4,
+    backgroundColor: '#ef4444',
+    borderRadius: 4,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+  },
+  nowGutterText: {
+    fontSize: 9,
+    color: '#fff',
+    fontWeight: fontWeight.bold as any,
+  },
+
+  // Staff header row
+  staffHeaderRow: {
+    flexDirection: 'row',
+    height: STAFF_HEADER_H,
+    backgroundColor: colors.white,
+    borderBottomWidth: 1,
+    borderColor: colors.border + '40',
+  },
+  staffColHeader: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing[2],
+    gap: 3,
+  },
+  staffColHeaderActive: {
+    backgroundColor: colors.surface,
+  },
+  staffAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  staffAvatarText: {
+    fontSize: 12,
+    color: '#fff',
+    fontWeight: fontWeight.bold as any,
+  },
+  staffColName: {
+    fontSize: 11,
+    fontWeight: fontWeight.semibold as any,
+    color: colors.textPrimary,
+    textAlign: 'center',
+    maxWidth: COLUMN_W - 12,
+  },
+  staffColCount: {
+    fontSize: 9,
+    color: colors.textTertiary,
+  },
+
+  // Staff column
+  staffColumn: {
+    width: COLUMN_W,
+    height: TOTAL_HEIGHT,
+    position: 'relative',
+  },
+  staffColumnBorder: {
+    borderLeftWidth: 1,
+    borderColor: colors.border + '44',
+  },
+
+  // Grid lines
+  gridLine: {
+    position: 'absolute',
+    left: 0,
+    height: 1,
+  },
+  gridLineHour: { backgroundColor: colors.border + '60' },
+  gridLineHalf: { backgroundColor: colors.border + '20' },
+
+  // Now line
+  nowLine: {
+    position: 'absolute',
+    left: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    zIndex: 10,
+  },
+  nowCircle: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#ef4444',
+    marginLeft: -5,
     ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4 },
+      ios: { shadowColor: '#ef4444', shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.5, shadowRadius: 4 },
+      android: { elevation: 3 },
+    }),
+  },
+  nowBar: {
+    height: 1.5,
+    backgroundColor: '#ef4444',
+    opacity: 0.75,
+  },
+
+  // Appointment cards (Booksy style: light tint background, colored left border)
+  apptCard: {
+    position: 'absolute',
+    borderLeftWidth: 3,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    overflow: 'hidden',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2 },
       android: { elevation: 1 },
     }),
   },
-  apRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing[3] },
-  time: { fontSize: fontSize.md, fontWeight: fontWeight.bold, width: 44, paddingTop: 1 },
-  apName: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-  apMeta: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
-  walkInBadge: {
-    fontSize: fontSize.xs,
-    color: colors.warning,
-    fontWeight: fontWeight.medium,
-    marginTop: 2,
+  apptCardName: {
+    fontSize: 10,
+    fontWeight: fontWeight.semibold as any,
+    lineHeight: 13,
   },
-  endTime: {
-    fontSize: fontSize.xs,
+  apptCardService: {
+    fontSize: 9,
+    color: colors.textSecondary,
+    lineHeight: 12,
+    marginTop: 1,
+  },
+  apptCardTime: {
+    fontSize: 9,
     color: colors.textTertiary,
-    marginTop: spacing[2],
-    marginLeft: 44 + spacing[3],
+    lineHeight: 12,
+    marginTop: 1,
   },
 
+  // Empty state
+  emptyState: {
+    alignItems: 'center',
+    paddingVertical: spacing[8],
+    paddingHorizontal: spacing[6],
+    marginTop: STAFF_HEADER_H,
+  },
+  emptyIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing[3],
+  },
+  emptyTitle: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.semibold as any,
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
+  emptyDesc: {
+    fontSize: fontSize.sm,
+    color: colors.textTertiary,
+    textAlign: 'center',
+    marginTop: spacing[1],
+  },
+
+  // FAB
   fab: {
     position: 'absolute',
     right: spacing[5],
@@ -455,26 +1077,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     ...Platform.select({
-      ios: { shadowColor: colors.primary, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8 },
+      ios: { shadowColor: colors.primary, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.35, shadowRadius: 8 },
       android: { elevation: 6 },
     }),
   },
 
-  // Bottom sheet
+  // ── Sheets ──
   sheetDate: {
     fontSize: fontSize.sm,
     color: colors.textSecondary,
     marginBottom: spacing[4],
+    textTransform: 'capitalize',
   },
   fieldLabel: {
     fontSize: fontSize.sm,
-    fontWeight: fontWeight.semibold,
+    fontWeight: fontWeight.semibold as any,
     color: colors.textPrimary,
     marginBottom: spacing[2],
     marginTop: spacing[3],
   },
   selectorStrip: { maxHeight: 48, marginBottom: spacing[2] },
   selectorChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: spacing[3],
     paddingVertical: spacing[2],
     borderRadius: radius.full,
@@ -483,6 +1109,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     marginRight: spacing[2],
   },
+  selectorChipDot: { width: 8, height: 8, borderRadius: 4 },
   selectorChipText: { fontSize: fontSize.sm, color: colors.textPrimary },
   serviceRow: {
     flexDirection: 'row',
@@ -492,7 +1119,49 @@ const styles = StyleSheet.create({
     marginBottom: spacing[1],
     backgroundColor: colors.surface,
   },
-  serviceRowActive: { backgroundColor: colors.primaryLight },
-  serviceName: { fontSize: fontSize.sm, fontWeight: fontWeight.medium, color: colors.textPrimary },
+  serviceRowActive: { backgroundColor: colors.primaryLight + '44' },
+  serviceName: { fontSize: fontSize.sm, fontWeight: fontWeight.medium as any, color: colors.textPrimary },
   serviceMeta: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
+
+  // Detail sheet
+  detailAccent: { height: 4, borderRadius: 2, marginBottom: spacing[4] },
+  detailName: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.bold as any,
+    color: colors.textPrimary,
+    marginBottom: 4,
+  },
+  detailService: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    marginBottom: spacing[4],
+  },
+  detailInfo: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    padding: spacing[3],
+    gap: spacing[2],
+    marginBottom: spacing[3],
+  },
+  detailRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2] },
+  detailIcon: { fontSize: 14, width: 20 },
+  detailText: { fontSize: fontSize.sm, color: colors.textPrimary },
+  detailBadgeRow: { marginBottom: spacing[4] },
+  detailActions: { flexDirection: 'row', gap: spacing[3] },
+  actionBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: radius.md,
+    alignItems: 'center',
+  },
+  actionBtnOutline: {
+    backgroundColor: 'transparent',
+    borderWidth: 1.5,
+    borderColor: colors.error,
+  },
+  actionBtnText: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold as any,
+    color: colors.white,
+  },
 });

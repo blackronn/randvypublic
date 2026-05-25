@@ -40,6 +40,7 @@ export function useOwnedBusiness() {
     business,
     businessId,
     isLoading: query.isLoading,
+    isError: query.isError,
     refetch: query.refetch,
     canAccessPanel: role === 'BUSINESS_OWNER' || role === 'STAFF',
     isOwner: role === 'BUSINESS_OWNER',
