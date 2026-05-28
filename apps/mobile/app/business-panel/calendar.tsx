@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -133,6 +134,8 @@ function positionAppointments(appointments: PanelAppointment[]): PositionedAppt[
 }
 
 // ─── Appointment Card ──────────────────────────────────────────────────────────
+const CANCELLED_STATUSES = ['CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_BUSINESS'];
+
 function AppointmentCard({
   positioned,
   staffColor,
@@ -152,6 +155,8 @@ function AppointmentCard({
   const endStr = format(new Date(appt.endTime), 'HH:mm');
   const showService = height >= 38;
   const showTime = height >= 52;
+  const isCancelled = CANCELLED_STATUSES.includes(appt.status);
+  const cancelledBy = appt.status === 'CANCELLED_BY_CUSTOMER' ? 'Müşteri iptal' : 'İşletme iptal';
 
   const leftPx = colWidth * leftPct + 4;
   const widthPx = colWidth * widthPct - 8;
@@ -159,7 +164,7 @@ function AppointmentCard({
   return (
     <TouchableOpacity
       activeOpacity={0.85}
-      onPress={() => onPress(appt)}
+      onPress={() => !isCancelled && onPress(appt)}
       style={[
         styles.apptCard,
         {
@@ -167,20 +172,28 @@ function AppointmentCard({
           height,
           left: leftPx,
           width: widthPx,
-          backgroundColor: staffColor + '20',
-          borderLeftColor: staffColor,
+          backgroundColor: isCancelled ? colors.border + '30' : staffColor + '20',
+          borderLeftColor: isCancelled ? colors.border : staffColor,
+          opacity: isCancelled ? 0.5 : 1,
+          zIndex: isCancelled ? 0 : 1,
         },
       ]}
     >
-      <Text style={[styles.apptCardName, { color: staffColor }]} numberOfLines={1}>
+      {isCancelled && (
+        <Text style={styles.apptCardCancelled} numberOfLines={1}>✕ {cancelledBy}</Text>
+      )}
+      <Text
+        style={[styles.apptCardName, { color: isCancelled ? colors.textTertiary : staffColor }]}
+        numberOfLines={1}
+      >
         {name}
       </Text>
-      {showService && (
+      {showService && !isCancelled && (
         <Text style={styles.apptCardService} numberOfLines={1}>
           {appt.service.name}
         </Text>
       )}
-      {showTime && (
+      {showTime && !isCancelled && (
         <Text style={styles.apptCardTime}>
           {startStr}–{endStr}
         </Text>
@@ -193,6 +206,7 @@ function AppointmentCard({
 export default function BusinessCalendarScreen() {
   const queryClient = useQueryClient();
   const { businessId } = useOwnedBusiness();
+  const insets = useSafeAreaInsets();
 
   const manualSheetRef = useRef<GorhomBottomSheet>(null);
   const detailSheetRef = useRef<GorhomBottomSheet>(null);
@@ -341,7 +355,7 @@ export default function BusinessCalendarScreen() {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: insets.top }]}>
 
       {/* ── Top bar ── */}
       <View style={styles.topBar}>
@@ -536,12 +550,25 @@ export default function BusinessCalendarScreen() {
                     const staffAppts = apptsByStaff[s.id] ?? [];
                     const positioned = positionAppointments(staffAppts);
                     return (
-                      <View
+                      <TouchableOpacity
                         key={s.id}
+                        activeOpacity={1}
                         style={[
                           styles.staffColumn,
                           idx > 0 && styles.staffColumnBorder,
                         ]}
+                        onPress={(e) => {
+                          const y = e.nativeEvent.locationY;
+                          const relMin = Math.floor(y / PX_PER_MIN / 15) * 15; // snap to 15min
+                          const totalMin = START_HOUR * 60 + relMin;
+                          const hh = String(Math.floor(totalMin / 60)).padStart(2, '0');
+                          const mm = String(totalMin % 60).padStart(2, '0');
+                          setManualStaffId(s.id);
+                          setManualServiceId('');
+                          setManualTime(`${hh}:${mm}`);
+                          setManualWalkInName('');
+                          manualSheetRef.current?.expand();
+                        }}
                       >
                         {positioned.map((pos) => (
                           <AppointmentCard
@@ -552,7 +579,7 @@ export default function BusinessCalendarScreen() {
                             colWidth={COLUMN_W}
                           />
                         ))}
-                      </View>
+                      </TouchableOpacity>
                     );
                   })}
                 </View>
@@ -703,14 +730,14 @@ export default function BusinessCalendarScreen() {
               <View style={styles.detailBadgeRow}>
                 <Badge label={statusLabel(appt.status)} variant={statusVariant(appt.status)} />
               </View>
-              {!['COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_BUSINESS'].includes(appt.status) && (
+              {!['COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_BUSINESS', 'NO_SHOW'].includes(appt.status) && (
                 <View style={styles.detailActions}>
                   {appt.status === 'PENDING' && (
                     <TouchableOpacity
                       style={[styles.actionBtn, { backgroundColor: '#10b981' }]}
                       onPress={async () => {
                         try {
-                          await api.patch(`/api/appointments/${appt.id}/status`, { status: 'CONFIRMED' });
+                          await api.put(`/api/appointments/${appt.id}/confirm`);
                           Toast.show({ type: 'success', text1: 'Randevu onaylandı' });
                           detailSheetRef.current?.close();
                           void queryClient.invalidateQueries();
@@ -727,7 +754,7 @@ export default function BusinessCalendarScreen() {
                       style={[styles.actionBtn, { backgroundColor: '#6366f1' }]}
                       onPress={async () => {
                         try {
-                          await api.patch(`/api/appointments/${appt.id}/status`, { status: 'COMPLETED' });
+                          await api.put(`/api/appointments/${appt.id}/complete`);
                           Toast.show({ type: 'success', text1: 'Tamamlandı' });
                           detailSheetRef.current?.close();
                           void queryClient.invalidateQueries();
@@ -743,7 +770,9 @@ export default function BusinessCalendarScreen() {
                     style={[styles.actionBtn, styles.actionBtnOutline]}
                     onPress={async () => {
                       try {
-                        await api.patch(`/api/appointments/${appt.id}/status`, { status: 'CANCELLED_BY_BUSINESS' });
+                        await api.put(`/api/appointments/${appt.id}/cancel`, {
+                          cancellationReason: 'İşletme iptali',
+                        });
                         Toast.show({ type: 'info', text1: 'Randevu iptal edildi' });
                         detailSheetRef.current?.close();
                         void queryClient.invalidateQueries();
@@ -1017,6 +1046,12 @@ const styles = StyleSheet.create({
       ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2 },
       android: { elevation: 1 },
     }),
+  },
+  apptCardCancelled: {
+    fontSize: 8,
+    color: colors.textTertiary,
+    lineHeight: 11,
+    marginBottom: 1,
   },
   apptCardName: {
     fontSize: 10,

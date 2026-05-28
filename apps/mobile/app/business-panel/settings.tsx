@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react';
 import {
+  ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
-  ScrollView,
-  Switch,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { useAuthStore } from '@/stores/auth.store';
 import { api } from '@/services/api';
-import { Button, Input, LoadingSpinner } from '@/components/ui';
+import { Button, Input, LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 
 const DAYS = [
@@ -178,7 +178,9 @@ export default function BusinessSettingsScreen() {
     : 'Müşterilerin randevu alabileceği saatleri ayarlayın';
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <View style={styles.container}>
+    <ScreenHeader title={pageTitle} />
+    <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.subtitle}>{pageSubtitle}</Text>
 
       <View style={styles.card}>
@@ -205,6 +207,7 @@ export default function BusinessSettingsScreen() {
 
       <View style={{ height: spacing[10] }} />
     </ScrollView>
+    </View>
   );
 }
 

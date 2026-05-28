@@ -12,12 +12,21 @@ export function createApp() {
   app.set('trust proxy', 1);
 
   app.use(helmet());
-  app.use(cors());
+  app.use(cors({ origin: true, credentials: true }));
   app.use(morgan('dev'));
+
+  // Stripe webhook raw body — JSON parser'dan önce olmalı
+  app.use('/api/webhooks/stripe', express.raw({ type: 'application/json' }));
+
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
-  app.use('/uploads', express.static(getUploadsDirectory()));
+  // Cross-Origin-Resource-Policy: cross-origin → farklı origin'den (mobil uygulama)
+  // görsel yüklenebilsin. Helmet varsayılan olarak same-origin koyuyor.
+  app.use('/uploads', (_req, res, next) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+  }, express.static(getUploadsDirectory()));
 
   app.use(router);
 

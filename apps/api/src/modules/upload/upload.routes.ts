@@ -10,8 +10,8 @@ uploadRouter.post(
   '/image',
   authenticate,
   query('type')
-    .isIn(['avatar', 'cover'])
-    .withMessage('type query parametresi avatar veya cover olmalıdır'),
+    .isIn(['avatar', 'cover', 'gallery'])
+    .withMessage('type query parametresi avatar, cover veya gallery olmalıdır'),
   validateRequest,
   imageUpload.single('image'),
   asyncHandler(async (req, res) => {

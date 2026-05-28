@@ -48,3 +48,17 @@ ngrok-*.yml
 
 # OS
 Thumbs.db
+
+# Uploaded files (user content)
+apps/api/uploads/
+
+# Test images in root
+*.jpeg
+*.jpg
+*.png
+!apps/**/*.jpeg
+!apps/**/*.jpg
+!apps/**/*.png
+!packages/**/*.jpeg
+!packages/**/*.jpg
+!packages/**/*.png

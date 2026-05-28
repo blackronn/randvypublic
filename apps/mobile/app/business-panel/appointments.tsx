@@ -8,13 +8,14 @@ import {
   RefreshControl,
   Alert,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
-import { Badge, Button, Card, EmptyState, LoadingSpinner } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { AppointmentStatus, PanelAppointment } from '@/types/business-panel';
 import { formatAppointmentDate } from '@/utils/date';
@@ -37,6 +38,7 @@ export default function BusinessAppointmentsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { businessId } = useOwnedBusiness();
+  const insets = useSafeAreaInsets();
   const [statusFilter, setStatusFilter] = useState<AppointmentStatus | 'ALL'>('ALL');
 
   const queryUrl =
@@ -85,6 +87,7 @@ export default function BusinessAppointmentsScreen() {
 
   return (
     <View style={styles.container}>
+      <ScreenHeader title="Randevular" />
       <View style={styles.chips}>
         {STATUS_FILTERS.map((f) => (
           <TouchableOpacity

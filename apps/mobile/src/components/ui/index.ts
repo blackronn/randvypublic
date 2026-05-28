@@ -7,3 +7,4 @@ export { LoadingSpinner, type LoadingSpinnerProps } from './LoadingSpinner';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { StarRating, type StarRatingProps } from './StarRating';
 export { AppBottomSheet, type AppBottomSheetProps } from './BottomSheet';
+export { ScreenHeader } from './ScreenHeader';

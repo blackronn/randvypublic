@@ -78,6 +78,17 @@ export class StaffController {
     );
     sendSuccess(res, member, 200, member.isAvailable ? 'Müsait duruma getirildi' : 'Müsait değil duruma getirildi');
   });
+
+  updateServices = asyncHandler(async (req: Request, res: Response) => {
+    const member = await staffService.updateServices(
+      req.params.businessId,
+      req.params.staffId,
+      req.user!.userId,
+      req.user!.role,
+      req.body.serviceIds,
+    );
+    sendSuccess(res, member, 200, 'Hizmetler güncellendi');
+  });
 }
 
 export const staffController = new StaffController();

@@ -43,6 +43,7 @@ export interface SendEmailOptions {
 }
 
 export async function sendEmail(options: SendEmailOptions): Promise<void> {
+  console.log('[email] Gönderiliyor:', { to: options.to, subject: options.subject });
   try {
     const transport = await getTransporter();
     const from = process.env.SMTP_FROM ?? 'Appointly <noreply@appointly.local>';
@@ -60,11 +61,12 @@ export async function sendEmail(options: SendEmailOptions): Promise<void> {
 
     const preview = nodemailer.getTestMessageUrl(info);
     if (preview) {
-      console.log('[email] Önizleme:', preview);
+      console.log('[email] Ethereal önizleme:', preview);
+    } else {
+      console.log('[email] Gönderildi:', { to: options.to, subject: options.subject, messageId: info.messageId });
     }
-    console.log('[email] Gönderildi:', { to: options.to, subject: options.subject, messageId: info.messageId });
   } catch (err) {
-    console.error('[email] Gönderim hatası:', err);
+    console.error('[email] HATA:', err);
   }
 }
 

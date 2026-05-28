@@ -1,0 +1,247 @@
+import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, Alert } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
+import { useQueryClient } from '@tanstack/react-query';
+import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { useAuthStore } from '@/stores/auth.store';
+import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+
+interface MenuItem {
+  icon: string;
+  label: string;
+  href?: string;
+  onPress?: () => void;
+  badge?: string;
+  danger?: boolean;
+}
+
+interface MenuSection {
+  title: string;
+  items: MenuItem[];
+}
+
+function Row({ item }: { item: MenuItem }) {
+  const router = useRouter();
+
+  const handlePress = () => {
+    if (item.onPress) { item.onPress(); return; }
+    if (item.href) router.push(item.href as any);
+  };
+
+  return (
+    <TouchableOpacity
+      style={s.row}
+      activeOpacity={0.65}
+      onPress={handlePress}
+    >
+      <View style={[s.rowIcon, item.danger && s.rowIconDanger]}>
+        <Feather
+          name={item.icon as any}
+          size={18}
+          color={item.danger ? colors.error : colors.primary}
+        />
+      </View>
+      <Text style={[s.rowLabel, item.danger && { color: colors.error }]}>{item.label}</Text>
+      {item.badge && (
+        <View style={s.badge}>
+          <Text style={s.badgeText}>{item.badge}</Text>
+        </View>
+      )}
+      {!item.danger && (
+        <Feather name="chevron-right" size={16} color={colors.textTertiary} />
+      )}
+    </TouchableOpacity>
+  );
+}
+
+export default function MenuScreen() {
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const qc = useQueryClient();
+  const { business, businessId } = useOwnedBusiness();
+  const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
+  const isOwner = user?.role === 'BUSINESS_OWNER';
+
+  const initials = user
+    ? `${user.firstName?.[0] ?? ''}${user.lastName?.[0] ?? ''}`.toUpperCase()
+    : '';
+
+  const handleLogout = () => {
+    Alert.alert('Çıkış Yap', 'Hesabından çıkmak istiyor musun?', [
+      { text: 'İptal', style: 'cancel' },
+      {
+        text: 'Çıkış',
+        style: 'destructive',
+        onPress: async () => {
+          await logout();
+          qc.clear();
+          router.replace('/(auth)/login');
+        },
+      },
+    ]);
+  };
+
+  const sections: MenuSection[] = [
+    {
+      title: 'Raporlar',
+      items: [
+        { icon: 'bar-chart-2', label: 'Gelir Raporu', href: '/business-panel/rapor' },
+        { icon: 'list', label: 'Tüm Randevular', href: '/business-panel/appointments' },
+      ],
+    },
+    {
+      title: 'Hesap',
+      items: [
+        { icon: 'user', label: 'Profil & İşletme', href: '/business-panel/profile' },
+        ...(isOwner
+          ? [{ icon: 'settings', label: 'Ayarlar', href: '/business-panel/ayarlar' } as MenuItem]
+          : []),
+        {
+          icon: 'log-out',
+          label: 'Çıkış Yap',
+          onPress: handleLogout,
+          danger: true,
+        },
+      ],
+    },
+  ];
+
+  return (
+    <ScrollView
+      style={[s.container, { paddingTop: insets.top }]}
+      contentContainerStyle={s.content}
+      showsVerticalScrollIndicator={false}
+    >
+      {/* ── Profil Kartı ── */}
+      <View style={s.profileCard}>
+        <View style={s.avatar}>
+          <Text style={s.avatarText}>{initials}</Text>
+        </View>
+        <View style={s.profileInfo}>
+          <Text style={s.profileName}>
+            {user?.firstName} {user?.lastName}
+          </Text>
+          <Text style={s.profileRole}>
+            {isOwner ? 'İşletme Sahibi' : 'Personel'}
+          </Text>
+          {business?.name ? (
+            <Text style={s.profileBiz}>{business.name}</Text>
+          ) : null}
+        </View>
+        <TouchableOpacity
+          style={s.editBtn}
+          onPress={() => router.push('/business-panel/profile')}
+        >
+          <Feather name="edit-2" size={15} color={colors.primary} />
+        </TouchableOpacity>
+      </View>
+
+      {/* ── Menü Bölümleri ── */}
+      {sections.map((section) => (
+        <View key={section.title} style={s.section}>
+          <Text style={s.sectionTitle}>{section.title.toUpperCase()}</Text>
+          <View style={s.sectionCard}>
+            {section.items.map((item, i) => (
+              <View key={item.label}>
+                <Row item={item} />
+                {i < section.items.length - 1 && <View style={s.divider} />}
+              </View>
+            ))}
+          </View>
+        </View>
+      ))}
+
+      {/* ── Versiyon ── */}
+      <Text style={s.version}>Appointly v0.1.0</Text>
+
+      <View style={{ height: 80 }} />
+    </ScrollView>
+  );
+}
+
+const s = StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.background },
+  content: { padding: spacing[4] },
+
+  profileCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    padding: spacing[4],
+    gap: spacing[3],
+    marginBottom: spacing[4],
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 8 },
+      android: { elevation: 2 },
+    }),
+  },
+  avatar: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.primaryLight + '44',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontSize: 18, fontWeight: fontWeight.bold, color: colors.primary },
+  profileInfo: { flex: 1 },
+  profileName: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  profileRole: { fontSize: fontSize.xs, color: colors.primary, fontWeight: fontWeight.medium, marginTop: 2 },
+  profileBiz: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
+  editBtn: {
+    width: 34, height: 34, borderRadius: 17,
+    backgroundColor: colors.primaryLight + '33',
+    alignItems: 'center', justifyContent: 'center',
+  },
+
+  section: { marginBottom: spacing[4] },
+  sectionTitle: {
+    fontSize: 11,
+    fontWeight: fontWeight.semibold,
+    color: colors.textTertiary,
+    letterSpacing: 0.8,
+    marginBottom: spacing[2],
+    marginLeft: spacing[1],
+  },
+  sectionCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    overflow: 'hidden',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 6 },
+      android: { elevation: 1 },
+    }),
+  },
+
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing[4],
+    paddingVertical: 14,
+    gap: spacing[3],
+  },
+  rowIcon: {
+    width: 34, height: 34, borderRadius: 10,
+    backgroundColor: colors.primaryLight + '22',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  rowIconDanger: { backgroundColor: colors.error + '15' },
+  rowLabel: { flex: 1, fontSize: fontSize.sm, fontWeight: fontWeight.medium, color: colors.textPrimary },
+  badge: {
+    backgroundColor: colors.primary,
+    borderRadius: radius.full,
+    paddingHorizontal: 8, paddingVertical: 2,
+  },
+  badgeText: { fontSize: 11, color: '#fff', fontWeight: fontWeight.bold },
+  divider: { height: 1, backgroundColor: colors.border + '33', marginLeft: 60 },
+
+  version: {
+    textAlign: 'center',
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    marginTop: spacing[2],
+  },
+});

@@ -1,7 +1,10 @@
+import { randomBytes } from 'crypto';
 import { prisma } from '@appointly/database';
 import { AppointmentStatus, Prisma, UserRole } from '@prisma/client';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { authService } from '../auth/auth.service.js';
+import { hashPassword } from '../../utils/hash.js';
+import { generateUniqueSlug } from '../../utils/slug.js';
 
 function decimalToNumber(value: { toNumber(): number } | number): number {
   return typeof value === 'number' ? value : value.toNumber();
@@ -12,96 +15,80 @@ export class AdminService {
     const now = new Date();
     const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const in7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
     const [
-      totalUsers,
-      newUsersThisWeek,
       totalBusinesses,
-      pendingBusinesses,
-      appointmentsThisMonth,
-      appointmentsLastMonth,
+      activeBusinesses,
+      expiredBusinesses,
+      noSubscriptionBusinesses,
+      expiringIn7Days,
+      revenueThisMonth,
+      revenueTotal,
+      newBusinessesThisWeek,
       recentBusinesses,
-      usersByDay,
       businessesByCategory,
-      appointmentsLast7Days,
+      revenueByDay,
     ] = await Promise.all([
-      prisma.user.count(),
-      prisma.user.count({ where: { createdAt: { gte: weekAgo } } }),
       prisma.business.count(),
-      prisma.business.count({ where: { isVerified: false, isActive: true } }),
-      prisma.appointment.count({
-        where: {
-          createdAt: { gte: monthStart },
-          status: { notIn: [AppointmentStatus.CANCELLED_BY_CUSTOMER, AppointmentStatus.CANCELLED_BY_BUSINESS] },
-        },
+      prisma.business.count({ where: { isActive: true, subscription: { status: 'ACTIVE' } } }),
+      prisma.business.count({ where: { subscription: { status: 'EXPIRED' } } }),
+      prisma.business.count({ where: { subscription: null } }),
+      prisma.subscription.count({
+        where: { status: 'ACTIVE', endDate: { gte: now, lte: in7Days } },
       }),
-      prisma.appointment.count({
-        where: {
-          createdAt: { gte: lastMonthStart, lte: lastMonthEnd },
-          status: { notIn: [AppointmentStatus.CANCELLED_BY_CUSTOMER, AppointmentStatus.CANCELLED_BY_BUSINESS] },
-        },
+      prisma.payment.aggregate({
+        where: { status: 'SUCCESS', createdAt: { gte: monthStart } },
+        _sum: { amount: true },
       }),
+      prisma.payment.aggregate({
+        where: { status: 'SUCCESS' },
+        _sum: { amount: true },
+      }),
+      prisma.business.count({ where: { createdAt: { gte: weekAgo } } }),
       prisma.business.findMany({
         take: 10,
         orderBy: { createdAt: 'desc' },
         include: {
           owner: { select: { firstName: true, lastName: true, email: true } },
           category: { select: { name: true } },
+          subscription: { select: { status: true, endDate: true } },
         },
       }),
-      prisma.$queryRaw<{ day: Date; count: bigint }[]>`
-        SELECT DATE(created_at) as day, COUNT(*)::bigint as count
-        FROM users
-        WHERE created_at >= ${thirtyDaysAgo}
-        GROUP BY DATE(created_at)
-        ORDER BY day ASC
-      `,
       prisma.businessCategory.findMany({
         where: { isActive: true, parentId: null },
         include: { _count: { select: { businesses: true } } },
         orderBy: { sortOrder: 'asc' },
       }),
-      prisma.$queryRaw<{ day: Date; count: bigint }[]>`
-        SELECT DATE(created_at) as day, COUNT(*)::bigint as count
-        FROM appointments
-        WHERE created_at >= ${new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)}
+      prisma.$queryRaw<{ day: Date; total: string }[]>`
+        SELECT DATE(created_at) as day, SUM(amount)::text as total
+        FROM payments
+        WHERE status = 'SUCCESS' AND created_at >= ${thirtyDaysAgo}
         GROUP BY DATE(created_at)
         ORDER BY day ASC
       `,
     ]);
 
-    const monthChange =
-      appointmentsLastMonth > 0
-        ? Math.round(((appointmentsThisMonth - appointmentsLastMonth) / appointmentsLastMonth) * 100)
-        : appointmentsThisMonth > 0
-          ? 100
-          : 0;
-
     return {
       metrics: {
-        totalUsers,
-        newUsersThisWeek,
         totalBusinesses,
-        pendingBusinesses,
-        appointmentsThisMonth,
-        appointmentsMonthChangePercent: monthChange,
-        platformRevenue: 0,
+        activeBusinesses,
+        expiredBusinesses,
+        noSubscriptionBusinesses,
+        expiringIn7Days,
+        newBusinessesThisWeek,
+        revenueThisMonth: Number(revenueThisMonth._sum.amount ?? 0),
+        revenueTotal: Number(revenueTotal._sum.amount ?? 0),
       },
       charts: {
-        userRegistrations: usersByDay.map((r) => ({
-          date: r.day,
-          count: Number(r.count),
-        })),
         businessesByCategory: businessesByCategory.map((c) => ({
           name: c.name,
           value: c._count.businesses,
         })),
-        appointmentsLast7Days: appointmentsLast7Days.map((r) => ({
+        revenueByDay: revenueByDay.map((r) => ({
           date: r.day,
-          count: Number(r.count),
+          total: Number(r.total),
         })),
       },
       recentBusinesses: recentBusinesses.map((b) => ({
@@ -114,6 +101,8 @@ export class AdminService {
         ownerName: `${b.owner.firstName} ${b.owner.lastName}`,
         ownerEmail: b.owner.email,
         categoryName: b.category.name,
+        subscriptionStatus: b.subscription?.status ?? null,
+        subscriptionEndDate: b.subscription?.endDate ?? null,
       })),
     };
   }
@@ -400,6 +389,105 @@ export class AdminService {
     data: { name?: string; slug?: string; iconUrl?: string | null; isActive?: boolean; sortOrder?: number },
   ) {
     return prisma.businessCategory.update({ where: { id }, data });
+  }
+
+  async createBusiness(data: {
+    ownerFirstName: string;
+    ownerLastName: string;
+    ownerEmail: string;
+    ownerPhone?: string;
+    name: string;
+    description?: string;
+    categoryId: string;
+    phone: string;
+    email?: string;
+    website?: string;
+    googlePlaceId?: string;
+    address: {
+      street: string;
+      city: string;
+      district?: string;
+      latitude: number;
+      longitude: number;
+      postalCode?: string;
+    };
+  }) {
+    const category = await prisma.businessCategory.findUnique({
+      where: { id: data.categoryId, isActive: true },
+    });
+    if (!category) {
+      throw new AppError('Geçersiz kategori', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    let owner = await prisma.user.findUnique({ where: { email: data.ownerEmail } });
+
+    if (!owner) {
+      const tempPassword = randomBytes(12).toString('hex');
+      const hashed = await hashPassword(tempPassword);
+      owner = await prisma.user.create({
+        data: {
+          email: data.ownerEmail,
+          firstName: data.ownerFirstName,
+          lastName: data.ownerLastName,
+          phone: data.ownerPhone,
+          role: UserRole.BUSINESS_OWNER,
+          passwordHash: hashed,
+          isVerified: true,
+          isActive: true,
+        },
+      });
+    } else {
+      const existing = await prisma.business.findFirst({ where: { ownerId: owner.id } });
+      if (existing) {
+        throw new AppError(
+          'Bu e-posta adresine ait bir işletme zaten var',
+          409,
+          ErrorCodes.CONFLICT,
+        );
+      }
+      if (owner.role !== UserRole.BUSINESS_OWNER) {
+        await prisma.user.update({
+          where: { id: owner.id },
+          data: { role: UserRole.BUSINESS_OWNER },
+        });
+      }
+    }
+
+    const slug = await generateUniqueSlug(data.name, (s) =>
+      prisma.business.findUnique({ where: { slug: s } }).then(Boolean),
+    );
+
+    const business = await prisma.business.create({
+      data: {
+        ownerId: owner.id,
+        name: data.name,
+        slug,
+        description: data.description,
+        categoryId: data.categoryId,
+        phone: data.phone,
+        email: data.email,
+        website: data.website,
+        isActive: true,
+        isVerified: false,
+        address: {
+          create: {
+            street: data.address.street,
+            city: data.address.city,
+            district: data.address.district,
+            latitude: data.address.latitude,
+            longitude: data.address.longitude,
+            postalCode: data.address.postalCode,
+          },
+        },
+      },
+      include: {
+        owner: { select: { id: true, firstName: true, lastName: true, email: true } },
+        category: { select: { id: true, name: true } },
+        address: true,
+      },
+    });
+
+    return business;
   }
 
   async deleteCategory(id: string) {

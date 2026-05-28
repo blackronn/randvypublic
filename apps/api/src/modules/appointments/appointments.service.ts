@@ -5,6 +5,7 @@ import {
   type Appointment,
 } from '@prisma/client';
 import {
+  assertBusinessMemberOrAssignedStaff,
   assertBusinessOwnerForAppointment,
   assertCanViewAppointment,
   getAppointmentOrThrow,
@@ -334,22 +335,13 @@ export class AppointmentsService {
 
     let where: Prisma.AppointmentWhereInput = {};
 
-    if (role === 'CUSTOMER') {
+    // /api/appointments/my → her zaman KULLANICININ KENDİ müşteri randevularını döner.
+    // İşletme randevuları için /api/businesses/:id/appointments endpoint'i kullanılmalı.
+    if (role === 'ADMIN') {
+      where = {}; // Admin tüm randevuları görebilir
+    } else {
+      // CUSTOMER, BUSINESS_OWNER, STAFF → hepsi kendi kişisel müşteri randevularını görür
       where = { customerId: userId };
-    } else if (role === 'BUSINESS_OWNER') {
-      const business = await prisma.business.findUnique({ where: { ownerId: userId } });
-      if (!business) {
-        return { items: [], total: 0, page, limit, hasNext: false };
-      }
-      where = { businessId: business.id };
-    } else if (role === 'STAFF') {
-      const staffProfile = await prisma.staff.findFirst({ where: { userId, isActive: true } });
-      if (!staffProfile) {
-        return { items: [], total: 0, page, limit, hasNext: false };
-      }
-      where = { staffId: staffProfile.id };
-    } else if (role === 'ADMIN') {
-      where = {};
     }
 
     if (query.status) {
@@ -388,7 +380,8 @@ export class AppointmentsService {
 
   async confirm(appointmentId: string, userId: string, role: string) {
     const appointment = await getAppointmentOrThrow(appointmentId);
-    await assertBusinessOwnerForAppointment(appointment.businessId, userId, role);
+    // İşletme sahibi, atanan personel veya admin onaylayabilir
+    await assertBusinessMemberOrAssignedStaff(appointment, userId, role);
 
     if (appointment.status !== AppointmentStatus.PENDING) {
       throw new AppError('Yalnızca bekleyen randevular onaylanabilir', 400, ErrorCodes.BAD_REQUEST);
@@ -442,11 +435,23 @@ export class AppointmentsService {
     const isOwner = appointment.business.ownerId === userId;
     const isAdmin = role === 'ADMIN';
 
-    if (!isCustomer && !isOwner && !isAdmin) {
+    // Personel de iptal edebilir (kendi randevuları veya aynı işletme personeli)
+    let isStaff = false;
+    if (role === 'STAFF' && !isOwner) {
+      const staffProfile = await prisma.staff.findFirst({
+        where: { businessId: appointment.businessId, userId, isActive: true },
+      });
+      isStaff = !!staffProfile;
+    }
+
+    const isBusinessSide = isOwner || isStaff || isAdmin;
+
+    if (!isCustomer && !isBusinessSide) {
       throw new AppError('Bu randevuyu iptal etme yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
     }
 
-    if (isCustomer && !isOwner && !isAdmin) {
+    // Zaman kısıtı SADECE müşteri iptallerinde geçerli; işletme tarafı her zaman iptal edebilir
+    if (isCustomer && !isBusinessSide) {
       const hoursUntil =
         (appointment.startTime.getTime() - Date.now()) / (1000 * 60 * 60);
       if (hoursUntil < CANCELLATION_MIN_HOURS) {
@@ -458,7 +463,7 @@ export class AppointmentsService {
       }
     }
 
-    const status = isCustomer && !isOwner && !isAdmin
+    const status = isCustomer && !isBusinessSide
       ? AppointmentStatus.CANCELLED_BY_CUSTOMER
       : AppointmentStatus.CANCELLED_BY_BUSINESS;
 
@@ -468,18 +473,22 @@ export class AppointmentsService {
       include: appointmentInclude,
     });
 
+    // Manuel/kapıdan randevularda customerId null olabilir → null'a bildirim gönderilmez
     const notifyUserId = isCustomer ? appointment.business.ownerId : appointment.customerId;
 
-    dispatchInAppNotification({
-      userId: notifyUserId,
-      type: 'APPOINTMENT_CANCELLED',
-      title: 'Randevu iptal edildi',
-      body: `${updated.business.name} randevusu iptal edildi: ${cancellationReason}`,
-      data: { appointmentId: updated.id },
-    });
+    if (notifyUserId) {
+      dispatchInAppNotification({
+        userId: notifyUserId,
+        type: 'APPOINTMENT_CANCELLED',
+        title: 'Randevu iptal edildi',
+        body: `${updated.business.name} randevusu iptal edildi: ${cancellationReason}`,
+        data: { appointmentId: updated.id },
+      });
+    }
 
     setImmediate(() => {
       void (async () => {
+        if (!notifyUserId) return; // kapıdan müşteri → bildirim yok
         const recipient = await prisma.user.findUnique({
           where: { id: notifyUserId },
           select: { id: true, email: true, phone: true, firstName: true },
@@ -502,7 +511,8 @@ export class AppointmentsService {
 
   async complete(appointmentId: string, userId: string, role: string) {
     const appointment = await getAppointmentOrThrow(appointmentId);
-    await assertBusinessOwnerForAppointment(appointment.businessId, userId, role);
+    // İşletme sahibi, atanan personel veya admin tamamlayabilir
+    await assertBusinessMemberOrAssignedStaff(appointment, userId, role);
 
     if (appointment.status !== AppointmentStatus.CONFIRMED) {
       throw new AppError('Yalnızca onaylanmış randevular tamamlanabilir', 400, ErrorCodes.BAD_REQUEST);

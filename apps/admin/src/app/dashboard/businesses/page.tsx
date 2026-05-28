@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { api, type ApiSuccess } from '@/lib/api';
 import { Header } from '@/components/layout/Header';
 
@@ -27,6 +28,7 @@ interface ListResult {
 }
 
 export default function BusinessesPage() {
+  const router = useRouter();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
@@ -56,7 +58,15 @@ export default function BusinessesPage() {
 
   return (
     <div>
-      <Header title="İşletme Yönetimi" subtitle={`Toplam ${data?.total ?? 0} işletme`} />
+      <Header title="İşletme Yönetimi" subtitle={`Toplam ${data?.total ?? 0} işletme`}>
+        <button
+          type="button"
+          onClick={() => router.push('/dashboard/businesses/new')}
+          className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+        >
+          + Yeni İşletme
+        </button>
+      </Header>
 
       <div className="mb-4 flex flex-wrap gap-3">
         <input

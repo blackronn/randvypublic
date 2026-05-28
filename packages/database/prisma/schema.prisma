@@ -149,6 +149,9 @@ model Business {
   staff        Staff[]
   appointments Appointment[]
   reviews      Review[]
+  images       BusinessImage[]
+  serviceCategories ServiceCategory[]
+  subscription  Subscription?
 
   @@index([categoryId])
   @@index([isActive, isVerified])
@@ -193,9 +196,39 @@ model BusinessHour {
 // Services & Staff
 // ---------------------------------------------------------------------------
 
+model BusinessImage {
+  id         String   @id @default(uuid()) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  url        String
+  sortOrder  Int      @default(0) @map("sort_order")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
+  @@map("business_images")
+}
+
+model ServiceCategory {
+  id         String    @id @default(uuid()) @db.Uuid
+  businessId String    @map("business_id") @db.Uuid
+  name       String
+  icon       String?
+  sortOrder  Int       @default(0) @map("sort_order")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  services Service[]
+
+  @@index([businessId])
+  @@map("service_categories")
+}
+
 model Service {
   id              String   @id @default(uuid()) @db.Uuid
   businessId      String   @map("business_id") @db.Uuid
+  categoryId      String?  @map("category_id") @db.Uuid
   name            String
   description     String?
   durationMinutes Int      @map("duration_minutes")
@@ -205,11 +238,13 @@ model Service {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
-  business     Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business     Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  category     ServiceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   staffServices StaffService[]
   appointments Appointment[]
 
   @@index([businessId, isActive])
+  @@index([categoryId])
   @@map("services")
 }
 
@@ -363,4 +398,72 @@ model DeviceToken {
   @@unique([userId, token])
   @@index([userId, isActive])
   @@map("device_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// Subscriptions & Payments
+// ---------------------------------------------------------------------------
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum SubscriptionPlan {
+  MONTHLY
+  QUARTERLY
+  BIANNUAL
+  ANNUAL
+  CUSTOM
+}
+
+enum PaymentMethod {
+  CARD
+  CASH
+}
+
+enum PaymentStatus {
+  SUCCESS
+  FAILED
+  PENDING
+}
+
+model Subscription {
+  id                   String             @id @default(uuid()) @db.Uuid
+  businessId           String             @unique @map("business_id") @db.Uuid
+  plan                 SubscriptionPlan
+  status               SubscriptionStatus @default(ACTIVE)
+  startDate            DateTime           @map("start_date")
+  endDate              DateTime           @map("end_date")
+  price                Decimal            @db.Decimal(10, 2)
+  isRecurring          Boolean            @default(false) @map("is_recurring")
+  stripeSubscriptionId String?            @map("stripe_subscription_id")
+  stripeCustomerId     String?            @map("stripe_customer_id")
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@index([status])
+  @@index([endDate])
+  @@map("subscriptions")
+}
+
+model Payment {
+  id               String        @id @default(uuid()) @db.Uuid
+  subscriptionId   String        @map("subscription_id") @db.Uuid
+  stripePaymentId  String?       @map("stripe_payment_id")
+  amount           Decimal       @db.Decimal(10, 2)
+  currency         String        @default("try")
+  method           PaymentMethod
+  status           PaymentStatus @default(PENDING)
+  paidAt           DateTime?     @map("paid_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId])
+  @@map("payments")
 }

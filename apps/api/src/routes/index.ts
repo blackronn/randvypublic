@@ -11,6 +11,9 @@ import {
 } from '../modules/notifications/notifications.routes.js';
 import { uploadRouter } from '../modules/upload/upload.routes.js';
 import { adminRouter } from '../modules/admin/admin.routes.js';
+import { placesRouter } from '../modules/places/places.routes.js';
+import { subscriptionsRouter } from '../modules/subscriptions/subscriptions.routes.js';
+import { webhookRouter } from '../modules/subscriptions/webhook.routes.js';
 
 export const router = Router();
 
@@ -40,4 +43,7 @@ router.use('/api/notifications', notificationsRouter);
 router.use('/api/device-tokens', deviceTokensRouter);
 router.use('/api/upload', uploadRouter);
 router.use('/api/admin', adminRouter);
+router.use('/api/places', placesRouter);
+router.use('/api/subscriptions', subscriptionsRouter);
+router.use('/api/webhooks/stripe', webhookRouter);
 

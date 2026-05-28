@@ -1,291 +1,496 @@
 import { useState } from 'react';
 import {
   Alert,
+  Image,
+  Platform,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
-import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { useApiQuery } from '@/hooks/useApi';
+import { api } from '@/services/api';
+import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
+import type { BusinessImage } from '@/types/business-panel';
 
-// ─── Info row ─────────────────────────────────────────────────────────────────
-function InfoRow({
-  label,
-  value,
-  icon,
-}: {
-  label: string;
-  value?: string | null;
-  icon: keyof typeof Feather.glyphMap;
-}) {
-  if (!value) return null;
-  return (
-    <View style={styles.infoRow}>
-      <Feather name={icon} size={16} color={colors.textTertiary} />
-      <View style={{ flex: 1 }}>
-        <Text style={styles.infoLabel}>{label}</Text>
-        <Text style={styles.infoValue}>{value}</Text>
-      </View>
-    </View>
-  );
-}
+const COVER_HEIGHT = 200;
 
-// ─── Menu link row ────────────────────────────────────────────────────────────
-function MenuRow({
-  label,
-  icon,
+// ─── Profil Tamamlama ─────────────────────────────────────────────────────────
+function CompletionCard({
+  completed,
+  total,
   onPress,
-  danger,
-  badge,
 }: {
-  label: string;
-  icon: keyof typeof Feather.glyphMap;
+  completed: number;
+  total: number;
   onPress: () => void;
-  danger?: boolean;
-  badge?: string;
 }) {
+  const pct = total > 0 ? completed / total : 0;
+  const label =
+    pct === 1 ? 'Uzman' : pct >= 0.6 ? 'Gelişmiş' : pct >= 0.3 ? 'Orta' : 'Başlangıç';
+
   return (
-    <TouchableOpacity style={styles.menuRow} onPress={onPress} activeOpacity={0.7}>
-      <View style={[styles.menuIcon, danger && styles.menuIconDanger]}>
-        <Feather name={icon} size={18} color={danger ? colors.error : colors.textSecondary} />
-      </View>
-      <Text style={[styles.menuLabel, danger && styles.menuLabelDanger]}>{label}</Text>
-      {badge && (
-        <View style={styles.menuBadge}>
-          <Text style={styles.menuBadgeText}>{badge}</Text>
+    <TouchableOpacity style={cp.card} activeOpacity={0.75} onPress={onPress}>
+      <View style={cp.top}>
+        <Text style={cp.level}>{label}</Text>
+        <View style={cp.right}>
+          <Text style={cp.count}>{completed}/{total} tamamlandı</Text>
+          <Feather name="chevron-right" size={16} color={colors.textTertiary} />
         </View>
-      )}
-      {!danger && (
-        <Feather name="chevron-right" size={16} color={colors.textTertiary} />
-      )}
+      </View>
+      <View style={cp.track}>
+        <View style={[cp.fill, { width: `${pct * 100}%` }]} />
+      </View>
     </TouchableOpacity>
   );
 }
 
-// ─── Section ──────────────────────────────────────────────────────────────────
-function Section({ title, children }: { title?: string; children: React.ReactNode }) {
+const cp = StyleSheet.create({
+  card: {
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    padding: spacing[4],
+    marginHorizontal: spacing[4],
+    marginTop: spacing[3],
+    borderWidth: 1,
+    borderColor: colors.border + '33',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 6 },
+      android: { elevation: 2 },
+    }),
+  },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing[3] },
+  level: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  right: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  count: { fontSize: fontSize.sm, color: colors.textTertiary },
+  track: { height: 6, backgroundColor: colors.border + '44', borderRadius: 3, overflow: 'hidden' },
+  fill: { height: '100%', backgroundColor: colors.primary, borderRadius: 3 },
+});
+
+// ─── Ana ekran ────────────────────────────────────────────────────────────────
+export default function BusinessProfileScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
+  const { business, businessId, isOwner } = useOwnedBusiness();
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+
+  const { data: galleryImages, refetch: refetchImages } = useApiQuery<BusinessImage[]>(
+    ['business-images', businessId],
+    `/api/businesses/${businessId}/images`,
+    { enabled: !!businessId },
+  );
+
+  // ── Profil tamamlama adımları ──────────────────────────────────────────────
+  const steps = [
+    { done: !!business?.coverUrl || (galleryImages?.length ?? 0) > 0 },
+    { done: !!business?.avatarUrl },
+    { done: !!business?.description },
+    { done: !!business?.address },
+    { done: !!business?.category },
+  ];
+  const completedCount = steps.filter((s) => s.done).length;
+
+  // ── Cover fotoğrafı ────────────────────────────────────────────────────────
+  const coverUri =
+    (galleryImages?.length ?? 0) > 0
+      ? galleryImages![0].url
+      : business?.coverUrl ?? null;
+
+  // ── Cover yükle ───────────────────────────────────────────────────────────
+  const handleAddCover = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Toast.show({ type: 'error', text1: 'Galeri erişimi gerekli' });
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [16, 9],
+      quality: 0.85,
+    });
+    if (result.canceled) return;
+
+    setUploadingCover(true);
+    try {
+      const asset = result.assets[0];
+      const formData = new FormData();
+      formData.append('image', { uri: asset.uri, name: 'cover.jpg', type: 'image/jpeg' } as any);
+      const uploadRes = await api.post('/api/upload/image?type=cover', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      const url = (uploadRes.data as any)?.data?.url;
+      if (!url) throw new Error('URL alınamadı');
+      await api.patch(`/api/businesses/${businessId}`, { coverUrl: url });
+      Toast.show({ type: 'success', text1: 'Kapak fotoğrafı güncellendi' });
+      void queryClient.invalidateQueries();
+    } catch {
+      Toast.show({ type: 'error', text1: 'Yükleme başarısız' });
+    } finally {
+      setUploadingCover(false);
+    }
+  };
+
+  // ── Galeri fotoğrafı ekle ─────────────────────────────────────────────────
+  const handleAddPhoto = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Toast.show({ type: 'error', text1: 'Galeri erişimi gerekli' });
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [4, 3],
+      quality: 0.8,
+    });
+    if (result.canceled) return;
+
+    setUploadingImage(true);
+    try {
+      const asset = result.assets[0];
+      const formData = new FormData();
+      formData.append('image', { uri: asset.uri, name: 'gallery.jpg', type: 'image/jpeg' } as any);
+      const uploadRes = await api.post('/api/upload/image?type=gallery', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      const url = (uploadRes.data as any)?.data?.url;
+      if (!url) throw new Error('URL alınamadı');
+      await api.post(`/api/businesses/${businessId}/images`, { url });
+      Toast.show({ type: 'success', text1: 'Fotoğraf eklendi' });
+      void refetchImages();
+    } catch {
+      Toast.show({ type: 'error', text1: 'Fotoğraf eklenemedi' });
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleDeletePhoto = (imageId: string) => {
+    Alert.alert('Fotoğraf Sil', 'Bu fotoğraf silinsin mi?', [
+      { text: 'İptal', style: 'cancel' },
+      {
+        text: 'Sil',
+        style: 'destructive',
+        onPress: async () => {
+          await api.delete(`/api/businesses/${businessId}/images/${imageId}`);
+          void refetchImages();
+        },
+      },
+    ]);
+  };
+
+  const handleShare = async () => {
+    try {
+      await Share.share({ message: `Appointly'de ${business?.name ?? 'işletmemi'} takip et!` });
+    } catch {}
+  };
+
+  const handleLogout = () => {
+    Alert.alert('Çıkış Yap', 'Hesabından çıkmak istiyor musun?', [
+      { text: 'İptal', style: 'cancel' },
+      {
+        text: 'Çıkış Yap',
+        style: 'destructive',
+        onPress: async () => {
+          await logout();
+          queryClient.clear();
+          router.replace('/(auth)/login');
+        },
+      },
+    ]);
+  };
+
+  const initials = `${user?.firstName?.[0] ?? ''}${user?.lastName?.[0] ?? ''}`.toUpperCase() || '?';
+
   return (
-    <View style={styles.section}>
-      {title && <Text style={styles.sectionTitle}>{title}</Text>}
-      <View style={styles.sectionCard}>{children}</View>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 120 }}
+      >
+
+        {/* ── Cover ── */}
+        <View style={s.coverContainer}>
+          {coverUri ? (
+            <Image source={{ uri: coverUri }} style={s.coverImage} resizeMode="cover" />
+          ) : (
+            <View style={[s.coverImage, s.coverPlaceholder]}>
+              <Feather name="image" size={40} color={colors.border} />
+            </View>
+          )}
+
+          {/* Gradient overlay */}
+          <View style={s.coverOverlay} />
+
+          {/* Safe-area top buttons */}
+          <View style={[s.coverActions, { paddingTop: insets.top + 8 }]}>
+            {isOwner && (
+              <TouchableOpacity style={s.coverBtn} onPress={handleAddCover} disabled={uploadingCover}>
+                <Feather name="camera" size={14} color={colors.textPrimary} />
+                <Text style={s.coverBtnText}>Kapak Ekle +</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={s.coverBtn}
+              onPress={() => business?.slug && router.push(`/business/${business.slug}` as any)}
+            >
+              <Feather name="eye" size={14} color={colors.textPrimary} />
+            </TouchableOpacity>
+            {isOwner && (
+              <TouchableOpacity style={s.coverBtn} onPress={handleShare}>
+                <Feather name="share-2" size={14} color={colors.textPrimary} />
+                <Text style={s.coverBtnText}>Profili Paylaş</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+
+        {/* ── Ana Kart ── */}
+        <View style={s.mainCard}>
+
+          {/* Avatar */}
+          <View style={s.avatarWrap}>
+            <View style={s.avatarRing}>
+              {business?.avatarUrl ? (
+                <Image source={{ uri: business.avatarUrl }} style={s.avatarImg} />
+              ) : (
+                <View style={s.avatarFallback}>
+                  <Feather name="home" size={32} color={colors.textTertiary} />
+                </View>
+              )}
+            </View>
+            {/* Rating badge */}
+            <View style={s.ratingBadge}>
+              <Feather name="star" size={11} color={colors.star} />
+              <Text style={s.ratingText}>
+                {business?.avgRating ? business.avgRating.toFixed(1) : 'n/a'}
+              </Text>
+            </View>
+          </View>
+
+          {/* İşletme adı */}
+          <Text style={s.bizName}>{business?.name ?? '—'}</Text>
+
+          {/* Kategori */}
+          {business?.category && (
+            <Text style={s.category}>{business.category.name}</Text>
+          )}
+        </View>
+
+        {/* ── Tamamlama kartı ── */}
+        {isOwner && (
+          <CompletionCard
+            completed={completedCount}
+            total={steps.length}
+            onPress={() => router.push('/business-panel/ayarlar' as any)}
+          />
+        )}
+
+        {/* ── Galeri ── */}
+        {(isOwner || (galleryImages && galleryImages.length > 0)) && (
+          <View style={s.gallerySection}>
+            <Text style={s.sectionTitle}>İşletme Fotoğrafları</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.galleryScroll}>
+              {(galleryImages ?? []).map((img) => (
+                <View key={img.id} style={s.galleryItem}>
+                  <Image source={{ uri: img.url }} style={s.galleryImg} resizeMode="cover" />
+                  {isOwner && (
+                    <TouchableOpacity style={s.galleryDelete} onPress={() => handleDeletePhoto(img.id)}>
+                      <Feather name="x" size={11} color={colors.white} />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ))}
+              {isOwner && (galleryImages ?? []).length < 6 && (
+                <TouchableOpacity style={s.galleryAdd} onPress={handleAddPhoto} disabled={uploadingImage}>
+                  <Feather name={uploadingImage ? 'loader' : 'plus'} size={22} color={colors.textTertiary} />
+                  <Text style={s.galleryAddCount}>{(galleryImages ?? []).length}/6</Text>
+                </TouchableOpacity>
+              )}
+            </ScrollView>
+          </View>
+        )}
+
+        {/* ── Hesap bilgileri ── */}
+        <View style={s.accountSection}>
+          <Text style={s.sectionTitle}>Hesap</Text>
+          <View style={s.accountCard}>
+            <View style={s.accountRow}>
+              <Feather name="mail" size={16} color={colors.textTertiary} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.accountLabel}>E-posta</Text>
+                <Text style={s.accountValue}>{user?.email}</Text>
+              </View>
+            </View>
+            <View style={[s.accountRow, { borderBottomWidth: 0 }]}>
+              <Feather name="shield" size={16} color={colors.textTertiary} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.accountLabel}>Üyelik</Text>
+                <Text style={s.accountValue}>{user?.isVerified ? 'Doğrulandı ✓' : 'Doğrulanmadı'}</Text>
+              </View>
+            </View>
+          </View>
+
+          <TouchableOpacity style={s.logoutBtn} onPress={handleLogout}>
+            <Feather name="log-out" size={16} color={colors.error} />
+            <Text style={s.logoutText}>Çıkış Yap</Text>
+          </TouchableOpacity>
+        </View>
+
+        <Text style={s.version}>Appointly v0.1.0</Text>
+      </ScrollView>
+
+      {/* ── Floating Settings Button ── */}
+      {isOwner && (
+        <TouchableOpacity
+          style={[s.fab, { bottom: 24 + (0) }]}
+          activeOpacity={0.85}
+          onPress={() => router.push('/business-panel/ayarlar' as any)}
+        >
+          <Feather name="settings" size={17} color={colors.white} />
+          <Text style={s.fabText}>Ayarlar</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 }
 
-// ─── Main ─────────────────────────────────────────────────────────────────────
-export default function BusinessProfileScreen() {
-  const router = useRouter();
-  const queryClient = useQueryClient();
-  const user = useAuthStore((s) => s.user);
-  const logout = useAuthStore((s) => s.logout);
-  const { business } = useOwnedBusiness();
-  const [loggingOut, setLoggingOut] = useState(false);
-
-  const initials = user
-    ? `${user.firstName?.[0] ?? ''}${user.lastName?.[0] ?? ''}`.toUpperCase()
-    : '?';
-
-  const fullName = user ? `${user.firstName} ${user.lastName}` : '';
-  const roleLabel = user?.role === 'BUSINESS_OWNER'
-    ? 'İşletme Sahibi'
-    : user?.role === 'STAFF'
-    ? 'Personel'
-    : 'Kullanıcı';
-
-  const handleLogout = () => {
-    Alert.alert(
-      'Çıkış Yap',
-      'Hesabından çıkmak istediğinden emin misin?',
-      [
-        { text: 'İptal', style: 'cancel' },
-        {
-          text: 'Çıkış Yap',
-          style: 'destructive',
-          onPress: async () => {
-            setLoggingOut(true);
-            await logout();
-            queryClient.clear();
-            router.replace('/(auth)/login');
-          },
-        },
-      ],
-    );
-  };
-
-  return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-
-      {/* ── Avatar & name ── */}
-      <View style={styles.avatarSection}>
-        <View style={styles.avatarCircle}>
-          <Text style={styles.avatarText}>{initials}</Text>
-        </View>
-        <Text style={styles.fullName}>{fullName}</Text>
-        <View style={styles.rolePill}>
-          <Feather
-            name={user?.role === 'BUSINESS_OWNER' ? 'briefcase' : 'user'}
-            size={12}
-            color={colors.primary}
-          />
-          <Text style={styles.roleText}>{roleLabel}</Text>
-        </View>
-      </View>
-
-      {/* ── Hesap bilgileri ── */}
-      <Section title="Hesap Bilgileri">
-        <InfoRow label="E-posta" value={user?.email} icon="mail" />
-        <InfoRow label="Telefon" value={user?.phone ?? 'Eklenmedi'} icon="phone" />
-        <InfoRow label="Üyelik Durumu" value={user?.isVerified ? 'Doğrulandı ✓' : 'Doğrulanmadı'} icon="shield" />
-      </Section>
-
-      {/* ── İşletme ── */}
-      {business && (
-        <Section title="İşletme">
-          <InfoRow label="İşletme Adı" value={business.name} icon="briefcase" />
-          <InfoRow label="Kategori" value={business.category?.name} icon="tag" />
-          <InfoRow
-            label="Adres"
-            value={
-              business.address
-                ? [business.address.street, business.address.district, business.address.city]
-                    .filter(Boolean)
-                    .join(', ')
-                : null
-            }
-            icon="map-pin"
-          />
-          <InfoRow label="Telefon" value={business.phone} icon="phone" />
-        </Section>
-      )}
-
-      {/* ── Yönetim ── */}
-      <Section title="Yönetim">
-        <MenuRow
-          label="Takvim"
-          icon="calendar"
-          onPress={() => router.push('/business-panel/calendar')}
-        />
-        <MenuRow
-          label="Randevular"
-          icon="list"
-          onPress={() => router.push('/business-panel/appointments')}
-        />
-        <MenuRow
-          label="Hizmetler"
-          icon="scissors"
-          onPress={() => router.push('/business-panel/services')}
-        />
-        <MenuRow
-          label="Personel"
-          icon="users"
-          onPress={() => router.push('/business-panel/staff')}
-        />
-        <MenuRow
-          label="Çalışma Saatleri"
-          icon="clock"
-          onPress={() => router.push('/business-panel/settings')}
-        />
-      </Section>
-
-      {/* ── Hesap işlemleri ── */}
-      <Section title="Hesap">
-        <MenuRow
-          label="Çıkış Yap"
-          icon="log-out"
-          onPress={handleLogout}
-          danger
-        />
-      </Section>
-
-      {/* ── Footer ── */}
-      <Text style={styles.footer}>Appointly v0.1.0</Text>
-
-    </ScrollView>
-  );
-}
-
 // ─── Styles ───────────────────────────────────────────────────────────────────
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  content: { paddingBottom: spacing[12] },
-
-  // Avatar section
-  avatarSection: {
+const s = StyleSheet.create({
+  // Cover
+  coverContainer: { height: COVER_HEIGHT, backgroundColor: colors.primaryLight },
+  coverImage: { width: '100%', height: '100%' },
+  coverPlaceholder: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  coverOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.18)',
+  },
+  coverActions: {
+    position: 'absolute',
+    top: 0, left: 0, right: 0,
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingTop: spacing[8],
-    paddingBottom: spacing[6],
-    backgroundColor: colors.white,
-    borderBottomWidth: 1,
-    borderColor: colors.border + '30',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing[4],
+    paddingBottom: spacing[3],
   },
-  avatarCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing[3],
-  },
-  avatarText: {
-    fontSize: 28,
-    fontWeight: fontWeight.bold as any,
-    color: colors.white,
-    letterSpacing: 1,
-  },
-  fullName: {
-    fontSize: fontSize.lg,
-    fontWeight: fontWeight.bold as any,
-    color: colors.textPrimary,
-    marginBottom: spacing[2],
-  },
-  rolePill: {
+  coverBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: spacing[3],
-    paddingVertical: 4,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: radius.full,
-    backgroundColor: colors.primary + '15',
-    borderWidth: 1,
-    borderColor: colors.primary + '30',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.12, shadowRadius: 4 },
+      android: { elevation: 3 },
+    }),
   },
-  roleText: {
-    fontSize: fontSize.xs,
-    color: colors.primary,
-    fontWeight: fontWeight.semibold as any,
-  },
+  coverBtnText: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: colors.textPrimary },
 
-  // Section
-  section: {
-    marginTop: spacing[4],
+  // Main card
+  mainCard: {
+    backgroundColor: colors.white,
+    marginHorizontal: spacing[4],
+    marginTop: -32,
+    borderRadius: radius.xl,
+    alignItems: 'center',
+    paddingTop: 52,
+    paddingBottom: spacing[4],
     paddingHorizontal: spacing[4],
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.08, shadowRadius: 12 },
+      android: { elevation: 4 },
+    }),
   },
+  avatarWrap: { position: 'absolute', top: -48, alignItems: 'center' },
+  avatarRing: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    borderWidth: 4,
+    borderColor: colors.white,
+    overflow: 'hidden',
+    backgroundColor: colors.surface,
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.12, shadowRadius: 8 },
+      android: { elevation: 4 },
+    }),
+  },
+  avatarImg: { width: '100%', height: '100%' },
+  avatarFallback: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  ratingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: colors.white,
+    borderRadius: radius.full,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    marginTop: 4,
+    borderWidth: 1,
+    borderColor: colors.border + '44',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 4 },
+      android: { elevation: 2 },
+    }),
+  },
+  ratingText: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  bizName: { fontSize: fontSize.xxl, fontWeight: fontWeight.bold, color: colors.textPrimary, textAlign: 'center' },
+  category: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: 4 },
+
+  // Gallery
+  gallerySection: { marginTop: spacing[5], paddingHorizontal: spacing[4] },
   sectionTitle: {
     fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
     color: colors.textTertiary,
-    fontWeight: fontWeight.semibold as any,
     textTransform: 'uppercase',
     letterSpacing: 0.8,
-    marginBottom: spacing[2],
-    marginLeft: spacing[1],
+    marginBottom: spacing[3],
   },
-  sectionCard: {
+  galleryScroll: { gap: spacing[2] },
+  galleryItem: { width: 96, height: 96, borderRadius: radius.md, overflow: 'hidden', position: 'relative' },
+  galleryImg: { width: '100%', height: '100%' },
+  galleryDelete: {
+    position: 'absolute', top: 4, right: 4,
+    width: 20, height: 20, borderRadius: 10,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  galleryAdd: {
+    width: 96, height: 96, borderRadius: radius.md,
+    borderWidth: 2, borderStyle: 'dashed', borderColor: colors.border,
+    alignItems: 'center', justifyContent: 'center', gap: 4,
+  },
+  galleryAddCount: { fontSize: fontSize.xs, color: colors.textTertiary },
+
+  // Account
+  accountSection: { marginTop: spacing[5], paddingHorizontal: spacing[4] },
+  accountCard: {
     backgroundColor: colors.white,
     borderRadius: radius.lg,
-    overflow: 'hidden',
     borderWidth: 1,
     borderColor: colors.border + '33',
+    overflow: 'hidden',
   },
-
-  // Info rows
-  infoRow: {
+  accountRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing[3],
@@ -294,66 +499,39 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderColor: colors.border + '22',
   },
-  infoLabel: {
-    fontSize: fontSize.xs,
-    color: colors.textTertiary,
-    marginBottom: 1,
-  },
-  infoValue: {
-    fontSize: fontSize.sm,
-    color: colors.textPrimary,
-    fontWeight: fontWeight.medium as any,
-  },
-
-  // Menu rows
-  menuRow: {
+  accountLabel: { fontSize: fontSize.xs, color: colors.textTertiary, marginBottom: 1 },
+  accountValue: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: fontWeight.medium },
+  logoutBtn: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing[3],
-    paddingHorizontal: spacing[4],
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderColor: colors.border + '22',
-  },
-  menuIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: spacing[2],
+    marginTop: spacing[3],
+    paddingVertical: 13,
+    borderRadius: radius.lg,
+    backgroundColor: colors.error + '10',
+    borderWidth: 1,
+    borderColor: colors.error + '25',
   },
-  menuIconDanger: {
-    backgroundColor: colors.error + '15',
-  },
-  menuLabel: {
-    flex: 1,
-    fontSize: fontSize.sm,
-    color: colors.textPrimary,
-    fontWeight: fontWeight.medium as any,
-  },
-  menuLabelDanger: {
-    color: colors.error,
-    fontWeight: fontWeight.semibold as any,
-  },
-  menuBadge: {
-    paddingHorizontal: spacing[2],
-    paddingVertical: 2,
-    borderRadius: radius.full,
-    backgroundColor: colors.primary,
-    marginRight: spacing[1],
-  },
-  menuBadgeText: {
-    fontSize: 10,
-    color: colors.white,
-    fontWeight: fontWeight.bold as any,
-  },
+  logoutText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.error },
 
-  // Footer
-  footer: {
-    textAlign: 'center',
-    fontSize: fontSize.xs,
-    color: colors.textTertiary,
-    marginTop: spacing[8],
+  version: { textAlign: 'center', fontSize: fontSize.xs, color: colors.textTertiary, marginTop: spacing[6] },
+
+  // FAB
+  fab: {
+    position: 'absolute',
+    right: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: colors.textPrimary,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: radius.full,
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.25, shadowRadius: 12 },
+      android: { elevation: 8 },
+    }),
   },
+  fabText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.white },
 });

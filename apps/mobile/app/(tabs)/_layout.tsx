@@ -65,7 +65,9 @@ export default function TabsLayout() {
         name="appointments"
         options={{
           title: 'Randevularım',
-          href: guestMode ? null : undefined,
+          // İşletme sahibi/personel kendi business-panel'ini kullanır,
+          // bu sekme sadece müşterilere gösterilir.
+          href: guestMode || isBusinessPanelUser ? null : undefined,
           tabBarIcon: ({ color }) => <TabIcon name="calendar" color={color} />,
         }}
       />

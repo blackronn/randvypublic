@@ -80,6 +80,27 @@ export class BusinessesController {
     );
     sendSuccess(res, stats);
   });
+
+  getCustomers = asyncHandler(async (req: Request, res: Response) => {
+    const customers = await businessesService.getCustomers(
+      req.params.id,
+      req.user!.userId,
+      req.user!.role,
+      req.query.search as string | undefined,
+    );
+    sendSuccess(res, customers);
+  });
+
+  getReports = asyncHandler(async (req: Request, res: Response) => {
+    const report = await businessesService.getReports(
+      req.params.id,
+      req.user!.userId,
+      req.user!.role,
+      req.query.from as string | undefined,
+      req.query.to as string | undefined,
+    );
+    sendSuccess(res, report);
+  });
 }
 
 export const businessesController = new BusinessesController();

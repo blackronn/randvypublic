@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { format, addDays, startOfWeek, isSameDay } from 'date-fns';
 import { tr } from 'date-fns/locale';
@@ -234,8 +234,152 @@ function ManualModal({
   );
 }
 
+// ─── Appointment Detail Panel ─────────────────────────────────────────────────
+function AppointmentDetailPanel({
+  appt,
+  staffColor,
+  businessId,
+  onClose,
+  onUpdated,
+}: {
+  appt: Appointment;
+  staffColor: string;
+  businessId: string;
+  onClose: () => void;
+  onUpdated: () => void;
+}) {
+  const qc = useQueryClient();
+  const start = new Date(appt.startTime);
+  const end = new Date(appt.endTime);
+
+  const customerName = appt.walkInName
+    ? appt.walkInName
+    : appt.customer
+    ? `${appt.customer.firstName} ${appt.customer.lastName}`
+    : '—';
+
+  const statusMutation = useMutation({
+    mutationFn: async (newStatus: string) => {
+      await api.patch(`/api/businesses/${businessId}/appointments/${appt.id}/status`, { status: newStatus });
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['business-calendar'] });
+      onUpdated();
+    },
+  });
+
+  const statusBadgeStyle: Record<string, string> = {
+    PENDING: 'bg-amber-100 text-amber-700',
+    CONFIRMED: 'bg-emerald-100 text-emerald-700',
+    COMPLETED: 'bg-indigo-100 text-indigo-700',
+    NO_SHOW: 'bg-slate-100 text-slate-500',
+    CANCELLED_BY_CUSTOMER: 'bg-red-100 text-red-600',
+    CANCELLED_BY_BUSINESS: 'bg-red-100 text-red-600',
+  };
+
+  const statusLabel: Record<string, string> = {
+    PENDING: 'Bekliyor',
+    CONFIRMED: 'Onaylı',
+    COMPLETED: 'Tamamlandı',
+    NO_SHOW: 'Gelmedi',
+    CANCELLED_BY_CUSTOMER: 'İptal (Müşteri)',
+    CANCELLED_BY_BUSINESS: 'İptal (İşletme)',
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
+      <div
+        className="w-full max-w-sm rounded-2xl bg-white shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Color bar */}
+        <div className="h-1.5 w-full" style={{ backgroundColor: staffColor }} />
+
+        <div className="p-5">
+          {/* Header */}
+          <div className="flex items-start justify-between mb-4">
+            <div>
+              <h3 className="text-base font-bold text-slate-800">{customerName}</h3>
+              <p className="text-sm text-slate-500 mt-0.5">{appt.service.name}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${statusBadgeStyle[appt.status] ?? 'bg-slate-100 text-slate-500'}`}>
+                {statusLabel[appt.status] ?? appt.status}
+              </span>
+              <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 transition">
+                <X size={18} />
+              </button>
+            </div>
+          </div>
+
+          {/* Info rows */}
+          <div className="space-y-2 mb-5">
+            <div className="flex items-center gap-2 text-sm text-slate-600">
+              <span className="text-slate-400">🕐</span>
+              <span>{format(start, 'HH:mm')} – {format(end, 'HH:mm')}</span>
+              <span className="text-slate-400">·</span>
+              <span>{appt.service.durationMinutes} dk</span>
+            </div>
+            <div className="flex items-center gap-2 text-sm text-slate-600">
+              <span className="text-slate-400">👤</span>
+              <span>{appt.staff.firstName} {appt.staff.lastName}</span>
+              {appt.isManual && (
+                <span className="text-[10px] bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded-full font-medium">Manuel</span>
+              )}
+            </div>
+            {appt.notes && (
+              <div className="flex items-start gap-2 text-sm text-slate-600">
+                <span className="text-slate-400 mt-0.5">📝</span>
+                <span className="text-slate-500 italic">{appt.notes}</span>
+              </div>
+            )}
+            <div className="flex items-center gap-2 text-sm text-slate-600">
+              <span className="text-slate-400">💰</span>
+              <span>₺{appt.totalPrice}</span>
+            </div>
+          </div>
+
+          {/* Action buttons */}
+          {!['COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_BUSINESS'].includes(appt.status) && (
+            <div className="flex gap-2">
+              {appt.status === 'PENDING' && (
+                <button
+                  type="button"
+                  disabled={statusMutation.isPending}
+                  onClick={() => statusMutation.mutate('CONFIRMED')}
+                  className="flex-1 py-2 rounded-lg text-sm font-semibold text-white bg-emerald-500 hover:bg-emerald-600 disabled:opacity-60 transition"
+                >
+                  {statusMutation.isPending ? '...' : '✓ Onayla'}
+                </button>
+              )}
+              {appt.status === 'CONFIRMED' && (
+                <button
+                  type="button"
+                  disabled={statusMutation.isPending}
+                  onClick={() => statusMutation.mutate('COMPLETED')}
+                  className="flex-1 py-2 rounded-lg text-sm font-semibold text-white bg-indigo-500 hover:bg-indigo-600 disabled:opacity-60 transition"
+                >
+                  {statusMutation.isPending ? '...' : '✓ Tamamlandı'}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={statusMutation.isPending}
+                onClick={() => statusMutation.mutate('CANCELLED_BY_BUSINESS')}
+                className="flex-1 py-2 rounded-lg text-sm font-semibold text-red-600 border border-red-200 hover:bg-red-50 disabled:opacity-60 transition"
+              >
+                İptal Et
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── Appointment Card ─────────────────────────────────────────────────────────
-function AppointmentCard({ appt, staffColor }: { appt: Appointment; staffColor: string }) {
+function AppointmentCard({ appt, staffColor, onSelect }: { appt: Appointment; staffColor: string; onSelect?: (appt: Appointment) => void }) {
   const start = new Date(appt.startTime);
   const end = new Date(appt.endTime);
   const topMin = timeToMinutes(start);
@@ -259,6 +403,7 @@ function AppointmentCard({ appt, staffColor }: { appt: Appointment; staffColor: 
         backgroundColor: staffColor + 'dd',
         borderLeft: `3px solid ${STATUS_COLORS[appt.status] ?? staffColor}`,
       }}
+      onClick={(e) => { e.stopPropagation(); onSelect?.(appt); }}
     >
       <div className="px-1.5 py-0.5">
         <p className="text-[10px] font-semibold text-white leading-tight truncate">{customerName}</p>
@@ -277,12 +422,14 @@ function StaffColumn({
   appointments,
   color,
   onSlotClick,
+  onApptSelect,
 }: {
   date: Date;
   staffMember: StaffMember;
   appointments: Appointment[];
   color: string;
   onSlotClick: (staffId: string, date: string, time: string) => void;
+  onApptSelect?: (appt: Appointment) => void;
 }) {
   const dayOfWeek = date.getDay(); // 0=Sun
   const totalPx = TOTAL_MINUTES * PX_PER_MIN;
@@ -327,7 +474,7 @@ function StaffColumn({
 
       {/* Appointments */}
       {appointments.map((a) => (
-        <AppointmentCard key={a.id} appt={a} staffColor={color} />
+        <AppointmentCard key={a.id} appt={a} staffColor={color} onSelect={onApptSelect} />
       ))}
     </div>
   );
@@ -341,6 +488,36 @@ export default function CalendarPage() {
   const [selectedDay, setSelectedDay] = useState<Date>(today);
   const [showManual, setShowManual] = useState(false);
   const [modalState, setModalState] = useState<{ staffId?: string; date?: string; time?: string }>({});
+  const [selectedAppt, setSelectedAppt] = useState<Appointment | null>(null);
+
+  // ── Current time indicator ──────────────────────────────────────────────────
+  const [nowMinutes, setNowMinutes] = useState<number>(-1);
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const calcNow = () => {
+      const now = new Date();
+      setNowMinutes(timeToMinutes(now));
+    };
+    calcNow();
+    const id = setInterval(calcNow, 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // ── Auto-scroll to current time ─────────────────────────────────────────────
+  const scrollToNow = useCallback(() => {
+    if (!gridRef.current) return;
+    const now = new Date();
+    const mins = timeToMinutes(now);
+    if (mins < 0 || mins > TOTAL_MINUTES) return;
+    gridRef.current.scrollTop = Math.max(0, minutesToTop(mins) - 160);
+  }, []);
+
+  useEffect(() => {
+    if (!isSameDay(selectedDay, today)) return;
+    const t = setTimeout(scrollToNow, 100);
+    return () => clearTimeout(t);
+  }, [selectedDay, today, scrollToNow]);
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
   const dateFrom = format(weekStart, 'yyyy-MM-dd');
@@ -423,9 +600,20 @@ export default function CalendarPage() {
             onClick={() => {
               setWeekStart(startOfWeek(today, { weekStartsOn: 1 }));
               setSelectedDay(today);
+              setTimeout(scrollToNow, 150);
             }}
             className="rounded-lg border px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50">
             Bugün
+          </button>
+          <button type="button"
+            onClick={() => {
+              setWeekStart(startOfWeek(today, { weekStartsOn: 1 }));
+              setSelectedDay(today);
+              setTimeout(scrollToNow, 150);
+            }}
+            className="flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-500 hover:bg-red-50 transition">
+            <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse inline-block" />
+            Şimdi
           </button>
         </div>
         <button type="button"
@@ -480,15 +668,15 @@ export default function CalendarPage() {
       </div>
 
       {/* ── Grid ── */}
-      <div className="flex-1 overflow-auto">
+      <div className="flex-1 overflow-auto" ref={gridRef}>
         {calLoading ? (
           <div className="flex items-center justify-center h-40">
             <p className="text-slate-400 text-sm">Yükleniyor...</p>
           </div>
         ) : (
-          <div className="flex" style={{ height: totalPx, minHeight: totalPx }}>
+          <div className="flex relative" style={{ height: totalPx, minHeight: totalPx }}>
             {/* Time gutter */}
-            <div className="w-14 shrink-0 relative border-r border-slate-100 bg-white">
+            <div className="w-14 shrink-0 relative border-r border-slate-100 bg-white z-10">
               {Array.from({ length: (DAY_END_HOUR - DAY_START_HOUR) * 2 }, (_, i) => {
                 const absMin = i * 30;
                 const h = Math.floor((DAY_START_HOUR * 60 + absMin) / 60);
@@ -515,8 +703,30 @@ export default function CalendarPage() {
                   setModalState({ staffId, date, time });
                   setShowManual(true);
                 }}
+                onApptSelect={(appt) => setSelectedAppt(appt)}
               />
             ))}
+
+            {/* ── Now indicator (red line) ── */}
+            {isSameDay(selectedDay, today) && nowMinutes >= 0 && nowMinutes <= TOTAL_MINUTES && (
+              <div
+                className="absolute left-0 right-0 z-20 pointer-events-none"
+                style={{ top: minutesToTop(nowMinutes) }}
+              >
+                <div className="flex items-center">
+                  {/* Time label in gutter */}
+                  <div className="w-14 shrink-0 flex justify-end pr-1.5">
+                    <span className="text-[9px] font-bold text-red-500 leading-none bg-white px-0.5 rounded">
+                      {format(new Date(), 'HH:mm')}
+                    </span>
+                  </div>
+                  {/* Red dot */}
+                  <div className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0 -ml-1.5 shadow-sm" />
+                  {/* Red line */}
+                  <div className="flex-1 h-[1.5px] bg-red-500 opacity-75" />
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -541,6 +751,16 @@ export default function CalendarPage() {
           initialTime={modalState.time}
           onClose={() => setShowManual(false)}
           onCreated={() => setShowManual(false)}
+        />
+      ) : null}
+
+      {selectedAppt && businessId ? (
+        <AppointmentDetailPanel
+          appt={selectedAppt}
+          staffColor={staffColorMap[selectedAppt.staffId] ?? '#6C47FF'}
+          businessId={businessId}
+          onClose={() => setSelectedAppt(null)}
+          onUpdated={() => setSelectedAppt(null)}
         />
       ) : null}
     </div>

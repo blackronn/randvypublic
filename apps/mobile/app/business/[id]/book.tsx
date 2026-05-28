@@ -79,15 +79,6 @@ export default function BookAppointmentScreen() {
     resetBooking,
   } = useBookingStore();
 
-  // Debug logging
-  useEffect(() => {
-    console.log('🔍 DEBUG - Booking State:', {
-      step,
-      selectedService: selectedService?.name,
-      selectedStaff: selectedStaff?.firstName || 'Fark Etmez',
-      businessId,
-    });
-  }, [step, selectedService, selectedStaff, businessId]);
 
   const [bookingSuccess, setBookingSuccess] = useState(false);
   const [createdAppointmentId, setCreatedAppointmentId] = useState<string | null>(null);
@@ -251,52 +242,18 @@ export default function BookAppointmentScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Header with Back and Next buttons */}
+      {/* Header */}
       <View style={styles.headerSafeArea}>
         <View style={[styles.header, { paddingTop: Math.max(insets.top, spacing[2]) }]}>
           <TouchableOpacity
             style={styles.headerBackButton}
-            onPress={() => router.back()}
+            onPress={() => step > 1 ? prevStep() : router.back()}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <Feather name="arrow-left" size={24} color={colors.textPrimary} />
           </TouchableOpacity>
-          
           <Text style={styles.headerTitle}>Randevu Al</Text>
-          
-          {step === 1 && selectedService ? (
-            <TouchableOpacity
-              style={styles.headerNextButton}
-              onPress={() => {
-                console.log('🔍 Header Devam Et tıklandı!');
-                nextStep();
-              }}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Text style={styles.headerButtonText}>Devam</Text>
-            </TouchableOpacity>
-          ) : step === 2 && selectedDate && selectedSlot ? (
-            <TouchableOpacity
-              style={styles.headerNextButton}
-              onPress={nextStep}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Text style={styles.headerButtonText}>Devam</Text>
-            </TouchableOpacity>
-          ) : step === 3 ? (
-            <TouchableOpacity
-              style={styles.headerNextButton}
-              onPress={handleConfirmBooking}
-              disabled={createAppointmentMutation.isPending}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Text style={[styles.headerButtonText, createAppointmentMutation.isPending && { opacity: 0.5 }]}>
-                {createAppointmentMutation.isPending ? '...' : 'Onayla'}
-              </Text>
-            </TouchableOpacity>
-          ) : (
-            <View style={styles.headerNextButton} />
-          )}
+          <View style={styles.headerNextButton} />
         </View>
       </View>
 
@@ -560,25 +517,13 @@ export default function BookAppointmentScreen() {
 
       {/* FOOTER WIZARD NAVIGATION BUTTONS */}
       <View style={[styles.bookingFooter, { paddingBottom: Math.max(insets.bottom, spacing[3]) }]}>
-        {step > 1 ? (
-          <Button
-            title="Geri"
-            variant="outline"
-            style={{ flex: 1, marginRight: spacing[3] }}
-            onPress={prevStep}
-          />
-        ) : null}
-
         {step === 1 && (
           <Button
             title="Devam Et"
             variant="primary"
             style={{ flex: 2 }}
             disabled={!selectedService}
-            onPress={() => {
-              console.log('🔍 Devam Et tıklandı! Step:', step, 'Service:', selectedService?.name);
-              nextStep();
-            }}
+            onPress={nextStep}
           />
         )}
 

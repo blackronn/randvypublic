@@ -60,3 +60,43 @@ export async function assertBusinessOwnerForAppointment(
     throw new AppError('Bu işlem için işletme sahibi olmalısınız', 403, ErrorCodes.FORBIDDEN);
   }
 }
+
+/**
+ * İşletme sahibi, atanan personel veya admin olabilir.
+ * confirm / complete işlemleri için kullanılır.
+ */
+export async function assertBusinessMemberOrAssignedStaff(
+  appointment: {
+    businessId: string;
+    staff: { userId: string | null };
+  },
+  userId: string,
+  role: string,
+): Promise<void> {
+  if (role === 'ADMIN') return;
+
+  const business = await prisma.business.findUnique({
+    where: { id: appointment.businessId },
+    select: { ownerId: true },
+  });
+
+  if (!business) {
+    throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+  }
+
+  // İşletme sahibi
+  if (business.ownerId === userId) return;
+
+  // Atanan personel — staff.userId bağlıysa
+  if (appointment.staff.userId === userId) return;
+
+  // STAFF rolündeyse işletmedeki herhangi bir personel bağlantısını kontrol et
+  if (role === 'STAFF') {
+    const staffProfile = await prisma.staff.findFirst({
+      where: { businessId: appointment.businessId, userId, isActive: true },
+    });
+    if (staffProfile) return;
+  }
+
+  throw new AppError('Bu işlem için yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
+}

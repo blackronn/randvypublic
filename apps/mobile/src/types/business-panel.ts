@@ -28,6 +28,14 @@ export interface PanelAppointment {
   staff: { id: string; firstName: string; lastName: string; avatarUrl?: string | null; color?: string | null };
 }
 
+export interface ServiceCategory {
+  id: string;
+  name: string;
+  icon?: string | null;
+  sortOrder: number;
+  _count?: { services: number };
+}
+
 export interface PanelService {
   id: string;
   name: string;
@@ -36,6 +44,44 @@ export interface PanelService {
   price: number;
   currency: string;
   isActive: boolean;
+  categoryId?: string | null;
+  category?: { id: string; name: string; icon?: string | null } | null;
+}
+
+export interface BusinessImage {
+  id: string;
+  url: string;
+  sortOrder: number;
+}
+
+export interface PanelCustomer {
+  id: string;
+  firstName: string;
+  lastName: string;
+  phone?: string | null;
+  email: string;
+  avatarUrl?: string | null;
+  totalAppointments: number;
+  totalSpent: number;
+  lastAppointmentAt: string;
+}
+
+export interface ReportSummary {
+  totalRevenue: number;
+  totalAppointments: number;
+  completedAppointments: number;
+  cancelledAppointments: number;
+  avgRevenuePerAppointment: number;
+  newCustomers: number;
+}
+
+export interface ReportData {
+  summary: ReportSummary;
+  dailyRevenue: { date: string; revenue: number; count: number }[];
+  byService: { serviceId: string; name: string; revenue: number; count: number; pct: number }[];
+  byStaff: { staffId: string; name: string; revenue: number; count: number; color: string | null }[];
+  from: string;
+  to: string;
 }
 
 export interface PanelStaff {

@@ -89,6 +89,7 @@ export class BusinessesService {
       include: {
         category: { select: { id: true, name: true, slug: true } },
         address: { select: { city: true, latitude: true, longitude: true } },
+        images: { orderBy: { sortOrder: 'asc' }, take: 1 },
       },
     });
 
@@ -164,7 +165,7 @@ export class BusinessesService {
       name: b.name,
       slug: b.slug,
       avatarUrl: b.avatarUrl,
-      coverUrl: b.coverUrl,
+      coverUrl: b.coverUrl ?? b.images?.[0]?.url ?? null,
       category: b.category,
       address: b.address ? { city: b.address.city } : null,
       avgRating: b.avgRating,
@@ -192,9 +193,11 @@ export class BusinessesService {
         category: { select: { id: true, name: true, slug: true, iconUrl: true } },
         address: true,
         hours: { orderBy: { dayOfWeek: 'asc' } },
+        images: { orderBy: { sortOrder: 'asc' } },
         services: {
           where: { isActive: true },
           orderBy: { name: 'asc' },
+          include: { category: { select: { id: true, name: true, icon: true } } },
         },
         staff: {
           where: { isActive: true },
@@ -266,6 +269,11 @@ export class BusinessesService {
         comment: r.comment,
         customerFirstName: r.customer.firstName,
         createdAt: r.createdAt,
+      })),
+      images: business.images.map((img) => ({
+        id: img.id,
+        url: img.url,
+        sortOrder: img.sortOrder,
       })),
     };
   }
@@ -505,6 +513,207 @@ export class BusinessesService {
     }
 
     return slots;
+  }
+
+  async getCustomers(businessId: string, userId: string, role: string, search?: string) {
+    await assertBusinessMember(businessId, userId, role);
+
+    const appointments = await prisma.appointment.findMany({
+      where: {
+        businessId,
+        status: { in: [AppointmentStatus.COMPLETED, AppointmentStatus.CONFIRMED] },
+        customerId: { not: null },
+      },
+      select: {
+        customerId: true,
+        totalPrice: true,
+        startTime: true,
+        customer: {
+          select: { id: true, firstName: true, lastName: true, phone: true, email: true, avatarUrl: true },
+        },
+      },
+      orderBy: { startTime: 'desc' },
+    });
+
+    // Group by customerId
+    const customerMap = new Map<string, {
+      id: string;
+      firstName: string;
+      lastName: string;
+      phone: string | null;
+      email: string;
+      avatarUrl: string | null;
+      totalAppointments: number;
+      totalSpent: number;
+      lastAppointmentAt: Date;
+    }>();
+
+    for (const appt of appointments) {
+      if (!appt.customerId || !appt.customer) continue;
+      const cid = appt.customerId;
+      if (!customerMap.has(cid)) {
+        customerMap.set(cid, {
+          id: appt.customer.id,
+          firstName: appt.customer.firstName,
+          lastName: appt.customer.lastName,
+          phone: appt.customer.phone ?? null,
+          email: appt.customer.email,
+          avatarUrl: appt.customer.avatarUrl ?? null,
+          totalAppointments: 0,
+          totalSpent: 0,
+          lastAppointmentAt: appt.startTime,
+        });
+      }
+      const entry = customerMap.get(cid)!;
+      entry.totalAppointments += 1;
+      entry.totalSpent += decimalToNumber(appt.totalPrice as { toNumber(): number });
+      if (appt.startTime > entry.lastAppointmentAt) {
+        entry.lastAppointmentAt = appt.startTime;
+      }
+    }
+
+    let customers = Array.from(customerMap.values())
+      .sort((a, b) => b.lastAppointmentAt.getTime() - a.lastAppointmentAt.getTime());
+
+    if (search) {
+      const q = search.toLowerCase();
+      customers = customers.filter(
+        (c) =>
+          c.firstName.toLowerCase().includes(q) ||
+          c.lastName.toLowerCase().includes(q) ||
+          (c.phone ?? '').includes(q) ||
+          c.email.toLowerCase().includes(q),
+      );
+    }
+
+    return customers;
+  }
+
+  async getReports(
+    businessId: string,
+    userId: string,
+    role: string,
+    fromStr?: string,
+    toStr?: string,
+  ) {
+    await assertBusinessMember(businessId, userId, role);
+
+    const now = new Date();
+    const from = fromStr ? new Date(`${fromStr}T00:00:00`) : new Date(now.getFullYear(), now.getMonth(), 1);
+    const to = toStr ? new Date(`${toStr}T23:59:59.999`) : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+
+    const appointments = await prisma.appointment.findMany({
+      where: {
+        businessId,
+        status: AppointmentStatus.COMPLETED,
+        startTime: { gte: from, lte: to },
+      },
+      include: {
+        service: { select: { id: true, name: true } },
+        staff: { select: { id: true, firstName: true, lastName: true, color: true } },
+        customer: { select: { id: true } },
+      },
+    });
+
+    const cancelled = await prisma.appointment.count({
+      where: {
+        businessId,
+        status: { in: [AppointmentStatus.CANCELLED_BY_BUSINESS, AppointmentStatus.CANCELLED_BY_CUSTOMER] },
+        startTime: { gte: from, lte: to },
+      },
+    });
+
+    // Unique new customers (first appointment in period)
+    const customerIds = [...new Set(appointments.map((a) => a.customerId).filter(Boolean) as string[])];
+    let newCustomers = 0;
+    for (const cid of customerIds) {
+      const firstEver = await prisma.appointment.findFirst({
+        where: { businessId, customerId: cid, status: AppointmentStatus.COMPLETED },
+        orderBy: { startTime: 'asc' },
+        select: { startTime: true },
+      });
+      if (firstEver && firstEver.startTime >= from && firstEver.startTime <= to) {
+        newCustomers++;
+      }
+    }
+
+    const totalRevenue = appointments.reduce((s, a) => s + decimalToNumber(a.totalPrice as { toNumber(): number }), 0);
+    const totalAppointments = appointments.length;
+    const avgRevenuePerAppointment = totalAppointments > 0 ? Math.round(totalRevenue / totalAppointments) : 0;
+
+    // Daily revenue
+    const dailyMap = new Map<string, { revenue: number; count: number }>();
+    for (const a of appointments) {
+      const d = a.startTime.toISOString().slice(0, 10);
+      if (!dailyMap.has(d)) dailyMap.set(d, { revenue: 0, count: 0 });
+      const entry = dailyMap.get(d)!;
+      entry.revenue += decimalToNumber(a.totalPrice as { toNumber(): number });
+      entry.count += 1;
+    }
+    const dailyRevenue = Array.from(dailyMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, { revenue, count }]) => ({ date, revenue: Math.round(revenue), count }));
+
+    // By service
+    const serviceMap = new Map<string, { name: string; revenue: number; count: number }>();
+    for (const a of appointments) {
+      const sid = a.service.id;
+      if (!serviceMap.has(sid)) serviceMap.set(sid, { name: a.service.name, revenue: 0, count: 0 });
+      const entry = serviceMap.get(sid)!;
+      entry.revenue += decimalToNumber(a.totalPrice as { toNumber(): number });
+      entry.count += 1;
+    }
+    const byService = Array.from(serviceMap.entries())
+      .map(([serviceId, { name, revenue, count }]) => ({
+        serviceId,
+        name,
+        revenue: Math.round(revenue),
+        count,
+        pct: totalRevenue > 0 ? Math.round((revenue / totalRevenue) * 100) : 0,
+      }))
+      .sort((a, b) => b.revenue - a.revenue);
+
+    // By staff
+    const staffMap = new Map<string, { name: string; revenue: number; count: number; color: string | null }>();
+    for (const a of appointments) {
+      const sid = a.staff.id;
+      if (!staffMap.has(sid)) {
+        staffMap.set(sid, {
+          name: `${a.staff.firstName} ${a.staff.lastName}`,
+          revenue: 0,
+          count: 0,
+          color: a.staff.color ?? null,
+        });
+      }
+      const entry = staffMap.get(sid)!;
+      entry.revenue += decimalToNumber(a.totalPrice as { toNumber(): number });
+      entry.count += 1;
+    }
+    const byStaff = Array.from(staffMap.entries())
+      .map(([staffId, { name, revenue, count, color }]) => ({
+        staffId,
+        name,
+        revenue: Math.round(revenue),
+        count,
+        color,
+      }))
+      .sort((a, b) => b.revenue - a.revenue);
+
+    return {
+      summary: {
+        totalRevenue: Math.round(totalRevenue),
+        totalAppointments,
+        completedAppointments: totalAppointments,
+        cancelledAppointments: cancelled,
+        avgRevenuePerAppointment,
+        newCustomers,
+      },
+      dailyRevenue,
+      byService,
+      byStaff,
+      from: from.toISOString().slice(0, 10),
+      to: to.toISOString().slice(0, 10),
+    };
   }
 
   async getDashboardStats(businessId: string, userId: string, role: string) {

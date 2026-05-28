@@ -1,5 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  Dimensions,
+  FlatList,
+  Modal,
+  StatusBar,
   StyleSheet,
   Text,
   View,
@@ -8,6 +12,8 @@ import {
   TouchableOpacity,
   Linking,
   ActivityIndicator,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
@@ -19,6 +25,9 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Avatar } from '@/components/ui/Avatar';
 import { Card } from '@/components/ui/Card';
+
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+const COVER_HEIGHT = 220;
 
 interface BusinessDetail {
   id: string;
@@ -68,8 +77,160 @@ interface BusinessDetail {
     customerFirstName: string;
     createdAt: string;
   }>;
+  images: Array<{ id: string; url: string; sortOrder: number }>;
 }
 
+// ─── Lightbox Modal ───────────────────────────────────────────────────────────
+function ImageLightbox({
+  images,
+  initialIndex,
+  visible,
+  onClose,
+}: {
+  images: Array<{ id: string; url: string }>;
+  initialIndex: number;
+  visible: boolean;
+  onClose: () => void;
+}) {
+  const flatRef = useRef<FlatList>(null);
+  const [current, setCurrent] = useState(initialIndex);
+
+  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const idx = Math.round(e.nativeEvent.contentOffset.x / SCREEN_WIDTH);
+    setCurrent(idx);
+  };
+
+  // Reset to correct slide when opening
+  const handleShow = () => {
+    setTimeout(() => {
+      flatRef.current?.scrollToIndex({ index: initialIndex, animated: false });
+      setCurrent(initialIndex);
+    }, 50);
+  };
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onShow={handleShow}
+      onRequestClose={onClose}
+    >
+      <StatusBar hidden />
+      <View style={lb.container}>
+        {/* Close */}
+        <TouchableOpacity style={lb.closeBtn} onPress={onClose}>
+          <Feather name="x" size={24} color={colors.white} />
+        </TouchableOpacity>
+
+        {/* Counter */}
+        <View style={lb.counter}>
+          <Text style={lb.counterText}>{current + 1} / {images.length}</Text>
+        </View>
+
+        {/* Pager */}
+        <FlatList
+          ref={flatRef}
+          data={images}
+          keyExtractor={(item) => item.id}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          onScroll={handleScroll}
+          scrollEventThrottle={16}
+          getItemLayout={(_, index) => ({
+            length: SCREEN_WIDTH,
+            offset: SCREEN_WIDTH * index,
+            index,
+          })}
+          renderItem={({ item }) => (
+            <View style={lb.slide}>
+              <Image
+                source={{ uri: item.url }}
+                style={lb.image}
+                resizeMode="contain"
+              />
+            </View>
+          )}
+        />
+
+        {/* Dots */}
+        {images.length > 1 && (
+          <View style={lb.dots}>
+            {images.map((_, i) => (
+              <View key={i} style={[lb.dot, i === current && lb.dotActive]} />
+            ))}
+          </View>
+        )}
+      </View>
+    </Modal>
+  );
+}
+
+const lb = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.95)',
+    justifyContent: 'center',
+  },
+  closeBtn: {
+    position: 'absolute',
+    top: 50,
+    right: 20,
+    zIndex: 10,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  counter: {
+    position: 'absolute',
+    top: 54,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 10,
+  },
+  counterText: {
+    color: colors.white,
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+  },
+  slide: {
+    width: SCREEN_WIDTH,
+    height: SCREEN_HEIGHT,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  image: {
+    width: SCREEN_WIDTH,
+    height: SCREEN_HEIGHT * 0.75,
+  },
+  dots: {
+    position: 'absolute',
+    bottom: 50,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.35)',
+  },
+  dotActive: {
+    backgroundColor: colors.white,
+    width: 18,
+  },
+});
+
+// ─── Main Screen ──────────────────────────────────────────────────────────────
 export default function BusinessProfileScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const router = useRouter();
@@ -78,11 +239,12 @@ export default function BusinessProfileScreen() {
 
   const [isFavorited, setIsFavorited] = useState(false);
   const [showAllHours, setShowAllHours] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState(0);
+  const [lightboxVisible, setLightboxVisible] = useState(false);
 
-  // Fetch Business detail
   const { data: business, isLoading, error } = useApiQuery<BusinessDetail>(
     ['business-detail', slug],
-    `/api/businesses/${slug}`
+    `/api/businesses/${slug}`,
   );
 
   if (isLoading) {
@@ -106,8 +268,8 @@ export default function BusinessProfileScreen() {
 
   const handleOpenMap = () => {
     if (!business.address) return;
-    const { latitude, longitude, street, city } = business.address;
-    const label = encodeURIComponent(`${business.name}, ${street}, ${city}`);
+    const { latitude, longitude } = business.address;
+    const label = encodeURIComponent(`${business.name}`);
     const url = `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}&query_place_id=${label}`;
     void Linking.openURL(url);
   };
@@ -121,7 +283,6 @@ export default function BusinessProfileScreen() {
       price: service.price,
       currency: service.currency,
     });
-    // Navigate to step 1 (Staff/Slot Selection) in booking flow
     router.push(`/business/${business.id}/book`);
   };
 
@@ -130,13 +291,20 @@ export default function BusinessProfileScreen() {
     router.push(`/business/${business.id}/book`);
   };
 
-  // Safe fallback images
-  const coverSource = business.coverUrl
-    ? { uri: business.coverUrl }
-    : require('@/assets/images/placeholder-cover.png');
+  const openLightbox = (index: number) => {
+    setLightboxIndex(index);
+    setLightboxVisible(true);
+  };
 
-  // Find today's hours
-  const today = new Date().getDay(); // 0=Sunday, 1=Monday...
+  // Cover: first gallery image → coverUrl → placeholder
+  const coverSource =
+    business.images?.length > 0
+      ? { uri: business.images[0].url }
+      : business.coverUrl
+      ? { uri: business.coverUrl }
+      : require('@/assets/images/placeholder-cover.png');
+
+  const today = new Date().getDay();
   const todayHours = business.businessHours.find((h) => h.dayOfWeek === today);
 
   const getDayName = (day: number) => {
@@ -144,14 +312,37 @@ export default function BusinessProfileScreen() {
     return days[day];
   };
 
+  const galleryImages = (business.images ?? []).map((img) => ({ id: img.id, url: img.url }));
+
   return (
     <View style={styles.container}>
+      {/* Lightbox */}
+      <ImageLightbox
+        images={galleryImages}
+        initialIndex={lightboxIndex}
+        visible={lightboxVisible}
+        onClose={() => setLightboxVisible(false)}
+      />
+
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        {/* Cover Photo */}
-        <View style={styles.coverContainer}>
-          <Image source={coverSource} style={styles.coverImage} />
-          
-          {/* Header Action Buttons Overlay */}
+
+        {/* ── Cover ── */}
+        <TouchableOpacity
+          activeOpacity={galleryImages.length > 0 ? 0.9 : 1}
+          onPress={() => galleryImages.length > 0 && openLightbox(0)}
+          style={styles.coverContainer}
+        >
+          <Image source={coverSource} style={styles.coverImage} resizeMode="cover" />
+
+          {/* Photo count badge */}
+          {galleryImages.length > 1 && (
+            <View style={styles.photoBadge}>
+              <Feather name="image" size={12} color={colors.white} />
+              <Text style={styles.photoBadgeText}>{galleryImages.length} fotoğraf</Text>
+            </View>
+          )}
+
+          {/* Header buttons */}
           <View style={styles.overlayHeader}>
             <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()}>
               <Feather name="arrow-left" size={20} color={colors.textPrimary} />
@@ -164,9 +355,9 @@ export default function BusinessProfileScreen() {
               />
             </TouchableOpacity>
           </View>
-        </View>
+        </TouchableOpacity>
 
-        {/* Profile Info Details Card */}
+        {/* ── Avatar + Info ── */}
         <View style={styles.profileSection}>
           <View style={styles.avatarContainer}>
             <Avatar
@@ -178,7 +369,7 @@ export default function BusinessProfileScreen() {
           </View>
 
           <Text style={styles.name}>{business.name}</Text>
-          
+
           <View style={styles.categoryRow}>
             {business.category && (
               <Badge variant="primary" style={{ marginRight: spacing[2] }}>
@@ -197,15 +388,39 @@ export default function BusinessProfileScreen() {
           )}
         </View>
 
-        {/* Address and Mini Map */}
+        {/* ── Gallery thumbnails ── */}
+        {galleryImages.length > 0 && (
+          <View style={styles.gallerySection}>
+            <Text style={styles.sectionHeaderTitle}>Fotoğraflar</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.galleryScroll}
+            >
+              {galleryImages.map((img, i) => (
+                <TouchableOpacity
+                  key={img.id}
+                  activeOpacity={0.8}
+                  onPress={() => openLightbox(i)}
+                >
+                  <Image
+                    source={{ uri: img.url }}
+                    style={styles.galleryThumb}
+                    resizeMode="cover"
+                  />
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
+        {/* ── Address & Map ── */}
         {business.address && (
           <Card style={styles.sectionCard}>
             <Text style={styles.cardTitle}>Konum & Adres</Text>
             <Text style={styles.addressText}>
               {`${business.address.street}, ${business.address.district || ''} ${business.address.city}`}
             </Text>
-            
-            {/* React Native Maps Mini Preview */}
             <TouchableOpacity activeOpacity={0.9} onPress={handleOpenMap} style={styles.mapContainer}>
               <MiniMapPreview
                 style={styles.map}
@@ -221,7 +436,7 @@ export default function BusinessProfileScreen() {
           </Card>
         )}
 
-        {/* Business Hours */}
+        {/* ── Business Hours ── */}
         <Card style={styles.sectionCard}>
           <TouchableOpacity
             style={styles.hoursHeader}
@@ -259,7 +474,7 @@ export default function BusinessProfileScreen() {
           )}
         </Card>
 
-        {/* Services List */}
+        {/* ── Services ── */}
         <View style={styles.servicesSection}>
           <Text style={styles.sectionHeaderTitle}>Hizmetlerimiz</Text>
           {business.services.length === 0 ? (
@@ -293,11 +508,13 @@ export default function BusinessProfileScreen() {
           )}
         </View>
 
-        {/* Staff Members Section */}
+        {/* ── Staff ── */}
         <View style={styles.staffSection}>
-          <Text style={styles.sectionHeaderTitle}>Ekibimiz</Text>
+          <Text style={[styles.sectionHeaderTitle, { paddingHorizontal: spacing[4] }]}>Ekibimiz</Text>
           {business.staff.length === 0 ? (
-            <Text style={styles.emptySectionText}>Kayıtlı personel bulunmamaktadır.</Text>
+            <Text style={[styles.emptySectionText, { paddingHorizontal: spacing[4] }]}>
+              Kayıtlı personel bulunmamaktadır.
+            </Text>
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.staffScroll}>
               {business.staff.map((member) => (
@@ -311,47 +528,41 @@ export default function BusinessProfileScreen() {
                   <Text style={styles.staffNameText}>
                     {`${member.firstName} ${member.lastName}`}
                   </Text>
-                  {member.bio ? (
-                    <Text style={styles.staffBio} numberOfLines={2}>
-                      {member.bio}
-                    </Text>
-                  ) : (
-                    <Text style={styles.staffBio}>Uzman Stilist</Text>
-                  )}
+                  <Text style={styles.staffBio} numberOfLines={2}>
+                    {member.bio || 'Uzman Stilist'}
+                  </Text>
                 </View>
               ))}
             </ScrollView>
           )}
         </View>
 
-        {/* Reviews Section */}
+        {/* ── Reviews ── */}
         <View style={[styles.reviewsSection, { marginBottom: spacing[12] }]}>
           <Text style={styles.sectionHeaderTitle}>Değerlendirmeler</Text>
           {business.reviews.length === 0 ? (
             <Text style={styles.emptySectionText}>Bu işletmeye henüz değerlendirme yapılmamış.</Text>
           ) : (
-            <View>
-              {business.reviews.slice(0, 3).map((r, index) => (
-                <Card key={index} style={styles.reviewItem}>
-                  <View style={styles.reviewHeader}>
-                    <Text style={styles.reviewCustomer}>{r.customerFirstName}</Text>
-                    <View style={styles.ratingRow}>
-                      <Feather name="star" size={12} color={colors.star} style={{ marginRight: 2 }} />
-                      <Text style={styles.reviewRating}>{r.rating}</Text>
-                    </View>
+            business.reviews.slice(0, 3).map((r, index) => (
+              <Card key={index} style={styles.reviewItem}>
+                <View style={styles.reviewHeader}>
+                  <Text style={styles.reviewCustomer}>{r.customerFirstName}</Text>
+                  <View style={styles.ratingRow}>
+                    <Feather name="star" size={12} color={colors.star} style={{ marginRight: 2 }} />
+                    <Text style={styles.reviewRating}>{r.rating}</Text>
                   </View>
-                  {r.comment && <Text style={styles.reviewComment}>{r.comment}</Text>}
-                  <Text style={styles.reviewDate}>
-                    {new Date(r.createdAt).toLocaleDateString('tr-TR')}
-                  </Text>
-                </Card>
-              ))}
-            </View>
+                </View>
+                {r.comment && <Text style={styles.reviewComment}>{r.comment}</Text>}
+                <Text style={styles.reviewDate}>
+                  {new Date(r.createdAt).toLocaleDateString('tr-TR')}
+                </Text>
+              </Card>
+            ))
           )}
         </View>
       </ScrollView>
 
-      {/* Sticky Bottom Booking Bar */}
+      {/* ── Sticky Booking Bar ── */}
       <View style={styles.bottomBar}>
         <View style={styles.bottomBarTextContainer}>
           <Text style={styles.bottomBarLabel}>Uygun Saatler İçin</Text>
@@ -368,44 +579,31 @@ export default function BusinessProfileScreen() {
   );
 }
 
+// ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  loadingContainer: {
-    flex: 1,
+  container: { flex: 1, backgroundColor: colors.background },
+  loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
+  loadingText: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: spacing[2] },
+  errorContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing[8] },
+  errorText: { fontSize: fontSize.md, color: colors.textSecondary, textAlign: 'center' },
+  scrollContent: { paddingBottom: 100 },
+
+  // Cover
+  coverContainer: { height: COVER_HEIGHT, backgroundColor: colors.primaryLight },
+  coverImage: { width: '100%', height: '100%' },
+  photoBadge: {
+    position: 'absolute',
+    bottom: spacing[3],
+    right: spacing[3],
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.background,
+    gap: 4,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.full,
   },
-  loadingText: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-    marginTop: spacing[2],
-  },
-  errorContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing[8],
-  },
-  errorText: {
-    fontSize: fontSize.md,
-    color: colors.textSecondary,
-    textAlign: 'center',
-  },
-  scrollContent: {
-    paddingBottom: 100, // accommodate bottom sticky bar
-  },
-  coverContainer: {
-    height: 200,
-    backgroundColor: colors.primaryLight,
-  },
-  coverImage: {
-    width: '100%',
-    height: '100%',
-  },
+  photoBadgeText: { color: colors.white, fontSize: fontSize.xs, fontWeight: fontWeight.semibold },
   overlayHeader: {
     position: 'absolute',
     top: spacing[12],
@@ -419,11 +617,13 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+    backgroundColor: 'rgba(255,255,255,0.9)',
     alignItems: 'center',
     justifyContent: 'center',
     ...shadow.sm,
   },
+
+  // Profile section
   profileSection: {
     alignItems: 'center',
     paddingHorizontal: spacing[4],
@@ -438,10 +638,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     elevation: 4,
   },
-  avatar: {
-    borderWidth: 2,
-    borderColor: colors.background,
-  },
+  avatar: { borderWidth: 2, borderColor: colors.background },
   name: {
     fontSize: fontSize.xxl,
     fontWeight: fontWeight.bold,
@@ -449,25 +646,10 @@ const styles = StyleSheet.create({
     marginTop: spacing[2],
     textAlign: 'center',
   },
-  categoryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: spacing[2],
-  },
-  ratingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  ratingVal: {
-    fontSize: fontSize.sm,
-    fontWeight: fontWeight.semibold,
-    color: colors.textPrimary,
-    marginRight: 4,
-  },
-  ratingCount: {
-    fontSize: fontSize.xs,
-    color: colors.textTertiary,
-  },
+  categoryRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing[2] },
+  ratingRow: { flexDirection: 'row', alignItems: 'center' },
+  ratingVal: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary, marginRight: 4 },
+  ratingCount: { fontSize: fontSize.xs, color: colors.textTertiary },
   description: {
     fontSize: fontSize.md,
     color: colors.textSecondary,
@@ -475,34 +657,22 @@ const styles = StyleSheet.create({
     marginTop: spacing[3],
     lineHeight: fontSize.md * 1.4,
   },
-  sectionCard: {
-    marginHorizontal: spacing[4],
-    marginTop: spacing[4],
-    padding: spacing[4],
-  },
-  cardTitle: {
-    fontSize: fontSize.md,
-    fontWeight: fontWeight.bold,
-    color: colors.textPrimary,
-    marginBottom: spacing[2],
-  },
-  addressText: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-    lineHeight: fontSize.sm * 1.4,
-  },
-  mapContainer: {
-    height: 120,
+
+  // Gallery thumbnails
+  gallerySection: { marginTop: spacing[6], paddingHorizontal: spacing[4] },
+  galleryScroll: { gap: spacing[2], paddingBottom: spacing[1] },
+  galleryThumb: {
+    width: 110,
+    height: 82,
     borderRadius: radius.md,
-    overflow: 'hidden',
-    marginTop: spacing[3],
-    borderWidth: 1,
-    borderColor: colors.border,
   },
-  map: {
-    width: '100%',
-    height: '100%',
-  },
+
+  // Cards
+  sectionCard: { marginHorizontal: spacing[4], marginTop: spacing[4], padding: spacing[4] },
+  cardTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary, marginBottom: spacing[2] },
+  addressText: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: fontSize.sm * 1.4 },
+  mapContainer: { height: 120, borderRadius: radius.md, overflow: 'hidden', marginTop: spacing[3], borderWidth: 1, borderColor: colors.border },
+  map: { width: '100%', height: '100%' },
   mapOverlay: {
     position: 'absolute',
     bottom: spacing[2],
@@ -514,111 +684,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[3],
     borderRadius: radius.full,
   },
-  mapOverlayText: {
-    fontSize: fontSize.xs,
-    color: colors.white,
-    fontWeight: fontWeight.semibold,
-  },
-  hoursHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  todayHoursText: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-  },
-  hoursList: {
-    marginTop: spacing[3],
-    paddingTop: spacing[3],
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    gap: spacing[2],
-  },
-  hoursRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 2,
-  },
-  hoursRowToday: {
-    backgroundColor: colors.primaryLight,
-    paddingHorizontal: spacing[2],
-    borderRadius: radius.sm,
-  },
-  hoursDay: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-  },
-  hoursDayToday: {
-    color: colors.primary,
-    fontWeight: fontWeight.semibold,
-  },
-  hoursTime: {
-    fontSize: fontSize.sm,
-    color: colors.textPrimary,
-  },
-  servicesSection: {
-    marginTop: spacing[6],
-    paddingHorizontal: spacing[4],
-  },
-  sectionHeaderTitle: {
-    fontSize: fontSize.lg,
-    fontWeight: fontWeight.bold,
-    color: colors.textPrimary,
-    marginBottom: spacing[3],
-  },
-  serviceItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    padding: spacing[4],
-    marginBottom: spacing[3],
-  },
-  serviceDetails: {
-    flex: 1,
-    marginRight: spacing[3],
-  },
-  serviceName: {
-    fontSize: fontSize.md,
-    fontWeight: fontWeight.bold,
-    color: colors.textPrimary,
-  },
-  serviceDesc: {
-    fontSize: fontSize.xs,
-    color: colors.textSecondary,
-    marginTop: spacing[1],
-    lineHeight: fontSize.xs * 1.3,
-  },
-  serviceMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: spacing[2],
-  },
-  serviceMetaText: {
-    fontSize: fontSize.xs,
-    color: colors.textTertiary,
-  },
-  serviceActions: {
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-  },
-  servicePrice: {
-    fontSize: fontSize.md,
-    fontWeight: fontWeight.bold,
-    color: colors.primary,
-    marginBottom: spacing[2],
-  },
-  emptySectionText: {
-    fontSize: fontSize.sm,
-    color: colors.textTertiary,
-    fontStyle: 'italic',
-    paddingLeft: spacing[2],
-  },
-  staffSection: {
-    marginTop: spacing[6],
-  },
-  staffScroll: {
-    paddingHorizontal: spacing[4],
-    paddingBottom: spacing[2],
-  },
+  mapOverlayText: { fontSize: fontSize.xs, color: colors.white, fontWeight: fontWeight.semibold },
+
+  // Hours
+  hoursHeader: { flexDirection: 'row', alignItems: 'center' },
+  todayHoursText: { fontSize: fontSize.sm, color: colors.textSecondary },
+  hoursList: { marginTop: spacing[3], paddingTop: spacing[3], borderTopWidth: 1, borderTopColor: colors.border, gap: spacing[2] },
+  hoursRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 2 },
+  hoursRowToday: { backgroundColor: colors.primaryLight, paddingHorizontal: spacing[2], borderRadius: radius.sm },
+  hoursDay: { fontSize: fontSize.sm, color: colors.textSecondary },
+  hoursDayToday: { color: colors.primary, fontWeight: fontWeight.semibold },
+  hoursTime: { fontSize: fontSize.sm, color: colors.textPrimary },
+
+  // Services
+  servicesSection: { marginTop: spacing[6], paddingHorizontal: spacing[4] },
+  sectionHeaderTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary, marginBottom: spacing[3] },
+  serviceItem: { flexDirection: 'row', justifyContent: 'space-between', padding: spacing[4], marginBottom: spacing[3] },
+  serviceDetails: { flex: 1, marginRight: spacing[3] },
+  serviceName: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  serviceDesc: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: spacing[1], lineHeight: fontSize.xs * 1.3 },
+  serviceMetaRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing[2] },
+  serviceMetaText: { fontSize: fontSize.xs, color: colors.textTertiary },
+  serviceActions: { alignItems: 'flex-end', justifyContent: 'space-between' },
+  servicePrice: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.primary, marginBottom: spacing[2] },
+  emptySectionText: { fontSize: fontSize.sm, color: colors.textTertiary, fontStyle: 'italic', paddingLeft: spacing[2] },
+
+  // Staff
+  staffSection: { marginTop: spacing[6] },
+  staffScroll: { paddingHorizontal: spacing[4], paddingBottom: spacing[2] },
   staffItem: {
     alignItems: 'center',
     backgroundColor: colors.surface,
@@ -629,53 +722,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  staffNameText: {
-    fontSize: fontSize.sm,
-    fontWeight: fontWeight.bold,
-    color: colors.textPrimary,
-    textAlign: 'center',
-  },
-  staffBio: {
-    fontSize: fontSize.xs,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: spacing[1],
-  },
-  reviewsSection: {
-    marginTop: spacing[6],
-    paddingHorizontal: spacing[4],
-  },
-  reviewItem: {
-    padding: spacing[4],
-    marginBottom: spacing[3],
-  },
-  reviewHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  reviewCustomer: {
-    fontSize: fontSize.sm,
-    fontWeight: fontWeight.semibold,
-    color: colors.textPrimary,
-  },
-  reviewRating: {
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
-    color: colors.textPrimary,
-    marginLeft: 2,
-  },
-  reviewComment: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-    marginTop: spacing[2],
-    lineHeight: fontSize.sm * 1.3,
-  },
-  reviewDate: {
-    fontSize: fontSize.xs,
-    color: colors.textTertiary,
-    marginTop: spacing[2],
-  },
+  staffNameText: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.textPrimary, textAlign: 'center' },
+  staffBio: { fontSize: fontSize.xs, color: colors.textSecondary, textAlign: 'center', marginTop: spacing[1] },
+
+  // Reviews
+  reviewsSection: { marginTop: spacing[6], paddingHorizontal: spacing[4] },
+  reviewItem: { padding: spacing[4], marginBottom: spacing[3] },
+  reviewHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  reviewCustomer: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  reviewRating: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: colors.textPrimary, marginLeft: 2 },
+  reviewComment: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: spacing[2], lineHeight: fontSize.sm * 1.3 },
+  reviewDate: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: spacing[2] },
+
+  // Bottom bar
   bottomBar: {
     position: 'absolute',
     bottom: 0,
@@ -692,20 +751,8 @@ const styles = StyleSheet.create({
     paddingBottom: spacing[4],
     zIndex: 100,
   },
-  bottomBarTextContainer: {
-    flex: 1,
-  },
-  bottomBarLabel: {
-    fontSize: fontSize.xs,
-    color: colors.textTertiary,
-  },
-  bottomBarValue: {
-    fontSize: fontSize.md,
-    fontWeight: fontWeight.bold,
-    color: colors.textPrimary,
-  },
-  bottomBarBtn: {
-    flex: 1,
-    maxWidth: 160,
-  },
+  bottomBarTextContainer: { flex: 1 },
+  bottomBarLabel: { fontSize: fontSize.xs, color: colors.textTertiary },
+  bottomBarValue: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  bottomBarBtn: { flex: 1, maxWidth: 160 },
 });

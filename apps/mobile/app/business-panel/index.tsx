@@ -1,111 +1,341 @@
-import { useCallback, useState } from 'react';
+/**
+ * "Bugün" Ekranı — Appointly Business Panel
+ *
+ * Özellikler:
+ *  • Animasyonlu stat kartları (count-up)
+ *  • Swipe-to-confirm: sağa kaydır → onayla, sola kaydır → reddet
+ *  • "Şu An" canlı bölümü (nabız animasyonu + kaç dk kaldığı)
+ *  • Sıradaki randevuya canlı geri sayım  ← Booksy'de yok
+ */
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
+  Alert,
+  Animated,
+  Platform,
+  RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
-  View,
-  ScrollView,
-  RefreshControl,
   TouchableOpacity,
-  Alert,
+  View,
 } from 'react-native';
-import { Link, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
-import { format } from 'date-fns';
+import { format, differenceInMinutes, isFuture, isPast, isWithinInterval } from 'date-fns';
 import { tr } from 'date-fns/locale';
+import Swipeable from 'react-native-gesture-handler/Swipeable';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
+
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
-import { Badge, Button, Card, EmptyState, LoadingSpinner } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { LoadingSpinner } from '@/components/ui';
 import type { DashboardStats, PanelAppointment } from '@/types/business-panel';
-import { formatAppointmentDate } from '@/utils/date';
 
-function StatCard({
-  label,
-  value,
-  trend,
-}: {
-  label: string;
-  value: string;
-  trend?: number;
-}) {
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function apptName(ap: PanelAppointment): string {
+  if (ap.isManual && ap.walkInName) return ap.walkInName;
+  if (ap.customer) return `${ap.customer.firstName} ${ap.customer.lastName}`;
+  return 'Kapıdan Müşteri';
+}
+
+function isOngoing(ap: PanelAppointment): boolean {
+  const now = new Date();
   return (
-    <Card padding="md" style={styles.statCard}>
-      <Text style={styles.statLabel}>{label}</Text>
-      <Text style={styles.statValue}>{value}</Text>
-      {trend !== undefined && (
-        <View style={styles.trendRow}>
-          <Feather
-            name={trend >= 0 ? 'trending-up' : 'trending-down'}
-            size={14}
-            color={trend >= 0 ? colors.success : colors.error}
-          />
-          <Text style={[styles.trendText, { color: trend >= 0 ? colors.success : colors.error }]}>
-            %{Math.abs(trend)} bu ay
-          </Text>
-        </View>
-      )}
-    </Card>
+    (ap.status === 'CONFIRMED' || ap.status === 'PENDING') &&
+    isWithinInterval(now, { start: new Date(ap.startTime), end: new Date(ap.endTime) })
   );
 }
 
-export default function BusinessDashboardScreen() {
-  const router = useRouter();
-  const queryClient = useQueryClient();
+function isUpcoming(ap: PanelAppointment): boolean {
+  return (
+    (ap.status === 'CONFIRMED' || ap.status === 'PENDING') &&
+    isFuture(new Date(ap.startTime))
+  );
+}
+
+// ─── Animasyonlu sayı kartı ───────────────────────────────────────────────────
+function AnimatedStat({
+  label,
+  value,
+  unit = '',
+  icon,
+  accent,
+  badge,
+}: {
+  label: string;
+  value: number | string;
+  unit?: string;
+  icon: string;
+  accent: string;
+  badge?: number;
+}) {
+  const anim = useRef(new Animated.Value(0)).current;
+  const numericValue = typeof value === 'number' ? value : parseFloat(value as string) || 0;
+
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: numericValue,
+      duration: 800,
+      useNativeDriver: false,
+    }).start();
+  }, [numericValue]);
+
+  return (
+    <View style={[stat.card, { borderTopColor: accent }]}>
+      <View style={stat.iconRow}>
+        <View style={[stat.iconCircle, { backgroundColor: accent + '18' }]}>
+          <Feather name={icon as any} size={14} color={accent} />
+        </View>
+        {badge !== undefined && badge > 0 && (
+          <View style={stat.badge}>
+            <Text style={stat.badgeText}>{badge}</Text>
+          </View>
+        )}
+      </View>
+      <Text style={stat.value}>
+        {unit && unit !== '%' ? unit : ''}
+        {typeof value === 'string' ? value : (
+          <Animated.Text>
+            {anim.interpolate({ inputRange: [0, numericValue || 1], outputRange: ['0', String(numericValue)] })}
+          </Animated.Text>
+        )}
+        {unit === '%' ? '%' : ''}
+      </Text>
+      <Text style={stat.label}>{label}</Text>
+    </View>
+  );
+}
+
+// ─── "Şu an" nabız noktası ─────────────────────────────────────────────────
+function PulseDot() {
+  const pulse = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1.6, duration: 700, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 700, useNativeDriver: true }),
+      ])
+    ).start();
+  }, []);
+
+  return (
+    <View style={now.dotWrapper}>
+      <Animated.View style={[now.dotOuter, { transform: [{ scale: pulse }] }]} />
+      <View style={now.dotInner} />
+    </View>
+  );
+}
+
+// ─── Swipeable Onay Kartı ─────────────────────────────────────────────────────
+function PendingCard({
+  appt,
+  onConfirm,
+  onReject,
+}: {
+  appt: PanelAppointment;
+  onConfirm: (id: string) => Promise<void>;
+  onReject: (id: string) => void;
+}) {
+  const swRef = useRef<Swipeable>(null);
+  const name = apptName(appt);
+  const start = format(new Date(appt.startTime), 'HH:mm');
+  const dateStr = format(new Date(appt.startTime), 'd MMM, EEEE', { locale: tr });
+
+  const renderLeftActions = (progress: Animated.AnimatedInterpolation<number>) => {
+    const trans = progress.interpolate({ inputRange: [0, 1], outputRange: [-80, 0] });
+    return (
+      <Animated.View style={[sw.action, sw.confirm, { transform: [{ translateX: trans }] }]}>
+        <Feather name="check" size={20} color="#fff" />
+        <Text style={sw.actionText}>Onayla</Text>
+      </Animated.View>
+    );
+  };
+
+  const renderRightActions = (progress: Animated.AnimatedInterpolation<number>) => {
+    const trans = progress.interpolate({ inputRange: [0, 1], outputRange: [80, 0] });
+    return (
+      <Animated.View style={[sw.action, sw.reject, { transform: [{ translateX: trans }] }]}>
+        <Feather name="x" size={20} color="#fff" />
+        <Text style={sw.actionText}>Reddet</Text>
+      </Animated.View>
+    );
+  };
+
+  return (
+    <Swipeable
+      ref={swRef}
+      friction={2}
+      leftThreshold={60}
+      rightThreshold={60}
+      renderLeftActions={renderLeftActions}
+      renderRightActions={renderRightActions}
+      onSwipeableOpen={(direction) => {
+        swRef.current?.close();
+        if (direction === 'left') onConfirm(appt.id);
+        else onReject(appt.id);
+      }}
+    >
+      <View style={sw.card}>
+        {/* Sol renkli çizgi */}
+        <View style={[sw.stripe, { backgroundColor: colors.warning }]} />
+
+        <View style={sw.body}>
+          <View style={sw.topRow}>
+            <Text style={sw.name}>{name}</Text>
+            <Text style={sw.price}>₺{appt.totalPrice}</Text>
+          </View>
+          <Text style={sw.service}>
+            {appt.service.name} · {appt.service.durationMinutes} dk
+          </Text>
+          <View style={sw.metaRow}>
+            <Feather name="clock" size={11} color={colors.textTertiary} />
+            <Text style={sw.meta}>{start}</Text>
+            <Text style={sw.metaSep}>·</Text>
+            <Feather name="calendar" size={11} color={colors.textTertiary} />
+            <Text style={sw.meta}>{dateStr}</Text>
+          </View>
+          <View style={sw.metaRow}>
+            <Feather name="user" size={11} color={colors.textTertiary} />
+            <Text style={sw.meta}>
+              {appt.staff.firstName} {appt.staff.lastName}
+            </Text>
+          </View>
+        </View>
+
+        {/* Swipe ipucu — sadece görsel */}
+        <View style={sw.hint}>
+          <Feather name="chevrons-right" size={14} color={colors.textTertiary + '80'} />
+        </View>
+      </View>
+    </Swipeable>
+  );
+}
+
+// ─── Ana Ekran ────────────────────────────────────────────────────────────────
+export default function BugunScreen() {
+  const insets = useSafeAreaInsets();
+  const qc = useQueryClient();
   const { businessId, business } = useOwnedBusiness();
   const [refreshing, setRefreshing] = useState(false);
+  const today = format(new Date(), 'yyyy-MM-dd');
 
-  const todayLabel = format(new Date(), "d MMMM yyyy, EEEE", { locale: tr });
-
-  const { data: stats, isLoading: statsLoading, refetch: refetchStats } = useApiQuery<DashboardStats>(
-    ['business-stats', businessId],
+  // ── Veriler ────────────────────────────────────────────────────────────────
+  const { data: stats, isLoading: statsLoading, refetch: rStats } = useApiQuery<DashboardStats>(
+    ['biz-stats', businessId],
     `/api/businesses/${businessId}/stats`,
     { enabled: !!businessId },
   );
 
-  const { data: pendingData, refetch: refetchPending } = useApiQuery<{ items: PanelAppointment[] }>(
-    ['business-pending', businessId],
-    `/api/businesses/${businessId}/appointments?status=PENDING&limit=3`,
-    { enabled: !!businessId },
+  const { data: todayData, isLoading: todayLoading, refetch: rToday } = useApiQuery<{ items: PanelAppointment[] }>(
+    ['biz-today', businessId, today],
+    `/api/businesses/${businessId}/appointments?date=${today}&limit=50`,
+    { enabled: !!businessId, refetchInterval: 2 * 60_000 }, // 2 dk'da bir otomatik yenile
   );
 
-  const { data: todayData, refetch: refetchToday } = useApiQuery<{ items: PanelAppointment[] }>(
-    ['business-today', businessId],
-    `/api/businesses/${businessId}/appointments?date=${format(new Date(), 'yyyy-MM-dd')}&limit=20`,
+  const { data: pendingData, refetch: rPending } = useApiQuery<{ items: PanelAppointment[] }>(
+    ['biz-pending', businessId],
+    `/api/businesses/${businessId}/appointments?status=PENDING&limit=10`,
     { enabled: !!businessId },
   );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.all([refetchStats(), refetchPending(), refetchToday()]);
+    await Promise.all([rStats(), rToday(), rPending()]);
     setRefreshing(false);
-  }, [refetchStats, refetchPending, refetchToday]);
+  }, [rStats, rToday, rPending]);
 
+  // ── Randevu listeleri ──────────────────────────────────────────────────────
+  const todayAppts = useMemo(() =>
+    (todayData?.items ?? []).sort(
+      (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+    ), [todayData]);
+
+  const pending = pendingData?.items ?? [];
+  const ongoingAppt = todayAppts.find(isOngoing);
+  const upcomingAppts = todayAppts.filter(isUpcoming);
+  const passedAppts = todayAppts.filter(
+    (ap) => isPast(new Date(ap.endTime)) && !isOngoing(ap)
+  );
+
+  // ── Bugünün kazancı (sadece onaylı ve tamamlananlar) ─────────────────────
+  const todayRevenue = useMemo(() =>
+    todayAppts
+      .filter((a) => a.status === 'CONFIRMED' || a.status === 'COMPLETED')
+      .reduce((sum, a) => sum + a.totalPrice, 0),
+    [todayAppts]
+  );
+
+  // ── Sıradaki randevuya geri sayım (canlı güncellenir) ─────────────────────
+  const [nextCountdown, setNextCountdown] = useState('—');
+  useEffect(() => {
+    const compute = () => {
+      const next = upcomingAppts[0];
+      if (!next) { setNextCountdown('Bitti 🎉'); return; }
+      const mins = differenceInMinutes(new Date(next.startTime), new Date());
+      if (mins <= 0) setNextCountdown('Az kaldı!');
+      else if (mins < 60) setNextCountdown(`${mins} dk`);
+      else {
+        const h = Math.floor(mins / 60);
+        const m = mins % 60;
+        setNextCountdown(`${h}s ${m}dk`);
+      }
+    };
+    compute();
+    const id = setInterval(compute, 60_000);
+    return () => clearInterval(id);
+  }, [upcomingAppts]);
+
+  // ── "Şu an" kaç dk kaldı ──────────────────────────────────────────────────
+  const [ongoingMinsLeft, setOngoingMinsLeft] = useState(0);
+  useEffect(() => {
+    if (!ongoingAppt) return;
+    const compute = () => {
+      setOngoingMinsLeft(
+        Math.max(0, differenceInMinutes(new Date(ongoingAppt.endTime), new Date()))
+      );
+    };
+    compute();
+    const id = setInterval(compute, 60_000);
+    return () => clearInterval(id);
+  }, [ongoingAppt]);
+
+  // ── İşlemler ──────────────────────────────────────────────────────────────
   const handleConfirm = async (id: string) => {
     try {
-      await api.put(`/api/appointments/${id}/confirm`);
-      Toast.show({ type: 'success', text1: 'Randevu onaylandı' });
-      void queryClient.invalidateQueries();
+      await api.patch(`/api/businesses/${businessId}/appointments/${id}/status`, {
+        status: 'CONFIRMED',
+      });
+      Toast.show({ type: 'success', text1: '✓ Randevu onaylandı' });
+      void qc.invalidateQueries();
     } catch {
       Toast.show({ type: 'error', text1: 'İşlem başarısız' });
     }
   };
 
   const handleReject = (id: string) => {
-    Alert.alert('Randevuyu reddet', 'Bu randevuyu iptal etmek istiyor musunuz?', [
+    Alert.alert('Randevuyu Reddet', 'Bu randevuyu iptal etmek istediğinize emin misiniz?', [
       { text: 'Vazgeç', style: 'cancel' },
       {
         text: 'Reddet',
         style: 'destructive',
         onPress: async () => {
           try {
-            await api.put(`/api/appointments/${id}/cancel`, {
-              cancellationReason: 'İşletme tarafından reddedildi',
+            await api.patch(`/api/businesses/${businessId}/appointments/${id}/status`, {
+              status: 'CANCELLED_BY_BUSINESS',
             });
-            Toast.show({ type: 'success', text1: 'Randevu reddedildi' });
-            void queryClient.invalidateQueries();
+            Toast.show({ type: 'info', text1: 'Randevu reddedildi' });
+            void qc.invalidateQueries();
           } catch {
             Toast.show({ type: 'error', text1: 'İşlem başarısız' });
           }
@@ -114,150 +344,376 @@ export default function BusinessDashboardScreen() {
     ]);
   };
 
-  if (statsLoading && !stats) {
+  if (statsLoading && todayLoading) {
     return <LoadingSpinner fullScreen />;
   }
 
-  const pending = pendingData?.items ?? [];
-  const todayAppointments = todayData?.items ?? [];
+  const greetHour = new Date().getHours();
+  const greet = greetHour < 12 ? 'Günaydın' : greetHour < 18 ? 'İyi günler' : 'İyi akşamlar';
+  const dateLabel = format(new Date(), 'EEEE, d MMMM', { locale: tr });
 
   return (
     <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      style={[s.container, { paddingTop: insets.top }]}
+      contentContainerStyle={s.content}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          tintColor={colors.primary}
+          colors={[colors.primary]}
+        />
+      }
     >
-      <Text style={styles.greeting}>Bugün, {todayLabel}</Text>
-      {business?.name ? <Text style={styles.businessName}>{business.name}</Text> : null}
-
-      <View style={styles.statsGrid}>
-        <StatCard label="Bugün (onaylı)" value={String(stats?.todayAppointments ?? 0)} />
-        <StatCard
-          label="Haftalık gelir"
-          value={`₺${(stats?.weekRevenue ?? 0).toLocaleString('tr-TR')}`}
-        />
-        <StatCard
-          label="Bekleyen onay"
-          value={String(stats?.pendingCount ?? 0)}
-        />
-        <StatCard
-          label="Ortalama puan"
-          value={`${(stats?.avgRating ?? 0).toFixed(1)} ★`}
-          trend={stats?.monthRevenueTrendPercent}
-        />
+      {/* ── Header ─────────────────────────────────────────────────────────── */}
+      <View style={s.header}>
+        <View>
+          <Text style={s.greet}>{greet} 👋</Text>
+          <Text style={s.dateLabel}>{dateLabel}</Text>
+          {business?.name ? (
+            <Text style={s.bizName}>{business.name}</Text>
+          ) : null}
+        </View>
       </View>
 
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Bekleyen Randevular</Text>
-        <Link href="/business-panel/appointments">
-          <Text style={styles.link}>Tümünü Gör</Text>
-        </Link>
-      </View>
-
-      {pending.length === 0 ? (
-        <Card padding="md">
-          <Text style={styles.muted}>Bekleyen randevu yok</Text>
-        </Card>
-      ) : (
-        pending.map((ap) => (
-          <Card key={ap.id} padding="md" style={styles.pendingCard}>
-            <Text style={styles.customerName}>
-              {ap.isManual && ap.walkInName
-                ? ap.walkInName
-                : ap.customer
-                  ? `${ap.customer.firstName} ${ap.customer.lastName}`
-                  : 'Kapıdan Müşteri'}
-            </Text>
-            <Text style={styles.muted}>
-              {ap.service.name} · {formatAppointmentDate(ap.startTime)}
-            </Text>
-            <View style={styles.rowActions}>
-              <Button title="Onayla" size="sm" onPress={() => handleConfirm(ap.id)} />
-              <Button
-                title="Reddet"
-                size="sm"
-                variant="outline"
-                onPress={() => handleReject(ap.id)}
-              />
+      {/* ── 4 Stat Kartı ───────────────────────────────────────────────────── */}
+      <View style={s.statsGrid}>
+        <AnimatedStat
+          label="Bugün"
+          value={stats?.todayAppointments ?? 0}
+          icon="calendar"
+          accent={colors.primary}
+        />
+        <AnimatedStat
+          label="Bekleyen"
+          value={stats?.pendingCount ?? 0}
+          icon="clock"
+          accent={colors.warning}
+          badge={stats?.pendingCount}
+        />
+        <AnimatedStat
+          label="Kazanılan"
+          value={todayRevenue}
+          unit="₺"
+          icon="trending-up"
+          accent="#10b981"
+        />
+        {/* 5. fark: canlı geri sayım */}
+        <View style={[stat.card, { borderTopColor: '#8b5cf6' }]}>
+          <View style={stat.iconRow}>
+            <View style={[stat.iconCircle, { backgroundColor: '#8b5cf620' }]}>
+              <Feather name="zap" size={14} color="#8b5cf6" />
             </View>
-          </Card>
-        ))
+          </View>
+          <Text style={[stat.value, { color: '#8b5cf6' }]}>{nextCountdown}</Text>
+          <Text style={stat.label}>Sıradaki</Text>
+        </View>
+      </View>
+
+      {/* ── Bekleyen Onaylar (Swipe-to-confirm) ───────────────────────────── */}
+      {pending.length > 0 && (
+        <View style={s.section}>
+          <View style={s.sectionHeader}>
+            <View style={s.sectionTitleRow}>
+              <Text style={s.sectionTitle}>Onay Bekliyor</Text>
+              <View style={s.countBadge}>
+                <Text style={s.countBadgeText}>{pending.length}</Text>
+              </View>
+            </View>
+            <Text style={s.swipeHint}>
+              <Feather name="chevrons-right" size={11} /> sağa onayla &nbsp;
+              <Feather name="chevrons-left" size={11} /> sola reddet
+            </Text>
+          </View>
+
+          {pending.map((ap) => (
+            <PendingCard
+              key={ap.id}
+              appt={ap}
+              onConfirm={handleConfirm}
+              onReject={handleReject}
+            />
+          ))}
+        </View>
       )}
 
-      <Text style={[styles.sectionTitle, { marginTop: spacing[6] }]}>Bugünkü Program</Text>
-      {todayAppointments.length === 0 ? (
-        <EmptyState title="Bugün randevu yok" description="Takvimden günlük programı görüntüleyin." />
-      ) : (
-        todayAppointments.map((ap) => (
-          <TouchableOpacity
-            key={ap.id}
-            style={styles.timelineRow}
-            onPress={() => router.push(`/appointment/${ap.id}`)}
-          >
-            <Text style={styles.timeLabel}>{format(new Date(ap.startTime), 'HH:mm')}</Text>
-            <View
-              style={[
-                styles.timelineBlock,
-                ap.status === 'CONFIRMED' && styles.blockConfirmed,
-                ap.status === 'PENDING' && styles.blockPending,
-              ]}
-            >
-              <Text style={styles.blockTitle}>
-                {ap.isManual && ap.walkInName
-                  ? ap.walkInName
-                  : ap.customer
-                    ? `${ap.customer.firstName} ${ap.customer.lastName}`
-                    : 'Kapıdan Müşteri'}
+      {/* ── Şu An ─────────────────────────────────────────────────────────── */}
+      {ongoingAppt && (
+        <View style={s.section}>
+          <View style={s.sectionTitleRow}>
+            <PulseDot />
+            <Text style={[s.sectionTitle, { marginLeft: spacing[2] }]}>Şu An</Text>
+          </View>
+
+          <View style={now.card}>
+            <View style={[now.stripe, { backgroundColor: ongoingAppt.staff.color ?? colors.primary }]} />
+            <View style={now.body}>
+              <Text style={now.name}>{apptName(ongoingAppt)}</Text>
+              <Text style={now.service}>
+                {ongoingAppt.service.name} · {ongoingAppt.staff.firstName}
               </Text>
-              <Text style={styles.muted}>{ap.service.name}</Text>
-              <Badge label={ap.status} variant={ap.status === 'PENDING' ? 'warning' : 'success'} />
+              <View style={now.timeRow}>
+                <Text style={now.time}>
+                  {format(new Date(ongoingAppt.startTime), 'HH:mm')} –{' '}
+                  {format(new Date(ongoingAppt.endTime), 'HH:mm')}
+                </Text>
+                <View style={now.pill}>
+                  <Text style={now.pillText}>
+                    {ongoingMinsLeft > 0 ? `${ongoingMinsLeft} dk kaldı` : 'Bitiyor'}
+                  </Text>
+                </View>
+              </View>
             </View>
-          </TouchableOpacity>
-        ))
+          </View>
+        </View>
       )}
 
-      <View style={styles.quickLinks}>
-        <Link href="/business-panel/calendar" asChild>
-          <Button title="Takvim" variant="outline" fullWidth />
-        </Link>
-        <Link href="/business-panel/services" asChild>
-          <Button title="Hizmetler" variant="outline" fullWidth style={{ marginTop: spacing[2] }} />
-        </Link>
+      {/* ── Bugünün Geri Kalanı ────────────────────────────────────────────── */}
+      <View style={s.section}>
+        <Text style={s.sectionTitle}>
+          {upcomingAppts.length > 0
+            ? `Sonraki Randevular (${upcomingAppts.length})`
+            : 'Bugünün Programı'}
+        </Text>
+
+        {upcomingAppts.length === 0 && passedAppts.length === 0 && (
+          <View style={s.emptyDay}>
+            <Text style={s.emptyEmoji}>🎉</Text>
+            <Text style={s.emptyTitle}>Bugün randevu yok</Text>
+            <Text style={s.emptyDesc}>Boş slotlarınızı doldurmak için "+" ile randevu ekleyin.</Text>
+          </View>
+        )}
+
+        {upcomingAppts.length === 0 && passedAppts.length > 0 && (
+          <View style={s.emptyDay}>
+            <Text style={s.emptyEmoji}>✅</Text>
+            <Text style={s.emptyTitle}>Günün programı tamamlandı!</Text>
+            <Text style={s.emptyDesc}>{passedAppts.length} randevu işlendi.</Text>
+          </View>
+        )}
+
+        {upcomingAppts.map((ap) => (
+          <TimelineRow key={ap.id} appt={ap} />
+        ))}
       </View>
+
+      <View style={{ height: 100 }} />
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
+// ─── Timeline Satırı ──────────────────────────────────────────────────────────
+function TimelineRow({ appt }: { appt: PanelAppointment }) {
+  const start = new Date(appt.startTime);
+  const end = new Date(appt.endTime);
+  const isPending = appt.status === 'PENDING';
+
+  const leftColor = isPending ? colors.warning : (appt.staff.color ?? colors.primary);
+
+  return (
+    <View style={tl.row}>
+      {/* Saat */}
+      <View style={tl.timeCol}>
+        <Text style={tl.timeMain}>{format(start, 'HH:mm')}</Text>
+        <Text style={tl.timeEnd}>{format(end, 'HH:mm')}</Text>
+      </View>
+
+      {/* Çizgi */}
+      <View style={tl.lineCol}>
+        <View style={[tl.dot, { backgroundColor: leftColor }]} />
+        <View style={[tl.line, { backgroundColor: leftColor + '30' }]} />
+      </View>
+
+      {/* Kart */}
+      <View style={[tl.card, { borderLeftColor: leftColor }]}>
+        <View style={tl.cardTop}>
+          <Text style={tl.name} numberOfLines={1}>{apptName(appt)}</Text>
+          <Text style={tl.price}>₺{appt.totalPrice}</Text>
+        </View>
+        <Text style={tl.service} numberOfLines={1}>
+          {appt.service.name} · {appt.service.durationMinutes} dk
+        </Text>
+        <Text style={tl.staffName}>
+          {appt.staff.firstName} {appt.staff.lastName}
+        </Text>
+        {isPending && (
+          <View style={tl.pendingBadge}>
+            <Text style={tl.pendingBadgeText}>⏳ Onay bekliyor</Text>
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}
+
+// ─── Styles ───────────────────────────────────────────────────────────────────
+const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing[4], paddingBottom: spacing[10] },
-  greeting: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
-  businessName: { fontSize: fontSize.sm, color: colors.textSecondary, marginBottom: spacing[4] },
-  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[3], marginTop: spacing[2] },
-  statCard: { width: '47%', minWidth: 140 },
-  statLabel: { fontSize: fontSize.xs, color: colors.textSecondary },
-  statValue: { fontSize: fontSize.xl, fontWeight: fontWeight.bold, color: colors.textPrimary, marginTop: 4 },
-  trendRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
-  trendText: { fontSize: fontSize.xs, fontWeight: fontWeight.medium },
-  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing[6], marginBottom: spacing[3] },
-  sectionTitle: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-  link: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.medium },
-  pendingCard: { marginBottom: spacing[2] },
-  customerName: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-  muted: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: 2 },
-  rowActions: { flexDirection: 'row', gap: spacing[2], marginTop: spacing[3] },
-  timelineRow: { flexDirection: 'row', gap: spacing[3], marginBottom: spacing[3] },
-  timeLabel: { width: 48, fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textSecondary },
-  timelineBlock: {
+  content: { paddingBottom: spacing[6] },
+
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    paddingHorizontal: spacing[5],
+    paddingTop: spacing[4],
+    paddingBottom: spacing[2],
+  },
+  greet: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  dateLabel: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: 2, textTransform: 'capitalize' },
+  bizName: { fontSize: fontSize.xs, color: colors.primary, fontWeight: fontWeight.medium, marginTop: 4 },
+
+  statsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: spacing[4],
+    gap: spacing[3],
+    marginTop: spacing[3],
+  },
+
+  section: { marginTop: spacing[6], paddingHorizontal: spacing[5] },
+  sectionHeader: { marginBottom: spacing[3] },
+  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2] },
+  sectionTitle: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary, marginBottom: spacing[3] },
+  countBadge: {
+    backgroundColor: colors.warning,
+    borderRadius: radius.full,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginBottom: spacing[3],
+  },
+  countBadgeText: { fontSize: 11, fontWeight: fontWeight.bold, color: '#fff' },
+  swipeHint: { fontSize: 11, color: colors.textTertiary, marginBottom: spacing[2] },
+
+  emptyDay: { alignItems: 'center', paddingVertical: spacing[8] },
+  emptyEmoji: { fontSize: 36, marginBottom: spacing[2] },
+  emptyTitle: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textSecondary },
+  emptyDesc: { fontSize: fontSize.sm, color: colors.textTertiary, textAlign: 'center', marginTop: spacing[1] },
+});
+
+const stat = StyleSheet.create({
+  card: {
     flex: 1,
-    backgroundColor: colors.surface,
+    minWidth: '45%',
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    padding: spacing[4],
+    borderTopWidth: 3,
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 6 },
+      android: { elevation: 2 },
+    }),
+  },
+  iconRow: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing[2] },
+  iconCircle: {
+    width: 28, height: 28, borderRadius: 14,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  badge: {
+    marginLeft: spacing[1],
+    backgroundColor: colors.error,
+    borderRadius: 8,
+    minWidth: 18, height: 18,
+    alignItems: 'center', justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  badgeText: { fontSize: 10, fontWeight: fontWeight.bold, color: '#fff' },
+  value: { fontSize: 22, fontWeight: fontWeight.bold, color: colors.textPrimary, lineHeight: 26 },
+  label: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 4 },
+});
+
+const now = StyleSheet.create({
+  dotWrapper: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center', marginBottom: spacing[2] },
+  dotOuter: { position: 'absolute', width: 16, height: 16, borderRadius: 8, backgroundColor: '#10b98130' },
+  dotInner: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#10b981' },
+
+  card: {
+    flexDirection: 'row',
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    ...Platform.select({
+      ios: { shadowColor: '#10b981', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.12, shadowRadius: 8 },
+      android: { elevation: 3 },
+    }),
+  },
+  stripe: { width: 4 },
+  body: { flex: 1, padding: spacing[4] },
+  name: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  service: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: 2 },
+  timeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing[2] },
+  time: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: fontWeight.medium },
+  pill: { backgroundColor: '#10b98118', borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 3 },
+  pillText: { fontSize: 11, color: '#10b981', fontWeight: fontWeight.semibold },
+});
+
+const sw = StyleSheet.create({
+  action: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 80,
+    borderRadius: radius.lg,
+    marginVertical: 2,
+    gap: 4,
+  },
+  confirm: { backgroundColor: '#10b981' },
+  reject: { backgroundColor: colors.error },
+  actionText: { fontSize: 11, fontWeight: fontWeight.bold, color: '#fff' },
+
+  card: {
+    flexDirection: 'row',
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    marginBottom: spacing[2],
+    overflow: 'hidden',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 6 },
+      android: { elevation: 2 },
+    }),
+  },
+  stripe: { width: 4, backgroundColor: colors.warning },
+  body: { flex: 1, padding: spacing[3] },
+  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  name: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary, flex: 1 },
+  price: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.primary },
+  service: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: 2 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  meta: { fontSize: 11, color: colors.textTertiary },
+  metaSep: { color: colors.textTertiary, marginHorizontal: 2 },
+  hint: { justifyContent: 'center', paddingRight: spacing[2] },
+});
+
+const tl = StyleSheet.create({
+  row: { flexDirection: 'row', marginBottom: spacing[3], alignItems: 'flex-start' },
+  timeCol: { width: 44, alignItems: 'flex-end', paddingTop: 2, marginRight: spacing[2] },
+  timeMain: { fontSize: 12, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  timeEnd: { fontSize: 10, color: colors.textTertiary, marginTop: 2 },
+  lineCol: { width: 20, alignItems: 'center', marginRight: spacing[2] },
+  dot: { width: 10, height: 10, borderRadius: 5, marginTop: 4 },
+  line: { flex: 1, width: 2, marginTop: 4, borderRadius: 1 },
+  card: {
+    flex: 1,
+    backgroundColor: colors.white,
     borderRadius: radius.md,
     padding: spacing[3],
-    borderLeftWidth: 4,
-    borderLeftColor: colors.border,
+    borderLeftWidth: 3,
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4 },
+      android: { elevation: 1 },
+    }),
   },
-  blockConfirmed: { borderLeftColor: colors.success },
-  blockPending: { borderLeftColor: colors.warning },
-  blockTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-  quickLinks: { marginTop: spacing[8] },
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  name: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary, flex: 1 },
+  price: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: colors.primary },
+  service: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
+  staffName: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
+  pendingBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.warning + '18',
+    borderRadius: radius.full,
+    paddingHorizontal: 8, paddingVertical: 2,
+    marginTop: spacing[1],
+  },
+  pendingBadgeText: { fontSize: 10, color: colors.warning, fontWeight: fontWeight.medium },
 });

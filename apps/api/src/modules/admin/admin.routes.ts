@@ -76,6 +76,31 @@ adminRouter.get(
   adminController.listAppointments,
 );
 
+adminRouter.post(
+  '/businesses',
+  [
+    body('ownerFirstName').trim().notEmpty(),
+    body('ownerLastName').trim().notEmpty(),
+    body('ownerEmail').isEmail().normalizeEmail(),
+    body('ownerPhone').optional({ values: 'falsy' }).isString(),
+    body('name').trim().notEmpty().isLength({ max: 200 }),
+    body('description').optional({ values: 'falsy' }).isString().isLength({ max: 2000 }),
+    body('categoryId').isUUID(),
+    body('phone').trim().notEmpty(),
+    body('email').optional({ values: 'falsy' }).isEmail(),
+    body('website').optional({ values: 'falsy' }).isURL(),
+    body('googlePlaceId').optional({ values: 'falsy' }).isString(),
+    body('address.street').trim().notEmpty(),
+    body('address.city').trim().notEmpty(),
+    body('address.district').optional({ values: 'falsy' }).isString(),
+    body('address.latitude').isFloat({ min: -90, max: 90 }),
+    body('address.longitude').isFloat({ min: -180, max: 180 }),
+    body('address.postalCode').optional({ values: 'falsy' }).isString(),
+  ],
+  validateRequest,
+  adminController.createBusiness,
+);
+
 adminRouter.get('/categories', adminController.listCategories);
 
 adminRouter.post(

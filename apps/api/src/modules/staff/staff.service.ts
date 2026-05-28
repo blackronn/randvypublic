@@ -7,6 +7,21 @@ function decimalToNumber(value: { toNumber(): number } | number): number {
   return typeof value === 'number' ? value : value.toNumber();
 }
 
+const STAFF_COLORS = [
+  '#6C47FF', '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4',
+  '#FFEAA7', '#DDA0DD', '#98D8C8', '#F7DC6F', '#BB8FCE',
+];
+
+async function pickStaffColor(businessId: string): Promise<string> {
+  const existing = await prisma.staff.findMany({
+    where: { businessId, isActive: true },
+    select: { color: true },
+  });
+  const usedColors = new Set(existing.map((s) => s.color).filter(Boolean));
+  const free = STAFF_COLORS.find((c) => !usedColors.has(c));
+  return free ?? STAFF_COLORS[existing.length % STAFF_COLORS.length];
+}
+
 export interface CreateStaffInput {
   firstName: string;
   lastName: string;
@@ -164,6 +179,9 @@ export class StaffService {
     await assertBusinessOwnerOrAdmin(businessId, userId, role);
     await this.validateServiceIds(businessId, data.serviceIds);
 
+    // Auto-assign a unique color if not provided
+    const color = data.color ?? await pickStaffColor(businessId);
+
     return prisma.$transaction(async (tx) => {
       const member = await tx.staff.create({
         data: {
@@ -172,7 +190,7 @@ export class StaffService {
           lastName: data.lastName,
           bio: data.bio,
           avatarUrl: data.avatarUrl,
-          color: data.color,
+          color,
         },
       });
 
@@ -362,6 +380,41 @@ export class StaffService {
     return prisma.staffWorkHour.findMany({
       where: { staffId },
       orderBy: { dayOfWeek: 'asc' },
+    });
+  }
+
+  /**
+   * Staff can update their own services; owner can update any staff's services.
+   */
+  async updateServices(
+    businessId: string,
+    staffId: string,
+    userId: string,
+    role: string,
+    serviceIds: string[],
+  ) {
+    if (role === 'STAFF') {
+      const me = await prisma.staff.findFirst({ where: { businessId, userId, isActive: true } });
+      if (!me || me.id !== staffId) {
+        throw new AppError('Sadece kendi hizmetlerinizi güncelleyebilirsiniz', 403, ErrorCodes.FORBIDDEN);
+      }
+    } else {
+      await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    }
+
+    const existing = await prisma.staff.findFirst({ where: { id: staffId, businessId } });
+    if (!existing) throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    await this.validateServiceIds(businessId, serviceIds);
+
+    return prisma.$transaction(async (tx) => {
+      await tx.staffService.deleteMany({ where: { staffId } });
+      if (serviceIds.length > 0) {
+        await tx.staffService.createMany({
+          data: serviceIds.map((serviceId) => ({ staffId, serviceId })),
+        });
+      }
+      return this.getStaffWithServices(tx, staffId);
     });
   }
 

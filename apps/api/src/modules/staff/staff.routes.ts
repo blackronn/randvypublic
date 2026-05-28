@@ -73,3 +73,11 @@ staffRouter.patch(
   validateRequest,
   staffController.toggleAvailability,
 );
+
+staffRouter.patch(
+  '/:staffId/services',
+  authenticate,
+  staffIdParamValidator,
+  validateRequest,
+  staffController.updateServices,
+);

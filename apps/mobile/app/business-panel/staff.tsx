@@ -1,26 +1,38 @@
 import { useRef, useState } from 'react';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
-import { StyleSheet, Text, View, FlatList, Switch, RefreshControl } from 'react-native';
+import { StyleSheet, Text, View, FlatList, Switch, RefreshControl, TouchableOpacity, Alert } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useAuthStore } from '@/stores/auth.store';
 import { api } from '@/services/api';
-import { Avatar, Button, Card, EmptyState, Input, LoadingSpinner } from '@/components/ui';
+import { Avatar, Button, Card, EmptyState, Input, LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { PanelService, PanelStaff } from '@/types/business-panel';
 
+// Staff renk paleti
+const COLOR_PALETTE = [
+  '#6C47FF', '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4',
+  '#FFEAA7', '#DDA0DD', '#98D8C8', '#F7DC6F', '#BB8FCE',
+];
+
 export default function BusinessStaffScreen() {
   const queryClient = useQueryClient();
   const { businessId, isOwner } = useOwnedBusiness();
+  const currentUser = useAuthStore((s) => s.user);
+  const insets = useSafeAreaInsets();
   const sheetRef = useRef<GorhomBottomSheet>(null);
+  const editServicesSheetRef = useRef<GorhomBottomSheet>(null);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [bio, setBio] = useState('');
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [editingStaff, setEditingStaff] = useState<PanelStaff | null>(null);
 
   const { data: staff, isLoading, refetch, isRefetching } = useApiQuery<PanelStaff[]>(
     ['business-staff-manage', businessId],
@@ -81,15 +93,51 @@ export default function BusinessStaffScreen() {
     }
   };
 
+  const handleUpdateColor = async (member: PanelStaff, color: string) => {
+    if (!businessId) return;
+    try {
+      await api.put(`/api/businesses/${businessId}/staff/${member.id}`, { color });
+      void queryClient.invalidateQueries();
+    } catch {
+      Toast.show({ type: 'error', text1: 'Renk güncellenemedi' });
+    }
+  };
+
+  const openEditServices = (member: PanelStaff) => {
+    setEditingStaff(member);
+    setSelectedServiceIds(member.services.map((s) => s.id));
+    editServicesSheetRef.current?.expand();
+  };
+
+  const handleSaveServices = async () => {
+    if (!businessId || !editingStaff) return;
+    setSaving(true);
+    try {
+      await api.patch(`/api/businesses/${businessId}/staff/${editingStaff.id}/services`, {
+        serviceIds: selectedServiceIds,
+      });
+      Toast.show({ type: 'success', text1: 'Hizmetler güncellendi' });
+      editServicesSheetRef.current?.close();
+      void queryClient.invalidateQueries();
+    } catch {
+      Toast.show({ type: 'error', text1: 'Güncelleme başarısız' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   if (isLoading) return <LoadingSpinner fullScreen />;
 
   return (
     <View style={styles.container}>
-      {isOwner && (
-        <View style={styles.headerRow}>
-          <Button title="Personel Ekle" onPress={openCreate} />
-        </View>
-      )}
+      <ScreenHeader
+        title="Personel"
+        right={isOwner ? (
+          <TouchableOpacity onPress={openCreate} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Feather name="plus" size={22} color={colors.primary} />
+          </TouchableOpacity>
+        ) : undefined}
+      />
 
       <FlatList
         data={staff ?? []}
@@ -97,33 +145,64 @@ export default function BusinessStaffScreen() {
         refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} />}
         contentContainerStyle={styles.list}
         ListEmptyComponent={<EmptyState title="Personel yok" description="Ekibinizi oluşturun." />}
-        renderItem={({ item }) => (
-          <Card padding="md" style={styles.card}>
-            <View style={styles.row}>
-              <Avatar firstName={item.firstName} lastName={item.lastName} source={item.avatarUrl} size="md" />
-              <View style={{ flex: 1, marginLeft: spacing[3] }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <View style={[styles.colorDot, { backgroundColor: item.color ?? colors.primary }]} />
-                  <Text style={styles.name}>
-                    {item.firstName} {item.lastName}
+        renderItem={({ item }) => {
+          const isMe = item.services !== undefined && !!currentUser &&
+            (staff ?? []).find((s) => s.id === item.id);
+          const canEditServices = isOwner || true; // staff always sees edit services button
+          return (
+            <Card padding="md" style={styles.card}>
+              <View style={styles.row}>
+                <Avatar firstName={item.firstName} lastName={item.lastName} source={item.avatarUrl} size="md" />
+                <View style={{ flex: 1, marginLeft: spacing[3] }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <View style={[styles.colorDot, { backgroundColor: item.color ?? colors.primary }]} />
+                    <Text style={styles.name}>
+                      {item.firstName} {item.lastName}
+                    </Text>
+                  </View>
+                  <Text style={styles.meta}>
+                    {item.services.length} hizmet
+                    {item.isAvailable === false ? ' · Müsait değil' : ''}
                   </Text>
                 </View>
-                <Text style={styles.meta}>
-                  {item.services.length} hizmet
-                  {item.isAvailable === false ? ' · Müsait değil' : ''}
-                </Text>
+                {(isOwner || true) && (
+                  <Switch
+                    value={item.isAvailable !== false}
+                    onValueChange={() => toggleAvailable(item)}
+                    trackColor={{ false: colors.border, true: colors.primaryLight }}
+                    thumbColor={item.isAvailable !== false ? colors.primary : colors.outline}
+                  />
+                )}
               </View>
+
+              {/* Renk paleti (sadece owner) */}
               {isOwner && (
-                <Switch
-                  value={item.isAvailable !== false}
-                  onValueChange={() => toggleAvailable(item)}
-                  trackColor={{ false: colors.border, true: colors.primaryLight }}
-                  thumbColor={item.isAvailable !== false ? colors.primary : colors.outline}
-                />
+                <View style={styles.colorRow}>
+                  {COLOR_PALETTE.map((c) => (
+                    <TouchableOpacity
+                      key={c}
+                      style={[
+                        styles.colorSwatch,
+                        { backgroundColor: c },
+                        (item.color ?? '#6C47FF') === c && styles.colorSwatchActive,
+                      ]}
+                      onPress={() => handleUpdateColor(item, c)}
+                    />
+                  ))}
+                </View>
               )}
-            </View>
-          </Card>
-        )}
+
+              {/* Hizmetleri düzenle */}
+              <Button
+                title="Hizmetleri Düzenle"
+                variant="ghost"
+                size="sm"
+                onPress={() => openEditServices(item)}
+                style={{ alignSelf: 'flex-start', marginTop: spacing[2] }}
+              />
+            </Card>
+          );
+        }}
       />
 
       <AppBottomSheet ref={sheetRef} title="Personel Ekle" snapPoints={['80%']}>
@@ -143,6 +222,26 @@ export default function BusinessStaffScreen() {
         ))}
         <Button title="Kaydet" onPress={handleSave} loading={saving} fullWidth style={{ marginTop: spacing[4] }} />
       </AppBottomSheet>
+
+      {/* ── Hizmet Düzenleme Sheet ── */}
+      <AppBottomSheet
+        ref={editServicesSheetRef}
+        title={editingStaff ? `${editingStaff.firstName} — Hizmetler` : 'Hizmetler'}
+        snapPoints={['70%']}
+      >
+        <Text style={styles.subLabel}>Hangi hizmetleri sunuyor?</Text>
+        {(services ?? []).filter((s) => s.isActive).map((s) => (
+          <Button
+            key={s.id}
+            title={s.name}
+            variant={selectedServiceIds.includes(s.id) ? 'primary' : 'outline'}
+            onPress={() => toggleService(s.id)}
+            fullWidth
+            style={{ marginBottom: spacing[2] }}
+          />
+        ))}
+        <Button title="Kaydet" onPress={handleSaveServices} loading={saving} fullWidth style={{ marginTop: spacing[4] }} />
+      </AppBottomSheet>
     </View>
   );
 }
@@ -155,6 +254,19 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   name: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary },
   meta: { fontSize: fontSize.sm, color: colors.textSecondary },
-  label: { fontSize: fontSize.sm, fontWeight: fontWeight.medium, color: colors.textPrimary, marginVertical: spacing[2] },
+  label: { fontSize: fontSize.sm, fontWeight: fontWeight.medium as any, color: colors.textPrimary, marginVertical: spacing[2] },
+  subLabel: { fontSize: fontSize.sm, color: colors.textSecondary, marginBottom: spacing[3] },
   colorDot: { width: 10, height: 10, borderRadius: 5 },
+  colorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: spacing[3] },
+  colorSwatch: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  colorSwatchActive: {
+    borderWidth: 2.5,
+    borderColor: colors.textPrimary,
+  },
 });

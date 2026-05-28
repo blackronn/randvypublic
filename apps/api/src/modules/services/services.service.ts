@@ -13,6 +13,7 @@ export interface CreateServiceInput {
   durationMinutes: number;
   price: number;
   currency?: string;
+  categoryId?: string | null;
 }
 
 export interface UpdateServiceInput {
@@ -21,6 +22,7 @@ export interface UpdateServiceInput {
   durationMinutes?: number;
   price?: number;
   isActive?: boolean;
+  categoryId?: string | null;
 }
 
 export class ServicesService {
@@ -28,6 +30,7 @@ export class ServicesService {
     const services = await prisma.service.findMany({
       where: { businessId, isActive: true },
       orderBy: { name: 'asc' },
+      include: { category: { select: { id: true, name: true, icon: true } } },
     });
 
     return services.map((s) => ({
@@ -41,6 +44,7 @@ export class ServicesService {
     const services = await prisma.service.findMany({
       where: { businessId },
       orderBy: { name: 'asc' },
+      include: { category: { select: { id: true, name: true, icon: true } } },
     });
     return services.map((s) => ({
       ...s,
@@ -59,7 +63,9 @@ export class ServicesService {
         durationMinutes: data.durationMinutes,
         price: data.price,
         currency: data.currency ?? 'TRY',
+        ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
       },
+      include: { category: { select: { id: true, name: true, icon: true } } },
     });
 
     return { ...service, price: decimalToNumber(service.price) };
@@ -89,7 +95,9 @@ export class ServicesService {
         ...(data.durationMinutes !== undefined && { durationMinutes: data.durationMinutes }),
         ...(data.price !== undefined && { price: data.price }),
         ...(data.isActive !== undefined && { isActive: data.isActive }),
+        ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
       },
+      include: { category: { select: { id: true, name: true, icon: true } } },
     });
 
     return { ...service, price: decimalToNumber(service.price) };

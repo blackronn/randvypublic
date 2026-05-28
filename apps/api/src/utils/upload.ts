@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
 import sharp from 'sharp';
-export type ImageUploadType = 'avatar' | 'cover';
+export type ImageUploadType = 'avatar' | 'cover' | 'gallery';
 
 const UPLOAD_DIR = path.resolve(process.cwd(), 'uploads');
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -11,6 +11,7 @@ const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const RESIZE_CONFIG: Record<ImageUploadType, { width: number; height: number }> = {
   avatar: { width: 400, height: 400 },
   cover: { width: 1200, height: 400 },
+  gallery: { width: 1200, height: 900 },
 };
 
 if (!fs.existsSync(UPLOAD_DIR)) {

@@ -9,6 +9,8 @@ import { listBusinessReviewsValidator } from '../reviews/reviews.validators.js';
 import { reviewsController } from '../reviews/reviews.controller.js';
 import { servicesRouter } from '../services/services.routes.js';
 import { staffRouter } from '../staff/staff.routes.js';
+import { serviceCategoriesRouter } from '../service-categories/service-categories.routes.js';
+import { businessImagesRouter } from '../business-images/business-images.routes.js';
 import { businessesController } from './businesses.controller.js';
 import {
   availabilityValidator,
@@ -48,6 +50,18 @@ businessesRouter.get(
   '/:id/stats',
   authenticate,
   businessesController.getStats,
+);
+
+businessesRouter.get(
+  '/:id/customers',
+  authenticate,
+  businessesController.getCustomers,
+);
+
+businessesRouter.get(
+  '/:id/reports',
+  authenticate,
+  businessesController.getReports,
 );
 
 businessesRouter.put(
@@ -98,6 +112,8 @@ businessesRouter.get(
 
 businessesRouter.use('/:businessId/services', servicesRouter);
 businessesRouter.use('/:businessId/staff', staffRouter);
+businessesRouter.use('/:businessId/service-categories', serviceCategoriesRouter);
+businessesRouter.use('/:businessId/images', businessImagesRouter);
 
 businessesRouter.get(
   '/:slug',

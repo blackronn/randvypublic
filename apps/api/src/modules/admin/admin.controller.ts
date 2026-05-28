@@ -82,6 +82,11 @@ export class AdminController {
     await adminService.deleteCategory(req.params.id);
     sendSuccess(res, null, 200, 'Kategori silindi');
   });
+
+  createBusiness = asyncHandler(async (req: Request, res: Response) => {
+    const business = await adminService.createBusiness(req.body);
+    sendSuccess(res, business, 201, 'İşletme oluşturuldu');
+  });
 }
 
 export const adminController = new AdminController();
