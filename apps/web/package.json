@@ -1,0 +1,44 @@
+{
+  "name": "@appointly/web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port 3001",
+    "build": "next build",
+    "start": "next start --port 3001",
+    "lint": "next lint",
+    "test": "echo \"No tests yet\" && exit 0"
+  },
+  "dependencies": {
+    "@appointly/shared": "workspace:*",
+    "@hookform/resolvers": "^5.0.1",
+    "@tanstack/react-query": "^5.80.6",
+    "axios": "^1.9.0",
+    "clsx": "^2.1.1",
+    "date-fns": "^4.1.0",
+    "leaflet": "^1.9.4",
+    "lucide-react": "0.408.0",
+    "next": "^14.2.29",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-hook-form": "^7.57.0",
+    "react-leaflet": "^4.2.1",
+    "tailwind-merge": "^3.6.0",
+    "zod": "^3.25.51",
+    "zustand": "^4.5.5"
+  },
+  "devDependencies": {
+    "@appointly/config": "workspace:*",
+    "@eslint/eslintrc": "^3.3.1",
+    "@types/leaflet": "^1.9.12",
+    "@types/node": "^22.19.19",
+    "@types/react": "^18.3.21",
+    "@types/react-dom": "^18.3.7",
+    "autoprefixer": "^10.5.0",
+    "eslint": "^9.28.0",
+    "eslint-config-next": "^14.2.29",
+    "postcss": "^8.5.15",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.8.3"
+  }
+}
