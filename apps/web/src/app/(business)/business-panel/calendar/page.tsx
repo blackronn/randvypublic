@@ -27,7 +27,10 @@ interface CalendarAppointment {
 
 type StatusKey = 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'NO_SHOW' | 'CANCELLED_BY_CUSTOMER' | 'CANCELLED_BY_BUSINESS';
 
-const STATUS_LABEL: Record<string, { label: string; v: 'primary' | 'success' | 'danger' | 'warning' | 'neutral' }> = {
+const STATUS_LABEL: Record<StatusKey, {
+  label: string;
+  v: 'primary' | 'success' | 'danger' | 'warning' | 'neutral'
+}> = {
   PENDING:                { label: 'Bekliyor',         v: 'warning' },
   CONFIRMED:              { label: 'Onaylı',           v: 'success' },
   COMPLETED:              { label: 'Tamamlandı',       v: 'neutral' },
