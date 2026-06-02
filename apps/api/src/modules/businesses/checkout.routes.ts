@@ -1,0 +1,182 @@
+import { Router } from 'express';
+import { body, param, query } from 'express-validator';
+import { prisma } from '@appointly/database';
+import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
+import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
+
+export const checkoutRouter = Router({ mergeParams: true });
+
+const PAYMENT_METHODS = ['CASH', 'CARD', 'ONLINE', 'OTHER'];
+
+// GET /api/businesses/:businessId/checkouts
+checkoutRouter.get(
+  '/',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF'),
+  [
+    param('businessId').isUUID(),
+    query('from').optional().isISO8601(),
+    query('to').optional().isISO8601(),
+    query('staffId').optional().isUUID(),
+    query('paymentMethod').optional().isIn(PAYMENT_METHODS),
+    query('page').optional().isInt({ min: 1 }),
+    query('limit').optional().isInt({ min: 1, max: 100 }),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const businessId = req.params.businessId as string;
+    const q = req.query as Record<string, string | undefined>;
+    const from = q.from;
+    const to   = q.to;
+    const staffId       = q.staffId;
+    const paymentMethod = q.paymentMethod;
+    const page  = parseInt(q.page  ?? '1');
+    const limit = parseInt(q.limit ?? '20');
+    const skip  = (page - 1) * limit;
+
+    const where = {
+      businessId,
+      ...(staffId       ? { staffId }                          : {}),
+      ...(paymentMethod ? { paymentMethod: paymentMethod as any } : {}),
+      ...(from || to    ? {
+        checkedOutAt: {
+          ...(from ? { gte: new Date(from) } : {}),
+          ...(to   ? { lte: new Date(to) }   : {}),
+        },
+      } : {}),
+    };
+
+    const [total, checkouts, summary] = await Promise.all([
+      prisma.checkout.count({ where }),
+      prisma.checkout.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { checkedOutAt: 'desc' },
+        include: {
+          staff:    { select: { firstName: true, lastName: true, color: true } },
+          customer: { select: { firstName: true, lastName: true, avatarUrl: true } },
+          appointment: { select: { id: true, startTime: true } },
+        },
+      }),
+      prisma.checkout.aggregate({
+        where,
+        _sum: { total: true, tipAmount: true, subtotal: true, discount: true },
+        _count: true,
+      }),
+    ]);
+
+    sendSuccess(res, {
+      total,
+      checkouts,
+      summary: {
+        totalRevenue: summary._sum.total ?? 0,
+        totalTips:    summary._sum.tipAmount ?? 0,
+        totalSubtotal: summary._sum.subtotal ?? 0,
+        totalDiscount: summary._sum.discount ?? 0,
+        count:         summary._count,
+      },
+    });
+  }),
+);
+
+// GET /api/businesses/:businessId/checkouts/:checkoutId
+checkoutRouter.get(
+  '/:checkoutId',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF'),
+  [param('businessId').isUUID(), param('checkoutId').isUUID()],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const businessId  = req.params.businessId as string;
+    const checkoutId  = req.params.checkoutId as string;
+    const checkout = await prisma.checkout.findFirst({
+      where: { id: checkoutId, businessId },
+      include: {
+        staff:       { select: { firstName: true, lastName: true, color: true } },
+        customer:    { select: { firstName: true, lastName: true, avatarUrl: true, phone: true, email: true } },
+        appointment: { select: { id: true, startTime: true, service: { select: { name: true } } } },
+      },
+    });
+    if (!checkout) throw new AppError('Checkout bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    sendSuccess(res, checkout);
+  }),
+);
+
+// POST /api/businesses/:businessId/checkouts
+checkoutRouter.post(
+  '/',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF'),
+  [
+    param('businessId').isUUID(),
+    body('appointmentId').optional({ values: 'falsy' }).isUUID(),
+    body('staffId').optional({ values: 'falsy' }).isUUID(),
+    body('customerId').optional({ values: 'falsy' }).isUUID(),
+    body('manualCustomerId').optional({ values: 'falsy' }).isUUID(),
+    body('subtotal').isInt({ min: 0 }),
+    body('discount').optional().isInt({ min: 0 }),
+    body('tipAmount').optional().isInt({ min: 0 }),
+    body('tipStaffId').optional({ values: 'falsy' }).isUUID(),
+    body('paymentMethod').isIn(PAYMENT_METHODS),
+    body('notes').optional({ values: 'falsy' }).isString(),
+    body('serviceName').optional({ values: 'falsy' }).isString(),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const businessId = req.params.businessId as string;
+    const raw = req.body as {
+      appointmentId?: string; staffId?: string; customerId?: string; manualCustomerId?: string;
+      subtotal: number; discount?: number; tipAmount?: number; tipStaffId?: string;
+      paymentMethod: string; notes?: string; serviceName?: string;
+    };
+
+    // Boş string'leri undefined yap — Prisma UUID foreign key hatasını önle
+    const toUuid = (v?: string) => (v && v.trim() ? v.trim() : undefined);
+
+    const appointmentId    = toUuid(raw.appointmentId);
+    const staffId          = toUuid(raw.staffId);
+    const customerId       = toUuid(raw.customerId);
+    const manualCustomerId = toUuid(raw.manualCustomerId);
+    const tipStaffId       = toUuid(raw.tipStaffId);
+    const subtotal         = raw.subtotal;
+    const discount         = raw.discount ?? 0;
+    const tipAmount        = raw.tipAmount ?? 0;
+    const paymentMethod    = raw.paymentMethod;
+    const notes            = raw.notes;
+    const serviceName      = raw.serviceName;
+
+    const total = subtotal - discount + tipAmount;
+
+    // If linked to appointment, mark it as COMPLETED
+    if (appointmentId) {
+      const appt = await prisma.appointment.findFirst({
+        where: { id: appointmentId, businessId },
+        select: { status: true, service: { select: { name: true } }, totalPrice: true },
+      });
+      if (!appt) throw new AppError('Randevu bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+      await prisma.appointment.update({
+        where: { id: appointmentId },
+        data:  { status: 'COMPLETED' },
+      });
+    }
+
+    const checkout = await prisma.checkout.create({
+      data: {
+        businessId, appointmentId, staffId, customerId, manualCustomerId,
+        subtotal, discount, tipAmount, tipStaffId,
+        total,
+        paymentMethod: paymentMethod as any,
+        notes,
+        serviceName,
+      },
+      include: {
+        staff:    { select: { firstName: true, lastName: true } },
+        customer: { select: { firstName: true, lastName: true } },
+      },
+    });
+
+    sendSuccess(res, checkout, 201);
+  }),
+);
