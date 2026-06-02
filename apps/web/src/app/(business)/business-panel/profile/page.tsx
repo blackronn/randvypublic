@@ -1,5 +1,5 @@
 'use client';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/lib/api';
@@ -18,6 +18,8 @@ interface Form {
 export default function BusinessProfilePage() {
   const { data: business } = useOwnedBusiness();
   const { register, handleSubmit, reset, formState: { isSubmitting } } = useForm<Form>();
+  const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (business) {
@@ -33,7 +35,15 @@ export default function BusinessProfilePage() {
 
   const onSubmit = async (data: Form) => {
     if (!business) return;
-    await api.put(`/api/businesses/${business.id}`, data);
+    setSaved(false);
+    setSaveError(null);
+    try {
+      await api.put(`/api/businesses/${business.id}`, data);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch (e: any) {
+      setSaveError(e.response?.data?.message ?? e.response?.data?.error ?? 'Kayıt başarısız');
+    }
   };
 
   return (
@@ -55,6 +65,8 @@ export default function BusinessProfilePage() {
           <Input label="E-posta" type="email" {...register('email')} />
         </div>
         <Input label="Web Site" {...register('website')} />
+        {saveError && <p className="text-sm text-danger bg-red-50 px-3 py-2 rounded-lg">{saveError}</p>}
+        {saved && <p className="text-sm text-success bg-emerald-50 px-3 py-2 rounded-lg">Değişiklikler kaydedildi.</p>}
         <div className="flex justify-end">
           <Button type="submit" loading={isSubmitting}>Kaydet</Button>
         </div>

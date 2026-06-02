@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { param } from 'express-validator';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import {
   businessCalendarValidator,
@@ -11,6 +12,10 @@ import { servicesRouter } from '../services/services.routes.js';
 import { staffRouter } from '../staff/staff.routes.js';
 import { serviceCategoriesRouter } from '../service-categories/service-categories.routes.js';
 import { businessImagesRouter } from '../business-images/business-images.routes.js';
+import { socialLinksRouter } from './social-links.routes.js';
+import { checkoutRouter } from './checkout.routes.js';
+import { customersRouter } from './customers.routes.js';
+import { timeOffRouter } from '../time-off/time-off.routes.js';
 import { businessesController } from './businesses.controller.js';
 import {
   availabilityValidator,
@@ -20,8 +25,21 @@ import {
   updateBusinessValidator,
   updateHoursValidator,
 } from './businesses.validators.js';
+import { subscriptionsService } from '../subscriptions/subscriptions.service.js';
+import { StripePaymentProvider } from '../../lib/payment/stripe.provider.js';
+import { prisma } from '@appointly/database';
+import { body } from 'express-validator';
+import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 
 export const businessesRouter = Router();
+
+// ─── Plan tanımları (for-business sayfasıyla tutarlı) ─────────────────────────
+const SUBSCRIPTION_PLANS = [
+  { key: 'MONTHLY',   label: 'Aylık',    months: 1,  amountKurus: 49900  },
+  { key: 'QUARTERLY', label: '3 Aylık',  months: 3,  amountKurus: 129900 },
+  { key: 'BIANNUAL',  label: '6 Aylık',  months: 6,  amountKurus: 239900 },
+  { key: 'ANNUAL',    label: 'Yıllık',   months: 12, amountKurus: 399900 },
+];
 
 businessesRouter.get(
   '/',
@@ -53,12 +71,6 @@ businessesRouter.get(
 );
 
 businessesRouter.get(
-  '/:id/customers',
-  authenticate,
-  businessesController.getCustomers,
-);
-
-businessesRouter.get(
   '/:id/reports',
   authenticate,
   businessesController.getReports,
@@ -72,18 +84,18 @@ businessesRouter.put(
   businessesController.updateHours,
 );
 
+businessesRouter.get(
+  '/:id/hours',
+  authenticate,
+  businessesController.getHours,
+);
+
 businessesRouter.put(
   '/:id',
   authenticate,
   updateBusinessValidator,
   validateRequest,
   businessesController.update,
-);
-
-businessesRouter.get(
-  '/:id/hours',
-  authenticate,
-  businessesController.getHours,
 );
 
 businessesRouter.get(
@@ -110,11 +122,139 @@ businessesRouter.get(
   reviewsController.listByBusiness,
 );
 
+// ─── Subscription (business-owner erişimi) ────────────────────────────────────
+businessesRouter.get(
+  '/:id/subscription',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
+  [param('id').isUUID()],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const sub = await subscriptionsService.getByBusiness(req.params.id as string);
+    sendSuccess(res, sub ?? null);
+  }),
+);
+
+businessesRouter.get(
+  '/:id/subscription/plans',
+  authenticate,
+  [param('id').isUUID()],
+  validateRequest,
+  asyncHandler(async (_req, res) => {
+    sendSuccess(res, { plans: SUBSCRIPTION_PLANS, provider: 'stripe' });
+  }),
+);
+
+businessesRouter.post(
+  '/:id/subscription/cancel',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  [param('id').isUUID()],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const sub = await subscriptionsService.cancel(req.params.id as string);
+    sendSuccess(res, sub, 200, 'Abonelik iptal edildi');
+  }),
+);
+
+businessesRouter.post(
+  '/:id/subscription/renew',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  [param('id').isUUID()],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const sub = await subscriptionsService.reactivate(req.params.id as string);
+    sendSuccess(res, sub, 200, 'Abonelik yeniden aktifleştirildi');
+  }),
+);
+
+// Stripe Checkout Session (tek seferlik ödeme — plan satın al)
+businessesRouter.post(
+  '/:id/subscription/checkout',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  [
+    param('id').isUUID(),
+    body('plan').isIn(['MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL']),
+    body('successUrl').isURL({ require_tld: false }),
+    body('cancelUrl').isURL({ require_tld: false }),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const businessId = req.params.id as string;
+    const { plan, successUrl, cancelUrl } = req.body as { plan: string; successUrl: string; cancelUrl: string };
+
+    const planDef = SUBSCRIPTION_PLANS.find((p) => p.key === plan);
+    if (!planDef) throw new AppError('Geçersiz plan', 400, ErrorCodes.BAD_REQUEST);
+
+    const business = await prisma.business.findUnique({
+      where: { id: businessId },
+      include: { owner: { select: { email: true } } },
+    });
+    if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    const provider = new StripePaymentProvider();
+    const result = await provider.createCheckout({
+      businessId,
+      plan,
+      amountKurus: planDef.amountKurus,
+      currency: 'try',
+      successUrl,
+      cancelUrl,
+      customerEmail: business.owner?.email,
+    });
+
+    sendSuccess(res, result);
+  }),
+);
+
+businessesRouter.post(
+  '/:id/subscription/verify',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  [
+    param('id').isUUID(),
+    body('sessionId').isString().notEmpty(),
+    body('plan').isIn(['MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL']),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const businessId = req.params.id as string;
+    const { sessionId, plan } = req.body as { sessionId: string; plan: string };
+
+    const provider = new StripePaymentProvider();
+    const result = await provider.verifyCheckout(sessionId);
+
+    if (result.status !== 'paid') {
+      throw new AppError('Ödeme tamamlanmadı', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const planDef = SUBSCRIPTION_PLANS.find((p) => p.key === plan);
+    if (!planDef) throw new AppError('Geçersiz plan', 400, ErrorCodes.BAD_REQUEST);
+
+    const sub = await subscriptionsService.create({
+      businessId,
+      plan: plan as any,
+      price: planDef.amountKurus / 100,
+      method: 'CARD' as any,
+    });
+
+    sendSuccess(res, sub, 200, 'Abonelik aktifleştirildi');
+  }),
+);
+
+// ─── Sub-routers ──────────────────────────────────────────────────────────────
 businessesRouter.use('/:businessId/services', servicesRouter);
 businessesRouter.use('/:businessId/staff', staffRouter);
 businessesRouter.use('/:businessId/service-categories', serviceCategoriesRouter);
 businessesRouter.use('/:businessId/images', businessImagesRouter);
+businessesRouter.use('/:businessId/social-links', socialLinksRouter);
+businessesRouter.use('/:businessId/checkouts', checkoutRouter);
+businessesRouter.use('/:businessId/customers', customersRouter);
+businessesRouter.use('/:businessId/time-off', timeOffRouter);
 
+// ─── Slug route EN SONA — diğer /:param route'larını gölgelemesin ─────────────
 businessesRouter.get(
   '/:slug',
   slugParamValidator,

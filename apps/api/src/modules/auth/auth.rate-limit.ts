@@ -7,6 +7,7 @@ export const loginRateLimiter = rateLimit({
   max: 5,
   standardHeaders: true,
   legacyHeaders: false,
+  passOnStoreError: true,
   message: {
     success: false,
     data: null,
@@ -26,6 +27,7 @@ export const forgotPasswordRateLimiter = rateLimit({
   max: 3,
   standardHeaders: true,
   legacyHeaders: false,
+  passOnStoreError: true,
   message: {
     success: false,
     data: null,

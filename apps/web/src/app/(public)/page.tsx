@@ -1,100 +1,155 @@
 'use client';
 import Link from 'next/link';
-import { Search, MapPin, Calendar, Star, Sparkles, Scissors, Heart, Smile } from '@/components/icons';
+import {
+  Search, MapPin, Calendar, Star, Sparkles, Scissors, Heart, Smile,
+  ChevronRight, Users, BarChart3, Smartphone,
+} from '@/components/icons';
 import { Button } from '@/components/ui/Button';
 
 export default function HomePage() {
   return (
     <>
       {/* Hero */}
-      <section className="relative bg-gradient-to-br from-primary via-primary-600 to-primary-700 text-white overflow-hidden">
-        <div className="absolute inset-0 opacity-10 [background-image:radial-gradient(circle_at_20%_20%,white_1px,transparent_1px)] [background-size:24px_24px]" />
-        <div className="relative max-w-container mx-auto px-4 sm:px-6 py-20 sm:py-32">
-          <div className="max-w-3xl">
-            <span className="inline-block px-3 py-1 mb-5 text-xs font-semibold bg-white/15 backdrop-blur rounded-full border border-white/20">
-              ✨ Türkiye'nin yeni nesil randevu platformu
-            </span>
-            <h1 className="text-4xl sm:text-6xl font-bold leading-tight mb-6">
-              Saniyeler içinde<br />
-              <span className="text-primary-100">randevu al.</span>
-            </h1>
-            <p className="text-lg sm:text-xl text-white/85 mb-10 max-w-2xl">
-              Kuaför, güzellik salonu, masaj, sağlık ve daha fazlasında binlerce işletme arasından seçim yap. Anında onay, sıfır karmaşa.
-            </p>
+      <section className="relative bg-gradient-to-br from-primary-700 via-primary to-primary-500 text-white overflow-hidden">
+        <div className="absolute inset-0 [background-image:radial-gradient(circle_at_1px_1px,rgba(255,255,255,0.08)_1px,transparent_0)] [background-size:28px_28px]" />
+        <div className="relative max-w-container mx-auto px-4 sm:px-6 py-16 sm:py-20 lg:py-24">
+          <div className="lg:grid lg:grid-cols-2 lg:gap-16 lg:items-center">
+            {/* Left */}
+            <div>
+              <span className="inline-flex items-center px-3 py-1 mb-6 text-xs font-semibold tracking-wide bg-white/15 rounded-full border border-white/20">
+                Türkiye'nin yeni nesil randevu platformu
+              </span>
+              <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-bold leading-[1.1] tracking-tight mb-5">
+                Saniyeler içinde<br />
+                <span className="text-primary-100">randevu al.</span>
+              </h1>
+              <p className="text-base sm:text-lg text-white/80 mb-8 leading-relaxed max-w-lg">
+                Kuaför, güzellik salonu, masaj, sağlık ve daha fazlasında binlerce işletme arasından seçim yap. Anında onay.
+              </p>
+              <form
+                action="/search"
+                method="get"
+                className="bg-white rounded-2xl p-2 flex flex-col sm:flex-row gap-2 shadow-lift max-w-xl"
+              >
+                <div className="flex-1 flex items-center gap-2 px-4 h-12 text-ink">
+                  <Search size={16} className="text-ink-dim shrink-0" />
+                  <input
+                    name="search"
+                    placeholder="Hizmet veya işletme ara"
+                    className="flex-1 bg-transparent outline-none text-sm placeholder:text-ink-dim"
+                  />
+                </div>
+                <div className="flex items-center gap-2 px-4 h-12 sm:w-40 border-t sm:border-t-0 sm:border-l border-border-soft text-ink shrink-0">
+                  <MapPin size={16} className="text-ink-dim shrink-0" />
+                  <input
+                    name="city"
+                    placeholder="Şehir"
+                    className="flex-1 bg-transparent outline-none text-sm placeholder:text-ink-dim"
+                  />
+                </div>
+                <Button type="submit" size="md" className="h-12 px-6 shrink-0">
+                  Ara
+                </Button>
+              </form>
+            </div>
 
-            {/* Search Bar */}
-            <form
-              action="/search"
-              method="get"
-              className="bg-white rounded-2xl p-2 flex flex-col sm:flex-row gap-2 shadow-lift max-w-2xl"
-            >
-              <div className="flex-1 flex items-center gap-2 px-4 h-12 text-ink">
-                <Search size={18} className="text-ink-dim" />
-                <input
-                  name="search"
-                  placeholder="Hizmet veya işletme ara"
-                  className="flex-1 bg-transparent outline-none text-sm placeholder:text-ink-dim"
-                />
+            {/* Right — appointment card preview (real component, not a fake screenshot) */}
+            <div className="hidden lg:flex justify-end">
+              <div className="bg-white rounded-3xl shadow-[0_24px_64px_rgba(0,0,0,0.20)] p-5 w-[272px] text-ink">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-10 h-10 rounded-xl bg-primary text-white grid place-items-center font-bold text-sm shrink-0">
+                    L
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm truncate">Lara Beauty Studio</p>
+                    <p className="text-xs text-ink-dim">Kadıköy, İstanbul</p>
+                  </div>
+                  <div className="ml-auto flex items-center gap-1 shrink-0">
+                    <Star size={11} className="fill-star text-star" />
+                    <span className="text-xs font-semibold text-ink">4.9</span>
+                  </div>
+                </div>
+
+                <div className="bg-surface-low rounded-xl p-3 mb-3">
+                  <p className="text-[10px] text-ink-dim uppercase tracking-widest mb-1">Seçilen hizmet</p>
+                  <p className="font-semibold text-sm">Saç Boyama + Fön</p>
+                  <p className="text-xs text-ink-dim mt-0.5">60 dk · ₺850</p>
+                </div>
+
+                <div className="flex items-center gap-3 bg-primary-50 rounded-xl p-3 mb-4">
+                  <Calendar size={15} className="text-primary shrink-0" />
+                  <div>
+                    <p className="text-xs font-semibold text-ink">Sal, 3 Haz 2026</p>
+                    <p className="text-xs text-ink-dim">14:30 · Ayşe K.</p>
+                  </div>
+                </div>
+
+                <div className="flex gap-2 mb-3">
+                  <div className="flex-1 h-10 bg-primary rounded-xl grid place-items-center text-white text-xs font-semibold">
+                    Randevuyu Onayla
+                  </div>
+                  <div className="h-10 w-10 border border-border-soft rounded-xl grid place-items-center">
+                    <Heart size={14} className="text-ink-dim" />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-success block shrink-0" />
+                  <p className="text-[11px] text-ink-dim">Anında onay aktif</p>
+                </div>
               </div>
-              <div className="flex-1 flex items-center gap-2 px-4 h-12 border-t sm:border-t-0 sm:border-l border-border-soft text-ink">
-                <MapPin size={18} className="text-ink-dim" />
-                <input
-                  name="city"
-                  placeholder="Şehir"
-                  className="flex-1 bg-transparent outline-none text-sm placeholder:text-ink-dim"
-                />
-              </div>
-              <Button type="submit" size="md" className="h-12 px-8">
-                Ara
-              </Button>
-            </form>
+            </div>
           </div>
         </div>
       </section>
 
       {/* Categories */}
       <section className="max-w-container mx-auto px-4 sm:px-6 py-16">
-        <h2 className="text-2xl sm:text-3xl font-bold mb-2">Kategoriye göre keşfet</h2>
-        <p className="text-ink-dim mb-8">İhtiyacın olan her şey tek bir yerde.</p>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-          {[
-            { icon: Scissors, label: 'Kuaför', slug: 'kuafor' },
-            { icon: Sparkles, label: 'Güzellik', slug: 'guzellik' },
-            { icon: Heart, label: 'Masaj', slug: 'masaj' },
-            { icon: Smile, label: 'Diş', slug: 'dis' },
-            { icon: Star, label: 'Tırnak', slug: 'tirnak' },
-            { icon: Calendar, label: 'Spa', slug: 'spa' },
-          ].map((cat) => (
+        <div className="flex items-baseline justify-between mb-8">
+          <div>
+            <h2 className="text-2xl sm:text-3xl font-bold">Kategoriye göre keşfet</h2>
+            <p className="text-ink-dim mt-1 text-sm">İhtiyacın olan her şey tek bir yerde.</p>
+          </div>
+          <Link
+            href="/search"
+            className="hidden sm:flex items-center gap-1 text-sm font-medium text-primary hover:text-primary-700 transition-colors"
+          >
+            Tümünü gör <ChevronRight size={14} />
+          </Link>
+        </div>
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+          {CATEGORIES.map((cat) => (
             <Link
               key={cat.slug}
               href={`/search?category=${cat.slug}`}
-              className="group flex flex-col items-center gap-3 p-6 rounded-xl border border-border-soft bg-white hover:border-primary hover:shadow-card transition-all"
+              className="group flex flex-col items-center gap-2.5 p-4 sm:p-5 rounded-2xl bg-white border border-border-soft hover:border-primary/30 hover:shadow-card transition-all"
             >
-              <div className="w-14 h-14 rounded-full bg-primary-100 text-primary grid place-items-center group-hover:bg-primary group-hover:text-white transition-colors">
-                <cat.icon size={24} />
+              <div className="w-12 h-12 rounded-2xl bg-primary-50 text-primary grid place-items-center group-hover:bg-primary group-hover:text-white transition-colors">
+                <cat.icon size={22} />
               </div>
-              <span className="font-medium text-sm">{cat.label}</span>
+              <span className="text-xs font-semibold text-ink-mid group-hover:text-ink transition-colors text-center">
+                {cat.label}
+              </span>
             </Link>
           ))}
         </div>
       </section>
 
       {/* How it works */}
-      <section className="bg-white border-y border-border-soft py-16">
+      <section className="bg-surface-low py-20">
         <div className="max-w-container mx-auto px-4 sm:px-6">
-          <h2 className="text-2xl sm:text-3xl font-bold text-center mb-12">Nasıl çalışır?</h2>
-          <div className="grid sm:grid-cols-3 gap-8">
-            {[
-              { step: '1', title: 'Keşfet', desc: 'Yakınındaki en iyi işletmeleri filtrele.' },
-              { step: '2', title: 'Seç', desc: 'Hizmet, personel ve uygun saati seç.' },
-              { step: '3', title: 'Randevu Al', desc: 'Anında onay. Hatırlatma bildirimleri yanında.' },
-            ].map((s) => (
-              <div key={s.step} className="text-center">
-                <div className="mx-auto w-12 h-12 rounded-full bg-primary text-white text-lg font-bold grid place-items-center mb-4">
-                  {s.step}
-                </div>
-                <h3 className="font-semibold text-lg mb-2">{s.title}</h3>
-                <p className="text-sm text-ink-dim">{s.desc}</p>
+          <h2 className="text-2xl sm:text-3xl font-bold mb-14">Nasıl çalışır?</h2>
+          <div className="grid sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border-soft">
+            {STEPS.map((s, i) => (
+              <div
+                key={s.title}
+                className="py-8 sm:py-0 sm:px-10 first:sm:pl-0 last:sm:pr-0"
+              >
+                <span className="block text-[5rem] font-black text-primary/10 leading-none select-none -mb-2">
+                  0{i + 1}
+                </span>
+                <h3 className="text-xl font-bold mt-3 mb-2">{s.title}</h3>
+                <p className="text-sm text-ink-dim leading-relaxed">{s.desc}</p>
               </div>
             ))}
           </div>
@@ -103,21 +158,44 @@ export default function HomePage() {
 
       {/* For Business CTA */}
       <section className="max-w-container mx-auto px-4 sm:px-6 py-16">
-        <div className="bg-gradient-to-br from-primary-100 to-secondary-container rounded-2xl p-8 sm:p-12 flex flex-col lg:flex-row items-start lg:items-center gap-8">
-          <div className="flex-1">
-            <h2 className="text-2xl sm:text-3xl font-bold mb-3">
-              İşletmen mi var? <span className="text-primary">Büyüt.</span>
-            </h2>
-            <p className="text-ink-mid mb-6 max-w-xl">
-              Online randevu, müşteri yönetimi, rapor, ödeme — tek panelde. İlk 30 gün ücretsiz dene.
-            </p>
-            <div className="flex flex-wrap gap-3">
-              <Link href="/register?role=business">
-                <Button size="lg">İşletme Kaydı Aç</Button>
-              </Link>
-              <Link href="/for-business">
-                <Button size="lg" variant="outline">Detaylar</Button>
-              </Link>
+        <div className="bg-primary rounded-3xl overflow-hidden">
+          <div className="px-8 sm:px-12 py-10 sm:py-12 lg:grid lg:grid-cols-2 lg:gap-16 lg:items-center">
+            {/* Left */}
+            <div className="text-white">
+              <h2 className="text-2xl sm:text-3xl font-bold mb-3">
+                İşletmen mi var? Büyüt.
+              </h2>
+              <p className="text-white/75 mb-8 leading-relaxed max-w-md">
+                Online randevu, müşteri yönetimi, rapor, ödeme — tek panelde. İlk 30 gün ücretsiz.
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <Link href="/register-business">
+                  <Button size="lg" className="bg-white text-primary hover:bg-primary-100 font-semibold">
+                    İşletme Kaydı Aç
+                  </Button>
+                </Link>
+                <Link href="/for-business">
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    className="text-white border-white/30 hover:bg-white/10 hover:border-white/50"
+                  >
+                    Detaylar
+                  </Button>
+                </Link>
+              </div>
+            </div>
+
+            {/* Right — feature grid */}
+            <div className="hidden lg:grid grid-cols-2 gap-3 mt-8 lg:mt-0">
+              {CTA_FEATURES.map((f) => (
+                <div key={f.label} className="bg-white/10 rounded-2xl p-4 flex items-center gap-3">
+                  <div className="w-9 h-9 bg-white/15 rounded-xl grid place-items-center shrink-0">
+                    <f.icon size={16} className="text-white" />
+                  </div>
+                  <span className="text-sm font-medium text-white/90">{f.label}</span>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -125,3 +203,34 @@ export default function HomePage() {
     </>
   );
 }
+
+const CATEGORIES = [
+  { icon: Scissors, label: 'Kuaför', slug: 'kuafor' },
+  { icon: Sparkles, label: 'Güzellik', slug: 'guzellik' },
+  { icon: Heart, label: 'Masaj', slug: 'masaj' },
+  { icon: Smile, label: 'Diş', slug: 'dis' },
+  { icon: Star, label: 'Tırnak', slug: 'tirnak' },
+  { icon: Calendar, label: 'Spa', slug: 'spa' },
+];
+
+const STEPS = [
+  {
+    title: 'Keşfet',
+    desc: 'Yakınındaki en iyi işletmeleri bul. Filtrele, karşılaştır, değerlendirmeleri oku.',
+  },
+  {
+    title: 'Seç',
+    desc: 'Beğendiğin hizmeti, personeli ve uygun saati seç. Tümü birkaç tıkta.',
+  },
+  {
+    title: 'Al',
+    desc: 'Anında onay. Hatırlatma bildirimleri ile hiç randevuyu kaçırma.',
+  },
+];
+
+const CTA_FEATURES = [
+  { icon: Calendar, label: 'Online Randevu' },
+  { icon: Users, label: 'Müşteri Takibi' },
+  { icon: BarChart3, label: 'Anlık Raporlar' },
+  { icon: Smartphone, label: 'Mobil Uygulama' },
+];

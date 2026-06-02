@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { authenticate, validateRequest } from './auth.middleware.js';
 import { authController } from './auth.controller.js';
-import { forgotPasswordRateLimiter, loginRateLimiter } from './auth.rate-limit.js';
 import {
   forgotPasswordValidator,
   loginValidator,
@@ -30,7 +29,7 @@ authRouter.post(
 
 authRouter.post(
   '/login',
-  loginRateLimiter,
+  // TODO: prod'da loginRateLimiter tekrar eklenecek (Redis gerektiriyor, dev'de kaldırıldı)
   loginValidator,
   validateRequest,
   authController.login,
@@ -47,7 +46,7 @@ authRouter.post('/logout', authenticate, authController.logout);
 
 authRouter.post(
   '/forgot-password',
-  forgotPasswordRateLimiter,
+  // TODO: prod'da forgotPasswordRateLimiter tekrar eklenecek (Redis gerektiriyor, dev'de kaldırıldı)
   forgotPasswordValidator,
   validateRequest,
   authController.forgotPassword,

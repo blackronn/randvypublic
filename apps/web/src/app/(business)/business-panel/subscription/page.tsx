@@ -1,12 +1,39 @@
 'use client';
-import { useQuery } from '@tanstack/react-query';
-import { Check, CreditCard } from '@/components/icons';
+import { useState, useEffect } from 'react';
+import { useSearchParams, useRouter } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, CreditCard, AlertTriangle, RefreshCw, XCircle } from '@/components/icons';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { Modal } from '@/components/ui/Modal';
+import { cn } from '@/lib/utils';
+
+type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
+type PlanKey = 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
+
+interface Payment {
+  id: string;
+  amount: number;
+  currency: string;
+  method: 'CARD' | 'CASH';
+  status: 'SUCCESS' | 'FAILED' | 'PENDING';
+  paidAt: string | null;
+  createdAt: string;
+}
+
+interface Subscription {
+  id: string;
+  plan: PlanKey;
+  status: SubStatus;
+  startDate: string;
+  endDate: string;
+  price: number;
+  isRecurring: boolean;
+  payments: Payment[];
+}
 
 interface Plan {
   key: string;
@@ -15,83 +42,343 @@ interface Plan {
   amountKurus: number;
 }
 
+const STATUS_LABEL: Record<SubStatus, { label: string; cls: string }> = {
+  ACTIVE:    { label: 'Aktif',         cls: 'bg-emerald-100 text-emerald-700' },
+  TRIAL:     { label: 'Deneme',        cls: 'bg-amber-100 text-amber-700' },
+  EXPIRED:   { label: 'Süresi Doldu',  cls: 'bg-red-100 text-red-700' },
+  CANCELLED: { label: 'İptal Edildi',  cls: 'bg-gray-100 text-gray-700' },
+};
+
+const PLAN_LABEL: Record<PlanKey, string> = {
+  MONTHLY: 'Aylık',
+  QUARTERLY: '3 Aylık',
+  BIANNUAL: '6 Aylık',
+  ANNUAL: 'Yıllık',
+  CUSTOM: 'Özel',
+};
+
+const fmtDate = (d: string) =>
+  new Date(d).toLocaleDateString('tr-TR', { day: '2-digit', month: 'long', year: 'numeric' });
+const fmtTL = (kurus: number) => `₺${(kurus / 100).toLocaleString('tr-TR')}`;
+const fmtAmount = (amount: number, currency: string) => {
+  const sym = currency.toUpperCase() === 'TRY' ? '₺' : currency.toUpperCase();
+  return `${sym}${amount.toLocaleString('tr-TR')}`;
+};
+const daysBetween = (a: Date, b: Date) =>
+  Math.floor((a.getTime() - b.getTime()) / (1000 * 60 * 60 * 24));
+
 export default function SubscriptionPage() {
   const { data: business } = useOwnedBusiness();
+  const qc = useQueryClient();
+  const sp = useSearchParams();
+  const router = useRouter();
 
-  const { data: current, isLoading: loadingCur } = useQuery({
-    queryKey: ['subscription', business?.id],
+  const [selectedPlan, setSelectedPlan] = useState<string>('QUARTERLY');
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [reactivating, setReactivating] = useState(false);
+  const [paying, setPaying] = useState(false);
+
+  const { data: sub, isLoading } = useQuery({
+    queryKey: ['business-subscription', business?.id],
     queryFn: () =>
-      api.get<{ data: any }>(`/api/businesses/${business!.id}/subscription`).then(unwrap),
+      api
+        .get<{ data: Subscription | null }>(`/api/businesses/${business!.id}/subscription`)
+        .then(unwrap),
     enabled: !!business,
   });
 
-  const { data: plansResp } = useQuery({
+  const { data: plansData } = useQuery({
     queryKey: ['subscription-plans', business?.id],
     queryFn: () =>
-      api.get<{ data: { plans: Plan[]; provider: string } }>(
-        `/api/businesses/${business!.id}/subscription/plans`,
-      ).then(unwrap),
+      api
+        .get<{ data: { plans: Plan[] } }>(`/api/businesses/${business!.id}/subscription/plans`)
+        .then(unwrap),
     enabled: !!business,
   });
 
-  const plans = plansResp?.plans ?? [];
+  const plans = plansData?.plans ?? [];
 
-  const checkout = async (plan: string) => {
+  // Stripe success callback — verify edip aboneliği aktifleştir, sonra param'ları temizle
+  useEffect(() => {
     if (!business) return;
-    const res = await api.post<{ data: { checkoutUrl: string } }>(
-      `/api/businesses/${business.id}/subscription/checkout`,
-      {
-        plan,
-        successUrl: `${window.location.origin}/business-panel/subscription?success=1`,
-        cancelUrl: `${window.location.origin}/business-panel/subscription?cancelled=1`,
-      },
-    );
-    window.location.href = res.data.data.checkoutUrl;
+    const success = sp.get('success');
+    const sessionId = sp.get('session_id');
+    const plan = sp.get('plan');
+    if (success === '1' && sessionId && plan) {
+      (async () => {
+        try {
+          await api.post(`/api/businesses/${business.id}/subscription/verify`, { sessionId, plan });
+          await qc.invalidateQueries({ queryKey: ['business-subscription', business.id] });
+        } catch {
+          // sessiz
+        } finally {
+          router.replace('/business-panel/subscription');
+        }
+      })();
+    }
+  }, [business, sp, qc, router]);
+
+  const daysLeft = sub ? daysBetween(new Date(sub.endDate), new Date()) : 0;
+  const isExpiring = sub?.status === 'ACTIVE' && daysLeft <= 7 && daysLeft >= 0;
+  const showRenew = !sub || sub.status !== 'ACTIVE' || isExpiring;
+
+  const handleCancel = async () => {
+    if (!business || cancelling) return;
+    setCancelling(true);
+    try {
+      await api.post(`/api/businesses/${business.id}/subscription/cancel`);
+      await qc.invalidateQueries({ queryKey: ['business-subscription', business.id] });
+      setConfirmCancel(false);
+    } catch {
+      // sessiz
+    } finally {
+      setCancelling(false);
+    }
   };
 
-  return (
-    <div className="p-6 sm:p-8 max-w-5xl">
-      <PanelHeader title="Abonelik" subtitle="Plan detayları ve ödeme geçmişi" />
+  const handleReactivate = async () => {
+    if (!business || reactivating) return;
+    setReactivating(true);
+    try {
+      await api.post(`/api/businesses/${business.id}/subscription/renew`);
+      await qc.invalidateQueries({ queryKey: ['business-subscription', business.id] });
+    } catch {
+      // sessiz
+    } finally {
+      setReactivating(false);
+    }
+  };
 
-      {loadingCur ? (
-        <Skeleton className="h-32 mb-6" />
-      ) : current ? (
-        <div className="bg-white rounded-xl border border-border-soft p-5 mb-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <Badge variant={current.status === 'ACTIVE' ? 'success' : 'warning'}>
-                {current.status}
-              </Badge>
-              <h3 className="font-semibold mt-2 text-lg">{current.plan}</h3>
-              <p className="text-sm text-ink-dim">
-                Bitiş: {new Date(current.endDate).toLocaleDateString('tr-TR')}
+  const handlePay = async () => {
+    if (!business || paying) return;
+    setPaying(true);
+    try {
+      const res = await api.post<{ data: { checkoutUrl: string } }>(
+        `/api/businesses/${business.id}/subscription/checkout`,
+        {
+          plan: selectedPlan,
+          successUrl: `${window.location.origin}/business-panel/subscription?success=1&session_id={CHECKOUT_SESSION_ID}&plan=${selectedPlan}`,
+          cancelUrl: `${window.location.origin}/business-panel/subscription?cancelled=1`,
+        },
+      );
+      window.location.href = res.data.data.checkoutUrl;
+    } catch {
+      setPaying(false);
+    }
+  };
+
+  const monthlyKurus = plans.find((p) => p.key === 'MONTHLY')?.amountKurus ?? 49900;
+
+  return (
+    <div className="p-6 sm:p-8 max-w-4xl">
+      <PanelHeader title="Abonelik" subtitle="Plan, ödeme geçmişi ve faturalandırma" />
+
+      {isLoading ? (
+        <div className="space-y-4">
+          <Skeleton className="h-40" />
+          <Skeleton className="h-64" />
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {/* Mevcut Durum */}
+          {sub && (
+            <div className="bg-white rounded-xl border border-border-soft p-5">
+              <div className="flex items-start justify-between mb-4">
+                <div>
+                  <p className="text-xl font-bold">{PLAN_LABEL[sub.plan]} Plan</p>
+                  {sub.isRecurring && (
+                    <p className="text-xs text-primary mt-1 flex items-center gap-1">
+                      <RefreshCw size={11} /> Otomatik yenileme aktif
+                    </p>
+                  )}
+                </div>
+                <span className={cn('text-xs font-semibold px-2.5 py-1 rounded-full', STATUS_LABEL[sub.status].cls)}>
+                  {STATUS_LABEL[sub.status].label}
+                </span>
+              </div>
+
+              {(sub.status === 'ACTIVE' || (sub.status === 'CANCELLED' && daysLeft > 0)) && (
+                <div className="grid grid-cols-3 gap-2 text-center bg-surface-low rounded-lg p-3 mb-4">
+                  <div>
+                    <p className="text-xs text-ink-dim">Başlangıç</p>
+                    <p className="text-sm font-semibold mt-0.5">{fmtDate(sub.startDate)}</p>
+                  </div>
+                  <div className="border-x border-border-soft">
+                    <p className="text-xs text-ink-dim">{sub.status === 'CANCELLED' ? 'İptal Tarihi' : 'Bitiş'}</p>
+                    <p className="text-sm font-semibold mt-0.5">{fmtDate(sub.endDate)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-ink-dim">Kalan</p>
+                    <p className={cn(
+                      'text-sm font-semibold mt-0.5',
+                      (isExpiring || sub.status === 'CANCELLED') && 'text-danger',
+                    )}>
+                      {daysLeft < 0 ? '—' : `${daysLeft} gün`}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {sub.status === 'EXPIRED' && (
+                <p className="text-sm text-danger text-center">
+                  Aboneliğiniz {fmtDate(sub.endDate)} tarihinde sona erdi.
+                </p>
+              )}
+
+              {sub.isRecurring && sub.status === 'ACTIVE' && (
+                <div className="flex items-start gap-2 bg-emerald-50 rounded-lg p-3 text-sm text-emerald-900 mb-3">
+                  <Check size={14} className="mt-0.5 shrink-0" />
+                  <span>{fmtDate(sub.endDate)} tarihinde otomatik olarak yenilenecek.</span>
+                </div>
+              )}
+
+              {sub.status === 'CANCELLED' && daysLeft > 0 && (
+                <div className="flex items-start gap-2 bg-amber-50 rounded-lg p-3 text-sm text-amber-900 mb-3">
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                  <span>Abonelik iptal edildi. {fmtDate(sub.endDate)} tarihine kadar erişiminiz devam ediyor.</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                {sub.status === 'ACTIVE' && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setConfirmCancel(true)}
+                    className="text-danger border-red-200 hover:bg-red-50"
+                  >
+                    <XCircle size={14} /> Aboneliği İptal Et
+                  </Button>
+                )}
+                {sub.status === 'CANCELLED' && daysLeft > 0 && (
+                  <Button size="sm" onClick={handleReactivate} loading={reactivating}>
+                    <RefreshCw size={14} /> Yeniden Aktifleştir
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Bitiş yaklaşıyor uyarısı */}
+          {isExpiring && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
+              <AlertTriangle size={18} className="text-amber-600 mt-0.5 shrink-0" />
+              <p className="text-sm text-amber-900">
+                Aboneliğin <strong>{daysLeft} gün</strong> içinde sona erecek. Aşağıdan yenileyebilirsin.
               </p>
             </div>
-            <CreditCard size={32} className="text-primary" />
-          </div>
-        </div>
-      ) : null}
+          )}
 
-      <h3 className="font-semibold mb-3">Planlar</h3>
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {plans.map((p) => (
-          <div key={p.key} className="bg-white rounded-xl border border-border-soft p-5 flex flex-col">
-            <h4 className="font-semibold">{p.label}</h4>
-            <p className="text-3xl font-bold text-primary mt-2">
-              ₺{(p.amountKurus / 100).toLocaleString('tr-TR')}
-            </p>
-            <p className="text-xs text-ink-dim">/ {p.months} ay</p>
-            <ul className="mt-4 space-y-1.5 text-sm flex-1">
-              <li className="flex gap-2"><Check size={14} className="text-success" /> Sınırsız randevu</li>
-              <li className="flex gap-2"><Check size={14} className="text-success" /> Tüm raporlar</li>
-              <li className="flex gap-2"><Check size={14} className="text-success" /> Personel yönetimi</li>
-            </ul>
-            <Button onClick={() => checkout(p.key)} className="mt-4" fullWidth>
-              Satın Al
-            </Button>
-          </div>
-        ))}
-      </div>
+          {/* Plan Seç / Uzat */}
+          {showRenew && plans.length > 0 && (
+            <div className="bg-white rounded-xl border border-border-soft p-5">
+              <h3 className="font-semibold mb-4">
+                {sub?.status === 'ACTIVE' ? 'Aboneliği Uzat' : 'Plan Seç'}
+              </h3>
+
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+                {plans.map((p) => {
+                  const isActive = selectedPlan === p.key;
+                  const perMonth = Math.round(p.amountKurus / p.months);
+                  const saving = Math.round(100 - (perMonth / monthlyKurus) * 100);
+                  return (
+                    <button
+                      key={p.key}
+                      onClick={() => setSelectedPlan(p.key)}
+                      className={cn(
+                        'relative rounded-xl border-2 p-4 text-left transition-all',
+                        isActive
+                          ? 'border-primary bg-primary-50/40'
+                          : 'border-border-soft bg-white hover:border-primary/40',
+                      )}
+                    >
+                      {saving > 0 && (
+                        <span className="absolute -top-2 right-3 bg-success text-white text-[10px] font-bold px-2 py-0.5 rounded">
+                          %{saving} tasarruf
+                        </span>
+                      )}
+                      <p className={cn('text-sm font-medium', isActive ? 'text-primary' : 'text-ink-dim')}>
+                        {p.label}
+                      </p>
+                      <p className={cn('text-2xl font-bold mt-1', isActive && 'text-primary')}>
+                        {fmtTL(p.amountKurus)}
+                      </p>
+                      {p.months > 1 && (
+                        <p className={cn('text-xs mt-0.5', isActive ? 'text-primary/80' : 'text-ink-dim')}>
+                          {fmtTL(perMonth)}/ay
+                        </p>
+                      )}
+                      {isActive && (
+                        <div className="absolute top-3 left-3 w-5 h-5 bg-primary rounded-full grid place-items-center">
+                          <Check size={12} className="text-white" />
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <Button onClick={handlePay} loading={paying} fullWidth size="lg">
+                <CreditCard size={16} />
+                {fmtTL(plans.find((p) => p.key === selectedPlan)?.amountKurus ?? 0)} · Ödemeye Geç
+              </Button>
+              <p className="text-center text-xs text-ink-dim mt-3">
+                Güvenli ödeme · Stripe ile korunmaktadır
+              </p>
+            </div>
+          )}
+
+          {/* Ödeme Geçmişi */}
+          {sub && sub.payments.length > 0 && (
+            <div className="bg-white rounded-xl border border-border-soft overflow-hidden">
+              <div className="px-5 py-3 border-b border-border-soft">
+                <h3 className="font-semibold">Ödeme Geçmişi</h3>
+              </div>
+              <div className="divide-y divide-border-soft">
+                {sub.payments.map((p) => (
+                  <div key={p.id} className="flex items-center gap-3 p-4">
+                    <div className={cn(
+                      'w-9 h-9 rounded-full grid place-items-center shrink-0',
+                      p.status === 'SUCCESS' ? 'bg-emerald-100' : p.status === 'FAILED' ? 'bg-red-100' : 'bg-amber-100',
+                    )}>
+                      {p.status === 'SUCCESS' ? <Check size={14} className="text-emerald-600" /> : <XCircle size={14} className="text-red-600" />}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold">{fmtAmount(p.amount, p.currency)}</p>
+                      <p className="text-xs text-ink-dim">
+                        {p.method === 'CARD' ? 'Kart' : 'Nakit'} · {fmtDate(p.paidAt ?? p.createdAt)}
+                      </p>
+                    </div>
+                    <span className={cn(
+                      'text-xs font-semibold px-2 py-0.5 rounded-full',
+                      p.status === 'SUCCESS' && 'bg-emerald-100 text-emerald-700',
+                      p.status === 'FAILED' && 'bg-red-100 text-red-700',
+                      p.status === 'PENDING' && 'bg-amber-100 text-amber-700',
+                    )}>
+                      {p.status === 'SUCCESS' ? 'Başarılı' : p.status === 'FAILED' ? 'Başarısız' : 'Bekliyor'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* İptal onay */}
+      <Modal open={confirmCancel} onClose={() => setConfirmCancel(false)} title="Aboneliği İptal Et" size="sm">
+        <p className="text-sm text-ink-mid mb-2">
+          Aboneliğiniz dönem sonunda sona erecek. <strong>Mevcut dönem boyunca</strong> erişiminiz devam edecek.
+        </p>
+        <p className="text-xs text-ink-dim mb-6">
+          İptal sonrasında otomatik yenileme durdurulur. İstediğin zaman tekrar aktifleştirebilirsin.
+        </p>
+        <div className="flex gap-3">
+          <Button variant="ghost" onClick={() => setConfirmCancel(false)} className="flex-1">Vazgeç</Button>
+          <Button variant="danger" onClick={handleCancel} loading={cancelling} className="flex-1">İptal Et</Button>
+        </div>
+      </Modal>
     </div>
   );
 }

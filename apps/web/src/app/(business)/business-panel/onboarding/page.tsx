@@ -51,7 +51,7 @@ export default function OnboardingPage() {
       });
       router.push('/business-panel');
     } catch (e: any) {
-      setErr(e.response?.data?.error ?? 'İşletme oluşturulamadı');
+      setErr(e.response?.data?.message ?? e.response?.data?.error ?? 'İşletme oluşturulamadı');
     }
   };
 

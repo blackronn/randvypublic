@@ -15,6 +15,8 @@ export const createStaffValidator = [
   body('lastName').trim().notEmpty().isLength({ max: 100 }),
   body('bio').optional({ values: 'null' }).isString().isLength({ max: 1000 }),
   body('avatarUrl').optional({ values: 'null' }).isURL(),
+  body('email').optional({ values: 'falsy' }).isEmail().withMessage('Geçerli e-posta girin'),
+  body('phone').optional({ values: 'falsy' }).isString(),
   body('serviceIds').isArray({ min: 1 }).withMessage('En az bir hizmet seçilmelidir'),
   body('serviceIds.*').isUUID(),
 ];

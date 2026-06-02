@@ -1,58 +1,124 @@
 'use client';
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useState, useMemo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { formatPrice, cn } from '@/lib/utils';
 
 type StatusVariant = 'primary' | 'success' | 'danger' | 'warning' | 'neutral';
-const STATUS: Record<string, { label: string; v: StatusVariant }> = {
-  PENDING: { label: 'Bekliyor', v: 'warning' },
-  CONFIRMED: { label: 'Onaylı', v: 'success' },
-  COMPLETED: { label: 'Tamamlandı', v: 'neutral' },
-  CANCELLED: { label: 'İptal', v: 'danger' },
-  NO_SHOW: { label: 'Gelinmedi', v: 'danger' },
+
+const STATUS_LABEL: Record<string, { label: string; v: StatusVariant }> = {
+  PENDING:                { label: 'Bekliyor',         v: 'warning' },
+  CONFIRMED:              { label: 'Onaylı',           v: 'success' },
+  COMPLETED:              { label: 'Tamamlandı',       v: 'neutral' },
+  NO_SHOW:                { label: 'Gelinmedi',        v: 'danger'  },
+  CANCELLED:              { label: 'İptal',            v: 'danger'  },
+  CANCELLED_BY_CUSTOMER:  { label: 'İptal (Müşteri)',  v: 'danger'  },
+  CANCELLED_BY_BUSINESS:  { label: 'İptal (İşletme)',  v: 'danger'  },
 };
-const FALLBACK_STATUS = { label: '—', v: 'neutral' as StatusVariant };
+
+type Filter = 'ALL' | 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
+
+const FILTERS: { v: Filter; label: string }[] = [
+  { v: 'ALL', label: 'Tümü' },
+  { v: 'PENDING', label: 'Bekleyen' },
+  { v: 'CONFIRMED', label: 'Onaylı' },
+  { v: 'COMPLETED', label: 'Tamamlanan' },
+  { v: 'CANCELLED', label: 'İptal' },
+];
+
+interface Appointment {
+  id: string;
+  startTime: string;
+  endTime: string;
+  status: string;
+  totalPrice: number;
+  isManual?: boolean;
+  walkInName?: string | null;
+  customer?: { firstName: string; lastName: string } | null;
+  service?: { name: string; durationMinutes?: number };
+  staff?: { id: string; firstName: string; lastName: string };
+}
+
+function customerName(a: Appointment): string {
+  if (a.isManual && a.walkInName) return a.walkInName;
+  if (a.customer) return `${a.customer.firstName} ${a.customer.lastName}`;
+  return 'Kapıdan Müşteri';
+}
 
 export default function AllAppointmentsPage() {
   const { data: business } = useOwnedBusiness();
-  const [filter, setFilter] = useState<'all' | 'today' | 'upcoming' | 'past'>('all');
+  const qc = useQueryClient();
+  const [filter, setFilter] = useState<Filter>('ALL');
 
   const { data, isLoading } = useQuery({
-    queryKey: ['business-appointments', business?.id, filter],
+    queryKey: ['business-appointments-list', business?.id, filter],
     queryFn: () =>
       api
-        .get<{ data: any }>(`/api/businesses/${business!.id}/appointments`, {
-          params: { filter },
-        })
+        .get<{ data: { items: Appointment[] } | Appointment[] }>(
+          `/api/businesses/${business!.id}/appointments`,
+          { params: { limit: 100, ...(filter === 'CANCELLED' ? {} : filter !== 'ALL' ? { status: filter } : {}) } },
+        )
         .then((r) => {
           const d = unwrap(r) as any;
-          return Array.isArray(d) ? d : d?.items ?? [];
+          return (Array.isArray(d) ? d : d?.items ?? []) as Appointment[];
         }),
     enabled: !!business,
   });
 
+  const items = useMemo(() => {
+    const list = data ?? [];
+    if (filter === 'CANCELLED') {
+      return list.filter((a) => String(a.status).startsWith('CANCELLED'));
+    }
+    return list;
+  }, [data, filter]);
+
+  // Tarihe göre grupla
+  const grouped = useMemo(() => {
+    const buckets = new Map<string, Appointment[]>();
+    [...items]
+      .sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime())
+      .forEach((a) => {
+        const key = new Date(a.startTime).toLocaleDateString('tr-TR', {
+          weekday: 'long', day: '2-digit', month: 'long', year: 'numeric',
+        });
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key)!.push(a);
+      });
+    return [...buckets.entries()];
+  }, [items]);
+
+  const act = async (id: string, action: 'confirm' | 'complete' | 'cancel') => {
+    if (!business) return;
+    try {
+      if (action === 'cancel') {
+        await api.put(`/api/appointments/${id}/cancel`, { cancellationReason: 'İşletme iptali' });
+      } else {
+        await api.put(`/api/appointments/${id}/${action}`);
+      }
+      await qc.invalidateQueries({ queryKey: ['business-appointments-list', business.id] });
+    } catch {
+      // sessiz
+    }
+  };
+
   return (
     <div className="p-6 sm:p-8 max-w-5xl">
-      <PanelHeader title="Tüm Randevular" />
+      <PanelHeader title="Tüm Randevular" subtitle={`${items.length} kayıt`} />
 
-      <div className="flex gap-1 bg-surface-low rounded-lg p-1 mb-4 w-fit">
-        {[
-          { v: 'all', label: 'Tümü' },
-          { v: 'today', label: 'Bugün' },
-          { v: 'upcoming', label: 'Yaklaşan' },
-          { v: 'past', label: 'Geçmiş' },
-        ].map((f) => (
+      <div className="flex flex-wrap gap-1 bg-surface-low rounded-lg p-1 mb-6 w-fit">
+        {FILTERS.map((f) => (
           <button
             key={f.v}
-            onClick={() => setFilter(f.v as any)}
+            onClick={() => setFilter(f.v)}
             className={cn(
-              'h-9 px-4 rounded-md text-sm font-medium',
-              filter === f.v ? 'bg-white shadow-soft text-primary' : 'text-ink-dim',
+              'h-9 px-4 rounded-md text-sm font-medium transition-colors',
+              filter === f.v ? 'bg-white shadow-soft text-primary' : 'text-ink-dim hover:text-ink',
             )}
           >
             {f.label}
@@ -61,41 +127,67 @@ export default function AllAppointmentsPage() {
       </div>
 
       {isLoading ? (
-        <div className="space-y-2">{[...Array(5)].map((_, i) => <Skeleton key={i} className="h-16" />)}</div>
+        <div className="space-y-2">{[...Array(5)].map((_, i) => <Skeleton key={i} className="h-20" />)}</div>
+      ) : grouped.length === 0 ? (
+        <div className="bg-white rounded-xl border border-border-soft p-12 text-center text-ink-dim">
+          Randevu yok.
+        </div>
       ) : (
-        <div className="bg-white rounded-xl border border-border-soft overflow-hidden">
-          <table className="w-full text-sm">
-            <thead className="text-xs uppercase text-ink-dim bg-surface-low">
-              <tr>
-                <th className="text-left p-3">Tarih</th>
-                <th className="text-left p-3">Müşteri</th>
-                <th className="text-left p-3">Hizmet</th>
-                <th className="text-left p-3">Personel</th>
-                <th className="text-left p-3">Durum</th>
-                <th className="text-right p-3">Tutar</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-soft">
-              {(data ?? []).map((a: any) => {
-                const s = new Date(a.startTime);
-                const key = String(a.status ?? '').toUpperCase();
-                const st = STATUS[key] ?? { label: a.status ?? '—', v: FALLBACK_STATUS.v };
-                return (
-                  <tr key={a.id} className="hover:bg-surface-low/40">
-                    <td className="p-3">{s.toLocaleDateString('tr-TR')} {s.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</td>
-                    <td className="p-3">{a.customer?.firstName} {a.customer?.lastName}</td>
-                    <td className="p-3">{a.service?.name}</td>
-                    <td className="p-3">{a.staff?.firstName}</td>
-                    <td className="p-3"><Badge variant={st.v}>{st.label}</Badge></td>
-                    <td className="p-3 text-right font-medium">{formatPrice(a.totalPrice)}</td>
-                  </tr>
-                );
-              })}
-              {(data ?? []).length === 0 && (
-                <tr><td colSpan={6} className="p-12 text-center text-ink-dim">Randevu yok.</td></tr>
-              )}
-            </tbody>
-          </table>
+        <div className="space-y-6">
+          {grouped.map(([dateLabel, list]) => (
+            <div key={dateLabel}>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2 px-1">
+                {dateLabel}
+              </h3>
+              <div className="bg-white rounded-xl border border-border-soft divide-y divide-border-soft">
+                {list.map((a) => {
+                  const st = STATUS_LABEL[String(a.status).toUpperCase()] ?? { label: a.status, v: 'neutral' as StatusVariant };
+                  const time = new Date(a.startTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+                  const endTime = new Date(a.endTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+                  return (
+                    <div key={a.id} className="p-4 flex items-start gap-4">
+                      <div className="w-16 shrink-0">
+                        <p className="font-semibold text-sm">{time}</p>
+                        <p className="text-xs text-ink-dim">{endTime}</p>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="font-medium">{customerName(a)}</p>
+                          <Badge variant={st.v}>{st.label}</Badge>
+                          {a.isManual && (
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-warning bg-amber-50 px-1.5 py-0.5 rounded">
+                              Manuel
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm text-ink-dim mt-1">
+                          {a.service?.name}
+                          {a.staff && ` · ${a.staff.firstName} ${a.staff.lastName}`}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-semibold">{formatPrice(a.totalPrice)}</p>
+                        <div className="flex gap-1 mt-2 justify-end">
+                          {a.status === 'PENDING' && (
+                            <>
+                              <Button size="sm" onClick={() => act(a.id, 'confirm')}>Onayla</Button>
+                              <Button size="sm" variant="outline" onClick={() => act(a.id, 'cancel')}>İptal</Button>
+                            </>
+                          )}
+                          {a.status === 'CONFIRMED' && (
+                            <>
+                              <Button size="sm" onClick={() => act(a.id, 'complete')}>Tamamla</Button>
+                              <Button size="sm" variant="outline" onClick={() => act(a.id, 'cancel')}>İptal</Button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>

@@ -2,69 +2,156 @@
 import Link from 'next/link';
 import { Check, Calendar, Users, BarChart3, CreditCard, Smartphone, Sparkles } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
+import { cn } from '@/lib/utils';
 
 export default function ForBusinessPage() {
   return (
     <>
-      <section className="bg-gradient-to-br from-primary via-primary-600 to-primary-800 text-white">
-        <div className="max-w-container mx-auto px-4 sm:px-6 py-20 sm:py-28 text-center">
-          <span className="inline-block px-3 py-1 mb-5 text-xs font-semibold bg-white/15 rounded-full border border-white/20">
-            İşletmen için
-          </span>
-          <h1 className="text-4xl sm:text-6xl font-bold leading-tight mb-6">
-            Randevularını dijitalleştir,<br />
-            <span className="text-primary-100">işini büyüt.</span>
-          </h1>
-          <p className="text-lg text-white/85 mb-10 max-w-2xl mx-auto">
-            Online randevu sistemi, müşteri yönetimi, raporlar ve ödemeler — tek panelde.
-          </p>
-          <div className="flex flex-wrap gap-3 justify-center">
-            <Link href="/register?role=business">
-              <Button size="lg" className="bg-white text-primary hover:bg-primary-100">
-                30 Gün Ücretsiz Dene
-              </Button>
-            </Link>
-            <Link href="#pricing">
-              <Button size="lg" variant="outline" className="text-white border-white hover:bg-white/10">
-                Planları İncele
-              </Button>
-            </Link>
+      {/* Hero */}
+      <section className="bg-gradient-to-br from-primary-700 via-primary to-primary-500 text-white">
+        <div className="max-w-container mx-auto px-4 sm:px-6 py-20 sm:py-28">
+          <div className="lg:grid lg:grid-cols-[1fr_auto] lg:gap-16 lg:items-center">
+            {/* Left */}
+            <div className="max-w-2xl">
+              <span className="inline-flex items-center px-3 py-1 mb-6 text-xs font-semibold tracking-wide bg-white/15 rounded-full border border-white/20">
+                İşletmeler için
+              </span>
+              <h1 className="text-4xl sm:text-5xl lg:text-[3.25rem] font-bold leading-[1.1] tracking-tight mb-5">
+                Randevularını dijitalleştir,<br />
+                <span className="text-primary-100">işini büyüt.</span>
+              </h1>
+              <p className="text-base sm:text-lg text-white/80 mb-8 leading-relaxed max-w-xl">
+                Online randevu sistemi, müşteri yönetimi, raporlar ve ödemeler — tek panelde.
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <Link href="/register-business">
+                  <Button size="lg" className="bg-white text-primary hover:bg-primary-100 font-semibold">
+                    30 Gün Ücretsiz Dene
+                  </Button>
+                </Link>
+                <Link href="#pricing">
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    className="text-white border-white/30 hover:bg-white/10 hover:border-white/50"
+                  >
+                    Planları İncele
+                  </Button>
+                </Link>
+              </div>
+            </div>
+
+            {/* Right — panel mini preview */}
+            <div className="hidden lg:block mt-8 lg:mt-0 shrink-0">
+              <div className="bg-white/10 border border-white/20 rounded-3xl p-5 w-64 backdrop-blur-sm">
+                <p className="text-xs font-semibold text-white/60 uppercase tracking-widest mb-4">
+                  Bugünkü randevular
+                </p>
+                <div className="space-y-3">
+                  {PANEL_PREVIEW.map((item) => (
+                    <div key={item.name} className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-xl bg-white/15 grid place-items-center text-xs font-bold text-white shrink-0">
+                        {item.name[0]}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-white truncate">{item.name}</p>
+                        <p className="text-xs text-white/60">{item.time} · {item.service}</p>
+                      </div>
+                      <span className={cn(
+                        'ml-auto text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0',
+                        item.confirmed
+                          ? 'bg-success/20 text-green-200'
+                          : 'bg-white/10 text-white/60'
+                      )}>
+                        {item.confirmed ? 'Onaylı' : 'Bekliyor'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-4 pt-4 border-t border-white/10 flex items-center justify-between">
+                  <span className="text-xs text-white/60">Toplam gelir</span>
+                  <span className="text-sm font-bold text-white">₺3.240</span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
+      {/* Features */}
       <section className="max-w-container mx-auto px-4 sm:px-6 py-20">
-        <h2 className="text-3xl font-bold text-center mb-12">Tüm özellikler dahil</h2>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {FEATURES.map((f) => (
-            <div key={f.title} className="bg-white rounded-xl border border-border-soft p-6">
-              <div className="w-11 h-11 rounded-lg bg-primary-100 text-primary grid place-items-center mb-3">
+        <h2 className="text-2xl sm:text-3xl font-bold mb-3">Tüm özellikler dahil</h2>
+        <p className="text-ink-dim mb-12 text-sm">Ek ücret yok. Kurulum gerektirmez.</p>
+        <div className="grid sm:grid-cols-2 gap-0">
+          {FEATURES.map((f, i) => (
+            <div
+              key={f.title}
+              className={cn(
+                'flex gap-4 py-8',
+                i % 2 === 0 ? 'sm:pr-12' : 'sm:pl-12',
+                i % 2 === 0 && i < FEATURES.length - 1 && 'sm:border-r border-border-soft',
+                i < FEATURES.length - 2 && 'border-b border-border-soft',
+              )}
+            >
+              <div className="w-10 h-10 rounded-xl bg-primary-50 text-primary grid place-items-center shrink-0 mt-0.5">
                 <f.icon size={20} />
               </div>
-              <h3 className="font-semibold mb-1.5">{f.title}</h3>
-              <p className="text-sm text-ink-dim">{f.desc}</p>
+              <div>
+                <h3 className="font-semibold mb-1.5">{f.title}</h3>
+                <p className="text-sm text-ink-dim leading-relaxed">{f.desc}</p>
+              </div>
             </div>
           ))}
         </div>
       </section>
 
-      <section id="pricing" className="bg-white border-y border-border-soft py-20">
+      {/* Pricing */}
+      <section id="pricing" className="bg-surface-low py-20">
         <div className="max-w-container mx-auto px-4 sm:px-6">
-          <h2 className="text-3xl font-bold text-center mb-2">Basit fiyatlandırma</h2>
-          <p className="text-center text-ink-dim mb-12">İhtiyacına göre seç. İstediğin zaman iptal et.</p>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 max-w-5xl mx-auto">
+          <h2 className="text-2xl sm:text-3xl font-bold mb-2">Basit fiyatlandırma</h2>
+          <p className="text-ink-dim mb-12 text-sm">İhtiyacına göre seç. İstediğin zaman iptal et.</p>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 max-w-5xl">
             {PLANS.map((p) => (
-              <div key={p.label} className={`rounded-2xl p-6 ${p.featured ? 'bg-primary text-white' : 'bg-white border border-border-soft'}`}>
-                <h3 className="font-semibold mb-2">{p.label}</h3>
-                <p className="text-3xl font-bold">₺{p.price}</p>
-                <p className={`text-xs mb-4 ${p.featured ? 'text-white/80' : 'text-ink-dim'}`}>/ {p.period}</p>
-                <ul className="space-y-2 text-sm mb-6">
-                  {['Sınırsız randevu', 'Tüm raporlar', 'Personel yönetimi', 'Online ödeme'].map((f) => (
-                    <li key={f} className="flex gap-2"><Check size={14} className={p.featured ? 'text-primary-100' : 'text-success'} /> {f}</li>
+              <div
+                key={p.label}
+                className={cn(
+                  'rounded-2xl p-6 flex flex-col',
+                  p.featured
+                    ? 'bg-primary text-white shadow-lift'
+                    : 'bg-white border border-border-soft'
+                )}
+              >
+                {p.featured && (
+                  <span className="text-[10px] font-semibold uppercase tracking-widest text-primary-100 mb-3">
+                    En Popüler
+                  </span>
+                )}
+                <h3 className={cn('font-semibold mb-3', !p.featured && !p.featured && 'mt-[22px]')}>
+                  {p.label}
+                </h3>
+                <p className="text-3xl font-bold tracking-tight">₺{p.price}</p>
+                <p className={cn('text-xs mb-5 mt-0.5', p.featured ? 'text-white/70' : 'text-ink-dim')}>
+                  / {p.period}
+                </p>
+                <ul className="space-y-2.5 text-sm mb-6 flex-1">
+                  {PLAN_FEATURES.map((f) => (
+                    <li key={f} className="flex items-center gap-2">
+                      <Check
+                        size={14}
+                        className={p.featured ? 'text-primary-100 shrink-0' : 'text-success shrink-0'}
+                      />
+                      <span className={p.featured ? 'text-white/90' : 'text-ink-mid'}>{f}</span>
+                    </li>
                   ))}
                 </ul>
-                <Link href="/register?role=business">
-                  <Button fullWidth variant={p.featured ? 'secondary' : 'outline'}>Başla</Button>
+                <Link href="/register-business">
+                  <Button
+                    fullWidth
+                    variant={p.featured ? 'secondary' : 'outline'}
+                    className={p.featured ? '' : 'border-border-DEFAULT'}
+                  >
+                    Başla
+                  </Button>
                 </Link>
               </div>
             ))}
@@ -75,13 +162,43 @@ export default function ForBusinessPage() {
   );
 }
 
+const PANEL_PREVIEW = [
+  { name: 'Selin Arslan', time: '10:00', service: 'Kesim', confirmed: true },
+  { name: 'Emre Yıldız', time: '11:30', service: 'Boyama', confirmed: true },
+  { name: 'Aylin Kaya', time: '13:00', service: 'Fön', confirmed: false },
+];
+
 const FEATURES = [
-  { icon: Calendar, title: 'Online Randevu Sistemi', desc: 'Müşterilerin 7/24 randevu alabilsin. Çakışma yok, kayıp yok.' },
-  { icon: Users, title: 'Müşteri Yönetimi', desc: 'Müşteri geçmişi, notlar ve sadakat takibi tek panelde.' },
-  { icon: BarChart3, title: 'Detaylı Raporlar', desc: 'Gelir, popüler hizmetler, doluluk oranı — anlık veri.' },
-  { icon: CreditCard, title: 'Online Ödeme', desc: 'Kart, kapora veya yerinde — esnek ödeme seçenekleri.' },
-  { icon: Smartphone, title: 'Mobil Uygulama', desc: 'Hem iOS hem Android — her yerden yönet.' },
-  { icon: Sparkles, title: 'Otomatik Hatırlatmalar', desc: 'SMS ve push bildirim ile no-show oranını düşür.' },
+  {
+    icon: Calendar,
+    title: 'Online Randevu Sistemi',
+    desc: 'Müşterilerin 7/24 randevu alabilsin. Çakışma yok, kayıp yok.',
+  },
+  {
+    icon: Users,
+    title: 'Müşteri Yönetimi',
+    desc: 'Müşteri geçmişi, notlar ve sadakat takibi tek panelde.',
+  },
+  {
+    icon: BarChart3,
+    title: 'Detaylı Raporlar',
+    desc: 'Gelir, popüler hizmetler, doluluk oranı — anlık veri.',
+  },
+  {
+    icon: CreditCard,
+    title: 'Online Ödeme',
+    desc: 'Kart, kapora veya yerinde — esnek ödeme seçenekleri.',
+  },
+  {
+    icon: Smartphone,
+    title: 'Mobil Uygulama',
+    desc: 'Hem iOS hem Android — her yerden yönet.',
+  },
+  {
+    icon: Sparkles,
+    title: 'Otomatik Hatırlatmalar',
+    desc: 'SMS ve push bildirim ile no-show oranını düşür.',
+  },
 ];
 
 const PLANS = [
@@ -89,4 +206,11 @@ const PLANS = [
   { label: '3 Aylık', price: '1.299', period: '3 ay', featured: false },
   { label: '6 Aylık', price: '2.399', period: '6 ay', featured: true },
   { label: 'Yıllık', price: '3.999', period: 'yıl', featured: false },
+];
+
+const PLAN_FEATURES = [
+  'Sınırsız randevu',
+  'Tüm raporlar',
+  'Personel yönetimi',
+  'Online ödeme',
 ];

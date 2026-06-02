@@ -48,11 +48,50 @@ customersRouter.get(
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
-        include: { linkedUser: { select: { avatarUrl: true, email: true } } },
+        include: { linkedUser: { select: { id: true, avatarUrl: true, email: true } } },
       }),
     ]);
 
-    sendSuccess(res, { total, customers });
+    // Linked user'lar için randevu istatistikleri (toplam tamamlanmış randevu, harcama, son ziyaret)
+    const linkedUserIds = customers
+      .map((c) => c.linkedUser?.id)
+      .filter((id): id is string => !!id);
+
+    type Stat = { totalAppointments: number; totalSpent: number; lastAppointmentAt: Date | null };
+    const statsByUser = new Map<string, Stat>();
+
+    if (linkedUserIds.length > 0) {
+      const completed = await prisma.appointment.findMany({
+        where: {
+          businessId,
+          customerId: { in: linkedUserIds },
+          status: 'COMPLETED',
+        },
+        select: { customerId: true, totalPrice: true, startTime: true },
+      });
+      for (const a of completed) {
+        if (!a.customerId) continue;
+        const cur = statsByUser.get(a.customerId) ?? { totalAppointments: 0, totalSpent: 0, lastAppointmentAt: null };
+        cur.totalAppointments += 1;
+        cur.totalSpent += Number(a.totalPrice ?? 0);
+        if (!cur.lastAppointmentAt || a.startTime > cur.lastAppointmentAt) {
+          cur.lastAppointmentAt = a.startTime;
+        }
+        statsByUser.set(a.customerId, cur);
+      }
+    }
+
+    const enriched = customers.map((c) => {
+      const stat = c.linkedUser?.id ? statsByUser.get(c.linkedUser.id) : undefined;
+      return {
+        ...c,
+        totalAppointments: stat?.totalAppointments ?? 0,
+        totalSpent: stat?.totalSpent ?? 0,
+        lastAppointmentAt: stat?.lastAppointmentAt ?? null,
+      };
+    });
+
+    sendSuccess(res, { total, customers: enriched });
   }),
 );
 

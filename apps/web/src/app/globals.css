@@ -7,8 +7,7 @@ html {
 }
 
 body {
-  @apply bg-surface text-ink antialiased;
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  @apply bg-surface text-ink antialiased font-sans;
 }
 
 /* Leaflet patches */

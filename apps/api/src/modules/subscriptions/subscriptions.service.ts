@@ -244,6 +244,61 @@ export class SubscriptionsService {
     return result.count;
   }
 
+  async cancel(businessId: string) {
+    const sub = await prisma.subscription.findUnique({ where: { businessId } });
+    if (!sub) throw new AppError('Abonelik bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    if (sub.status === SubscriptionStatus.CANCELLED) {
+      throw new AppError('Abonelik zaten iptal edilmiş', 400, ErrorCodes.BAD_REQUEST);
+    }
+    if (sub.status === SubscriptionStatus.EXPIRED) {
+      throw new AppError('Abonelik süresi dolmuş', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    // Stripe recurring varsa cancel_at_period_end
+    if (sub.isRecurring && sub.stripeSubscriptionId) {
+      try {
+        await stripe.subscriptions.update(sub.stripeSubscriptionId, { cancel_at_period_end: true });
+      } catch {
+        // Stripe hata verirse de DB'yi güncellemeye devam et
+      }
+    }
+
+    return prisma.subscription.update({
+      where: { businessId },
+      data: {
+        status: SubscriptionStatus.CANCELLED,
+        isRecurring: false,
+      },
+      include: { payments: { orderBy: { createdAt: 'desc' } } },
+    });
+  }
+
+  async reactivate(businessId: string) {
+    const sub = await prisma.subscription.findUnique({ where: { businessId } });
+    if (!sub) throw new AppError('Abonelik bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    if (sub.status !== SubscriptionStatus.CANCELLED) {
+      throw new AppError('Sadece iptal edilmiş abonelikler yeniden aktif edilebilir', 400, ErrorCodes.BAD_REQUEST);
+    }
+    if (sub.endDate <= new Date()) {
+      throw new AppError('Abonelik süresi dolmuş, yeni plan satın alın', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    // Stripe recurring iptalinin geri alınması
+    if (sub.stripeSubscriptionId) {
+      try {
+        await stripe.subscriptions.update(sub.stripeSubscriptionId, { cancel_at_period_end: false });
+      } catch {
+        // sessiz
+      }
+    }
+
+    return prisma.subscription.update({
+      where: { businessId },
+      data: { status: SubscriptionStatus.ACTIVE },
+      include: { payments: { orderBy: { createdAt: 'desc' } } },
+    });
+  }
+
   async getExpiringIn(days: number) {
     const from = new Date();
     const to = new Date();

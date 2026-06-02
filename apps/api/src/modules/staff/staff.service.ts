@@ -2,6 +2,8 @@ import { prisma } from '@appointly/database';
 import { AppointmentStatus, type Prisma } from '@prisma/client';
 import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { hashPassword } from '../../utils/hash.js';
+import { normalizePhone } from '../../utils/phone.js';
 
 function decimalToNumber(value: { toNumber(): number } | number): number {
   return typeof value === 'number' ? value : value.toNumber();
@@ -29,6 +31,20 @@ export interface CreateStaffInput {
   avatarUrl?: string;
   color?: string;
   serviceIds: string[];
+  // Opsiyonel: hesap oluşturma — email verilirse User yaratılır + geçici şifre döner
+  email?: string;
+  phone?: string;
+}
+
+function generateTempPassword(): string {
+  // 8 hane: 2 büyük harf + 4 küçük harf + 2 rakam
+  const upper = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+  const lower = 'abcdefghjkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const pick = (s: string) => s[Math.floor(Math.random() * s.length)];
+  return [pick(upper), pick(upper), pick(lower), pick(lower), pick(lower), pick(lower), pick(digits), pick(digits)]
+    .sort(() => Math.random() - 0.5)
+    .join('');
 }
 
 export interface UpdateStaffInput {
@@ -179,13 +195,45 @@ export class StaffService {
     await assertBusinessOwnerOrAdmin(businessId, userId, role);
     await this.validateServiceIds(businessId, data.serviceIds);
 
-    // Auto-assign a unique color if not provided
     const color = data.color ?? await pickStaffColor(businessId);
+    const email = data.email?.trim().toLowerCase() || undefined;
+    const normalizedPhone = data.phone ? (normalizePhone(data.phone) ?? undefined) : undefined;
 
-    return prisma.$transaction(async (tx) => {
+    // Email verilmişse hesap oluştur — varsa hata
+    let tempPassword: string | undefined;
+    let createdUserId: string | undefined;
+
+    if (email) {
+      const existing = await prisma.user.findFirst({
+        where: { OR: [{ email }, ...(normalizedPhone ? [{ phone: normalizedPhone }] : [])] },
+      });
+      if (existing) {
+        // Mevcut kullanıcı: hesap oluşturmayız, sadece link kurarız (rolü değiştirmeden)
+        createdUserId = existing.id;
+      } else {
+        tempPassword = generateTempPassword();
+        const passwordHash = await hashPassword(tempPassword);
+        const newUser = await prisma.user.create({
+          data: {
+            email,
+            phone: normalizedPhone,
+            passwordHash,
+            firstName: data.firstName,
+            lastName: data.lastName,
+            role: 'STAFF',
+            isVerified: true,
+            isActive: true,
+          },
+        });
+        createdUserId = newUser.id;
+      }
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
       const member = await tx.staff.create({
         data: {
           businessId,
+          userId: createdUserId,
           firstName: data.firstName,
           lastName: data.lastName,
           bio: data.bio,
@@ -203,6 +251,8 @@ export class StaffService {
 
       return this.getStaffWithServices(tx, member.id);
     });
+
+    return { ...result, tempPassword, email };
   }
 
   private async getStaffWithServices(

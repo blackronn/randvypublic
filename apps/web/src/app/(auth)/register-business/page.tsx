@@ -1,0 +1,456 @@
+'use client';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { Search, MapPin, ChevronDown, ChevronLeft } from '@/components/icons';
+import { Input } from '@/components/ui/Input';
+import { Button } from '@/components/ui/Button';
+import { api, unwrap } from '@/lib/api';
+import { useAuthStore } from '@/stores/auth.store';
+import { cn } from '@/lib/utils';
+
+// ── Schemas ──────────────────────────────────────────────────────────────────
+
+const accountSchema = z
+  .object({
+    firstName: z.string().min(2, 'En az 2 karakter'),
+    lastName:  z.string().min(2, 'En az 2 karakter'),
+    email:     z.string().email('Geçerli e-posta girin'),
+    password:  z
+      .string()
+      .min(8, 'En az 8 karakter')
+      .regex(/[A-Z]/, 'Büyük harf içermeli')
+      .regex(/[a-z]/, 'Küçük harf içermeli')
+      .regex(/[0-9]/, 'Rakam içermeli'),
+    passwordConfirm: z.string(),
+  })
+  .refine((d) => d.password === d.passwordConfirm, {
+    message: 'Şifreler eşleşmiyor',
+    path: ['passwordConfirm'],
+  });
+
+type AccountForm = z.infer<typeof accountSchema>;
+
+interface PlacePrediction {
+  place_id: string;
+  description: string;
+  structured_formatting: { main_text: string; secondary_text: string };
+}
+
+interface AddressState {
+  street: string; city: string; district: string;
+  latitude: number; longitude: number;
+}
+
+// ── Password strength ─────────────────────────────────────────────────────────
+
+function PasswordStrength({ pw }: { pw: string }) {
+  const checks = [
+    pw.length >= 8,
+    /[A-Z]/.test(pw),
+    /[a-z]/.test(pw),
+    /[0-9]/.test(pw),
+  ];
+  const score = checks.filter(Boolean).length;
+  if (!pw) return null;
+  const colors = ['bg-danger', 'bg-warning', 'bg-warning', 'bg-success', 'bg-success'];
+  const labels = ['', 'Zayıf', 'Orta', 'İyi', 'Güçlü'];
+  return (
+    <div className="mt-2 space-y-1">
+      <div className="flex gap-1">
+        {[1,2,3,4].map((i) => (
+          <div
+            key={i}
+            className={cn('h-1 flex-1 rounded-full transition-colors', i <= score ? colors[score] : 'bg-surface-dim')}
+          />
+        ))}
+      </div>
+      <p className={cn('text-xs', score <= 1 ? 'text-danger' : score <= 2 ? 'text-warning' : 'text-success')}>
+        {labels[score]}
+      </p>
+    </div>
+  );
+}
+
+// ── Step dots ─────────────────────────────────────────────────────────────────
+
+function StepDots({ step }: { step: 1 | 2 }) {
+  return (
+    <div className="flex items-center justify-center gap-2 mb-8">
+      <div className={cn('h-2 rounded-full transition-all', step === 1 ? 'w-6 bg-primary' : 'w-2 bg-primary')} />
+      <div className="w-8 h-px bg-border-soft" />
+      <div className={cn('h-2 rounded-full transition-all', step === 2 ? 'w-6 bg-primary' : 'w-2 bg-border-soft')} />
+    </div>
+  );
+}
+
+// ── Main ──────────────────────────────────────────────────────────────────────
+
+export default function RegisterBusinessPage() {
+  const router = useRouter();
+  const setAuth = useAuthStore((s) => s.setAuth);
+  const [step, setStep] = useState<1 | 2>(1);
+  const [accountData, setAccountData] = useState<AccountForm | null>(null);
+  const [apiError, setApiError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  // Step 2 — business fields
+  const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
+  const [categoryId, setCategoryId] = useState('');
+  const [categoryName, setCategoryName] = useState('');
+  const [showCatDropdown, setShowCatDropdown] = useState(false);
+  const [phone, setPhone] = useState('');
+  const [website, setWebsite] = useState('');
+
+  // Google Places
+  const [searchInput, setSearchInput] = useState('');
+  const [predictions, setPredictions] = useState<PlacePrediction[]>([]);
+  const [showPredictions, setShowPredictions] = useState(false);
+  const [loadingSearch, setLoadingSearch] = useState(false);
+  const [placeId, setPlaceId] = useState('');
+  const [address, setAddress] = useState<AddressState>({ street: '', city: '', district: '', latitude: 0, longitude: 0 });
+  const [placeConfirmed, setPlaceConfirmed] = useState(false);
+  const [bizErrors, setBizErrors] = useState<Record<string, string>>({});
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Step 1 form
+  const { register, handleSubmit, watch, formState: { errors } } = useForm<AccountForm>({
+    resolver: zodResolver(accountSchema),
+    defaultValues: { firstName: '', lastName: '', email: '', password: '', passwordConfirm: '' },
+    mode: 'onChange',
+  });
+  const password = watch('password');
+
+  // Load categories
+  useEffect(() => {
+    api.get('/api/categories')
+      .then((r) => {
+        const cats = (r.data?.data ?? []) as { id: string; name: string; children?: { id: string; name: string }[] }[];
+        setCategories(cats.flatMap((c) => [{ id: c.id, name: c.name }, ...(c.children ?? [])]));
+      })
+      .catch(() => {});
+  }, []);
+
+  // Google Places autocomplete
+  const handleSearch = useCallback((text: string) => {
+    setSearchInput(text);
+    setPlaceConfirmed(false);
+    setPlaceId('');
+    setAddress({ street: '', city: '', district: '', latitude: 0, longitude: 0 });
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (text.length < 2) { setPredictions([]); setShowPredictions(false); return; }
+    debounceRef.current = setTimeout(async () => {
+      setLoadingSearch(true);
+      try {
+        const res: any = await api.get(`/api/places/autocomplete?input=${encodeURIComponent(text)}`);
+        const data: PlacePrediction[] = res.data?.data ?? [];
+        setPredictions(data);
+        setShowPredictions(data.length > 0);
+      } catch { setPredictions([]); setShowPredictions(false); }
+      finally { setLoadingSearch(false); }
+    }, 350);
+  }, []);
+
+  const handleSelectPlace = async (p: PlacePrediction) => {
+    setShowPredictions(false);
+    setSearchInput(p.structured_formatting.main_text);
+    setPlaceId(p.place_id);
+    try {
+      const res: any = await api.get(`/api/places/details?placeId=${p.place_id}`);
+      const d = res.data?.data;
+      if (!d) return;
+      const comps: any[] = d.address_components ?? [];
+      let street = '', streetNum = '', city = '', district = '';
+      for (const c of comps) {
+        if (c.types.includes('route')) street = c.long_name;
+        if (c.types.includes('street_number')) streetNum = c.long_name;
+        if (c.types.includes('locality')) city = c.long_name;
+        if (c.types.includes('administrative_area_level_1') && !city) city = c.long_name;
+        if (c.types.includes('sublocality_level_1')) district = c.long_name;
+        if (c.types.includes('administrative_area_level_2') && !district) district = c.long_name;
+      }
+      setAddress({
+        street: streetNum ? `${street} No:${streetNum}` : (street || d.formatted_address),
+        city,
+        district,
+        latitude: d.geometry?.location?.lat ?? 0,
+        longitude: d.geometry?.location?.lng ?? 0,
+      });
+      if (d.formatted_phone_number && !phone)
+        setPhone(d.formatted_phone_number.replace(/\s/g, ''));
+      if (d.website && !website) setWebsite(d.website);
+    } catch { /* still mark selected */ }
+    setPlaceConfirmed(true);
+  };
+
+  // Validate step 2
+  const validateBiz = () => {
+    const errs: Record<string, string> = {};
+    if (!searchInput.trim()) errs.name = 'İşletme adı gerekli';
+    else if (!placeId) errs.name = 'Listeden bir işletme seçin veya arama yapın';
+    if (!categoryId) errs.category = 'Kategori seçin';
+    if (!phone.replace(/\D/g, '') || phone.replace(/\D/g, '').length < 10)
+      errs.phone = 'Geçerli telefon numarası girin (10 hane)';
+    setBizErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
+  const handleStep1 = handleSubmit((data) => {
+    setAccountData(data);
+    setStep(2);
+    setApiError('');
+  });
+
+  const handleStep2 = async () => {
+    if (!validateBiz() || !accountData) return;
+    setApiError('');
+    setSubmitting(true);
+    try {
+      // 1. Register
+      const authRes = await api
+        .post<{ data: any }>('/api/auth/register', {
+          firstName: accountData.firstName,
+          lastName:  accountData.lastName,
+          email:     accountData.email,
+          password:  accountData.password,
+          role:      'BUSINESS_OWNER',
+        })
+        .then(unwrap);
+      setAuth(authRes);
+
+      // 2. Create business (token otomatik header'a ekleniyor)
+      await api.post('/api/businesses', {
+        name:        searchInput.trim(),
+        categoryId,
+        phone:       phone.replace(/\s/g, ''),
+        website:     website.trim() || undefined,
+        googlePlaceId: placeId || undefined,
+        address: {
+          street:    address.street || searchInput.trim(),
+          city:      address.city   || 'Türkiye',
+          district:  address.district || undefined,
+          latitude:  address.latitude,
+          longitude: address.longitude,
+        },
+      });
+
+      router.push('/business-panel');
+    } catch (e: any) {
+      const msg = e.response?.data?.message ?? e.response?.data?.error ?? 'Kayıt başarısız';
+      if (e.response?.status === 409) {
+        setApiError('Bu e-posta adresi zaten kayıtlı.');
+      } else {
+        setApiError(msg);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div>
+      {step === 1 ? (
+        <>
+          <h1 className="text-3xl font-bold mb-1">İşletme Hesabı</h1>
+          <p className="text-ink-dim mb-6 text-sm">Hesap + işletmeni birlikte oluştur.</p>
+        </>
+      ) : (
+        <div className="mb-6">
+          <button
+            onClick={() => setStep(1)}
+            className="flex items-center gap-1 text-sm text-ink-dim hover:text-ink mb-4"
+          >
+            <ChevronLeft size={16} /> Geri
+          </button>
+          <h1 className="text-3xl font-bold mb-1">İşletme Bilgileri</h1>
+          <p className="text-ink-dim text-sm">Google'dan otomatik doldur, düzenle.</p>
+        </div>
+      )}
+
+      <StepDots step={step} />
+
+      {apiError && (
+        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-danger mb-4">
+          {apiError}
+        </div>
+      )}
+
+      {/* ── STEP 1 ── */}
+      {step === 1 && (
+        <form onSubmit={handleStep1} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Ad" placeholder="Adınız" {...register('firstName')} error={errors.firstName?.message} />
+            <Input label="Soyad" placeholder="Soyadınız" {...register('lastName')} error={errors.lastName?.message} />
+          </div>
+          <Input label="E-posta" type="email" placeholder="ornek@email.com" {...register('email')} error={errors.email?.message} />
+          <div>
+            <Input label="Şifre" type="password" placeholder="••••••••" {...register('password')} error={errors.password?.message} />
+            <PasswordStrength pw={password} />
+          </div>
+          <Input label="Şifre tekrar" type="password" placeholder="••••••••" {...register('passwordConfirm')} error={errors.passwordConfirm?.message} />
+          <Button type="submit" fullWidth size="lg" className="mt-2">
+            İleri
+          </Button>
+        </form>
+      )}
+
+      {/* ── STEP 2 ── */}
+      {step === 2 && (
+        <div className="space-y-4">
+          {/* İşletme adı + autocomplete */}
+          <div>
+            <label className="block text-sm font-medium text-ink-mid mb-1.5">İşletme Adı</label>
+            <div className={cn(
+              'flex items-center gap-2 h-11 px-3 rounded-lg border bg-white',
+              bizErrors.name ? 'border-danger' : 'border-border-soft focus-within:border-primary',
+            )}>
+              <Search size={15} className="text-ink-dim shrink-0" />
+              <input
+                type="text"
+                className="flex-1 bg-transparent outline-none text-sm"
+                placeholder="İşletme adını yazın, listeden seçin"
+                value={searchInput}
+                onChange={(e) => handleSearch(e.target.value)}
+                autoComplete="off"
+              />
+              {loadingSearch && (
+                <div className="w-4 h-4 rounded-full border-2 border-primary border-t-transparent animate-spin shrink-0" />
+              )}
+            </div>
+            {bizErrors.name && <p className="text-xs text-danger mt-1">{bizErrors.name}</p>}
+
+            {/* Autocomplete dropdown */}
+            {showPredictions && predictions.length > 0 && (
+              <div className="mt-1 border border-border-soft rounded-lg overflow-hidden shadow-card bg-white z-10 relative">
+                {predictions.map((p, i) => (
+                  <button
+                    key={p.place_id}
+                    type="button"
+                    onClick={() => void handleSelectPlace(p)}
+                    className={cn(
+                      'w-full text-left px-3 py-3 hover:bg-surface-low transition-colors flex items-start gap-2',
+                      i > 0 && 'border-t border-border-soft',
+                    )}
+                  >
+                    <MapPin size={13} className="text-primary shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-ink truncate">{p.structured_formatting.main_text}</p>
+                      <p className="text-xs text-ink-dim truncate">{p.structured_formatting.secondary_text}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Confirmed badge */}
+            {placeConfirmed && (
+              <div className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-success bg-emerald-50 px-2.5 py-1 rounded-full">
+                <span className="w-1.5 h-1.5 rounded-full bg-success block shrink-0" />
+                Google'dan otomatik dolduruldu
+              </div>
+            )}
+          </div>
+
+          {/* Kategori */}
+          <div>
+            <label className="block text-sm font-medium text-ink-mid mb-1.5">Kategori</label>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowCatDropdown((v) => !v)}
+                className={cn(
+                  'w-full h-11 px-3 rounded-lg border text-sm text-left flex items-center justify-between bg-white',
+                  bizErrors.category ? 'border-danger' : 'border-border-soft hover:border-primary/40',
+                  categoryId ? 'text-ink' : 'text-ink-dim',
+                )}
+              >
+                {categoryName || 'Kategori seçin...'}
+                <ChevronDown size={15} className="text-ink-dim shrink-0" />
+              </button>
+              {showCatDropdown && categories.length > 0 && (
+                <>
+                  <div className="fixed inset-0 z-10" onClick={() => setShowCatDropdown(false)} />
+                  <div className="absolute top-12 left-0 right-0 z-20 bg-white border border-border-soft rounded-lg shadow-lift max-h-52 overflow-y-auto">
+                    {categories.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => { setCategoryId(c.id); setCategoryName(c.name); setShowCatDropdown(false); }}
+                        className={cn(
+                          'w-full text-left px-3 py-2.5 text-sm hover:bg-surface-low transition-colors',
+                          categoryId === c.id && 'text-primary font-medium',
+                        )}
+                      >
+                        {c.name}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+            {bizErrors.category && <p className="text-xs text-danger mt-1">{bizErrors.category}</p>}
+          </div>
+
+          {/* Telefon */}
+          <div>
+            <label className="block text-sm font-medium text-ink-mid mb-1.5">İşletme Telefonu</label>
+            <div className={cn(
+              'flex items-center gap-2 h-11 px-3 rounded-lg border bg-white',
+              bizErrors.phone ? 'border-danger' : 'border-border-soft focus-within:border-primary',
+            )}>
+              <span className="text-sm text-ink-dim font-medium shrink-0">+90</span>
+              <div className="w-px h-4 bg-border-soft shrink-0" />
+              <input
+                type="tel"
+                className="flex-1 bg-transparent outline-none text-sm"
+                placeholder="5XX XXX XX XX"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+            </div>
+            {bizErrors.phone && <p className="text-xs text-danger mt-1">{bizErrors.phone}</p>}
+          </div>
+
+          {/* Website */}
+          <Input
+            label="Website (isteğe bağlı)"
+            type="url"
+            placeholder="https://..."
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+          />
+
+          {/* Adres kartı */}
+          {(address.street || address.city) && (
+            <div className="bg-primary-50 border border-primary/20 rounded-xl p-3 space-y-1">
+              <p className="text-[10px] font-semibold text-primary uppercase tracking-widest">Konum</p>
+              {address.street && <p className="text-sm text-ink">{address.street}</p>}
+              {(address.district || address.city) && (
+                <p className="text-sm text-ink-mid">
+                  {[address.district, address.city].filter(Boolean).join(', ')}
+                </p>
+              )}
+              <p className="text-xs text-ink-dim">
+                {address.latitude.toFixed(5)}, {address.longitude.toFixed(5)}
+              </p>
+            </div>
+          )}
+
+          <Button onClick={() => void handleStep2()} loading={submitting} fullWidth size="lg" className="mt-2">
+            Kaydol
+          </Button>
+        </div>
+      )}
+
+      <p className="mt-6 text-center text-sm text-ink-dim">
+        Zaten hesabın var mı?{' '}
+        <Link href="/login" className="text-primary font-medium hover:underline">
+          Giriş yap
+        </Link>
+      </p>
+    </div>
+  );
+}

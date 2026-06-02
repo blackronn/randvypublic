@@ -1,23 +1,156 @@
 'use client';
-import { useQuery } from '@tanstack/react-query';
+import { useState, useMemo, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
-import { formatPrice } from '@/lib/utils';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { cn } from '@/lib/utils';
+
+type Period = 'today' | 'week' | 'month' | 'all';
+type PayMethod = 'CASH' | 'CARD' | 'ONLINE' | 'OTHER';
+
+interface CheckoutItem {
+  id: string;
+  subtotal: number;
+  discount: number;
+  tipAmount: number;
+  total: number;
+  paymentMethod: PayMethod;
+  serviceName?: string;
+  notes?: string;
+  checkedOutAt: string;
+  staff?: { firstName: string; lastName: string };
+  customer?: { firstName: string; lastName: string };
+}
+
+interface Summary {
+  totalRevenue: number;
+  totalTips: number;
+  count: number;
+}
+
+interface CheckoutResponse {
+  checkouts: CheckoutItem[];
+  summary: Summary;
+  total: number;
+}
+
+const PAY_LABEL: Record<PayMethod, string> = {
+  CASH: 'Nakit', CARD: 'Kart', ONLINE: 'Online', OTHER: 'Diğer',
+};
+
+const fmt = (kurus: number) =>
+  `₺${(kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function periodRange(p: Period) {
+  const now = new Date();
+  const start = (d: Date) => { d.setHours(0,0,0,0); return d; };
+  const end = (d: Date) => { d.setHours(23,59,59,999); return d; };
+  if (p === 'today') {
+    return { from: start(new Date()).toISOString(), to: end(new Date()).toISOString() };
+  }
+  if (p === 'week') {
+    const d = new Date();
+    const day = (d.getDay() + 6) % 7;
+    const monday = new Date(d); monday.setDate(d.getDate() - day);
+    const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6);
+    return { from: start(monday).toISOString(), to: end(sunday).toISOString() };
+  }
+  if (p === 'month') {
+    const d = new Date();
+    const first = new Date(d.getFullYear(), d.getMonth(), 1);
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+    return { from: start(first).toISOString(), to: end(last).toISOString() };
+  }
+  return { from: '', to: '' };
+}
 
 export default function CheckoutPage() {
+  const sp = useSearchParams();
+  const router = useRouter();
+  const mode = sp.get('mode') === 'new' ? 'form' : 'list';
+
+  if (mode === 'form') {
+    return <CheckoutForm onDone={() => router.push('/business-panel/checkout')} />;
+  }
+  return <CheckoutList />;
+}
+
+// ─── LIST ──────────────────────────────────────────────────────────────────────
+function CheckoutList() {
+  const router = useRouter();
   const { data: business } = useOwnedBusiness();
+  const [period, setPeriod] = useState<Period>('today');
+
+  const { from, to } = useMemo(() => periodRange(period), [period]);
+
   const { data, isLoading } = useQuery({
-    queryKey: ['checkouts', business?.id],
-    queryFn: () => api.get<{ data: any[] }>(`/api/businesses/${business!.id}/checkouts`).then(unwrap),
+    queryKey: ['checkouts', business?.id, period],
+    queryFn: () =>
+      api
+        .get<{ data: CheckoutResponse }>(`/api/businesses/${business!.id}/checkouts`, {
+          params: period === 'all' ? undefined : { from, to },
+        })
+        .then(unwrap),
     enabled: !!business,
   });
 
+  const checkouts = data?.checkouts ?? [];
+  const summary = data?.summary;
+
   return (
     <div className="p-6 sm:p-8 max-w-5xl">
-      <PanelHeader title="Checkout & Satışlar" subtitle="Gelir takibi, tip ve ödeme raporları" />
+      <PanelHeader
+        title="Checkout ve Satışlar"
+        subtitle="Gelir takibi, bahşiş ve ödeme raporları"
+        right={
+          <Button size="sm" onClick={() => router.push('/business-panel/checkout?mode=new')}>
+            Yeni Ödeme
+          </Button>
+        }
+      />
+
+      <div className="flex gap-1 bg-surface-low rounded-lg p-1 mb-4 w-fit">
+        {([
+          { v: 'today', label: 'Bugün' },
+          { v: 'week', label: 'Hafta' },
+          { v: 'month', label: 'Ay' },
+          { v: 'all', label: 'Tümü' },
+        ] as { v: Period; label: string }[]).map((p) => (
+          <button
+            key={p.v}
+            onClick={() => setPeriod(p.v)}
+            className={cn(
+              'h-9 px-4 rounded-md text-sm font-medium',
+              period === p.v ? 'bg-white shadow-soft text-primary' : 'text-ink-dim',
+            )}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+
+      {summary && (
+        <div className="grid sm:grid-cols-3 gap-4 mb-6">
+          <div className="bg-white rounded-xl border border-border-soft p-4">
+            <p className="text-xs text-ink-dim">Toplam Gelir</p>
+            <p className="text-2xl font-bold mt-1">{fmt(summary.totalRevenue ?? 0)}</p>
+          </div>
+          <div className="bg-white rounded-xl border border-border-soft p-4">
+            <p className="text-xs text-ink-dim">Toplam Bahşiş</p>
+            <p className="text-2xl font-bold mt-1 text-success">{fmt(summary.totalTips ?? 0)}</p>
+          </div>
+          <div className="bg-white rounded-xl border border-border-soft p-4">
+            <p className="text-xs text-ink-dim">İşlem Sayısı</p>
+            <p className="text-2xl font-bold mt-1">{summary.count ?? 0}</p>
+          </div>
+        </div>
+      )}
 
       {isLoading ? (
         <Skeleton className="h-96" />
@@ -27,29 +160,295 @@ export default function CheckoutPage() {
             <thead className="text-xs uppercase text-ink-dim bg-surface-low">
               <tr>
                 <th className="text-left p-3">Tarih</th>
-                <th className="text-left p-3">Müşteri</th>
+                <th className="text-left p-3">Hizmet / Müşteri</th>
+                <th className="text-left p-3">Personel</th>
                 <th className="text-left p-3">Ödeme</th>
-                <th className="text-right p-3">Tutar</th>
-                <th className="text-right p-3">Tip</th>
+                <th className="text-right p-3">Ara Toplam</th>
+                <th className="text-right p-3">İndirim</th>
+                <th className="text-right p-3">Bahşiş</th>
+                <th className="text-right p-3">Toplam</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-soft">
-              {(data ?? []).map((c: any) => (
-                <tr key={c.id}>
-                  <td className="p-3">{new Date(c.createdAt).toLocaleDateString('tr-TR')}</td>
-                  <td className="p-3">{c.customer?.firstName} {c.customer?.lastName}</td>
-                  <td className="p-3"><Badge variant="neutral">{c.method ?? 'CASH'}</Badge></td>
-                  <td className="p-3 text-right font-medium">{formatPrice(c.totalAmount ?? 0)}</td>
-                  <td className="p-3 text-right text-success">{formatPrice(c.tip ?? 0)}</td>
+              {checkouts.map((c) => (
+                <tr key={c.id} className="hover:bg-surface-low/40">
+                  <td className="p-3 whitespace-nowrap">
+                    {new Date(c.checkedOutAt).toLocaleString('tr-TR', {
+                      day: '2-digit', month: '2-digit', year: '2-digit',
+                      hour: '2-digit', minute: '2-digit',
+                    })}
+                  </td>
+                  <td className="p-3">
+                    <p className="font-medium">{c.serviceName ?? 'Hizmet'}</p>
+                    {c.customer && (
+                      <p className="text-xs text-ink-dim">{c.customer.firstName} {c.customer.lastName}</p>
+                    )}
+                  </td>
+                  <td className="p-3 text-ink-mid">
+                    {c.staff ? `${c.staff.firstName} ${c.staff.lastName}` : '—'}
+                  </td>
+                  <td className="p-3"><Badge variant="neutral">{PAY_LABEL[c.paymentMethod] ?? c.paymentMethod}</Badge></td>
+                  <td className="p-3 text-right">{fmt(c.subtotal ?? 0)}</td>
+                  <td className="p-3 text-right text-ink-dim">
+                    {c.discount > 0 ? `-${fmt(c.discount)}` : '—'}
+                  </td>
+                  <td className="p-3 text-right text-success">
+                    {c.tipAmount > 0 ? `+${fmt(c.tipAmount)}` : '—'}
+                  </td>
+                  <td className="p-3 text-right font-semibold">{fmt(c.total ?? 0)}</td>
                 </tr>
               ))}
-              {(data ?? []).length === 0 && (
-                <tr><td colSpan={5} className="p-12 text-center text-ink-dim">Henüz işlem yok.</td></tr>
+              {checkouts.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="p-12 text-center text-ink-dim">Bu dönemde işlem yok.</td>
+                </tr>
               )}
             </tbody>
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+// ─── FORM ──────────────────────────────────────────────────────────────────────
+const PAY_METHODS: { key: PayMethod; label: string }[] = [
+  { key: 'CASH', label: 'Nakit' },
+  { key: 'CARD', label: 'Kart' },
+  { key: 'ONLINE', label: 'Online' },
+  { key: 'OTHER', label: 'Diğer' },
+];
+
+function CheckoutForm({ onDone }: { onDone: () => void }) {
+  const sp = useSearchParams();
+  const router = useRouter();
+  const { data: business } = useOwnedBusiness();
+  const qc = useQueryClient();
+
+  const appointmentId = sp.get('appointmentId') || undefined;
+  const staffId = sp.get('staffId') || undefined;
+  const customerId = sp.get('customerId') || undefined;
+  const serviceName = sp.get('serviceName') || undefined;
+  const prefill = sp.get('subtotal');
+
+  const [subtotal, setSubtotal] = useState(prefill ?? '0');
+  const [discount, setDiscount] = useState('0');
+  const [tipMode, setTipMode] = useState<'preset' | 'custom'>('preset');
+  const [tipPreset, setTipPreset] = useState(0);
+  const [tipCustom, setTipCustom] = useState('');
+  const [method, setMethod] = useState<PayMethod>('CASH');
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (prefill) setSubtotal(prefill);
+  }, [prefill]);
+
+  const sub = parseFloat(subtotal) || 0;
+  const disc = parseFloat(discount) || 0;
+  const tipAmt = tipMode === 'preset'
+    ? Math.round((sub * tipPreset) / 100 * 100) / 100
+    : (parseFloat(tipCustom) || 0);
+  const total = Math.max(0, sub - disc + tipAmt);
+
+  const handleSave = async () => {
+    if (!business) return;
+    if (sub <= 0) { setError('Tutar girin.'); return; }
+    setError('');
+    setSaving(true);
+    try {
+      await api.post(`/api/businesses/${business.id}/checkouts`, {
+        appointmentId,
+        staffId,
+        customerId,
+        subtotal: Math.round(sub * 100),
+        discount: Math.round(disc * 100),
+        tipAmount: Math.round(tipAmt * 100),
+        paymentMethod: method,
+        notes: notes.trim() || undefined,
+        serviceName: serviceName || undefined,
+      });
+      await qc.invalidateQueries({ queryKey: ['checkouts', business.id] });
+      await qc.invalidateQueries({ queryKey: ['calendar', business.id] });
+      onDone();
+    } catch (e: any) {
+      setError(e?.response?.data?.message ?? 'Ödeme alınamadı.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="p-6 sm:p-8 max-w-2xl">
+      <PanelHeader
+        title="Ödeme Al"
+        subtitle={serviceName ? `${serviceName}` : 'Yeni ödeme oluştur'}
+        right={
+          <Button size="sm" variant="ghost" onClick={() => router.push('/business-panel/checkout')}>
+            ← Geri
+          </Button>
+        }
+      />
+
+      <div className="space-y-5">
+        {/* Tutar */}
+        <div>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2">Tutar</label>
+          <div className="flex items-center bg-white border border-border-soft rounded-lg px-4 focus-within:border-primary">
+            <span className="text-lg text-ink-dim mr-2">₺</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={subtotal}
+              onChange={(e) => setSubtotal(e.target.value)}
+              placeholder="0.00"
+              className="flex-1 py-3 text-2xl font-bold bg-transparent outline-none"
+            />
+          </div>
+        </div>
+
+        {/* İndirim */}
+        <div>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2">İndirim</label>
+          <div className="flex items-center bg-white border border-border-soft rounded-lg px-3 focus-within:border-primary max-w-xs">
+            <span className="text-ink-dim mr-1.5">₺</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={discount}
+              onChange={(e) => setDiscount(e.target.value)}
+              placeholder="0.00"
+              className="flex-1 py-2.5 text-sm bg-transparent outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Bahşiş */}
+        <div>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2">Bahşiş</label>
+          <div className="flex flex-wrap gap-2">
+            {[0, 10, 15, 20].map((p) => {
+              const active = tipMode === 'preset' && tipPreset === p;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => { setTipMode('preset'); setTipPreset(p); }}
+                  className={cn(
+                    'flex-1 min-w-[80px] py-2.5 rounded-lg border-2 text-sm font-semibold transition-colors',
+                    active
+                      ? 'bg-primary border-primary text-white'
+                      : 'bg-white border-border-soft text-ink-mid hover:border-primary/40',
+                  )}
+                >
+                  {p === 0 ? 'Yok' : `%${p}`}
+                  {p > 0 && active && (
+                    <div className="text-[10px] font-normal opacity-85 mt-0.5">
+                      ₺{(sub * p / 100).toFixed(2)}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setTipMode('custom')}
+              className={cn(
+                'flex-1 min-w-[80px] py-2.5 rounded-lg border-2 text-sm font-semibold transition-colors',
+                tipMode === 'custom'
+                  ? 'bg-primary border-primary text-white'
+                  : 'bg-white border-border-soft text-ink-mid hover:border-primary/40',
+              )}
+            >
+              Özel
+            </button>
+          </div>
+          {tipMode === 'custom' && (
+            <div className="flex items-center bg-white border border-border-soft rounded-lg px-3 mt-2 max-w-xs focus-within:border-primary">
+              <span className="text-ink-dim mr-1.5">₺</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                autoFocus
+                value={tipCustom}
+                onChange={(e) => setTipCustom(e.target.value)}
+                placeholder="0.00"
+                className="flex-1 py-2.5 text-sm bg-transparent outline-none"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Ödeme yöntemi */}
+        <div>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2">Ödeme Yöntemi</label>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {PAY_METHODS.map((m) => {
+              const active = method === m.key;
+              return (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => setMethod(m.key)}
+                  className={cn(
+                    'py-3 rounded-lg border-2 text-sm font-semibold transition-colors',
+                    active
+                      ? 'bg-primary border-primary text-white'
+                      : 'bg-white border-border-soft text-ink-mid hover:border-primary/40',
+                  )}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Not */}
+        <div>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2">Not (isteğe bağlı)</label>
+          <textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Müşteri için not..."
+            rows={2}
+            className="w-full p-3 bg-white rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary resize-none"
+          />
+        </div>
+
+        {/* Özet */}
+        <div className="bg-surface-low rounded-lg p-4 space-y-1.5 text-sm">
+          <div className="flex justify-between">
+            <span className="text-ink-dim">Ara Toplam</span>
+            <span className="font-medium">₺{sub.toFixed(2)}</span>
+          </div>
+          {disc > 0 && (
+            <div className="flex justify-between">
+              <span className="text-ink-dim">İndirim</span>
+              <span className="font-medium text-danger">-₺{disc.toFixed(2)}</span>
+            </div>
+          )}
+          {tipAmt > 0 && (
+            <div className="flex justify-between">
+              <span className="text-ink-dim">Bahşiş</span>
+              <span className="font-medium text-success">+₺{tipAmt.toFixed(2)}</span>
+            </div>
+          )}
+          <div className="border-t border-border-soft pt-2 mt-2 flex justify-between text-base">
+            <span className="font-semibold">Toplam</span>
+            <span className="font-bold text-primary">₺{total.toFixed(2)}</span>
+          </div>
+        </div>
+
+        {error && (
+          <p className="text-sm text-danger bg-red-50 px-3 py-2 rounded-lg">{error}</p>
+        )}
+
+        <Button onClick={handleSave} loading={saving} fullWidth size="lg">
+          Tahsil Et · ₺{total.toFixed(2)}
+        </Button>
+      </div>
     </div>
   );
 }

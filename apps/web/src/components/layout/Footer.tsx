@@ -54,7 +54,7 @@ export function Footer() {
         ]} />
         <FooterCol title="İşletmeler" links={[
           { href: '/for-business', label: 'İşletmen mi var?' },
-          { href: '/register?role=business', label: 'İşletme Kaydı' },
+          { href: '/register-business', label: 'İşletme Kaydı' },
           { href: '/pricing', label: 'Fiyatlandırma' },
         ]} />
         <FooterCol title="Destek" links={[

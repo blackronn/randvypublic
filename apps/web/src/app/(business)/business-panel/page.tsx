@@ -109,11 +109,23 @@ function UpcomingAppointments({ businessId }: { businessId?: string }) {
 
   if (isLoading) return <div className="space-y-2">{[...Array(3)].map((_, i) => <Skeleton key={i} className="h-16" />)}</div>;
   const items = Array.isArray(data) ? data : data?.items ?? [];
-  if (items.length === 0) return <p className="text-sm text-ink-dim">Bugün için randevu yok.</p>;
+
+  const now = new Date();
+  const upcoming = items
+    .filter((a: any) => {
+      const status = String(a.status ?? '').toUpperCase();
+      return (
+        new Date(a.startTime) > now &&
+        (status === 'PENDING' || status === 'CONFIRMED')
+      );
+    })
+    .sort((a: any, b: any) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+
+  if (upcoming.length === 0) return <p className="text-sm text-ink-dim">Bugün için bekleyen randevu yok.</p>;
 
   return (
     <div className="divide-y divide-border-soft">
-      {items.slice(0, 6).map((a: any) => {
+      {upcoming.slice(0, 6).map((a: any) => {
         const start = new Date(a.startTime);
         return (
           <div key={a.id} className="py-3 flex items-center gap-4">
