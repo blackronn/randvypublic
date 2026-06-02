@@ -86,13 +86,18 @@ export default function BusinessPanelLayout() {
         />
 
         {/* Gizli (tab'da görünmez, link olarak erişilebilir) */}
-        <Tabs.Screen name="appointments" options={{ href: null }} />
-        <Tabs.Screen name="staff"        options={{ href: null }} />
-        <Tabs.Screen name="services"     options={{ href: null }} />
-        <Tabs.Screen name="profile"      options={{ href: null }} />
-        <Tabs.Screen name="settings"     options={{ href: null }} />
-        <Tabs.Screen name="rapor"        options={{ href: null }} />
-        <Tabs.Screen name="ayarlar"      options={{ href: null }} />
+        <Tabs.Screen name="appointments"  options={{ href: null }} />
+        <Tabs.Screen name="staff"         options={{ href: null }} />
+        <Tabs.Screen name="services"      options={{ href: null }} />
+        <Tabs.Screen name="profile"       options={{ href: null }} />
+        <Tabs.Screen name="settings"      options={{ href: null }} />
+        <Tabs.Screen name="rapor"         options={{ href: null }} />
+        <Tabs.Screen name="ayarlar"       options={{ href: null }} />
+        <Tabs.Screen name="abonelik"      options={{ href: null }} />
+        <Tabs.Screen name="checkout"      options={{ href: null }} />
+        <Tabs.Screen name="my-profile"    options={{ href: null }} />
+        <Tabs.Screen name="social-media"  options={{ href: null }} />
+        <Tabs.Screen name="time-off"      options={{ href: null }} />
       </Tabs>
 
     </View>

@@ -8,8 +8,10 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 
 interface MenuItem {
-  icon: string;
+  icon: keyof typeof Feather.glyphMap;
+  iconBg?: string;
   label: string;
+  subtitle?: string;
   href?: string;
   onPress?: () => void;
   badge?: string;
@@ -26,23 +28,25 @@ function Row({ item }: { item: MenuItem }) {
 
   const handlePress = () => {
     if (item.onPress) { item.onPress(); return; }
-    if (item.href) router.push(item.href as any);
+    if (item.href) router.navigate(item.href as any);
   };
 
+  const bgColor = item.iconBg
+    ? item.iconBg + '18'
+    : item.danger
+      ? colors.error + '15'
+      : colors.primaryLight + '22';
+  const iconColor = item.iconBg ?? (item.danger ? colors.error : colors.primary);
+
   return (
-    <TouchableOpacity
-      style={s.row}
-      activeOpacity={0.65}
-      onPress={handlePress}
-    >
-      <View style={[s.rowIcon, item.danger && s.rowIconDanger]}>
-        <Feather
-          name={item.icon as any}
-          size={18}
-          color={item.danger ? colors.error : colors.primary}
-        />
+    <TouchableOpacity style={s.row} activeOpacity={0.65} onPress={handlePress}>
+      <View style={[s.rowIcon, { backgroundColor: bgColor }]}>
+        <Feather name={item.icon} size={18} color={iconColor} />
       </View>
-      <Text style={[s.rowLabel, item.danger && { color: colors.error }]}>{item.label}</Text>
+      <View style={s.rowTexts}>
+        <Text style={[s.rowLabel, item.danger && { color: colors.error }]}>{item.label}</Text>
+        {item.subtitle && <Text style={s.rowSub}>{item.subtitle}</Text>}
+      </View>
       {item.badge && (
         <View style={s.badge}>
           <Text style={s.badgeText}>{item.badge}</Text>
@@ -59,10 +63,11 @@ export default function MenuScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
-  const { business, businessId } = useOwnedBusiness();
+  const { business } = useOwnedBusiness();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const isOwner = user?.role === 'BUSINESS_OWNER';
+  const isStaff = user?.role === 'STAFF';
 
   const initials = user
     ? `${user.firstName?.[0] ?? ''}${user.lastName?.[0] ?? ''}`.toUpperCase()
@@ -87,16 +92,47 @@ export default function MenuScreen() {
     {
       title: 'Raporlar',
       items: [
-        { icon: 'bar-chart-2', label: 'Gelir Raporu', href: '/business-panel/rapor' },
-        { icon: 'list', label: 'Tüm Randevular', href: '/business-panel/appointments' },
+        { icon: 'bar-chart-2', iconBg: '#6366f1', label: 'Gelir Raporu', subtitle: 'Günlük, haftalık ve aylık gelir takibi', href: '/business-panel/rapor' },
+        { icon: 'list', iconBg: '#3b82f6', label: 'Tüm Randevular', subtitle: 'Geçmiş ve gelecek randevuları gör', href: '/business-panel/appointments' },
+        { icon: 'shopping-bag', iconBg: '#10b981', label: 'Checkout & Satışlar', subtitle: 'Gelir takibi, bahşiş ve ödeme raporları', href: '/business-panel/checkout' },
       ],
     },
+    ...(isOwner
+      ? [
+          {
+            title: 'İşletme Yönetimi',
+            items: [
+              { icon: 'scissors', iconBg: '#6C47FF', label: 'Hizmetler Kurulumu', subtitle: 'Hizmet ekle, düzenle ve kategorilere ayır', href: '/business-panel/services' },
+              { icon: 'clock', iconBg: '#10b981', label: 'Çalışma Saatleri', subtitle: 'Açılış saatlerini ve tatil günlerini ayarla', href: '/business-panel/settings' },
+              { icon: 'users', iconBg: '#f59e0b', label: 'Personel Yönetimi', subtitle: 'Personel ekle, düzenle ve izinleri yönet', href: '/business-panel/staff' },
+              { icon: 'umbrella', iconBg: '#ef4444', label: 'İzinler & Tatiller', subtitle: 'Tatil günlerini işaretle, randevu alınmasını engelle', href: '/business-panel/time-off' },
+              { icon: 'briefcase', iconBg: '#3b82f6', label: 'İşletme Bilgileri & Galeri', subtitle: 'İşletme adı, adres, iletişim ve fotoğraflar', href: '/business-panel/profile' },
+              { icon: 'share-2', iconBg: '#ec4899', label: 'Sosyal Medya', subtitle: 'Instagram, TikTok, Facebook ve diğer hesaplar', href: '/business-panel/social-media' },
+            ] as MenuItem[],
+          },
+          {
+            title: 'Abonelik & Ödeme',
+            items: [
+              { icon: 'credit-card', iconBg: '#8b5cf6', label: 'Abonelik', subtitle: 'Plan detayları, bitiş tarihi ve ödeme geçmişi', href: '/business-panel/abonelik' },
+            ] as MenuItem[],
+          },
+        ]
+      : []),
+    ...(isStaff
+      ? [
+          {
+            title: 'Personel',
+            items: [
+              { icon: 'user', iconBg: '#6C47FF', label: 'Profilim', subtitle: 'Bio, hizmetler ve çalışma saatlerini düzenle', href: '/business-panel/my-profile' },
+            ] as MenuItem[],
+          },
+        ]
+      : []),
     {
       title: 'Hesap',
       items: [
-        { icon: 'user', label: 'Profil & İşletme', href: '/business-panel/profile' },
         ...(isOwner
-          ? [{ icon: 'settings', label: 'Ayarlar', href: '/business-panel/ayarlar' } as MenuItem]
+          ? [{ icon: 'settings' as const, label: 'Ayarlar', href: '/business-panel/ayarlar' } as MenuItem]
           : []),
         {
           icon: 'log-out',
@@ -132,7 +168,7 @@ export default function MenuScreen() {
         </View>
         <TouchableOpacity
           style={s.editBtn}
-          onPress={() => router.push('/business-panel/profile')}
+          onPress={() => router.navigate(isStaff ? '/business-panel/my-profile' as any : '/business-panel/profile' as any)}
         >
           <Feather name="edit-2" size={15} color={colors.primary} />
         </TouchableOpacity>
@@ -179,12 +215,9 @@ const s = StyleSheet.create({
     }),
   },
   avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 52, height: 52, borderRadius: 26,
     backgroundColor: colors.primaryLight + '44',
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: 'center', justifyContent: 'center',
   },
   avatarText: { fontSize: 18, fontWeight: fontWeight.bold, color: colors.primary },
   profileInfo: { flex: 1 },
@@ -199,49 +232,39 @@ const s = StyleSheet.create({
 
   section: { marginBottom: spacing[4] },
   sectionTitle: {
-    fontSize: 11,
-    fontWeight: fontWeight.semibold,
-    color: colors.textTertiary,
-    letterSpacing: 0.8,
-    marginBottom: spacing[2],
-    marginLeft: spacing[1],
+    fontSize: 11, fontWeight: fontWeight.semibold,
+    color: colors.textTertiary, letterSpacing: 0.8,
+    marginBottom: spacing[2], marginLeft: spacing[1],
   },
   sectionCard: {
-    backgroundColor: colors.white,
-    borderRadius: radius.xl,
-    overflow: 'hidden',
+    backgroundColor: colors.white, borderRadius: radius.xl,
+    overflow: 'hidden', borderWidth: 1, borderColor: colors.border + '33',
     ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 6 },
-      android: { elevation: 1 },
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 8 },
+      android: { elevation: 2 },
     }),
   },
 
   row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing[4],
-    paddingVertical: 14,
-    gap: spacing[3],
+    flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: spacing[4], paddingVertical: 14, gap: spacing[3],
   },
   rowIcon: {
-    width: 34, height: 34, borderRadius: 10,
-    backgroundColor: colors.primaryLight + '22',
+    width: 38, height: 38, borderRadius: 10,
     alignItems: 'center', justifyContent: 'center',
   },
-  rowIconDanger: { backgroundColor: colors.error + '15' },
-  rowLabel: { flex: 1, fontSize: fontSize.sm, fontWeight: fontWeight.medium, color: colors.textPrimary },
+  rowTexts: { flex: 1 },
+  rowLabel: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  rowSub: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
   badge: {
-    backgroundColor: colors.primary,
-    borderRadius: radius.full,
+    backgroundColor: colors.primary, borderRadius: radius.full,
     paddingHorizontal: 8, paddingVertical: 2,
   },
   badgeText: { fontSize: 11, color: '#fff', fontWeight: fontWeight.bold },
-  divider: { height: 1, backgroundColor: colors.border + '33', marginLeft: 60 },
+  divider: { height: 1, backgroundColor: colors.border + '33', marginLeft: 68 },
 
   version: {
-    textAlign: 'center',
-    fontSize: fontSize.xs,
-    color: colors.textTertiary,
-    marginTop: spacing[2],
+    textAlign: 'center', fontSize: fontSize.xs,
+    color: colors.textTertiary, marginTop: spacing[2],
   },
 });

@@ -43,7 +43,8 @@
         }
       ],
       "expo-notifications",
-      "expo-font"
+      "expo-font",
+      "expo-web-browser"
     ]
   }
 }

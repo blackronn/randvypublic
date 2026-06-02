@@ -13,10 +13,11 @@ async function bootstrap() {
   startReminderJob();
   startSubscriptionJob();
 
-  app.listen(PORT, () => {
-    console.log(`[api] Server running on http://localhost:${PORT}`);
+  // 0.0.0.0 → LAN'daki cihazlar (telefon, tablet) da erişebilsin
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[api] Server running on http://localhost:${PORT} (all interfaces)`);
     console.log(`[api] Health check: http://localhost:${PORT}/health`);
-    console.log(`[api] Auth routes: http://localhost:${PORT}/api/auth`);
+    console.log(`[api] LAN access: http://192.168.1.9:${PORT}/api`);
   });
 }
 
