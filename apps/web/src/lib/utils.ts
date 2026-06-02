@@ -1,0 +1,29 @@
+import clsx, { type ClassValue } from 'clsx';
+import { twMerge } from 'tailwind-merge';
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
+
+export function formatPrice(price: number | null | undefined, currency = '₺') {
+  if (price == null) return '—';
+  return `${currency}${price.toLocaleString('tr-TR')}`;
+}
+
+export function formatDuration(minutes: number) {
+  if (minutes < 60) return `${minutes} dk`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `${h} sa` : `${h} sa ${m} dk`;
+}
+
+export function initialsFromName(name?: string | null) {
+  if (!name) return '';
+  return name
+    .split(' ')
+    .map((p) => p[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+}

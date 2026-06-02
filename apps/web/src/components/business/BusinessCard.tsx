@@ -1,0 +1,52 @@
+import Link from 'next/link';
+import { MapPin } from '@/components/icons';
+import { resolveImageUrl } from '@/lib/resolve-url';
+import { Rating } from '@/components/ui/Rating';
+import { Badge } from '@/components/ui/Badge';
+import type { BusinessListItem } from '@/types';
+
+export function BusinessCard({ business }: { business: BusinessListItem }) {
+  const cover = resolveImageUrl(business.coverImageUrl);
+  return (
+    <Link
+      href={`/salon/${business.slug}`}
+      className="group block rounded-xl overflow-hidden bg-white border border-border-soft hover:shadow-card transition-all"
+    >
+      <div className="relative aspect-[16/10] bg-surface-dim overflow-hidden">
+        {cover ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={cover}
+            alt={business.name}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+          />
+        ) : (
+          <div className="w-full h-full bg-gradient-to-br from-primary-100 to-secondary-container" />
+        )}
+        {business.isVerified && (
+          <Badge variant="primary" className="absolute top-3 left-3 bg-white/95">
+            ✓ Onaylı
+          </Badge>
+        )}
+      </div>
+      <div className="p-4">
+        <div className="flex items-start justify-between gap-2 mb-1">
+          <h3 className="font-semibold text-base leading-tight line-clamp-1">{business.name}</h3>
+          {business.ratingAvg ? (
+            <Rating value={business.ratingAvg} reviewCount={business.reviewCount ?? 0} />
+          ) : null}
+        </div>
+        {business.category?.name && (
+          <p className="text-xs text-ink-dim mb-2">{business.category.name}</p>
+        )}
+        {business.address?.city && (
+          <p className="text-xs text-ink-dim flex items-center gap-1">
+            <MapPin size={12} />
+            {business.address.district ? `${business.address.district}, ` : ''}
+            {business.address.city}
+          </p>
+        )}
+      </div>
+    </Link>
+  );
+}

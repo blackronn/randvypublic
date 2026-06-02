@@ -1,0 +1,99 @@
+export type Role = 'CUSTOMER' | 'BUSINESS_OWNER' | 'STAFF' | 'ADMIN';
+
+export interface User {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  phone?: string | null;
+  avatarUrl?: string | null;
+  role: Role;
+}
+
+export interface Address {
+  id?: string;
+  street?: string;
+  city: string;
+  district?: string;
+  postalCode?: string;
+  latitude?: number;
+  longitude?: number;
+}
+
+export interface BusinessListItem {
+  id: string;
+  slug: string;
+  name: string;
+  description?: string | null;
+  coverImageUrl?: string | null;
+  logoUrl?: string | null;
+  ratingAvg?: number | null;
+  reviewCount?: number | null;
+  category?: { id: string; name: string; slug?: string } | null;
+  address?: Address | null;
+  isVerified?: boolean;
+  priceRange?: string | null;
+}
+
+export interface ServiceCategory {
+  id: string;
+  name: string;
+  slug?: string;
+}
+
+export interface BusinessService {
+  id: string;
+  name: string;
+  description?: string | null;
+  durationMinutes: number;
+  price: number;
+  categoryId?: string | null;
+  category?: ServiceCategory | null;
+}
+
+export interface BusinessStaff {
+  id: string;
+  userId: string;
+  firstName: string;
+  lastName: string;
+  bio?: string | null;
+  avatarUrl?: string | null;
+  services?: { id: string; name: string }[];
+}
+
+export interface BusinessReview {
+  id: string;
+  rating: number;
+  comment?: string | null;
+  createdAt: string;
+  customer: { firstName: string; lastName: string; avatarUrl?: string | null };
+}
+
+export interface BusinessDetail extends BusinessListItem {
+  phone?: string | null;
+  email?: string | null;
+  workingHours?: Array<{ dayOfWeek: number; openTime: string; closeTime: string; isClosed: boolean }>;
+  galleryImages?: Array<{ id: string; url: string }>;
+  services?: BusinessService[];
+  staff?: BusinessStaff[];
+  socialMedia?: Record<string, string | null>;
+}
+
+export interface TimeSlot {
+  startTime: string; // ISO
+  endTime: string;
+  staffId: string;
+  available: boolean;
+}
+
+export interface Appointment {
+  id: string;
+  startTime: string;
+  endTime: string;
+  status: 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW';
+  totalPrice: number;
+  notes?: string | null;
+  business: { id: string; slug: string; name: string; coverImageUrl?: string | null };
+  staff: { id: string; firstName: string; lastName: string };
+  services: Array<{ id: string; name: string; price: number; durationMinutes: number }>;
+}
