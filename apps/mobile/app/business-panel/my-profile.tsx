@@ -34,7 +34,10 @@ import {
 } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { PanelStaff, StaffWorkHour } from '@/types/business-panel';
-import { pickAndUploadAvatar } from '@/utils/avatar-upload';
+import {
+  pickAndUploadStaffAvatar,
+  deleteStaffAvatar,
+} from '@/utils/avatar-upload';
 
 const DAY_LABELS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -66,19 +69,48 @@ export default function MyProfileScreen() {
 
   // ── Avatar yükleme ──
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
-  const handleChangeAvatar = async () => {
+
+  const uploadAvatarFromSource = async (source: 'library' | 'camera') => {
     if (!businessId || !staffId) return;
     setUploadingAvatar(true);
     try {
-      const uploaded = await pickAndUploadAvatar();
-      if (!uploaded) return;
-      await api.put(`/api/businesses/${businessId}/staff/${staffId}`, {
-        avatarUrl: uploaded.url,
-      });
+      const result = await pickAndUploadStaffAvatar(businessId, staffId, source);
+      if (!result) return; // cancelled
       void qc.invalidateQueries();
       Toast.show({ type: 'success', text1: 'Profil fotoğrafı güncellendi' });
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Yükleme başarısız';
+      Toast.show({ type: 'error', text1: msg });
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleChangeAvatar = () => {
+    const hasAvatar = !!myRecord?.avatarUrl;
+    Alert.alert(
+      'Profil Fotoğrafı',
+      'Bir kaynak seç',
+      [
+        { text: 'Galeriden Seç', onPress: () => uploadAvatarFromSource('library') },
+        { text: 'Fotoğraf Çek', onPress: () => uploadAvatarFromSource('camera') },
+        ...(hasAvatar
+          ? [{ text: 'Fotoğrafı Sil', style: 'destructive' as const, onPress: handleDeleteAvatar }]
+          : []),
+        { text: 'İptal', style: 'cancel' as const },
+      ],
+    );
+  };
+
+  const handleDeleteAvatar = async () => {
+    if (!businessId || !staffId) return;
+    setUploadingAvatar(true);
+    try {
+      await deleteStaffAvatar(businessId, staffId);
+      void qc.invalidateQueries();
+      Toast.show({ type: 'success', text1: 'Fotoğraf silindi' });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Silme başarısız';
       Toast.show({ type: 'error', text1: msg });
     } finally {
       setUploadingAvatar(false);

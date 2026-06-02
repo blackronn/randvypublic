@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authenticate, validateRequest } from '../auth/auth.middleware.js';
+import { imageUpload } from '../../utils/upload.js';
 import { staffController } from './staff.controller.js';
 import {
   businessIdParamValidator,
@@ -80,4 +81,22 @@ staffRouter.patch(
   staffIdParamValidator,
   validateRequest,
   staffController.updateServices,
+);
+
+// Avatar upload — staff kendi fotoğrafını yükleyebilir, owner herhangi birinin
+staffRouter.post(
+  '/:staffId/avatar',
+  authenticate,
+  staffIdParamValidator,
+  validateRequest,
+  imageUpload.single('image'),
+  staffController.uploadAvatar,
+);
+
+staffRouter.delete(
+  '/:staffId/avatar',
+  authenticate,
+  staffIdParamValidator,
+  validateRequest,
+  staffController.deleteAvatar,
 );

@@ -19,6 +19,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { LoadingSpinner } from '@/components/ui';
+import { SwipeNavigator } from '@/components/panel/SwipeNavigator';
 import { api } from '@/services/api';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 
@@ -63,7 +64,7 @@ export default function MusterilerScreen() {
 
   const { data, isLoading } = useApiQuery<CustomersResp>(
     ['biz-manual-customers', businessId, query],
-    `/api/businesses/${businessId}/manual-customers${query.trim() ? `?search=${encodeURIComponent(query.trim())}` : ''}`,
+    `/api/businesses/${businessId}/customers${query.trim() ? `?search=${encodeURIComponent(query.trim())}` : ''}`,
     { enabled: !!businessId },
   );
 
@@ -75,6 +76,7 @@ export default function MusterilerScreen() {
   if (isLoading) return <LoadingSpinner fullScreen />;
 
   return (
+    <SwipeNavigator current="musteriler">
     <View style={[s.container, { paddingTop: insets.top }]}>
       {/* ── Header ── */}
       <View style={s.header}>
@@ -176,6 +178,7 @@ export default function MusterilerScreen() {
         onCreated={refresh}
       />
     </View>
+    </SwipeNavigator>
   );
 }
 
@@ -208,7 +211,7 @@ function AddCustomerModal({ visible, businessId, onClose, onCreated }: AddProps)
     }
     setSubmitting(true);
     try {
-      await api.post(`/api/businesses/${businessId}/manual-customers`, {
+      await api.post(`/api/businesses/${businessId}/customers`, {
         firstName: firstName.trim(),
         lastName: lastName.trim() || undefined,
         phone: phone.trim() || undefined,

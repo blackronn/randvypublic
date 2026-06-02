@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
@@ -9,7 +9,7 @@ import {
   Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
@@ -39,7 +39,17 @@ export default function BusinessAppointmentsScreen() {
   const queryClient = useQueryClient();
   const { businessId } = useOwnedBusiness();
   const insets = useSafeAreaInsets();
-  const [statusFilter, setStatusFilter] = useState<AppointmentStatus | 'ALL'>('ALL');
+  const params = useLocalSearchParams<{ status?: string }>();
+  const [statusFilter, setStatusFilter] = useState<AppointmentStatus | 'ALL'>(
+    (params.status as AppointmentStatus) ?? 'ALL',
+  );
+
+  // URL'den status değişirse filtreyi senkronize et
+  useEffect(() => {
+    if (params.status) {
+      setStatusFilter(params.status as AppointmentStatus);
+    }
+  }, [params.status]);
 
   const queryUrl =
     statusFilter === 'ALL'

@@ -84,8 +84,25 @@ export interface ReportData {
   to: string;
 }
 
+export interface StaffWorkHour {
+  dayOfWeek: number; // 0 = Pazar, 1 = Pazartesi, ..., 6 = Cumartesi
+  openTime: string;  // "HH:mm"
+  closeTime: string; // "HH:mm"
+  isClosed: boolean;
+}
+
+export interface TimeOff {
+  id: string;
+  staffId?: string | null;
+  startDate: string;
+  endDate: string;
+  reason?: string | null;
+  type?: 'VACATION' | 'SICK' | 'PERSONAL' | 'OTHER' | string;
+}
+
 export interface PanelStaff {
   id: string;
+  userId?: string | null;
   firstName: string;
   lastName: string;
   avatarUrl?: string | null;
@@ -94,6 +111,7 @@ export interface PanelStaff {
   isAvailable?: boolean;
   color?: string | null;
   services: { id: string; name: string }[];
+  workHours?: StaffWorkHour[];
 }
 
 export interface DashboardStats {

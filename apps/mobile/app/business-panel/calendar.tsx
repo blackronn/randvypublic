@@ -5,10 +5,12 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -28,6 +30,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
 import { Badge, Button, Input, LoadingSpinner } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
+import { SwipeNavigator } from '@/components/panel/SwipeNavigator';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { PanelAppointment, PanelService, PanelStaff } from '@/types/business-panel';
 
@@ -205,6 +208,7 @@ function AppointmentCard({
 // ─── Main Screen ───────────────────────────────────────────────────────────────
 export default function BusinessCalendarScreen() {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const { businessId } = useOwnedBusiness();
   const insets = useSafeAreaInsets();
 
@@ -243,6 +247,10 @@ export default function BusinessCalendarScreen() {
   const [manualServiceId, setManualServiceId] = useState('');
   const [manualTime, setManualTime] = useState('09:00');
   const [manualWalkInName, setManualWalkInName] = useState('');
+  const [manualCustomerId, setManualCustomerId] = useState<string | null>(null);
+  const [manualCustomerLabel, setManualCustomerLabel] = useState('');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // ── Date helpers ───────────────────────────────────────────────────────────
@@ -269,6 +277,13 @@ export default function BusinessCalendarScreen() {
     ['business-services-manage', businessId],
     `/api/businesses/${businessId}/services/manage`,
     { enabled: !!businessId },
+  );
+
+  // Müşteri arama — search yapıldığında veya dropdown açıkken çağrılır
+  const { data: customersList } = useApiQuery<{ customers: { id: string; firstName: string; lastName?: string | null; phone?: string | null; linkedUser?: { id: string } | null }[] }>(
+    ['biz-customers-search', businessId, customerSearch],
+    `/api/businesses/${businessId}/customers${customerSearch.trim() ? `?search=${encodeURIComponent(customerSearch.trim())}` : '?limit=30'}`,
+    { enabled: !!businessId && showCustomerDropdown },
   );
 
   const onRefresh = async () => {
@@ -313,7 +328,34 @@ export default function BusinessCalendarScreen() {
     setManualServiceId('');
     setManualTime(prefillTime ?? '09:00');
     setManualWalkInName('');
+    setManualCustomerId(null);
+    setManualCustomerLabel('');
+    setCustomerSearch('');
+    setShowCustomerDropdown(false);
     manualSheetRef.current?.expand();
+  };
+
+  const selectExistingCustomer = (c: { id: string; firstName: string; lastName?: string | null; linkedUser?: { id: string } | null }) => {
+    // linkedUser varsa appointment.customerId olarak User.id geçir;
+    // yoksa manuel müşteri → walkInName
+    const fullName = `${c.firstName} ${c.lastName ?? ''}`.trim();
+    if (c.linkedUser?.id) {
+      setManualCustomerId(c.linkedUser.id);
+      setManualWalkInName('');
+    } else {
+      setManualCustomerId(null);
+      setManualWalkInName(fullName);
+    }
+    setManualCustomerLabel(fullName);
+    setShowCustomerDropdown(false);
+    setCustomerSearch('');
+  };
+
+  const clearSelectedCustomer = () => {
+    setManualCustomerId(null);
+    setManualCustomerLabel('');
+    setManualWalkInName('');
+    setShowCustomerDropdown(false);
   };
 
   const handleApptPress = (appt: PanelAppointment) => {
@@ -337,13 +379,17 @@ export default function BusinessCalendarScreen() {
         staffId: manualStaffId,
         serviceId: manualServiceId,
         startTime,
-        walkInName: manualWalkInName.trim() || undefined,
+        customerId: manualCustomerId ?? undefined,
+        walkInName: manualCustomerId ? undefined : (manualWalkInName.trim() || undefined),
       });
       Toast.show({ type: 'success', text1: 'Randevu oluşturuldu' });
       manualSheetRef.current?.close();
       void queryClient.invalidateQueries();
-    } catch {
-      Toast.show({ type: 'error', text1: 'Randevu oluşturulamadı' });
+    } catch (e: any) {
+      Toast.show({
+        type: 'error',
+        text1: e?.response?.data?.message ?? 'Randevu oluşturulamadı',
+      });
     } finally {
       setSaving(false);
     }
@@ -355,6 +401,7 @@ export default function BusinessCalendarScreen() {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
+    <SwipeNavigator current="calendar">
     <View style={[styles.container, { paddingTop: insets.top }]}>
 
       {/* ── Top bar ── */}
@@ -627,12 +674,80 @@ export default function BusinessCalendarScreen() {
           keyboardType="numbers-and-punctuation"
         />
 
-        <Text style={styles.fieldLabel}>Müşteri Adı (isteğe bağlı)</Text>
-        <Input
-          value={manualWalkInName}
-          onChangeText={setManualWalkInName}
-          placeholder="Kapıdan müşteri için boş bırakın"
-        />
+        <Text style={styles.fieldLabel}>Müşteri</Text>
+        {manualCustomerLabel ? (
+          // Seçili müşteri pill'i
+          <View style={styles.selectedCustomerPill}>
+            <Feather name="user-check" size={14} color={colors.primary} />
+            <Text style={styles.selectedCustomerText} numberOfLines={1}>
+              {manualCustomerLabel}
+            </Text>
+            <TouchableOpacity onPress={clearSelectedCustomer} hitSlop={8}>
+              <Feather name="x" size={14} color={colors.textTertiary} />
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <>
+            <View style={styles.customerSearchRow}>
+              <Feather name="search" size={14} color={colors.textTertiary} style={{ marginLeft: 8 }} />
+              <TextInput
+                value={customerSearch}
+                onChangeText={(t) => {
+                  setCustomerSearch(t);
+                  setShowCustomerDropdown(true);
+                  // Aynı zamanda walk-in ad alanı olarak güncelle (kapıdan müşteri durumu)
+                  setManualWalkInName(t);
+                }}
+                onFocus={() => setShowCustomerDropdown(true)}
+                placeholder="İsim veya telefon ara / yeni isim yaz"
+                placeholderTextColor={colors.textTertiary}
+                style={styles.customerSearchInput}
+                autoCapitalize="words"
+              />
+            </View>
+
+            {/* Dropdown: var olan müşteri eşleşmeleri */}
+            {showCustomerDropdown && (customersList?.customers?.length ?? 0) > 0 && (
+              <View style={styles.customerDropdown}>
+                {customersList!.customers.slice(0, 6).map((c) => (
+                  <TouchableOpacity
+                    key={c.id}
+                    style={styles.customerDropdownItem}
+                    onPress={() => selectExistingCustomer(c)}
+                    activeOpacity={0.6}
+                  >
+                    <View style={styles.customerDropdownAvatar}>
+                      <Text style={styles.customerDropdownInitials}>
+                        {(c.firstName?.[0] ?? '') + (c.lastName?.[0] ?? '')}
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.customerDropdownName} numberOfLines={1}>
+                        {c.firstName} {c.lastName ?? ''}
+                      </Text>
+                      {c.phone && (
+                        <Text style={styles.customerDropdownPhone} numberOfLines={1}>
+                          {c.phone}
+                        </Text>
+                      )}
+                    </View>
+                    {c.linkedUser && (
+                      <View style={styles.appUserBadge}>
+                        <Text style={styles.appUserBadgeText}>App</Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+
+            {showCustomerDropdown && customersList && customersList.customers.length === 0 && customerSearch.trim().length > 1 && (
+              <Text style={styles.noMatchHint}>
+                Eşleşme yok · "{customerSearch.trim()}" adıyla kapıdan müşteri olarak eklenecek
+              </Text>
+            )}
+          </>
+        )}
 
         <Text style={styles.fieldLabel}>Personel</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.selectorStrip}>
@@ -730,7 +845,7 @@ export default function BusinessCalendarScreen() {
               <View style={styles.detailBadgeRow}>
                 <Badge label={statusLabel(appt.status)} variant={statusVariant(appt.status)} />
               </View>
-              {!['COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_BUSINESS', 'NO_SHOW'].includes(appt.status) && (
+              {!['CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_BUSINESS', 'NO_SHOW'].includes(appt.status) && (
                 <View style={styles.detailActions}>
                   {appt.status === 'PENDING' && (
                     <TouchableOpacity
@@ -766,30 +881,58 @@ export default function BusinessCalendarScreen() {
                       <Text style={styles.actionBtnText}>✓ Tamamlandı</Text>
                     </TouchableOpacity>
                   )}
-                  <TouchableOpacity
-                    style={[styles.actionBtn, styles.actionBtnOutline]}
-                    onPress={async () => {
-                      try {
-                        await api.put(`/api/appointments/${appt.id}/cancel`, {
-                          cancellationReason: 'İşletme iptali',
-                        });
-                        Toast.show({ type: 'info', text1: 'Randevu iptal edildi' });
-                        detailSheetRef.current?.close();
-                        void queryClient.invalidateQueries();
-                      } catch {
-                        Toast.show({ type: 'error', text1: 'İşlem başarısız' });
-                      }
-                    }}
-                  >
-                    <Text style={[styles.actionBtnText, { color: colors.error }]}>İptal Et</Text>
-                  </TouchableOpacity>
+                  {appt.status !== 'COMPLETED' && (
+                    <TouchableOpacity
+                      style={[styles.actionBtn, styles.actionBtnOutline]}
+                      onPress={async () => {
+                        try {
+                          await api.put(`/api/appointments/${appt.id}/cancel`, {
+                            cancellationReason: 'İşletme iptali',
+                          });
+                          Toast.show({ type: 'info', text1: 'Randevu iptal edildi' });
+                          detailSheetRef.current?.close();
+                          void queryClient.invalidateQueries();
+                        } catch {
+                          Toast.show({ type: 'error', text1: 'İşlem başarısız' });
+                        }
+                      }}
+                    >
+                      <Text style={[styles.actionBtnText, { color: colors.error }]}>İptal</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
+              )}
+
+              {/* Ödeme Al / Checkout butonu — her durumda göster (iptal hariç) */}
+              {!['CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_BUSINESS', 'NO_SHOW'].includes(appt.status) && (
+                <TouchableOpacity
+                  style={styles.checkoutBtn}
+                  onPress={() => {
+                    detailSheetRef.current?.close();
+                    const params = new URLSearchParams({
+                      mode: 'new',
+                      appointmentId: appt.id,
+                      staffId: appt.staff.id,
+                      serviceName: appt.service.name,
+                      subtotal: String(appt.totalPrice),
+                      ...(appt.customer?.id ? { customerId: appt.customer.id } : {}),
+                    });
+                    router.push(`/business-panel/checkout?${params.toString()}` as any);
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <Feather name="credit-card" size={16} color={colors.white} />
+                  <Text style={styles.checkoutBtnText}>
+                    Ödeme Al · ₺{appt.totalPrice}
+                  </Text>
+                </TouchableOpacity>
               )}
             </View>
           );
         })()}
       </AppBottomSheet>
     </View>
+    </SwipeNavigator>
   );
 }
 
@@ -1131,6 +1274,104 @@ const styles = StyleSheet.create({
     marginBottom: spacing[2],
     marginTop: spacing[3],
   },
+  // Customer search & dropdown
+  customerSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border + '60',
+    height: 44,
+    marginBottom: spacing[1],
+  },
+  customerSearchInput: {
+    flex: 1,
+    fontSize: fontSize.sm,
+    color: colors.textPrimary,
+    paddingHorizontal: 8,
+    paddingVertical: 0,
+  },
+  customerDropdown: {
+    backgroundColor: colors.white,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border + '40',
+    marginTop: 4,
+    overflow: 'hidden',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 6 },
+      android: { elevation: 2 },
+    }),
+  },
+  customerDropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border + '20',
+  },
+  customerDropdownAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.primary + '18',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  customerDropdownInitials: {
+    fontSize: 11,
+    fontWeight: fontWeight.bold as any,
+    color: colors.primary,
+  },
+  customerDropdownName: {
+    fontSize: fontSize.sm,
+    color: colors.textPrimary,
+    fontWeight: fontWeight.semibold as any,
+  },
+  customerDropdownPhone: {
+    fontSize: 11,
+    color: colors.textTertiary,
+    marginTop: 1,
+  },
+  appUserBadge: {
+    backgroundColor: '#10b98122',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  appUserBadgeText: {
+    fontSize: 10,
+    color: '#10b981',
+    fontWeight: fontWeight.bold as any,
+  },
+  selectedCustomerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.primary + '15',
+    borderWidth: 1,
+    borderColor: colors.primary + '40',
+    borderRadius: radius.full,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: spacing[1],
+  },
+  selectedCustomerText: {
+    flex: 1,
+    fontSize: fontSize.sm,
+    color: colors.primary,
+    fontWeight: fontWeight.semibold as any,
+  },
+  noMatchHint: {
+    fontSize: 11,
+    color: colors.textTertiary,
+    fontStyle: 'italic',
+    marginTop: 4,
+    paddingHorizontal: 4,
+  },
+
   selectorStrip: { maxHeight: 48, marginBottom: spacing[2] },
   selectorChip: {
     flexDirection: 'row',
@@ -1197,6 +1438,25 @@ const styles = StyleSheet.create({
   actionBtnText: {
     fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold as any,
+    color: colors.white,
+  },
+  checkoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: spacing[3],
+    paddingVertical: 14,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+    ...Platform.select({
+      ios: { shadowColor: colors.primary, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.25, shadowRadius: 6 },
+      android: { elevation: 3 },
+    }),
+  },
+  checkoutBtnText: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.bold as any,
     color: colors.white,
   },
 });

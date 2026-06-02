@@ -30,6 +30,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { format, differenceInMinutes, isFuture, isPast, isWithinInterval } from 'date-fns';
 import { tr } from 'date-fns/locale';
+import { useRouter } from 'expo-router';
 import Swipeable from 'react-native-gesture-handler/Swipeable';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
@@ -39,6 +40,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { LoadingSpinner } from '@/components/ui';
+import { SwipeNavigator } from '@/components/panel/SwipeNavigator';
 import type { DashboardStats, PanelAppointment } from '@/types/business-panel';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -71,6 +73,7 @@ function AnimatedStat({
   icon,
   accent,
   badge,
+  onPress,
 }: {
   label: string;
   value: number | string;
@@ -78,6 +81,7 @@ function AnimatedStat({
   icon: string;
   accent: string;
   badge?: number;
+  onPress?: () => void;
 }) {
   const anim = useRef(new Animated.Value(0)).current;
   const numericValue = typeof value === 'number' ? value : parseFloat(value as string) || 0;
@@ -90,8 +94,8 @@ function AnimatedStat({
     }).start();
   }, [numericValue]);
 
-  return (
-    <View style={[stat.card, { borderTopColor: accent }]}>
+  const inner = (
+    <>
       <View style={stat.iconRow}>
         <View style={[stat.iconCircle, { backgroundColor: accent + '18' }]}>
           <Feather name={icon as any} size={14} color={accent} />
@@ -100,6 +104,14 @@ function AnimatedStat({
           <View style={stat.badge}>
             <Text style={stat.badgeText}>{badge}</Text>
           </View>
+        )}
+        {onPress && (
+          <Feather
+            name="chevron-right"
+            size={14}
+            color={colors.textTertiary}
+            style={{ marginLeft: 'auto' }}
+          />
         )}
       </View>
       <Text style={stat.value}>
@@ -112,8 +124,22 @@ function AnimatedStat({
         {unit === '%' ? '%' : ''}
       </Text>
       <Text style={stat.label}>{label}</Text>
-    </View>
+    </>
   );
+
+  if (onPress) {
+    return (
+      <TouchableOpacity
+        style={[stat.card, { borderTopColor: accent }]}
+        onPress={onPress}
+        activeOpacity={0.75}
+      >
+        {inner}
+      </TouchableOpacity>
+    );
+  }
+
+  return <View style={[stat.card, { borderTopColor: accent }]}>{inner}</View>;
 }
 
 // ─── "Şu an" nabız noktası ─────────────────────────────────────────────────
@@ -225,6 +251,7 @@ function PendingCard({
 // ─── Ana Ekran ────────────────────────────────────────────────────────────────
 export default function BugunScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const qc = useQueryClient();
   const { businessId, business } = useOwnedBusiness();
   const [refreshing, setRefreshing] = useState(false);
@@ -353,6 +380,7 @@ export default function BugunScreen() {
   const dateLabel = format(new Date(), 'EEEE, d MMMM', { locale: tr });
 
   return (
+    <SwipeNavigator current="index">
     <ScrollView
       style={[s.container, { paddingTop: insets.top }]}
       contentContainerStyle={s.content}
@@ -377,13 +405,14 @@ export default function BugunScreen() {
         </View>
       </View>
 
-      {/* ── 4 Stat Kartı ───────────────────────────────────────────────────── */}
+      {/* ── 4 Stat Kartı (2x2 tıklanabilir grid) ──────────────────────────── */}
       <View style={s.statsGrid}>
         <AnimatedStat
           label="Bugün"
           value={stats?.todayAppointments ?? 0}
           icon="calendar"
           accent={colors.primary}
+          onPress={() => router.push('/business-panel/calendar')}
         />
         <AnimatedStat
           label="Bekleyen"
@@ -391,6 +420,7 @@ export default function BugunScreen() {
           icon="clock"
           accent={colors.warning}
           badge={stats?.pendingCount}
+          onPress={() => router.push('/business-panel/appointments?status=PENDING')}
         />
         <AnimatedStat
           label="Kazanılan"
@@ -398,17 +428,28 @@ export default function BugunScreen() {
           unit="₺"
           icon="trending-up"
           accent="#10b981"
+          onPress={() => router.push('/business-panel/checkout')}
         />
-        {/* 5. fark: canlı geri sayım */}
-        <View style={[stat.card, { borderTopColor: '#8b5cf6' }]}>
+        {/* Sıradaki — canlı geri sayım, takvime tıklat */}
+        <TouchableOpacity
+          style={[stat.card, { borderTopColor: '#8b5cf6' }]}
+          onPress={() => router.push('/business-panel/calendar')}
+          activeOpacity={0.75}
+        >
           <View style={stat.iconRow}>
             <View style={[stat.iconCircle, { backgroundColor: '#8b5cf620' }]}>
               <Feather name="zap" size={14} color="#8b5cf6" />
             </View>
+            <Feather
+              name="chevron-right"
+              size={14}
+              color={colors.textTertiary}
+              style={{ marginLeft: 'auto' }}
+            />
           </View>
           <Text style={[stat.value, { color: '#8b5cf6' }]}>{nextCountdown}</Text>
           <Text style={stat.label}>Sıradaki</Text>
-        </View>
+        </TouchableOpacity>
       </View>
 
       {/* ── Bekleyen Onaylar (Swipe-to-confirm) ───────────────────────────── */}
@@ -500,6 +541,7 @@ export default function BugunScreen() {
 
       <View style={{ height: 100 }} />
     </ScrollView>
+    </SwipeNavigator>
   );
 }
 
@@ -570,6 +612,7 @@ const s = StyleSheet.create({
     paddingHorizontal: spacing[4],
     gap: spacing[3],
     marginTop: spacing[3],
+    justifyContent: 'space-between',
   },
 
   section: { marginTop: spacing[6], paddingHorizontal: spacing[5] },
@@ -594,8 +637,8 @@ const s = StyleSheet.create({
 
 const stat = StyleSheet.create({
   card: {
-    flex: 1,
-    minWidth: '45%',
+    // 2x2 garantili: ekran - padding(32) - gap(12) → /2  → %48 civarı
+    width: '47%',
     backgroundColor: colors.white,
     borderRadius: radius.lg,
     padding: spacing[4],

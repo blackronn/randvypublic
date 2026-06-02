@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { SwipeNavigator } from '@/components/panel/SwipeNavigator';
 
 interface MenuItem {
   icon: keyof typeof Feather.glyphMap;
@@ -145,6 +146,7 @@ export default function MenuScreen() {
   ];
 
   return (
+    <SwipeNavigator current="menu">
     <ScrollView
       style={[s.container, { paddingTop: insets.top }]}
       contentContainerStyle={s.content}
@@ -194,6 +196,7 @@ export default function MenuScreen() {
 
       <View style={{ height: 80 }} />
     </ScrollView>
+    </SwipeNavigator>
   );
 }
 

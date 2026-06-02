@@ -468,6 +468,44 @@ export class StaffService {
     });
   }
 
+  /**
+   * Staff can update own avatar; owner can update any staff's avatar.
+   * Pass `avatarUrl = null` to remove.
+   */
+  async updateAvatar(
+    businessId: string,
+    staffId: string,
+    userId: string,
+    role: string,
+    avatarUrl: string | null,
+  ) {
+    if (role === 'STAFF') {
+      const me = await prisma.staff.findFirst({ where: { businessId, userId, isActive: true } });
+      if (!me || me.id !== staffId) {
+        throw new AppError('Sadece kendi fotoğrafınızı güncelleyebilirsiniz', 403, ErrorCodes.FORBIDDEN);
+      }
+    } else {
+      await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    }
+
+    const existing = await prisma.staff.findFirst({ where: { id: staffId, businessId } });
+    if (!existing) throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    const updated = await prisma.staff.update({
+      where: { id: staffId },
+      data: { avatarUrl },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        avatarUrl: true,
+        updatedAt: true,
+      },
+    });
+
+    return updated;
+  }
+
   async toggleAvailability(businessId: string, staffId: string, userId: string, role: string) {
     // STAFF can toggle own; owner can toggle any
     if (role === 'STAFF') {

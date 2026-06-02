@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
-import { asyncHandler, sendSuccess } from '../../utils/errors.js';
+import { AppError, ErrorCodes, asyncHandler, sendSuccess } from '../../utils/errors.js';
+import { processAndSaveImage } from '../../utils/upload.js';
 import { staffService } from './staff.service.js';
 
 export class StaffController {
@@ -88,6 +89,32 @@ export class StaffController {
       req.body.serviceIds,
     );
     sendSuccess(res, member, 200, 'Hizmetler güncellendi');
+  });
+
+  uploadAvatar = asyncHandler(async (req: Request, res: Response) => {
+    if (!req.file) {
+      throw new AppError('image dosyası zorunludur', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+    const result = await processAndSaveImage(req.file.buffer, 'avatar', req.file.originalname);
+    const member = await staffService.updateAvatar(
+      req.params.businessId,
+      req.params.staffId,
+      req.user!.userId,
+      req.user!.role,
+      result.url,
+    );
+    sendSuccess(res, member, 201, 'Fotoğraf yüklendi');
+  });
+
+  deleteAvatar = asyncHandler(async (req: Request, res: Response) => {
+    const member = await staffService.updateAvatar(
+      req.params.businessId,
+      req.params.staffId,
+      req.user!.userId,
+      req.user!.role,
+      null,
+    );
+    sendSuccess(res, member, 200, 'Fotoğraf silindi');
   });
 }
 
