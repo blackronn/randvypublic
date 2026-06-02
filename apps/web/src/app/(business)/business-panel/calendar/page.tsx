@@ -329,7 +329,7 @@ export default function CalendarPage() {
           const a = detailAppt;
           const start = new Date(a.startTime);
           const end = new Date(a.endTime);
-          const st = STATUS_LABEL[String(a.status).toUpperCase()] ?? { label: a.status, v: 'neutral' as const };
+          const st = STATUS_LABEL[String(a.status).toUpperCase() as StatusKey] ?? { label: a.status, v: 'neutral' as const };
           const isCancelled = CANCELLED_STATUSES.includes(a.status);
           const isFinal = isCancelled || a.status === 'COMPLETED' || a.status === 'NO_SHOW';
 
