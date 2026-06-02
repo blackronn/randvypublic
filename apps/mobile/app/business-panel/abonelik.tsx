@@ -1,0 +1,566 @@
+import { useState } from 'react';
+import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
+import { Feather } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
+import { useQueryClient } from '@tanstack/react-query';
+import { useApiQuery } from '@/hooks/useApi';
+import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { api } from '@/services/api';
+import { LoadingSpinner } from '@/components/ui';
+import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { differenceInDays, format } from 'date-fns';
+import { tr } from 'date-fns/locale';
+
+// ─── Tipler ───────────────────────────────────────────────────────────────────
+type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
+type PlanKey   = 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
+
+interface Payment {
+  id: string;
+  amount: number;
+  currency: string;
+  method: 'CARD' | 'CASH';
+  status: 'SUCCESS' | 'FAILED' | 'PENDING';
+  paidAt: string | null;
+  createdAt: string;
+}
+
+interface Subscription {
+  id: string;
+  plan: PlanKey;
+  status: SubStatus;
+  startDate: string;
+  endDate: string;
+  price: number;
+  isRecurring: boolean;
+  payments: Payment[];
+}
+
+interface Plan {
+  key: string;
+  label: string;
+  months: number;
+  amountKurus: number;
+}
+
+// ─── Yardımcılar ──────────────────────────────────────────────────────────────
+const STATUS_CONFIG: Record<SubStatus, { label: string; color: string; bg: string }> = {
+  ACTIVE:    { label: 'Aktif',         color: '#059669', bg: '#d1fae5' },
+  TRIAL:     { label: 'Deneme',        color: '#d97706', bg: '#fef3c7' },
+  EXPIRED:   { label: 'Süresi Doldu',  color: '#dc2626', bg: '#fee2e2' },
+  CANCELLED: { label: 'İptal Edildi',  color: '#6b7280', bg: '#f3f4f6' },
+};
+
+function fmtDate(d: string) { return format(new Date(d), 'd MMMM yyyy', { locale: tr }); }
+function fmtTL(kurus: number) { return `₺${(kurus / 100).toLocaleString('tr-TR')}`; }
+function fmtCurrency(amount: number, currency: string) {
+  const sym = currency.toUpperCase() === 'TRY' ? '₺' : currency.toUpperCase();
+  return `${sym}${amount.toLocaleString('tr-TR')}`;
+}
+
+// ─── Plan Seçimi ──────────────────────────────────────────────────────────────
+function PlanSelector({ plans, selected, onSelect }: {
+  plans: Plan[];
+  selected: string;
+  onSelect: (key: string) => void;
+}) {
+  const monthlyKurus = plans.find((p) => p.key === 'MONTHLY')?.amountKurus ?? 49900;
+
+  return (
+    <View style={s.planGrid}>
+      {plans.map((plan) => {
+        const isActive  = selected === plan.key;
+        const perMonth  = Math.round(plan.amountKurus / plan.months);
+        const saving    = Math.round(100 - (perMonth / monthlyKurus) * 100);
+        const showBadge = saving > 0;
+
+        return (
+          <TouchableOpacity
+            key={plan.key}
+            style={[s.planCard, isActive && s.planCardActive]}
+            onPress={() => onSelect(plan.key)}
+            activeOpacity={0.8}
+          >
+            {showBadge && (
+              <View style={s.savingBadge}>
+                <Text style={s.savingBadgeText}>%{saving} tasarruf</Text>
+              </View>
+            )}
+            <Text style={[s.planCardLabel, isActive && s.planCardLabelActive]}>{plan.label}</Text>
+            <Text style={[s.planCardPrice, isActive && s.planCardPriceActive]}>
+              {fmtTL(plan.amountKurus)}
+            </Text>
+            {plan.months > 1 && (
+              <Text style={[s.planCardSub, isActive && s.planCardSubActive]}>
+                {fmtTL(perMonth)}/ay
+              </Text>
+            )}
+            {isActive && (
+              <View style={s.planCheck}>
+                <Feather name="check" size={12} color="#fff" />
+              </View>
+            )}
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+}
+
+// ─── Ana Ekran ────────────────────────────────────────────────────────────────
+export default function AbonelikScreen() {
+  const router       = useRouter();
+  const insets       = useSafeAreaInsets();
+  const qc           = useQueryClient();
+  const { businessId } = useOwnedBusiness();
+
+  const [selectedPlan, setSelectedPlan] = useState('QUARTERLY');
+  const [paying, setPaying]             = useState(false);
+  const [cancelling, setCancelling]     = useState(false);
+  const [reactivating, setReactivating] = useState(false);
+
+  const { data: sub, isLoading } = useApiQuery<Subscription | null>(
+    ['business-subscription', businessId],
+    `/api/businesses/${businessId}/subscription`,
+    { enabled: !!businessId },
+  );
+
+  const { data: plansData } = useApiQuery<{ plans: Plan[] }>(
+    ['subscription-plans', businessId],
+    `/api/businesses/${businessId}/subscription/plans`,
+    { enabled: !!businessId },
+  );
+
+  const plans    = plansData?.plans ?? [];
+  const daysLeft = sub ? differenceInDays(new Date(sub.endDate), new Date()) : 0;
+  const isExpiring = sub?.status === 'ACTIVE' && daysLeft <= 7 && daysLeft >= 0;
+  const showRenew  = !sub || sub.status !== 'ACTIVE' || isExpiring;
+  const cfg        = sub ? STATUS_CONFIG[sub.status] : null;
+
+  const handleCancel = () => {
+    Alert.alert(
+      'Aboneliği İptal Et',
+      'Aboneliğiniz dönem sonunda sona erecek. Mevcut dönem boyunca erişiminiz devam eder.',
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: 'İptal Et',
+          style: 'destructive',
+          onPress: async () => {
+            setCancelling(true);
+            try {
+              await api.post(`/api/businesses/${businessId}/subscription/cancel`);
+              await qc.invalidateQueries({ queryKey: ['business-subscription', businessId] });
+              Toast.show({ type: 'info', text1: 'Abonelik iptal edildi', text2: 'Dönem sonunda sona erecek' });
+            } catch (e: any) {
+              Toast.show({ type: 'error', text1: e?.message ?? 'Hata oluştu' });
+            } finally {
+              setCancelling(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const handleReactivate = async () => {
+    setReactivating(true);
+    try {
+      await api.post(`/api/businesses/${businessId}/subscription/renew`);
+      await qc.invalidateQueries({ queryKey: ['business-subscription', businessId] });
+      Toast.show({ type: 'success', text1: 'Abonelik yeniden aktifleştirildi' });
+    } catch (e: any) {
+      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message
+        ?? e?.message ?? 'Hata oluştu';
+      Toast.show({ type: 'error', text1: msg });
+    } finally {
+      setReactivating(false);
+    }
+  };
+
+  const verifyAndActivate = async (sessionId: string) => {
+    await api.post(`/api/businesses/${businessId}/subscription/verify`, {
+      sessionId,
+      plan: selectedPlan,
+    });
+    await qc.invalidateQueries({ queryKey: ['business-subscription', businessId] });
+    Toast.show({ type: 'success', text1: '✓ Ödeme tamamlandı', text2: 'Aboneliğiniz aktifleştirildi' });
+  };
+
+  const handlePay = async () => {
+    if (!businessId || paying) return;
+    setPaying(true);
+    try {
+      // Expo Go'da exp://..., production'da appointly:// — ortama göre otomatik
+      const successBase = Linking.createURL('subscription/success');
+      const cancelUrl   = Linking.createURL('subscription/cancel');
+
+      // 1. Backend'den checkout URL al
+      const res = await api.post<{ data: { checkoutUrl: string; sessionId: string } }>(
+        `/api/businesses/${businessId}/subscription/checkout`,
+        {
+          plan: selectedPlan,
+          successUrl: `${successBase}?session_id={CHECKOUT_SESSION_ID}&plan=${selectedPlan}`,
+          cancelUrl,
+        },
+      );
+      const { checkoutUrl, sessionId } = res.data.data;
+
+      // 2. Sistem tarayıcısında Stripe Checkout aç
+      const result = await WebBrowser.openAuthSessionAsync(checkoutUrl, successBase);
+
+      if (result.type === 'success') {
+        // URL'den session_id parse et (yoksa checkout'tan geleni kullan)
+        const returnedSessionId = result.url
+          ? (new URL(result.url).searchParams.get('session_id') ?? sessionId)
+          : sessionId;
+        await verifyAndActivate(returnedSessionId);
+
+      } else if (result.type === 'cancel' || result.type === 'dismiss') {
+        // Tarayıcı kapandı ama ödeme gerçekleşmiş olabilir — Stripe'a sor
+        try {
+          await verifyAndActivate(sessionId);
+        } catch {
+          // Gerçekten iptal edildi
+          Toast.show({ type: 'info', text1: 'Ödeme tamamlanmadı veya iptal edildi' });
+        }
+      }
+    } catch (e: unknown) {
+      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message
+        ?? 'Ödeme başlatılamadı';
+      Toast.show({ type: 'error', text1: msg });
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      {/* Header */}
+      <View style={[s.header, { paddingTop: insets.top + 8 }]}>
+        <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Feather name="arrow-left" size={22} color={colors.textPrimary} />
+        </TouchableOpacity>
+        <Text style={s.headerTitle}>Abonelik</Text>
+        <View style={{ width: 22 }} />
+      </View>
+
+      {isLoading ? (
+        <LoadingSpinner fullScreen />
+      ) : (
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.content}>
+
+          {/* ── Mevcut abonelik durumu ── */}
+          {sub && (
+            <View style={s.statusCard}>
+              <View style={s.statusTop}>
+                <View>
+                  <Text style={s.planLabel}>
+                    {{ MONTHLY: 'Aylık', QUARTERLY: '3 Aylık', BIANNUAL: '6 Aylık', ANNUAL: 'Yıllık', CUSTOM: 'Özel' }[sub.plan]} Plan
+                  </Text>
+                  {sub.isRecurring && (
+                    <View style={s.recurringBadge}>
+                      <Feather name="refresh-cw" size={10} color={colors.primary} />
+                      <Text style={s.recurringText}>Otomatik yenileme</Text>
+                    </View>
+                  )}
+                </View>
+                {cfg && (
+                  <View style={[s.statusBadge, { backgroundColor: cfg.bg }]}>
+                    <Text style={[s.statusBadgeText, { color: cfg.color }]}>{cfg.label}</Text>
+                  </View>
+                )}
+              </View>
+
+              {(sub.status === 'ACTIVE' || (sub.status === 'CANCELLED' && daysLeft > 0)) && (
+                <View style={s.expiryRow}>
+                  <View style={s.expiryItem}>
+                    <Text style={s.expiryLabel}>Başlangıç</Text>
+                    <Text style={s.expiryValue}>{fmtDate(sub.startDate)}</Text>
+                  </View>
+                  <View style={s.expiryDivider} />
+                  <View style={s.expiryItem}>
+                    <Text style={s.expiryLabel}>{sub.status === 'CANCELLED' ? 'İptal Tarihi' : 'Bitiş'}</Text>
+                    <Text style={s.expiryValue}>{fmtDate(sub.endDate)}</Text>
+                  </View>
+                  <View style={s.expiryDivider} />
+                  <View style={s.expiryItem}>
+                    <Text style={s.expiryLabel}>Kalan</Text>
+                    <Text style={[s.expiryValue, (isExpiring || sub.status === 'CANCELLED') && { color: '#dc2626' }]}>
+                      {daysLeft < 0 ? '—' : `${daysLeft} gün`}
+                    </Text>
+                  </View>
+                </View>
+              )}
+
+              {sub.status === 'EXPIRED' && (
+                <Text style={s.expiredNote}>Aboneliğiniz {fmtDate(sub.endDate)} tarihinde sona erdi.</Text>
+              )}
+
+              {sub.isRecurring && sub.status === 'ACTIVE' && (
+                <View style={s.autoRenewNote}>
+                  <Feather name="check-circle" size={14} color="#059669" />
+                  <Text style={s.autoRenewText}>
+                    {fmtDate(sub.endDate)} tarihinde otomatik olarak yenilenecek.
+                  </Text>
+                </View>
+              )}
+
+              {/* Cancel button for active subscriptions */}
+              {sub.status === 'ACTIVE' && (
+                <TouchableOpacity
+                  style={s.cancelBtn}
+                  onPress={handleCancel}
+                  disabled={cancelling}
+                >
+                  {cancelling ? <ActivityIndicator size="small" color={colors.error} /> : (
+                    <>
+                      <Feather name="x-circle" size={14} color={colors.error} />
+                      <Text style={s.cancelBtnText}>Aboneliği İptal Et</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              )}
+
+              {/* Info: cancelled but still within period */}
+              {sub.status === 'CANCELLED' && daysLeft > 0 && (
+                <View style={s.autoRenewNote}>
+                  <Feather name="info" size={14} color="#d97706" />
+                  <Text style={[s.autoRenewText, { color: '#92400e' }]}>
+                    Abonelik iptal edildi. {fmtDate(sub.endDate)} tarihine kadar erişiminiz devam ediyor.
+                  </Text>
+                </View>
+              )}
+
+              {/* Reactivate button for cancelled subscriptions (still within period) */}
+              {sub.status === 'CANCELLED' && daysLeft > 0 && (
+                <TouchableOpacity
+                  style={s.reactivateBtn}
+                  onPress={handleReactivate}
+                  disabled={reactivating}
+                >
+                  {reactivating ? <ActivityIndicator size="small" color={colors.primary} /> : (
+                    <>
+                      <Feather name="refresh-cw" size={14} color={colors.primary} />
+                      <Text style={s.reactivateBtnText}>Yeniden Aktifleştir</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+
+          {/* ── Yaklaşan bitiş uyarısı ── */}
+          {isExpiring && (
+            <View style={s.warningBox}>
+              <Feather name="alert-triangle" size={16} color="#d97706" />
+              <Text style={s.warningText}>
+                Aboneliğiniz <Text style={{ fontWeight: fontWeight.bold as any }}>{daysLeft} gün</Text> içinde sona erecek.
+              </Text>
+            </View>
+          )}
+
+          {/* ── Yenile / Satın Al bölümü ── */}
+          {showRenew && plans.length > 0 && (
+            <View style={s.renewSection}>
+              <Text style={s.sectionTitle}>
+                {sub?.status === 'ACTIVE' ? 'Aboneliği Uzat' : 'Plan Seç'}
+              </Text>
+              <PlanSelector plans={plans} selected={selectedPlan} onSelect={setSelectedPlan} />
+
+              <TouchableOpacity
+                style={[s.payBtn, paying && s.payBtnDisabled]}
+                onPress={handlePay}
+                disabled={paying}
+                activeOpacity={0.85}
+              >
+                {paying ? (
+                  <ActivityIndicator color="#fff" size="small" />
+                ) : (
+                  <>
+                    <Feather name="credit-card" size={17} color="#fff" />
+                    <Text style={s.payBtnText}>
+                      {fmtTL(plans.find((p) => p.key === selectedPlan)?.amountKurus ?? 0)} · Ödemeye Geç
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+
+              <Text style={s.payNote}>
+                Güvenli ödeme · Stripe ile korunmaktadır
+              </Text>
+            </View>
+          )}
+
+          {/* ── Ödeme geçmişi ── */}
+          {sub && sub.payments.length > 0 && (
+            <View style={s.section}>
+              <Text style={s.sectionTitle}>Ödeme Geçmişi</Text>
+              <View style={s.paymentList}>
+                {sub.payments.map((p, i) => (
+                  <View key={p.id}>
+                    <View style={s.paymentRow}>
+                      <View style={[s.paymentIcon, { backgroundColor: p.status === 'SUCCESS' ? '#d1fae5' : '#fee2e2' }]}>
+                        <Feather name={p.status === 'SUCCESS' ? 'check' : 'x'} size={13}
+                          color={p.status === 'SUCCESS' ? '#059669' : '#dc2626'} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.paymentAmount}>{fmtCurrency(p.amount, p.currency)}</Text>
+                        <Text style={s.paymentMeta}>
+                          {p.method === 'CARD' ? 'Kart' : 'Nakit'} · {fmtDate(p.paidAt ?? p.createdAt)}
+                        </Text>
+                      </View>
+                      <View style={[s.paymentStatus, {
+                        backgroundColor: p.status === 'SUCCESS' ? '#d1fae5' : p.status === 'FAILED' ? '#fee2e2' : '#fef3c7',
+                      }]}>
+                        <Text style={[s.paymentStatusText, {
+                          color: p.status === 'SUCCESS' ? '#059669' : p.status === 'FAILED' ? '#dc2626' : '#d97706',
+                        }]}>
+                          {p.status === 'SUCCESS' ? 'Başarılı' : p.status === 'FAILED' ? 'Başarısız' : 'Bekliyor'}
+                        </Text>
+                      </View>
+                    </View>
+                    {i < sub.payments.length - 1 && <View style={s.paymentDivider} />}
+                  </View>
+                ))}
+              </View>
+            </View>
+          )}
+
+          {/* ── Destek ── */}
+          <View style={s.supportBox}>
+            <Feather name="headphones" size={16} color={colors.primary} />
+            <Text style={s.supportText}>Abonelikle ilgili sorun yaşarsanız temsilcinizle iletişime geçin.</Text>
+          </View>
+
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+// ─── Stiller ──────────────────────────────────────────────────────────────────
+const s = StyleSheet.create({
+  header: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: spacing[4], paddingBottom: spacing[3],
+    backgroundColor: colors.white, borderBottomWidth: 1, borderBottomColor: colors.border + '33',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4 },
+      android: { elevation: 2 },
+    }),
+  },
+  headerTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  content: { padding: spacing[4], paddingBottom: 60, gap: spacing[3] },
+
+  // Durum kartı
+  statusCard: {
+    backgroundColor: colors.white, borderRadius: radius.xl, padding: spacing[4],
+    borderWidth: 1, borderColor: colors.border + '33', gap: spacing[3],
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 8 },
+      android: { elevation: 2 },
+    }),
+  },
+  statusTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
+  planLabel: { fontSize: fontSize.lg, fontWeight: fontWeight.bold as any, color: colors.textPrimary },
+  recurringBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  recurringText: { fontSize: fontSize.xs, color: colors.primary },
+  statusBadge: { borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
+  statusBadgeText: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold as any },
+  expiryRow: { flexDirection: 'row', alignItems: 'center', paddingTop: spacing[2], borderTopWidth: 1, borderTopColor: colors.border + '33' },
+  expiryItem: { flex: 1, alignItems: 'center', gap: 2 },
+  expiryLabel: { fontSize: fontSize.xs, color: colors.textSecondary },
+  expiryValue: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold as any, color: colors.textPrimary },
+  expiryDivider: { width: 1, height: 28, backgroundColor: colors.border + '55' },
+  expiredNote: { fontSize: fontSize.sm, color: '#dc2626', textAlign: 'center' },
+  autoRenewNote: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], backgroundColor: '#d1fae5', borderRadius: radius.md, padding: spacing[2] },
+  autoRenewText: { flex: 1, fontSize: fontSize.xs, color: '#065f46' },
+
+  // Uyarı
+  warningBox: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: spacing[2],
+    backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a',
+    borderRadius: radius.lg, padding: spacing[3],
+  },
+  warningText: { flex: 1, fontSize: fontSize.sm, color: '#92400e', lineHeight: 20 },
+
+  // Plan seçimi
+  renewSection: { gap: spacing[3] },
+  sectionTitle: { fontSize: fontSize.md, fontWeight: fontWeight.semibold as any, color: colors.textPrimary },
+  planGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] },
+  planCard: {
+    width: '47%', borderRadius: radius.lg, padding: spacing[3],
+    borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.white,
+    position: 'relative', minHeight: 90,
+  },
+  planCardActive: { borderColor: colors.primary, backgroundColor: colors.primary + '08' },
+  planCardLabel: { fontSize: fontSize.sm, color: colors.textSecondary, marginBottom: 4 },
+  planCardLabelActive: { color: colors.primary, fontWeight: fontWeight.semibold as any },
+  planCardPrice: { fontSize: fontSize.lg, fontWeight: fontWeight.bold as any, color: colors.textPrimary },
+  planCardPriceActive: { color: colors.primary },
+  planCardSub: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
+  planCardSubActive: { color: colors.primary + 'aa' },
+  planCheck: {
+    position: 'absolute', top: 8, right: 8,
+    width: 20, height: 20, borderRadius: 10,
+    backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center',
+  },
+  savingBadge: {
+    position: 'absolute', top: -8, right: 8,
+    backgroundColor: '#059669', borderRadius: 8,
+    paddingHorizontal: 6, paddingVertical: 2,
+  },
+  savingBadgeText: { fontSize: 9, color: '#fff', fontWeight: fontWeight.bold as any },
+
+  // Ödeme butonu
+  payBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: spacing[2], backgroundColor: colors.primary,
+    borderRadius: radius.lg, paddingVertical: spacing[4],
+    ...Platform.select({
+      ios: { shadowColor: colors.primary, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8 },
+      android: { elevation: 4 },
+    }),
+  },
+  payBtnDisabled: { opacity: 0.7 },
+  payBtnText: { color: '#fff', fontSize: fontSize.md, fontWeight: fontWeight.bold as any },
+  payNote: { textAlign: 'center', fontSize: fontSize.xs, color: colors.textSecondary },
+
+  // Ödeme geçmişi
+  section: { gap: spacing[2] },
+  paymentList: { backgroundColor: colors.white, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border + '33', overflow: 'hidden' },
+  paymentRow: { flexDirection: 'row', alignItems: 'center', padding: spacing[3], gap: spacing[3] },
+  paymentIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  paymentAmount: { fontSize: fontSize.md, fontWeight: fontWeight.semibold as any, color: colors.textPrimary },
+  paymentMeta: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 1 },
+  paymentStatus: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
+  paymentStatusText: { fontSize: 10, fontWeight: fontWeight.semibold as any },
+  paymentDivider: { height: 1, backgroundColor: colors.border + '33', marginLeft: 52 },
+
+  cancelBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingVertical: 10, paddingHorizontal: spacing[3],
+    borderRadius: radius.md, borderWidth: 1, borderColor: colors.error + '44',
+    backgroundColor: '#fee2e2', justifyContent: 'center',
+  },
+  cancelBtnText: { fontSize: fontSize.sm, color: colors.error, fontWeight: fontWeight.medium },
+  reactivateBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingVertical: 10, paddingHorizontal: spacing[3],
+    borderRadius: radius.md, borderWidth: 1, borderColor: colors.primary + '44',
+    backgroundColor: colors.primaryLight + '33', justifyContent: 'center',
+  },
+  reactivateBtnText: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.medium },
+
+  // Destek
+  supportBox: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[2],
+    backgroundColor: colors.primaryLight + '22', borderRadius: radius.lg, padding: spacing[3],
+  },
+  supportText: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary },
+});

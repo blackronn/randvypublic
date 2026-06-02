@@ -1,0 +1,957 @@
+import { useEffect, useState } from 'react';
+import {
+  FlatList,
+  Platform,
+  Share,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
+import { format, startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth } from 'date-fns';
+import { tr } from 'date-fns/locale';
+import Toast from 'react-native-toast-message';
+import { useQueryClient } from '@tanstack/react-query';
+import { useApiQuery } from '@/hooks/useApi';
+import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { api } from '@/services/api';
+import { LoadingSpinner } from '@/components/ui';
+import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+
+// ─── Types ─────────────────────────────────────────────────────────────────────
+type FilterPeriod = 'today' | 'week' | 'month' | 'all';
+type PayMethod = 'CASH' | 'CARD' | 'ONLINE' | 'OTHER';
+type Mode = 'list' | 'form' | 'receipt';
+
+interface CheckoutItem {
+  id: string;
+  subtotal: number;
+  discount: number;
+  tipAmount: number;
+  total: number;
+  paymentMethod: PayMethod;
+  serviceName?: string;
+  notes?: string;
+  checkedOutAt: string;
+  staff?: { firstName: string; lastName: string };
+  customer?: { firstName: string; lastName: string };
+  appointment?: { startTime: string };
+}
+
+interface Summary {
+  totalRevenue: number;
+  totalTips: number;
+  totalSubtotal: number;
+  totalDiscount: number;
+  count: number;
+}
+
+const PAY_LABEL: Record<PayMethod, string> = {
+  CASH: 'Nakit', CARD: 'Kart', ONLINE: 'Online', OTHER: 'Diğer',
+};
+const PAY_COLOR: Record<PayMethod, string> = {
+  CASH: '#10b981', CARD: '#6C47FF', ONLINE: '#3b82f6', OTHER: '#f59e0b',
+};
+
+// ───────────────────────────────────────────────────────────────────────────────
+// MAIN SCREEN
+// ───────────────────────────────────────────────────────────────────────────────
+export default function CheckoutScreen() {
+  const insets = useSafeAreaInsets();
+  const qc = useQueryClient();
+  const { businessId, business } = useOwnedBusiness();
+  const params = useLocalSearchParams<{
+    appointmentId?: string; staffId?: string; customerId?: string;
+    subtotal?: string; serviceName?: string; mode?: string;
+  }>();
+
+  const [mode, setMode] = useState<Mode>(params.mode === 'new' ? 'form' : 'list');
+  const [receipt, setReceipt] = useState<CheckoutItem | null>(null);
+  const [period, setPeriod] = useState<FilterPeriod>('today');
+  // Track a key to force-remount CheckoutForm when navigating from calendar
+  const [formKey, setFormKey] = useState(0);
+
+  // When params change (e.g. navigating from calendar), switch to form mode
+  useEffect(() => {
+    if (params.mode === 'new') {
+      setMode('form');
+      setFormKey((k) => k + 1); // force remount so prefillSubtotal updates
+    }
+  }, [params.mode, params.appointmentId]);
+
+  // ── List query ──
+  const { from, to } = (() => {
+    const now = new Date();
+    switch (period) {
+      case 'today': return { from: startOfDay(now).toISOString(), to: endOfDay(now).toISOString() };
+      case 'week':  return { from: startOfWeek(now, { weekStartsOn: 1 }).toISOString(), to: endOfWeek(now, { weekStartsOn: 1 }).toISOString() };
+      case 'month': return { from: startOfMonth(now).toISOString(), to: endOfMonth(now).toISOString() };
+      default: return { from: '', to: '' };
+    }
+  })();
+  const qs = period !== 'all' ? `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : '';
+
+  const { data, isLoading } = useApiQuery<{ checkouts: CheckoutItem[]; summary: Summary }>(
+    ['biz-checkouts', businessId, period],
+    `/api/businesses/${businessId}/checkouts${qs}`,
+    { enabled: !!businessId && mode === 'list' },
+  );
+
+  // ── Handlers ──
+  const handleFormDone = (created: CheckoutItem) => {
+    setReceipt(created);
+    setMode('receipt');
+    void qc.invalidateQueries({ queryKey: ['biz-checkouts', businessId] });
+    void qc.invalidateQueries({ queryKey: ['business-calendar'] });
+  };
+
+  const handleReceiptClose = () => {
+    setReceipt(null);
+    setMode('list');
+    router.setParams({}); // clear URL params
+  };
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // ── MODE: receipt ──
+  // ──────────────────────────────────────────────────────────────────────────
+  if (mode === 'receipt' && receipt) {
+    return (
+      <ReceiptView
+        insetsTop={insets.top}
+        checkout={receipt}
+        businessName={business?.name ?? 'İşletme'}
+        businessAddress={business?.address
+          ? `${business.address.street ?? ''} ${business.address.district ?? ''} ${business.address.city ?? ''}`.trim()
+          : undefined}
+        onClose={handleReceiptClose}
+      />
+    );
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // ── MODE: form ──
+  // ──────────────────────────────────────────────────────────────────────────
+  if (mode === 'form') {
+    return (
+      <View style={[s.container, { paddingTop: insets.top }]}>
+        <View style={s.header}>
+          <TouchableOpacity onPress={() => { setMode('list'); router.setParams({}); }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Feather name="x" size={22} color={colors.textPrimary} />
+          </TouchableOpacity>
+          <Text style={s.headerTitle}>Ödeme Al</Text>
+          <View style={{ width: 22 }} />
+        </View>
+
+        <CheckoutForm
+          key={formKey}
+          businessId={businessId!}
+          appointmentId={params.appointmentId}
+          staffId={params.staffId}
+          customerId={params.customerId}
+          prefillSubtotal={params.subtotal ? parseFloat(params.subtotal) : undefined}
+          serviceName={params.serviceName}
+          onDone={handleFormDone}
+        />
+      </View>
+    );
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // ── MODE: list ──
+  // ──────────────────────────────────────────────────────────────────────────
+  return (
+    <View style={[s.container, { paddingTop: insets.top }]}>
+      <View style={s.header}>
+        <TouchableOpacity onPress={() => router.back()}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Feather name="arrow-left" size={22} color={colors.textPrimary} />
+        </TouchableOpacity>
+        <Text style={s.headerTitle}>Checkout</Text>
+        <TouchableOpacity style={s.newBtn} onPress={() => setMode('form')}>
+          <Feather name="plus" size={18} color={colors.white} />
+        </TouchableOpacity>
+      </View>
+
+      <View style={s.periodRow}>
+        {(['today', 'week', 'month', 'all'] as FilterPeriod[]).map((p) => (
+          <TouchableOpacity
+            key={p}
+            style={[s.periodChip, period === p && s.periodChipActive]}
+            onPress={() => setPeriod(p)}
+          >
+            <Text style={[s.periodChipText, period === p && s.periodChipTextActive]}>
+              {{ today: 'Bugün', week: 'Hafta', month: 'Ay', all: 'Tümü' }[p]}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {data?.summary && (
+        <View style={s.summaryCard}>
+          <View style={s.summaryItem}>
+            <Text style={s.summaryLabel}>Gelir</Text>
+            <Text style={s.summaryValue}>₺{(data.summary.totalRevenue / 100).toLocaleString('tr-TR')}</Text>
+          </View>
+          <View style={s.summaryDivider} />
+          <View style={s.summaryItem}>
+            <Text style={s.summaryLabel}>Bahşiş</Text>
+            <Text style={[s.summaryValue, { color: '#10b981' }]}>₺{(data.summary.totalTips / 100).toLocaleString('tr-TR')}</Text>
+          </View>
+          <View style={s.summaryDivider} />
+          <View style={s.summaryItem}>
+            <Text style={s.summaryLabel}>İşlem</Text>
+            <Text style={s.summaryValue}>{data.summary.count}</Text>
+          </View>
+        </View>
+      )}
+
+      {isLoading ? <LoadingSpinner /> : (
+        <FlatList
+          data={data?.checkouts ?? []}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={s.list}
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={
+            <View style={s.empty}>
+              <Feather name="shopping-bag" size={40} color={colors.textTertiary} />
+              <Text style={s.emptyText}>Bu dönemde checkout yok</Text>
+            </View>
+          }
+          renderItem={({ item }) => {
+            const color = PAY_COLOR[item.paymentMethod];
+            return (
+              <TouchableOpacity
+                style={s.card}
+                activeOpacity={0.85}
+                onPress={() => { setReceipt(item); setMode('receipt'); }}
+              >
+                <View style={[s.cardLeft, { backgroundColor: color + '18', borderColor: color + '44' }]}>
+                  <Text style={[s.cardMethod, { color }]}>{PAY_LABEL[item.paymentMethod]}</Text>
+                  {item.tipAmount > 0 && (
+                    <Text style={s.cardTip}>+₺{(item.tipAmount / 100).toFixed(0)} bahşiş</Text>
+                  )}
+                </View>
+                <View style={s.cardBody}>
+                  <Text style={s.cardService} numberOfLines={1}>
+                    {item.serviceName ?? (item.customer
+                      ? `${item.customer?.firstName} ${item.customer?.lastName}`
+                      : 'Checkout')}
+                  </Text>
+                  {item.staff && (
+                    <Text style={s.cardStaff}>{item.staff.firstName} {item.staff.lastName}</Text>
+                  )}
+                  <Text style={s.cardDate}>
+                    {format(new Date(item.checkedOutAt), 'd MMM HH:mm', { locale: tr })}
+                  </Text>
+                </View>
+                <Text style={s.cardTotal}>₺{(item.total / 100).toLocaleString('tr-TR')}</Text>
+              </TouchableOpacity>
+            );
+          }}
+        />
+      )}
+    </View>
+  );
+}
+
+// ───────────────────────────────────────────────────────────────────────────────
+// CHECKOUT FORM
+// ───────────────────────────────────────────────────────────────────────────────
+function CheckoutForm({
+  businessId,
+  appointmentId,
+  staffId,
+  customerId,
+  prefillSubtotal,
+  serviceName,
+  onDone,
+}: {
+  businessId: string;
+  appointmentId?: string;
+  staffId?: string;
+  customerId?: string;
+  prefillSubtotal?: number;
+  serviceName?: string;
+  onDone: (c: CheckoutItem) => void;
+}) {
+  const [subtotal, setSubtotal] = useState(String(prefillSubtotal ?? 0));
+  const [discount, setDiscount] = useState('0');
+  const [tipMode, setTipMode] = useState<'preset' | 'custom'>('preset');
+  const [tipPreset, setTipPreset] = useState<number>(0);   // %
+  const [tipCustom, setTipCustom] = useState('');
+  const [method, setMethod] = useState<PayMethod>('CASH');
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const PAY_METHODS: { key: PayMethod; label: string; icon: any }[] = [
+    { key: 'CASH',   label: 'Nakit',  icon: 'dollar-sign' },
+    { key: 'CARD',   label: 'Kart',   icon: 'credit-card' },
+    { key: 'ONLINE', label: 'Online', icon: 'smartphone' },
+    { key: 'OTHER',  label: 'Diğer',  icon: 'more-horizontal' },
+  ];
+
+  const sub = parseFloat(subtotal) || 0;
+  const disc = parseFloat(discount) || 0;
+  const tipAmt = tipMode === 'preset'
+    ? Math.round(sub * tipPreset / 100 * 100) / 100
+    : (parseFloat(tipCustom) || 0);
+  const total = Math.max(0, sub - disc + tipAmt);
+
+  const handleSave = async () => {
+    if (sub <= 0) { Toast.show({ type: 'error', text1: 'Tutar giriniz' }); return; }
+    setSaving(true);
+    try {
+      const res = await api.post(`/api/businesses/${businessId}/checkouts`, {
+        appointmentId: appointmentId || undefined,
+        staffId: staffId || undefined,
+        customerId: customerId || undefined,
+        subtotal: Math.round(sub * 100),
+        discount: Math.round(disc * 100),
+        tipAmount: Math.round(tipAmt * 100),
+        paymentMethod: method,
+        notes: notes.trim() || undefined,
+        serviceName: serviceName || undefined,
+      });
+      // API response shape: { success: true, data: checkout }
+      const created = res.data?.data ?? res.data;
+      onDone(created as CheckoutItem);
+    } catch (e: any) {
+      Toast.show({ type: 'error', text1: e?.message ?? 'Hata oluştu' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View style={{ flex: 1 }}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={f.scroll}
+      >
+        {serviceName && (
+          <View style={f.servicePill}>
+            <Feather name="scissors" size={14} color={colors.primary} />
+            <Text style={f.servicePillText} numberOfLines={1}>{serviceName}</Text>
+            <Text style={f.servicePillPrice}>₺{sub.toFixed(2)}</Text>
+          </View>
+        )}
+
+        {/* ── Tutar ── */}
+        <View style={f.section}>
+          <Text style={f.sectionLabel}>TUTAR</Text>
+          <View style={f.amountInputWrap}>
+            <Text style={f.currencyPrefix}>₺</Text>
+            <TextInput
+              style={f.amountInput}
+              value={subtotal}
+              onChangeText={setSubtotal}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+              placeholderTextColor={colors.textTertiary}
+            />
+          </View>
+        </View>
+
+        {/* ── İndirim ── */}
+        <View style={f.section}>
+          <Text style={f.sectionLabel}>İNDİRİM</Text>
+          <View style={f.smallInputWrap}>
+            <Text style={f.currencyPrefix}>₺</Text>
+            <TextInput
+              style={f.smallInput}
+              value={discount}
+              onChangeText={setDiscount}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+              placeholderTextColor={colors.textTertiary}
+            />
+          </View>
+        </View>
+
+        {/* ── Bahşiş ── */}
+        <View style={f.section}>
+          <Text style={f.sectionLabel}>BAHŞİŞ</Text>
+          <View style={f.tipPresets}>
+            {[0, 10, 15, 20].map((pct) => {
+              const active = tipMode === 'preset' && tipPreset === pct;
+              return (
+                <TouchableOpacity
+                  key={pct}
+                  style={[f.tipChip, active && f.tipChipActive]}
+                  onPress={() => { setTipMode('preset'); setTipPreset(pct); }}
+                >
+                  <Text style={[f.tipChipText, active && f.tipChipTextActive]}>
+                    {pct === 0 ? 'Yok' : `%${pct}`}
+                  </Text>
+                  {pct > 0 && active && (
+                    <Text style={[f.tipChipSub]}>
+                      ₺{(sub * pct / 100).toFixed(2)}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+            <TouchableOpacity
+              style={[f.tipChip, tipMode === 'custom' && f.tipChipActive]}
+              onPress={() => setTipMode('custom')}
+            >
+              <Text style={[f.tipChipText, tipMode === 'custom' && f.tipChipTextActive]}>
+                Özel
+              </Text>
+            </TouchableOpacity>
+          </View>
+          {tipMode === 'custom' && (
+            <View style={[f.smallInputWrap, { marginTop: spacing[2] }]}>
+              <Text style={f.currencyPrefix}>₺</Text>
+              <TextInput
+                style={f.smallInput}
+                value={tipCustom}
+                onChangeText={setTipCustom}
+                keyboardType="decimal-pad"
+                placeholder="0.00"
+                placeholderTextColor={colors.textTertiary}
+                autoFocus
+              />
+            </View>
+          )}
+        </View>
+
+        {/* ── Ödeme Yöntemi ── */}
+        <View style={f.section}>
+          <Text style={f.sectionLabel}>ÖDEME YÖNTEMİ</Text>
+          <View style={f.methodGrid}>
+            {PAY_METHODS.map((m) => {
+              const active = method === m.key;
+              return (
+                <TouchableOpacity
+                  key={m.key}
+                  style={[f.methodCard, active && f.methodCardActive]}
+                  onPress={() => setMethod(m.key)}
+                >
+                  <Feather
+                    name={m.icon}
+                    size={20}
+                    color={active ? colors.white : colors.textSecondary}
+                  />
+                  <Text style={[f.methodLabel, active && f.methodLabelActive]}>{m.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* ── Not ── */}
+        <View style={f.section}>
+          <Text style={f.sectionLabel}>NOT (İSTEĞE BAĞLI)</Text>
+          <TextInput
+            style={f.notesInput}
+            value={notes}
+            onChangeText={setNotes}
+            placeholder="Müşteri için not..."
+            placeholderTextColor={colors.textTertiary}
+            multiline
+            textAlignVertical="top"
+          />
+        </View>
+
+        {/* ── Detay özeti ── */}
+        <View style={f.summary}>
+          <View style={f.summaryRow}>
+            <Text style={f.summaryRowLbl}>Ara Toplam</Text>
+            <Text style={f.summaryRowVal}>₺{sub.toFixed(2)}</Text>
+          </View>
+          {disc > 0 && (
+            <View style={f.summaryRow}>
+              <Text style={f.summaryRowLbl}>İndirim</Text>
+              <Text style={[f.summaryRowVal, { color: '#ef4444' }]}>-₺{disc.toFixed(2)}</Text>
+            </View>
+          )}
+          {tipAmt > 0 && (
+            <View style={f.summaryRow}>
+              <Text style={f.summaryRowLbl}>Bahşiş</Text>
+              <Text style={[f.summaryRowVal, { color: '#10b981' }]}>+₺{tipAmt.toFixed(2)}</Text>
+            </View>
+          )}
+          <View style={f.summaryDivider} />
+          <View style={f.summaryRow}>
+            <Text style={f.totalLbl}>TOPLAM</Text>
+            <Text style={f.totalVal}>₺{total.toFixed(2)}</Text>
+          </View>
+        </View>
+      </ScrollView>
+
+      {/* ── Sticky save button ── */}
+      <View style={f.footer}>
+        <TouchableOpacity
+          style={[f.saveBtn, saving && { opacity: 0.6 }]}
+          onPress={handleSave}
+          disabled={saving}
+        >
+          <Feather name="check-circle" size={18} color={colors.white} />
+          <Text style={f.saveBtnText}>
+            {saving ? 'Kaydediliyor...' : `Tahsil Et • ₺${total.toFixed(2)}`}
+          </Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+// ───────────────────────────────────────────────────────────────────────────────
+// RECEIPT VIEW (Booksy-style)
+// ───────────────────────────────────────────────────────────────────────────────
+function ReceiptView({
+  checkout,
+  businessName,
+  businessAddress,
+  onClose,
+  insetsTop,
+}: {
+  checkout: CheckoutItem;
+  businessName: string;
+  businessAddress?: string;
+  onClose: () => void;
+  insetsTop: number;
+}) {
+  const subtotal = (checkout.subtotal ?? 0) / 100;
+  const discount = (checkout.discount ?? 0) / 100;
+  const tipAmt   = (checkout.tipAmount ?? 0) / 100;
+  const total    = (checkout.total ?? 0) / 100;
+  const shortId  = checkout.id.slice(0, 8).toUpperCase();
+  const date     = new Date(checkout.checkedOutAt);
+
+  // KDV %20 dahil varsayımı (Türkiye standart)
+  const VAT_RATE = 0.20;
+  const grossExTip = subtotal - discount;
+  const netValue   = grossExTip / (1 + VAT_RATE);
+  const taxAmount  = grossExTip - netValue;
+
+  const handleShare = async () => {
+    const text =
+      `${businessName}\n` +
+      (businessAddress ? `${businessAddress}\n` : '') +
+      `\nFiş ID: ${shortId}\n` +
+      `Tarih: ${format(date, 'd MMMM yyyy HH:mm', { locale: tr })}\n` +
+      `\n${checkout.serviceName ?? 'Hizmet'} — ₺${subtotal.toFixed(2)}\n` +
+      (discount ? `İndirim: -₺${discount.toFixed(2)}\n` : '') +
+      (tipAmt ? `Bahşiş: ₺${tipAmt.toFixed(2)}\n` : '') +
+      `Toplam: ₺${total.toFixed(2)}\n` +
+      `Ödeme: ${PAY_LABEL[checkout.paymentMethod]}`;
+    try {
+      await Share.share({ message: text });
+    } catch {}
+  };
+
+  return (
+    <View style={[r.container, { paddingTop: insetsTop }]}>
+      {/* ── Top bar ── */}
+      <View style={r.topBar}>
+        <TouchableOpacity onPress={onClose}
+          style={r.topBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Feather name="x" size={22} color={colors.textPrimary} />
+        </TouchableOpacity>
+        <View style={{ flex: 1 }} />
+        <TouchableOpacity style={r.topBtn} onPress={handleShare}>
+          <Feather name="share" size={18} color={colors.textPrimary} />
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ padding: spacing[3], paddingBottom: 40 }}
+      >
+        {/* ── RECEIPT PAPER ── */}
+        <View style={r.paper}>
+          {/* Top zigzag */}
+          <ReceiptZigzag flipped />
+
+          <View style={r.paperBody}>
+            {/* PAID badge */}
+            <View style={r.paidBadge}>
+              <Text style={r.paidText}>ÖDENDİ</Text>
+            </View>
+
+            {/* Receipt # / ID / Date */}
+            <View style={r.headerRow}>
+              <Text style={r.receiptHash}>Fiş • ID {shortId}</Text>
+              <Text style={r.receiptDate}>{format(date, 'd MMM yyyy', { locale: tr })}</Text>
+            </View>
+
+            {/* Business name + address */}
+            <Text style={r.bizName}>{businessName}</Text>
+            {businessAddress ? <Text style={r.bizAddress}>{businessAddress}</Text> : null}
+
+            {/* Item header */}
+            <View style={r.itemHeader}>
+              <Text style={r.itemHeaderTxt}>HİZMET</Text>
+              <Text style={r.itemHeaderTxt}>TUTAR</Text>
+            </View>
+
+            {/* Item row */}
+            <View style={r.itemRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={r.itemName}>{checkout.serviceName ?? 'Hizmet'}</Text>
+                <Text style={r.itemMeta}>
+                  {format(date, 'EEEE, d MMM yyyy HH:mm', { locale: tr })}
+                  {checkout.staff ? `, ${checkout.staff.firstName} ${checkout.staff.lastName}` : ''}
+                </Text>
+              </View>
+              <View style={r.itemRight}>
+                <Text style={r.itemQty}>x1</Text>
+                <Text style={r.itemPrice}>₺{subtotal.toFixed(2)}</Text>
+              </View>
+            </View>
+
+            <View style={r.divider} />
+
+            {/* Tax table (KDV %20 dahil) */}
+            <View style={r.taxTableHeader}>
+              <Text style={r.taxTh}>KDV</Text>
+              <Text style={r.taxTh}>Net</Text>
+              <Text style={r.taxTh}>Vergi</Text>
+              <Text style={r.taxTh}>Brüt</Text>
+            </View>
+            <View style={r.taxTableRow}>
+              <Text style={r.taxTd}>%20</Text>
+              <Text style={r.taxTd}>₺{netValue.toFixed(2)}</Text>
+              <Text style={r.taxTd}>₺{taxAmount.toFixed(2)}</Text>
+              <Text style={r.taxTd}>₺{grossExTip.toFixed(2)}</Text>
+            </View>
+
+            <View style={r.divider} />
+
+            {/* Totals */}
+            <View style={r.totalsCol}>
+              <ReceiptTotalRow label="Ara Toplam" value={`₺${subtotal.toFixed(2)}`} />
+              <ReceiptTotalRow label="İndirim" value={`-₺${discount.toFixed(2)}`}  faded={discount === 0} />
+              <ReceiptTotalRow label="Vergi (KDV dahil)" value={`₺${taxAmount.toFixed(2)}`} />
+              <ReceiptTotalRow label="Bahşiş" value={`₺${tipAmt.toFixed(2)}`} faded={tipAmt === 0} />
+              <View style={{ height: spacing[2] }} />
+              <ReceiptTotalRow label="TOPLAM" value={`₺${total.toFixed(2)}`} bold />
+            </View>
+
+            <View style={r.divider} />
+
+            {/* Payment line */}
+            <View style={r.paymentRow}>
+              <Text style={r.paymentTxt}>
+                Ödendi • {PAY_LABEL[checkout.paymentMethod]} • {format(date, 'dd/MM/yyyy HH:mm', { locale: tr })}
+              </Text>
+              <Text style={r.paymentAmount}>₺{total.toFixed(2)}</Text>
+            </View>
+
+            {/* Total paid */}
+            <View style={r.totalPaidRow}>
+              <Text style={r.totalPaidLbl}>Toplam Ödenen</Text>
+              <Text style={r.totalPaidVal}>₺{total.toFixed(2)}</Text>
+            </View>
+
+            {checkout.notes ? (
+              <View style={r.noteBox}>
+                <Text style={r.noteLbl}>Not</Text>
+                <Text style={r.noteTxt}>{checkout.notes}</Text>
+              </View>
+            ) : null}
+          </View>
+
+          {/* Bottom zigzag */}
+          <ReceiptZigzag />
+        </View>
+
+        {/* Bottom action */}
+        <TouchableOpacity style={r.doneBtn} onPress={onClose}>
+          <Feather name="check" size={18} color={colors.white} />
+          <Text style={r.doneBtnText}>Tamam</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </View>
+  );
+}
+
+function ReceiptTotalRow({ label, value, bold, faded }: { label: string; value: string; bold?: boolean; faded?: boolean }) {
+  return (
+    <View style={r.totalRow}>
+      <Text style={[r.totalRowLbl, bold && r.totalRowBold, faded && { opacity: 0.45 }]}>{label}</Text>
+      <Text style={[r.totalRowVal, bold && r.totalRowBold, faded && { opacity: 0.45 }]}>{value}</Text>
+    </View>
+  );
+}
+
+/** Zigzag (testere) kenar — fiş hissi için ufak üçgenler */
+function ReceiptZigzag({ flipped }: { flipped?: boolean }) {
+  const triangles = Array.from({ length: 28 });
+  return (
+    <View style={[r.zigzag, flipped && { transform: [{ rotate: '180deg' }] }]}>
+      {triangles.map((_, i) => (
+        <View key={i} style={r.triangle} />
+      ))}
+    </View>
+  );
+}
+
+// ───────────────────────────────────────────────────────────────────────────────
+// STYLES
+// ───────────────────────────────────────────────────────────────────────────────
+const s = StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.background },
+  header: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: spacing[4], paddingBottom: spacing[3], paddingTop: spacing[2],
+    backgroundColor: colors.white, borderBottomWidth: 1, borderBottomColor: colors.border + '33',
+  },
+  headerTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  newBtn: {
+    width: 34, height: 34, borderRadius: 17, backgroundColor: colors.primary,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  periodRow: {
+    flexDirection: 'row', gap: spacing[2], paddingHorizontal: spacing[4],
+    paddingVertical: spacing[3],
+  },
+  periodChip: {
+    paddingHorizontal: spacing[3], paddingVertical: 6, borderRadius: radius.full,
+    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border + '44',
+  },
+  periodChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  periodChipText: { fontSize: fontSize.xs, color: colors.textSecondary },
+  periodChipTextActive: { color: colors.white, fontWeight: fontWeight.semibold },
+  summaryCard: {
+    flexDirection: 'row', marginHorizontal: spacing[4], marginBottom: spacing[3],
+    backgroundColor: colors.white, borderRadius: radius.xl, padding: spacing[4],
+    borderWidth: 1, borderColor: colors.border + '33',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 8 },
+      android: { elevation: 2 },
+    }),
+  },
+  summaryItem: { flex: 1, alignItems: 'center', gap: 4 },
+  summaryLabel: { fontSize: fontSize.xs, color: colors.textSecondary },
+  summaryValue: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  summaryDivider: { width: 1, backgroundColor: colors.border + '44', marginVertical: 4 },
+  list: { paddingHorizontal: spacing[4], paddingBottom: 100 },
+  card: {
+    flexDirection: 'row', alignItems: 'center', backgroundColor: colors.white,
+    borderRadius: radius.lg, marginBottom: spacing[2], overflow: 'hidden',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4 },
+      android: { elevation: 1 },
+    }),
+  },
+  cardLeft: {
+    width: 72, padding: spacing[2], alignItems: 'center', justifyContent: 'center',
+    borderRightWidth: 1, minHeight: 60, gap: 3,
+  },
+  cardMethod: { fontSize: 11, fontWeight: fontWeight.bold },
+  cardTip: { fontSize: 9, color: '#10b981' },
+  cardBody: { flex: 1, paddingHorizontal: spacing[3], paddingVertical: spacing[2] },
+  cardService: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  cardStaff: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
+  cardDate: { fontSize: 11, color: colors.textTertiary, marginTop: 2 },
+  cardTotal: { paddingRight: spacing[3], fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  empty: { alignItems: 'center', paddingTop: 80, gap: spacing[3] },
+  emptyText: { fontSize: fontSize.sm, color: colors.textTertiary },
+});
+
+// ── Form styles ──
+const f = StyleSheet.create({
+  scroll: { padding: spacing[4], paddingBottom: 140 },
+
+  servicePill: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[2],
+    backgroundColor: colors.primaryLight + '50',
+    paddingHorizontal: spacing[3], paddingVertical: spacing[2],
+    borderRadius: radius.lg, marginBottom: spacing[4],
+  },
+  servicePillText: { flex: 1, fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold },
+  servicePillPrice: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.bold },
+
+  section: { marginBottom: spacing[4] },
+  sectionLabel: {
+    fontSize: 11, fontWeight: fontWeight.bold, color: colors.textTertiary,
+    textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: spacing[2],
+  },
+
+  amountInputWrap: {
+    flexDirection: 'row', alignItems: 'center',
+    borderWidth: 1, borderColor: colors.border + '70', borderRadius: radius.lg,
+    backgroundColor: colors.white, paddingHorizontal: spacing[3],
+  },
+  smallInputWrap: {
+    flexDirection: 'row', alignItems: 'center',
+    borderWidth: 1, borderColor: colors.border + '70', borderRadius: radius.md,
+    backgroundColor: colors.white, paddingHorizontal: spacing[3],
+  },
+  currencyPrefix: { fontSize: fontSize.md, color: colors.textSecondary, marginRight: 4 },
+  amountInput: {
+    flex: 1, paddingVertical: 14,
+    fontSize: fontSize.xl, fontWeight: fontWeight.bold, color: colors.textPrimary,
+  },
+  smallInput: { flex: 1, paddingVertical: 10, fontSize: fontSize.sm, color: colors.textPrimary },
+
+  tipPresets: { flexDirection: 'row', gap: spacing[2], flexWrap: 'wrap' },
+  tipChip: {
+    flex: 1, minWidth: 70, alignItems: 'center', paddingVertical: 10,
+    borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.border + '80',
+    backgroundColor: colors.white,
+  },
+  tipChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  tipChipText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textSecondary },
+  tipChipTextActive: { color: colors.white },
+  tipChipSub: { fontSize: 10, color: colors.white, opacity: 0.85, marginTop: 2 },
+
+  methodGrid: { flexDirection: 'row', gap: spacing[2], flexWrap: 'wrap' },
+  methodCard: {
+    flex: 1, minWidth: '22%', alignItems: 'center', gap: 6, paddingVertical: spacing[3],
+    borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.border + '80',
+    backgroundColor: colors.white,
+  },
+  methodCardActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  methodLabel: { fontSize: fontSize.xs, color: colors.textSecondary, fontWeight: fontWeight.semibold },
+  methodLabelActive: { color: colors.white },
+
+  notesInput: {
+    backgroundColor: colors.white, borderRadius: radius.md,
+    borderWidth: 1, borderColor: colors.border + '70',
+    paddingHorizontal: spacing[3], paddingVertical: spacing[3],
+    fontSize: fontSize.sm, color: colors.textPrimary, minHeight: 70,
+  },
+
+  summary: {
+    backgroundColor: colors.surface, borderRadius: radius.lg,
+    padding: spacing[4], marginTop: spacing[2],
+  },
+  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 },
+  summaryRowLbl: { fontSize: fontSize.sm, color: colors.textSecondary },
+  summaryRowVal: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: fontWeight.semibold },
+  summaryDivider: { height: 1, backgroundColor: colors.border + '60', marginVertical: spacing[2] },
+  totalLbl: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  totalVal: { fontSize: fontSize.xl, fontWeight: fontWeight.bold, color: colors.primary },
+
+  footer: {
+    position: 'absolute', bottom: 0, left: 0, right: 0,
+    backgroundColor: colors.white, padding: spacing[4],
+    borderTopWidth: 1, borderTopColor: colors.border + '40',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: -2 }, shadowOpacity: 0.06, shadowRadius: 8 },
+      android: { elevation: 4 },
+    }),
+  },
+  saveBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: spacing[2], backgroundColor: colors.textPrimary,
+    borderRadius: radius.lg, paddingVertical: 16,
+  },
+  saveBtnText: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.white },
+});
+
+// ── Receipt styles ──
+const TRIANGLE_W = 14;
+const r = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#e5e7eb' },
+  topBar: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: spacing[4], paddingVertical: spacing[2],
+  },
+  topBtn: {
+    width: 38, height: 38, borderRadius: 19, backgroundColor: colors.white,
+    alignItems: 'center', justifyContent: 'center',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 4 },
+      android: { elevation: 2 },
+    }),
+  },
+
+  paper: {
+    marginHorizontal: spacing[2],
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 12 },
+      android: { elevation: 6 },
+    }),
+  },
+  paperBody: { backgroundColor: colors.white, padding: spacing[5] },
+
+  zigzag: {
+    flexDirection: 'row', backgroundColor: 'transparent',
+    height: TRIANGLE_W / 2, overflow: 'hidden',
+  },
+  triangle: {
+    width: TRIANGLE_W, height: TRIANGLE_W,
+    backgroundColor: colors.white,
+    transform: [{ rotate: '45deg' }],
+    marginLeft: -TRIANGLE_W / 2, marginTop: -TRIANGLE_W / 2,
+  },
+
+  paidBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#d1fae5', borderRadius: radius.full,
+    paddingHorizontal: 12, paddingVertical: 4, marginBottom: spacing[4],
+  },
+  paidText: { fontSize: 11, color: '#059669', fontWeight: fontWeight.bold, letterSpacing: 0.6 },
+
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing[3] },
+  receiptHash: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  receiptDate: { fontSize: fontSize.xs, color: colors.textTertiary },
+
+  bizName: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  bizAddress: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2, marginBottom: spacing[4] },
+
+  itemHeader: {
+    flexDirection: 'row', justifyContent: 'space-between',
+    borderBottomWidth: 1, borderBottomColor: colors.border + '60',
+    paddingBottom: 6, marginBottom: spacing[2],
+  },
+  itemHeaderTxt: { fontSize: 10, color: colors.textTertiary, fontWeight: fontWeight.semibold, letterSpacing: 0.5 },
+
+  itemRow: { flexDirection: 'row', alignItems: 'flex-start', paddingVertical: spacing[2] },
+  itemName: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: fontWeight.semibold },
+  itemMeta: { fontSize: 11, color: colors.textTertiary, marginTop: 4, lineHeight: 16 },
+  itemRight: { alignItems: 'flex-end', marginLeft: spacing[3] },
+  itemQty: { fontSize: 11, color: colors.textTertiary },
+  itemPrice: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.textPrimary, marginTop: 2 },
+
+  divider: { height: 1, backgroundColor: colors.border + '60', marginVertical: spacing[3] },
+
+  taxTableHeader: { flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 6 },
+  taxTh: { flex: 1, fontSize: 10, color: colors.textTertiary, textAlign: 'right' },
+  taxTableRow: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 4 },
+  taxTd: { flex: 1, fontSize: 12, color: colors.textPrimary, textAlign: 'right' },
+
+  totalsCol: { gap: 2 },
+  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 3 },
+  totalRowLbl: { fontSize: fontSize.sm, color: colors.textSecondary },
+  totalRowVal: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: fontWeight.semibold },
+  totalRowBold: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+
+  paymentRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 },
+  paymentTxt: { fontSize: 11, color: colors.textTertiary, flex: 1, marginRight: spacing[2] },
+  paymentAmount: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+
+  totalPaidRow: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    marginTop: spacing[3], paddingTop: spacing[2],
+    borderTopWidth: 1, borderTopColor: colors.border + '60',
+  },
+  totalPaidLbl: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  totalPaidVal: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
+
+  noteBox: {
+    marginTop: spacing[4], padding: spacing[3], borderRadius: radius.md,
+    backgroundColor: '#fff7ed', borderWidth: 1, borderColor: '#fed7aa',
+  },
+  noteLbl: { fontSize: 10, color: '#9a3412', fontWeight: fontWeight.bold, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 },
+  noteTxt: { fontSize: fontSize.xs, color: '#7c2d12', lineHeight: 18 },
+
+  doneBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: spacing[2], backgroundColor: colors.textPrimary, borderRadius: radius.lg,
+    paddingVertical: 16, marginTop: spacing[5], marginHorizontal: spacing[2],
+  },
+  doneBtnText: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.white },
+});
