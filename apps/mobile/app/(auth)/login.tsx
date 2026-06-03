@@ -13,6 +13,7 @@ import { useForm, Controller } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Feather } from '@expo/vector-icons';
 import { AuthScreenHeader } from '@/components/auth/AuthScreenHeader';
 import { Button, Input } from '@/components/ui';
 import { authService } from '@/services/auth.service';
@@ -171,6 +172,21 @@ export default function LoginScreen() {
               Hesabın yok mu? <Text style={styles.footerBold}>Kayıt ol</Text>
             </Text>
           </Pressable>
+
+          {/* İşletme kayıt linki — ayrı kart */}
+          <Pressable
+            onPress={() => router.push('/(auth)/register-business' as any)}
+            style={styles.bizCard}
+          >
+            <View style={styles.bizIconWrap}>
+              <Feather name="briefcase" size={20} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.bizTitle}>İşletmeniz mi var?</Text>
+              <Text style={styles.bizSub}>Hemen kayıt olun, 30 gün ücretsiz başlayın</Text>
+            </View>
+            <Feather name="chevron-right" size={18} color={colors.primary} />
+          </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -199,6 +215,29 @@ const styles = StyleSheet.create({
   },
   footerText: { fontSize: fontSize.sm, color: colors.textSecondary },
   footerBold: { color: colors.primary, fontWeight: fontWeight.semibold },
+
+  // İşletme kayıt kartı
+  bizCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    backgroundColor: colors.primary + '08',
+    borderWidth: 1.5,
+    borderColor: colors.primary + '25',
+    borderRadius: 14,
+    padding: spacing[4],
+    marginTop: spacing[2],
+  },
+  bizIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: colors.primary + '15',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bizTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  bizSub: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
   banner: {
     backgroundColor: colors.primaryLight,
     padding: spacing[3],

@@ -1,18 +1,18 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useForm, Controller } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Feather } from '@expo/vector-icons';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { AuthScreenHeader } from '@/components/auth/AuthScreenHeader';
 import { PasswordStrength } from '@/components/auth/PasswordStrength';
-import { RoleToggle, type AccountRole } from '@/components/auth/RoleToggle';
 import { Button, Input } from '@/components/ui';
 import { authService } from '@/services/auth.service';
 import { getApiError } from '@/utils/api-error';
-import { colors, fontSize, spacing } from '@/constants/theme';
+import { colors, fontSize, fontWeight, spacing } from '@/constants/theme';
 
 // TODO: i18n
 const registerSchema = z
@@ -28,7 +28,6 @@ const registerSchema = z
       .regex(/[a-z]/, 'Küçük harf içermeli')
       .regex(/[0-9]/, 'Rakam içermeli'),
     passwordConfirm: z.string(),
-    role: z.enum(['CUSTOMER', 'BUSINESS_OWNER']),
   })
   .refine((d) => d.password === d.passwordConfirm, {
     message: 'Şifreler eşleşmiyor',
@@ -58,7 +57,6 @@ export default function RegisterScreen() {
     control,
     handleSubmit,
     watch,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<RegisterForm>({
     resolver: zodResolver(registerSchema),
@@ -69,13 +67,11 @@ export default function RegisterScreen() {
       phone: '',
       password: '',
       passwordConfirm: '',
-      role: 'CUSTOMER',
     },
     mode: 'onChange',
   });
 
   const password = watch('password');
-  const role = watch('role');
 
   const onSubmit = async (data: RegisterForm) => {
     setApiError(null);
@@ -86,7 +82,7 @@ export default function RegisterScreen() {
         email: data.email,
         password: data.password,
         phone: toE164(data.phone),
-        role: data.role,
+        role: 'CUSTOMER',
       });
       router.push({
         pathname: '/(auth)/verify-email',
@@ -216,11 +212,22 @@ export default function RegisterScreen() {
               />
             )}
           />
-          <RoleToggle
-            value={role as AccountRole}
-            onChange={(r) => setValue('role', r, { shouldValidate: true })}
-          />
         </View>
+
+        {/* İşletme kayıt linki */}
+        <Pressable
+          onPress={() => router.push('/(auth)/register-business' as any)}
+          style={styles.bizCard}
+        >
+          <View style={styles.bizIconWrap}>
+            <Feather name="briefcase" size={20} color={colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.bizTitle}>İşletmeniz mi var?</Text>
+            <Text style={styles.bizSub}>Hemen kayıt olun, 30 gün ücretsiz başlayın</Text>
+          </View>
+          <Feather name="chevron-right" size={18} color={colors.primary} />
+        </Pressable>
       </KeyboardAwareScrollView>
     </SafeAreaView>
   );
@@ -237,4 +244,27 @@ const styles = StyleSheet.create({
     marginBottom: spacing[3],
     textAlign: 'center',
   },
+
+  // İşletme kayıt kartı
+  bizCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    backgroundColor: colors.primary + '08',
+    borderWidth: 1.5,
+    borderColor: colors.primary + '25',
+    borderRadius: 14,
+    padding: spacing[4],
+    marginTop: spacing[5],
+  },
+  bizIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: colors.primary + '15',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bizTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  bizSub: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
 });
