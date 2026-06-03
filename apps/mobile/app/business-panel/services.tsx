@@ -75,16 +75,35 @@ export default function BusinessServicesScreen() {
   };
 
   const handleSave = async () => {
-    if (!businessId || !name.trim() || !price) return;
+    if (!businessId) {
+      Toast.show({ type: 'error', text1: 'İşletme bilgisi yüklenemedi' });
+      return;
+    }
+    if (!name.trim()) {
+      Toast.show({ type: 'error', text1: 'Hizmet adı gerekli' });
+      return;
+    }
+    const priceNum = parseFloat(price.replace(',', '.'));
+    if (isNaN(priceNum) || priceNum < 0) {
+      Toast.show({ type: 'error', text1: 'Geçerli bir fiyat girin' });
+      return;
+    }
+    const durationNum = parseInt(duration, 10);
+    if (isNaN(durationNum) || durationNum < 5 || durationNum > 480) {
+      Toast.show({ type: 'error', text1: 'Süre 5-480 dakika arasında olmalı' });
+      return;
+    }
     setSaving(true);
     try {
-      const body = {
+      const body: Record<string, unknown> = {
         name: name.trim(),
         description: description.trim() || undefined,
-        durationMinutes: Number(duration) || 30,
-        price: Number(price),
-        categoryId: selectedCategoryId,
+        durationMinutes: durationNum,
+        price: priceNum,
       };
+      // categoryId sadece seçildiyse gönder (null gönderme)
+      if (selectedCategoryId) body.categoryId = selectedCategoryId;
+
       if (editing) {
         await api.put(`/api/businesses/${businessId}/services/${editing.id}`, body);
         Toast.show({ type: 'success', text1: 'Hizmet güncellendi' });
@@ -94,8 +113,14 @@ export default function BusinessServicesScreen() {
       }
       sheetRef.current?.close();
       void queryClient.invalidateQueries();
-    } catch {
-      Toast.show({ type: 'error', text1: 'Kayıt başarısız' });
+    } catch (e: any) {
+      const msg =
+        e?.response?.data?.message ??
+        e?.response?.data?.error ??
+        e?.message ??
+        'Kayıt başarısız';
+      console.error('[services] save error:', e?.response?.status, e?.response?.data);
+      Toast.show({ type: 'error', text1: 'Kayıt başarısız', text2: msg });
     } finally {
       setSaving(false);
     }
@@ -127,7 +152,14 @@ export default function BusinessServicesScreen() {
   };
 
   const handleSaveCategory = async () => {
-    if (!businessId || !catName.trim()) return;
+    if (!businessId) {
+      Toast.show({ type: 'error', text1: 'İşletme bilgisi yüklenemedi' });
+      return;
+    }
+    if (!catName.trim()) {
+      Toast.show({ type: 'error', text1: 'Kategori adı gerekli' });
+      return;
+    }
     setSavingCat(true);
     try {
       await api.post(`/api/businesses/${businessId}/service-categories`, {
@@ -137,8 +169,14 @@ export default function BusinessServicesScreen() {
       Toast.show({ type: 'success', text1: 'Kategori eklendi' });
       catSheetRef.current?.close();
       void refetchCats();
-    } catch {
-      Toast.show({ type: 'error', text1: 'Kategori eklenemedi' });
+    } catch (e: any) {
+      const msg =
+        e?.response?.data?.message ??
+        e?.response?.data?.error ??
+        e?.message ??
+        'Kategori eklenemedi';
+      console.error('[categories] save error:', e?.response?.status, e?.response?.data);
+      Toast.show({ type: 'error', text1: 'Kategori eklenemedi', text2: msg });
     } finally {
       setSavingCat(false);
     }
