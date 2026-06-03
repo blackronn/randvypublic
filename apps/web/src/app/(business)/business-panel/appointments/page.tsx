@@ -45,8 +45,8 @@ interface Appointment {
 }
 
 function customerName(a: Appointment): string {
-  if (a.isManual && a.walkInName) return a.walkInName;
-  if (a.customer) return `${a.customer.firstName} ${a.customer.lastName}`;
+  if (a.customer) return `${a.customer.firstName} ${a.customer.lastName}`.trim();
+  if (a.walkInName) return a.walkInName;
   return 'Kapıdan Müşteri';
 }
 

@@ -97,10 +97,10 @@ export async function exportAppointmentsToCalendar(
     // Zaten eklenmiş mi?
     if (existingIds.has(appt.id)) { skipped++; continue; }
 
-    const customerName = appt.isManual && appt.walkInName
-      ? appt.walkInName
-      : appt.customer
-        ? `${appt.customer.firstName} ${appt.customer.lastName}`
+    const customerName = appt.customer
+      ? `${appt.customer.firstName} ${appt.customer.lastName}`.trim()
+      : appt.walkInName
+        ? appt.walkInName
         : 'Kapıdan Müşteri';
 
     const staffName = `${appt.staff.firstName} ${appt.staff.lastName}`;

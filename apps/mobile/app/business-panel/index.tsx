@@ -45,8 +45,8 @@ import type { DashboardStats, PanelAppointment } from '@/types/business-panel';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function apptName(ap: PanelAppointment): string {
-  if (ap.isManual && ap.walkInName) return ap.walkInName;
-  if (ap.customer) return `${ap.customer.firstName} ${ap.customer.lastName}`;
+  if (ap.customer) return `${ap.customer.firstName} ${ap.customer.lastName}`.trim();
+  if (ap.walkInName) return ap.walkInName;
   return 'Kapıdan Müşteri';
 }
 

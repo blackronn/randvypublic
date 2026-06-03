@@ -123,10 +123,10 @@ export default function BusinessAppointmentsScreen() {
             <TouchableOpacity onPress={() => router.push(`/appointment/${item.id}`)}>
               <View style={styles.row}>
                 <Text style={styles.name}>
-                  {item.isManual && item.walkInName
-                    ? item.walkInName
-                    : item.customer
-                      ? `${item.customer.firstName} ${item.customer.lastName}`
+                  {item.customer
+                    ? `${item.customer.firstName} ${item.customer.lastName}`.trim()
+                    : item.walkInName
+                      ? item.walkInName
                       : 'Kapıdan Müşteri'}
                 </Text>
                 <Badge label={item.status} variant={statusVariant(item.status)} />

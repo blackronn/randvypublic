@@ -72,8 +72,9 @@ function nowRelativeY(): number {
 }
 
 function appointmentDisplayName(ap: PanelAppointment): string {
-  if (ap.isManual && ap.walkInName) return ap.walkInName;
-  if (ap.customer) return `${ap.customer.firstName} ${ap.customer.lastName}`;
+  // Öncelik: kayıtlı user → walkInName (misafir veya owner'ın yazdığı isim) → fallback
+  if (ap.customer) return `${ap.customer.firstName} ${ap.customer.lastName}`.trim();
+  if (ap.walkInName) return ap.walkInName;
   return 'Kapıdan Müşteri';
 }
 
