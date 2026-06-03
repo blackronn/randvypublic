@@ -37,7 +37,7 @@ export default function MapScreen() {
 
   const { data, isLoading, error, refetch } = useApiQuery<{ items: Business[] }>(
     ['businesses-for-map'],
-    `/api/businesses?limit=200`,
+    `/api/businesses?limit=500`,
   );
 
   if (error) {
