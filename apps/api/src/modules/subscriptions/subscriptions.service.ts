@@ -21,7 +21,17 @@ export interface CreateSubscriptionInput {
   price: number;
   method: PaymentMethod;
   customMonths?: number;
+  /**
+   * Stripe PaymentIntent ID — sadece intent ile çalışan akışlarda kullan.
+   * Bu varsa create() bir kez daha Stripe'tan retrieve ile doğrular.
+   */
   stripePaymentIntentId?: string;
+  /**
+   * Stripe Checkout Session ID — checkout (verify) akışı kullanırsa.
+   * Buraya geldiğinde caller (verify endpoint) zaten doğrulamış olur,
+   * bu ID idempotency anahtarı + audit için payment kaydına yazılır.
+   */
+  stripeSessionId?: string;
 }
 
 export class SubscriptionsService {
@@ -78,11 +88,16 @@ export class SubscriptionsService {
     let stripePaymentId: string | undefined;
 
     if (input.method === PaymentMethod.CARD && input.stripePaymentIntentId) {
+      // PaymentIntent yolu — retrieve ile doğrula
       const paymentIntent = await stripe.paymentIntents.retrieve(input.stripePaymentIntentId);
       if (paymentIntent.status !== 'succeeded') {
         throw new AppError('Ödeme doğrulanamadı', 400, ErrorCodes.BAD_REQUEST);
       }
       stripePaymentId = paymentIntent.id;
+    } else if (input.method === PaymentMethod.CARD && input.stripeSessionId) {
+      // Checkout Session yolu — caller (verify endpoint) zaten doğruladı,
+      // burada idempotency için sessionId'yi payment audit'ine yaz
+      stripePaymentId = input.stripeSessionId;
     }
 
     if (business.subscription) {

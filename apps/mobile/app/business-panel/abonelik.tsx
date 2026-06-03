@@ -145,8 +145,14 @@ export default function AbonelikScreen() {
   const plans    = (plansData?.plans?.length ?? 0) > 0 ? plansData!.plans : FALLBACK_PLANS;
   const daysLeft = sub ? differenceInDays(new Date(sub.endDate), new Date()) : 0;
   const isExpiring = sub?.status === 'ACTIVE' && daysLeft <= 7 && daysLeft >= 0;
-  // Plan seçimi göster: abonelik yok, aktif değil (CANCELLED/EXPIRED) ya da yakında bitiyor
-  const showRenew  = !sub || sub.status === 'EXPIRED' || sub.status === 'CANCELLED' || isExpiring;
+  // Plan seçimi HER ZAMAN gösterilir:
+  // - ACTIVE → "Aboneliği Uzat" (mevcut günler korunur, üzerine eklenir)
+  // - CANCELLED → "Aboneliği Uzat" (kalan günler + yeni plan)
+  // - EXPIRED → "Yeni Plan Al"
+  // - Hiç abonelik yok → "Plan Seç"
+  const showRenew  = true;
+  // Mevcut paid period var mı? (status ne olursa olsun, ödenen gün varsa korunur)
+  const hasPaidDaysLeft = !!sub && sub.status !== 'EXPIRED' && daysLeft > 0;
   const cfg        = sub ? STATUS_CONFIG[sub.status] : null;
 
   const handleCancel = () => {
@@ -399,28 +405,53 @@ export default function AbonelikScreen() {
             </View>
           )}
 
-          {/* ── Yenile / Satın Al bölümü ── */}
+          {/* ── Yenile / Satın Al bölümü — HER ZAMAN gözükür ── */}
           {showRenew && plans.length > 0 && (
             <View style={s.renewSection}>
               <Text style={s.sectionTitle}>
-                {sub && daysLeft > 0
+                {hasPaidDaysLeft
                   ? 'Aboneliği Uzat'
                   : sub?.status === 'EXPIRED'
                     ? 'Yeni Plan Al'
                     : 'Plan Seç'}
               </Text>
 
-              {/* Ödenen günler korunduğunu göster */}
-              {sub && daysLeft > 0 && (
+              {/* Ödenen günler korunduğunu açıkça göster — billing güvencesi */}
+              {hasPaidDaysLeft && (
                 <View style={s.creditBox}>
-                  <Feather name="check-circle" size={13} color="#059669" />
-                  <Text style={s.creditText}>
-                    Mevcut {daysLeft} gününüz korunacak. Seçtiğiniz planın süresi üzerine eklenir.
-                  </Text>
+                  <Feather name="shield" size={14} color="#059669" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.creditTitle}>Mevcut {daysLeft} gününüz GARANTİ korunur</Text>
+                    <Text style={s.creditText}>
+                      Seçtiğiniz planın süresi mevcut bitiş tarihinin üzerine eklenir.
+                      Hiçbir gününüzü kaybetmezsiniz.
+                    </Text>
+                  </View>
                 </View>
               )}
 
               <PlanSelector plans={plans} selected={selectedPlan} onSelect={setSelectedPlan} />
+
+              {/* Önizleme: ödedikten sonra ne olacak? */}
+              {(() => {
+                const selectedPlanData = plans.find((p) => p.key === selectedPlan);
+                if (!selectedPlanData) return null;
+                const monthsToAdd = selectedPlanData.months;
+                const baseDate = hasPaidDaysLeft && sub ? new Date(sub.endDate) : new Date();
+                const newEnd = new Date(baseDate);
+                newEnd.setMonth(newEnd.getMonth() + monthsToAdd);
+                return (
+                  <View style={s.previewBox}>
+                    <Text style={s.previewLabel}>Yeni bitiş tarihi</Text>
+                    <Text style={s.previewDate}>{fmtDate(newEnd.toISOString())}</Text>
+                    {hasPaidDaysLeft && (
+                      <Text style={s.previewMeta}>
+                        ({daysLeft} mevcut + {monthsToAdd * 30} yeni = {daysLeft + monthsToAdd * 30} gün)
+                      </Text>
+                    )}
+                  </View>
+                );
+              })()}
 
               <TouchableOpacity
                 style={[s.payBtn, paying && s.payBtnDisabled]}
@@ -441,7 +472,7 @@ export default function AbonelikScreen() {
               </TouchableOpacity>
 
               <Text style={s.payNote}>
-                Güvenli ödeme · Stripe ile korunmaktadır
+                🔒 Güvenli ödeme · Stripe ile korunmaktadır · Hiçbir gün kaybolmaz
               </Text>
             </View>
           )}
@@ -629,19 +660,33 @@ const s = StyleSheet.create({
   },
   retryBtnText: { fontSize: fontSize.xs, color: '#991b1b', fontWeight: fontWeight.semibold as any },
 
-  // Kalan gün koruma kutusu
+  // Kalan gün koruma kutusu (billing güvencesi)
   creditBox: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    alignItems: 'flex-start',
+    gap: 10,
     backgroundColor: '#d1fae5',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: '#86efac',
-    borderRadius: radius.md,
-    padding: spacing[2],
-    paddingHorizontal: spacing[3],
+    borderRadius: radius.lg,
+    padding: spacing[3],
   },
-  creditText: { flex: 1, fontSize: 12, color: '#065f46', lineHeight: 17, fontWeight: fontWeight.medium },
+  creditTitle: { fontSize: fontSize.sm, color: '#065f46', fontWeight: fontWeight.bold as any, marginBottom: 3 },
+  creditText: { fontSize: 12, color: '#065f46', lineHeight: 17 },
+
+  // Ödeme önizleme kutusu
+  previewBox: {
+    backgroundColor: colors.primaryLight + '22',
+    borderRadius: radius.md,
+    padding: spacing[3],
+    alignItems: 'center',
+    gap: 2,
+    borderWidth: 1,
+    borderColor: colors.primary + '33',
+  },
+  previewLabel: { fontSize: fontSize.xs, color: colors.textSecondary, fontWeight: fontWeight.medium },
+  previewDate: { fontSize: fontSize.lg, color: colors.primary, fontWeight: fontWeight.bold as any },
+  previewMeta: { fontSize: 11, color: colors.textTertiary, marginTop: 2 },
 
   // Boş abonelik
   emptySubBox: {

@@ -239,6 +239,26 @@ businessesRouter.post(
     const businessId = req.params.id as string;
     const { sessionId, plan } = req.body as { sessionId: string; plan: string };
 
+    // BILLING GÜVENCESİ — Idempotency:
+    // Aynı Stripe sessionId daha önce işlendiyse, mevcut subscription'ı dön.
+    // Bu, kullanıcı:
+    //  - WebBrowser'i kapatıp tekrar açtığında
+    //  - Network glitch'te request'i tekrar gönderdiğinde
+    //  - "Verify failed" görüp tekrar denediğinde
+    // çift abonelik/çift ödeme yaşamayı önler.
+    const existingPayment = await prisma.payment.findFirst({
+      where: { stripePaymentId: sessionId },
+      include: {
+        subscription: {
+          include: { payments: { orderBy: { createdAt: 'desc' } } },
+        },
+      },
+    });
+    if (existingPayment?.subscription) {
+      sendSuccess(res, existingPayment.subscription, 200, 'Bu ödeme zaten işlendi');
+      return;
+    }
+
     const provider = new StripePaymentProvider();
     const result = await provider.verifyCheckout(sessionId);
 
@@ -249,11 +269,33 @@ businessesRouter.post(
     const planDef = SUBSCRIPTION_PLANS.find((p) => p.key === plan);
     if (!planDef) throw new AppError('Geçersiz plan', 400, ErrorCodes.BAD_REQUEST);
 
+    // Çapraz doğrulama: Stripe'tan dönen tutar bizim plan tutarımızla eşleşmeli
+    // (kullanıcı body'de plan='ANNUAL' yazıp ucuz session ile bypass edemesin)
+    const stripeAmountKurus = Math.round((result.amountPaid ?? 0) * 100);
+    if (stripeAmountKurus !== planDef.amountKurus) {
+      throw new AppError(
+        `Ödenen tutar (${stripeAmountKurus / 100}₺) plan tutarıyla uyuşmuyor (${planDef.amountKurus / 100}₺)`,
+        400,
+        ErrorCodes.BAD_REQUEST,
+      );
+    }
+
+    // Stripe metadata businessId ile request businessId aynı mı? (session başka işletmeye ait olmasın)
+    const metaBusinessId = result.metadata?.businessId;
+    if (metaBusinessId && metaBusinessId !== businessId) {
+      throw new AppError(
+        'Bu ödeme başka bir işletmeye ait',
+        403,
+        ErrorCodes.FORBIDDEN,
+      );
+    }
+
     const sub = await subscriptionsService.create({
       businessId,
       plan: plan as any,
       price: planDef.amountKurus / 100,
       method: 'CARD' as any,
+      stripeSessionId: sessionId, // payment kaydı bu ID ile → idempotency anahtarı
     });
 
     sendSuccess(res, sub, 200, 'Abonelik aktifleştirildi');
