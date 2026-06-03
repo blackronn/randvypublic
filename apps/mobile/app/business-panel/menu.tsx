@@ -1,11 +1,15 @@
-import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, Alert } from 'react-native';
+import { useState, useEffect } from 'react';
+import { Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useApiQuery } from '@/hooks/useApi';
+import { api } from '@/services/api';
 import { SwipeNavigator } from '@/components/panel/SwipeNavigator';
 
 interface MenuItem {
@@ -57,6 +61,67 @@ function Row({ item }: { item: MenuItem }) {
         <Feather name="chevron-right" size={16} color={colors.textTertiary} />
       )}
     </TouchableOpacity>
+  );
+}
+
+// ─── Auto-confirm switch (kompakt, raporların üstünde) ───────────────────────
+function AutoConfirmToggle() {
+  const { businessId } = useOwnedBusiness();
+  const qc = useQueryClient();
+  const { data: detail } = useApiQuery<{ autoConfirmAppointments?: boolean }>(
+    ['business-detail-settings', businessId],
+    `/api/businesses/${businessId}`,
+    { enabled: !!businessId },
+  );
+
+  const [enabled, setEnabled] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (detail?.autoConfirmAppointments !== undefined) {
+      setEnabled(detail.autoConfirmAppointments);
+    }
+  }, [detail?.autoConfirmAppointments]);
+
+  const handleToggle = async (next: boolean) => {
+    if (!businessId) return;
+    setEnabled(next); // optimistic
+    setSaving(true);
+    try {
+      await api.put(`/api/businesses/${businessId}`, { autoConfirmAppointments: next });
+      void qc.invalidateQueries({ queryKey: ['business-detail-settings'] });
+      Toast.show({
+        type: 'success',
+        text1: next ? 'Otomatik onay AÇIK' : 'Otomatik onay KAPALI',
+        text2: next ? 'Gelen randevular otomatik onaylanacak' : 'Manuel onaylama gerekecek',
+      });
+    } catch {
+      setEnabled(!next);
+      Toast.show({ type: 'error', text1: 'Güncelleme başarısız' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View style={s.autoConfirmCard}>
+      <View style={[s.autoConfirmIcon, { backgroundColor: enabled ? '#10b981' : colors.primary }]}>
+        <Feather name="zap" size={14} color={colors.white} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={s.autoConfirmTitle}>Otomatik Onay</Text>
+        <Text style={s.autoConfirmSub}>
+          {enabled ? 'Gelen randevular direkt onaylanır' : 'Randevuları manuel onaylıyorsun'}
+        </Text>
+      </View>
+      <Switch
+        value={enabled}
+        disabled={saving || !businessId}
+        onValueChange={handleToggle}
+        trackColor={{ false: colors.border, true: '#10b98155' }}
+        thumbColor={enabled ? '#10b981' : (colors.outline ?? '#fff')}
+      />
+    </View>
   );
 }
 
@@ -176,6 +241,9 @@ export default function MenuScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* ── Otomatik Onay Switch (kompakt — raporların üstünde) ── */}
+      {isOwner && <AutoConfirmToggle />}
+
       {/* ── Menü Bölümleri ── */}
       {sections.map((section) => (
         <View key={section.title} style={s.section}>
@@ -217,6 +285,26 @@ const s = StyleSheet.create({
       android: { elevation: 2 },
     }),
   },
+
+  // Otomatik onay kompakt kart
+  autoConfirmCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing[3],
+    paddingVertical: 10,
+    marginBottom: spacing[3],
+    borderWidth: 1,
+    borderColor: colors.border + '40',
+  },
+  autoConfirmIcon: {
+    width: 32, height: 32, borderRadius: 16,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  autoConfirmTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  autoConfirmSub: { fontSize: 11, color: colors.textTertiary, marginTop: 1 },
   avatar: {
     width: 52, height: 52, borderRadius: 26,
     backgroundColor: colors.primaryLight + '44',

@@ -106,8 +106,14 @@ export default function CheckoutScreen() {
   const handleFormDone = (created: CheckoutItem) => {
     setReceipt(created);
     setMode('receipt');
+    // Tüm randevu/takvim/istatistik query'lerini yenile —
+    // randevu COMPLETED'a geçtiği için her ekran taze veri görmeli
     void qc.invalidateQueries({ queryKey: ['biz-checkouts', businessId] });
     void qc.invalidateQueries({ queryKey: ['business-calendar'] });
+    void qc.invalidateQueries({ queryKey: ['biz-today'] });
+    void qc.invalidateQueries({ queryKey: ['biz-stats'] });
+    void qc.invalidateQueries({ queryKey: ['biz-pending'] });
+    void qc.invalidateQueries({ queryKey: ['business-appointments'] });
   };
 
   const handleReceiptClose = () => {
@@ -526,22 +532,20 @@ function ReceiptView({
   const total    = (checkout.total ?? 0) / 100;
   const shortId  = checkout.id.slice(0, 8).toUpperCase();
   const date     = new Date(checkout.checkedOutAt);
-
-  // KDV %20 dahil varsayımı (Türkiye standart)
-  const VAT_RATE = 0.20;
-  const grossExTip = subtotal - discount;
-  const netValue   = grossExTip / (1 + VAT_RATE);
-  const taxAmount  = grossExTip - netValue;
+  const customerName = checkout.customer
+    ? `${checkout.customer.firstName} ${checkout.customer.lastName}`.trim()
+    : null;
 
   const handleShare = async () => {
     const text =
       `${businessName}\n` +
       (businessAddress ? `${businessAddress}\n` : '') +
-      `\nFiş ID: ${shortId}\n` +
+      `\nFiş • ${shortId}\n` +
       `Tarih: ${format(date, 'd MMMM yyyy HH:mm', { locale: tr })}\n` +
+      (customerName ? `Müşteri: ${customerName}\n` : '') +
       `\n${checkout.serviceName ?? 'Hizmet'} — ₺${subtotal.toFixed(2)}\n` +
       (discount ? `İndirim: -₺${discount.toFixed(2)}\n` : '') +
-      (tipAmt ? `Bahşiş: ₺${tipAmt.toFixed(2)}\n` : '') +
+      (tipAmt ? `Bahşiş: +₺${tipAmt.toFixed(2)}\n` : '') +
       `Toplam: ₺${total.toFixed(2)}\n` +
       `Ödeme: ${PAY_LABEL[checkout.paymentMethod]}`;
     try {
@@ -588,52 +592,38 @@ function ReceiptView({
             <Text style={r.bizName}>{businessName}</Text>
             {businessAddress ? <Text style={r.bizAddress}>{businessAddress}</Text> : null}
 
-            {/* Item header */}
-            <View style={r.itemHeader}>
-              <Text style={r.itemHeaderTxt}>HİZMET</Text>
-              <Text style={r.itemHeaderTxt}>TUTAR</Text>
-            </View>
-
-            {/* Item row */}
-            <View style={r.itemRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={r.itemName}>{checkout.serviceName ?? 'Hizmet'}</Text>
-                <Text style={r.itemMeta}>
-                  {format(date, 'EEEE, d MMM yyyy HH:mm', { locale: tr })}
-                  {checkout.staff ? `, ${checkout.staff.firstName} ${checkout.staff.lastName}` : ''}
-                </Text>
+            {/* Müşteri */}
+            {customerName ? (
+              <View style={r.customerBox}>
+                <Feather name="user" size={13} color={colors.textSecondary} />
+                <Text style={r.customerTxt}>{customerName}</Text>
               </View>
-              <View style={r.itemRight}>
-                <Text style={r.itemQty}>x1</Text>
-                <Text style={r.itemPrice}>₺{subtotal.toFixed(2)}</Text>
-              </View>
-            </View>
+            ) : null}
 
             <View style={r.divider} />
 
-            {/* Tax table (KDV %20 dahil) */}
-            <View style={r.taxTableHeader}>
-              <Text style={r.taxTh}>KDV</Text>
-              <Text style={r.taxTh}>Net</Text>
-              <Text style={r.taxTh}>Vergi</Text>
-              <Text style={r.taxTh}>Brüt</Text>
+            {/* Tek satırlık hizmet — sade */}
+            <View style={r.simpleRow}>
+              <Text style={r.simpleName}>{checkout.serviceName ?? 'Hizmet'}</Text>
+              <Text style={r.simplePrice}>₺{subtotal.toFixed(2)}</Text>
             </View>
-            <View style={r.taxTableRow}>
-              <Text style={r.taxTd}>%20</Text>
-              <Text style={r.taxTd}>₺{netValue.toFixed(2)}</Text>
-              <Text style={r.taxTd}>₺{taxAmount.toFixed(2)}</Text>
-              <Text style={r.taxTd}>₺{grossExTip.toFixed(2)}</Text>
-            </View>
+            {checkout.staff ? (
+              <Text style={r.simpleStaff}>
+                {checkout.staff.firstName} {checkout.staff.lastName}
+              </Text>
+            ) : null}
 
             <View style={r.divider} />
 
-            {/* Totals */}
+            {/* Sadece dolu olanlar */}
             <View style={r.totalsCol}>
-              <ReceiptTotalRow label="Ara Toplam" value={`₺${subtotal.toFixed(2)}`} />
-              <ReceiptTotalRow label="İndirim" value={`-₺${discount.toFixed(2)}`}  faded={discount === 0} />
-              <ReceiptTotalRow label="Vergi (KDV dahil)" value={`₺${taxAmount.toFixed(2)}`} />
-              <ReceiptTotalRow label="Bahşiş" value={`₺${tipAmt.toFixed(2)}`} faded={tipAmt === 0} />
-              <View style={{ height: spacing[2] }} />
+              {discount > 0 && (
+                <ReceiptTotalRow label="İndirim" value={`-₺${discount.toFixed(2)}`} />
+              )}
+              {tipAmt > 0 && (
+                <ReceiptTotalRow label="Bahşiş" value={`+₺${tipAmt.toFixed(2)}`} />
+              )}
+              {(discount > 0 || tipAmt > 0) && <View style={{ height: spacing[1] }} />}
               <ReceiptTotalRow label="TOPLAM" value={`₺${total.toFixed(2)}`} bold />
             </View>
 
@@ -642,15 +632,9 @@ function ReceiptView({
             {/* Payment line */}
             <View style={r.paymentRow}>
               <Text style={r.paymentTxt}>
-                Ödendi • {PAY_LABEL[checkout.paymentMethod]} • {format(date, 'dd/MM/yyyy HH:mm', { locale: tr })}
+                Ödendi • {PAY_LABEL[checkout.paymentMethod]}
               </Text>
-              <Text style={r.paymentAmount}>₺{total.toFixed(2)}</Text>
-            </View>
-
-            {/* Total paid */}
-            <View style={r.totalPaidRow}>
-              <Text style={r.totalPaidLbl}>Toplam Ödenen</Text>
-              <Text style={r.totalPaidVal}>₺{total.toFixed(2)}</Text>
+              <Text style={r.paymentAmount}>{format(date, 'dd/MM/yyyy HH:mm', { locale: tr })}</Text>
             </View>
 
             {checkout.notes ? (
@@ -900,7 +884,22 @@ const r = StyleSheet.create({
   receiptDate: { fontSize: fontSize.xs, color: colors.textTertiary },
 
   bizName: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
-  bizAddress: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2, marginBottom: spacing[4] },
+  bizAddress: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
+
+  // Müşteri kutusu
+  customerBox: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    backgroundColor: colors.surface, borderRadius: 8,
+    paddingHorizontal: 10, paddingVertical: 6,
+    alignSelf: 'flex-start', marginTop: spacing[3],
+  },
+  customerTxt: { fontSize: fontSize.xs, color: colors.textPrimary, fontWeight: fontWeight.semibold },
+
+  // Sade hizmet satırı
+  simpleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  simpleName: { flex: 1, fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  simplePrice: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary, marginLeft: spacing[3] },
+  simpleStaff: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 3 },
 
   itemHeader: {
     flexDirection: 'row', justifyContent: 'space-between',

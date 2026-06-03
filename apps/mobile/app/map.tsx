@@ -34,10 +34,14 @@ export default function MapScreen() {
   const router = useRouter();
   const { coords } = useUserLocation();
 
-  const { data, isLoading } = useApiQuery<{ items: Business[] }>(
+  const { data, isLoading, error, refetch } = useApiQuery<{ items: Business[] }>(
     ['businesses-for-map'],
     `/api/businesses?limit=200`,
   );
+
+  if (error) {
+    console.error('[map] API error:', error);
+  }
 
   const businesses = useMemo(
     () =>
@@ -98,6 +102,17 @@ export default function MapScreen() {
       {isLoading ? (
         <View style={s.center}>
           <ActivityIndicator size="large" color={colors.primary} />
+        </View>
+      ) : error ? (
+        <View style={s.center}>
+          <Feather name="wifi-off" size={40} color={colors.error} />
+          <Text style={s.emptyText}>Veri yüklenemedi</Text>
+          <Text style={[s.emptyText, { fontSize: 11 }]}>
+            {(error as any)?.message ?? 'Sunucuya bağlanılamadı'}
+          </Text>
+          <TouchableOpacity onPress={() => void refetch()} style={s.retryBtn}>
+            <Text style={s.retryText}>Tekrar dene</Text>
+          </TouchableOpacity>
         </View>
       ) : businesses.length === 0 ? (
         <View style={s.center}>
@@ -179,8 +194,16 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing[3] },
-  emptyText: { color: colors.textTertiary, fontSize: fontSize.sm },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing[2], padding: spacing[5] },
+  emptyText: { color: colors.textTertiary, fontSize: fontSize.sm, textAlign: 'center' },
+  retryBtn: {
+    marginTop: spacing[3],
+    backgroundColor: colors.primary,
+    paddingHorizontal: spacing[4],
+    paddingVertical: 10,
+    borderRadius: radius.md,
+  },
+  retryText: { color: colors.white, fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
 
   marker: {
     width: 36,

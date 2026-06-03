@@ -174,7 +174,9 @@ export class BusinessesService {
       avatarUrl: b.avatarUrl,
       coverUrl: b.coverUrl ?? b.images?.[0]?.url ?? null,
       category: b.category,
-      address: b.address ? { city: b.address.city } : null,
+      address: b.address
+        ? { city: b.address.city, latitude: b.address.latitude, longitude: b.address.longitude }
+        : null,
       avgRating: b.avgRating,
       reviewCount: b.reviewCount,
       ...(b.distance !== undefined ? { distance: b.distance } : {}),
