@@ -14,10 +14,13 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
 import { AuthScreenHeader } from '@/components/auth/AuthScreenHeader';
 import { Button, Input } from '@/components/ui';
 import { authService } from '@/services/auth.service';
+import { api } from '@/services/api';
 import { useAuth } from '@/hooks/useAuth';
+import { usePendingBusiness } from '@/stores/pending-business.store';
 import { getApiError } from '@/utils/api-error';
 import { colors, fontSize, fontWeight, spacing } from '@/constants/theme';
 
@@ -58,11 +61,40 @@ export default function LoginScreen() {
     }
   }, [verified]);
 
+  const { data: pendingBiz, clearPending } = usePendingBusiness();
+
   const onSubmit = async (data: FormData) => {
     setApiError(null);
     try {
       const result = await authService.login(data);
       await login(result);
+
+      // Pending business varsa: işletmeyi otomatik oluştur
+      if (pendingBiz) {
+        try {
+          await api.post('/api/businesses', pendingBiz);
+          clearPending();
+          Toast.show({
+            type: 'success',
+            text1: 'İşletmen oluşturuldu! 🎉',
+            text2: '30 gün ücretsiz deneme başladı',
+          });
+          router.replace('/business-panel');
+          return;
+        } catch (bizErr) {
+          // İşletme oluşturma başarısız olsa bile login başarılı, akışa devam
+          const { message } = getApiError(bizErr);
+          Toast.show({
+            type: 'error',
+            text1: 'İşletme oluşturulamadı',
+            text2: message,
+          });
+          // pending'i koruyarak business-panel'e atalım — orada tekrar deneyebilir
+          router.replace('/(tabs)');
+          return;
+        }
+      }
+
       if (returnTo && returnTo.startsWith('/')) {
         router.replace(returnTo as `/${string}`);
       } else {

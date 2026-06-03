@@ -14,6 +14,7 @@ import { adminRouter } from '../modules/admin/admin.routes.js';
 import { placesRouter } from '../modules/places/places.routes.js';
 import { subscriptionsRouter } from '../modules/subscriptions/subscriptions.routes.js';
 import { webhookRouter } from '../modules/subscriptions/webhook.routes.js';
+import { subscriptionReturnRouter } from '../modules/businesses/subscription-return.routes.js';
 
 export const router = Router();
 
@@ -46,4 +47,5 @@ router.use('/api/admin', adminRouter);
 router.use('/api/places', placesRouter);
 router.use('/api/subscriptions', subscriptionsRouter);
 router.use('/api/webhooks/stripe', webhookRouter);
+router.use('/api/subscription-return', subscriptionReturnRouter);
 

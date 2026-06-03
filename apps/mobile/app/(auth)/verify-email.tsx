@@ -13,6 +13,8 @@ import { AuthScreenHeader } from '@/components/auth/AuthScreenHeader';
 import { OtpInput } from '@/components/auth/OtpInput';
 import { Button } from '@/components/ui';
 import { authService } from '@/services/auth.service';
+import { api } from '@/services/api';
+import { usePendingBusiness } from '@/stores/pending-business.store';
 import { getApiError } from '@/utils/api-error';
 import { colors, fontSize, spacing } from '@/constants/theme';
 
@@ -34,6 +36,8 @@ export default function VerifyEmailScreen() {
     return () => clearInterval(t);
   }, [countdown]);
 
+  const { data: pendingBiz, clearPending } = usePendingBusiness();
+
   const handleVerify = async () => {
     if (otp.length !== 6) {
       setError('6 haneli kodu girin');
@@ -42,7 +46,34 @@ export default function VerifyEmailScreen() {
     setError(null);
     setIsSubmitting(true);
     try {
+      // 1. Email verify
       await authService.verifyEmail(otp);
+
+      // 2. Pending business varsa → otomatik login + işletme oluştur
+      if (pendingBiz) {
+        try {
+          // Email + şifre ile otomatik login
+          // authService.verifyEmail backend'de auto-login token döndürmüyorsa kullanıcıyı
+          // login ekranına yönlendir, oradan giriş yaptıktan sonra işletme oluşur.
+          // Ama eğer email zaten doğrulandıysa direkt /api/businesses POST eden yere atalım.
+          // Burada en güvenlisi: pending data'yı koruyup login'e gönder; login sonrası
+          // BusinessOwner ise pending business'i oluştur.
+          // Şu an pending'i koruyoruz, login'e atıyoruz.
+          router.replace({
+            pathname: '/(auth)/login',
+            params: { verified: '1', email: email ?? '', createBusiness: '1' },
+          });
+        } catch {
+          // Hata olursa da login'e at
+          router.replace({
+            pathname: '/(auth)/login',
+            params: { verified: '1', email: email ?? '' },
+          });
+        }
+        return;
+      }
+
+      // 3. Normal customer akışı
       router.replace({
         pathname: '/(auth)/login',
         params: { verified: '1' },

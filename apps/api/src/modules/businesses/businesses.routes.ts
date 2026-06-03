@@ -170,6 +170,11 @@ businessesRouter.post(
 );
 
 // Stripe Checkout Session (tek seferlik ödeme — plan satın al)
+//
+// successUrl/cancelUrl mobil'den gelebileceği için (exp://, appointly://)
+// Stripe HTTPS bekler diye backend kendi HTTPS proxy endpoint'ini kullanır:
+//   API_URL/api/subscription-return/success?app_url=<mobile-deep-link>&session_id={CHECKOUT_SESSION_ID}
+// Bu endpoint HTML döndürür, JS ile mobile deep link'e atlatır.
 businessesRouter.post(
   '/:id/subscription/checkout',
   authenticate,
@@ -177,8 +182,8 @@ businessesRouter.post(
   [
     param('id').isUUID(),
     body('plan').isIn(['MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL']),
-    body('successUrl').isURL({ require_tld: false }),
-    body('cancelUrl').isURL({ require_tld: false }),
+    body('successUrl').isString().notEmpty(),
+    body('cancelUrl').isString().notEmpty(),
   ],
   validateRequest,
   asyncHandler(async (req, res) => {
@@ -194,14 +199,25 @@ businessesRouter.post(
     });
     if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
 
+    // Eğer mobile özel scheme (exp/appointly) ise — backend proxy kullan
+    const apiBase = process.env.API_URL || `http://${req.get('host')}`;
+    const wrapMobileUrl = (rawUrl: string, kind: 'success' | 'cancel') => {
+      if (/^https?:\/\//i.test(rawUrl)) return rawUrl; // Web zaten HTTPS
+      // Stripe {CHECKOUT_SESSION_ID} placeholder'ı korumalı — kullanıcı kaldırırsa biz ekleyelim
+      const appUrl = encodeURIComponent(rawUrl);
+      // Stripe placeholder'ları URL encode etmeden bırak: {CHECKOUT_SESSION_ID}
+      const sessionPart = kind === 'success' ? '&session_id={CHECKOUT_SESSION_ID}' : '';
+      return `${apiBase}/api/subscription-return/${kind}?app_url=${appUrl}${sessionPart}`;
+    };
+
     const provider = new StripePaymentProvider();
     const result = await provider.createCheckout({
       businessId,
       plan,
       amountKurus: planDef.amountKurus,
       currency: 'try',
-      successUrl,
-      cancelUrl,
+      successUrl: wrapMobileUrl(successUrl, 'success'),
+      cancelUrl:  wrapMobileUrl(cancelUrl,  'cancel'),
       customerEmail: business.owner?.email,
     });
 
