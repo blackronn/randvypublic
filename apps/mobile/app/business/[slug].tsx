@@ -1,34 +1,40 @@
-import React, { useRef, useState } from 'react';
+'use client';
+import React, { useRef, useState, useMemo } from 'react';
 import {
   Dimensions,
   FlatList,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Linking,
   Modal,
+  Platform,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
-  View,
-  ScrollView,
-  Image,
+  TextInput,
   TouchableOpacity,
-  Linking,
+  TouchableWithoutFeedback,
+  View,
   ActivityIndicator,
   NativeScrollEvent,
   NativeSyntheticEvent,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
-import { MiniMapPreview } from '@/components/maps/MiniMapPreview';
 import { useApiQuery } from '@/hooks/useApi';
 import { useBookingStore } from '@/stores/booking.store';
 import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
 import { Avatar } from '@/components/ui/Avatar';
-import { Card } from '@/components/ui/Card';
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const COVER_HEIGHT = 220;
+const { width: W, height: H } = Dimensions.get('window');
+const GALLERY_H = 260;
+type Tab = 'services' | 'reviews' | 'team' | 'details';
 
+// ─── Types ────────────────────────────────────────────────────────────────────
 interface BusinessDetail {
   id: string;
   name: string;
@@ -82,87 +88,46 @@ interface BusinessDetail {
   images: Array<{ id: string; url: string; sortOrder: number }>;
 }
 
-// ─── Lightbox Modal ───────────────────────────────────────────────────────────
-function ImageLightbox({
+const DAY_NAMES = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+
+// ─── Lightbox ─────────────────────────────────────────────────────────────────
+function Lightbox({
   images,
-  initialIndex,
+  index,
   visible,
   onClose,
 }: {
-  images: Array<{ id: string; url: string }>;
-  initialIndex: number;
+  images: { id: string; url: string }[];
+  index: number;
   visible: boolean;
   onClose: () => void;
 }) {
-  const flatRef = useRef<FlatList>(null);
-  const [current, setCurrent] = useState(initialIndex);
-
-  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const idx = Math.round(e.nativeEvent.contentOffset.x / SCREEN_WIDTH);
-    setCurrent(idx);
-  };
-
-  // Reset to correct slide when opening
-  const handleShow = () => {
-    setTimeout(() => {
-      flatRef.current?.scrollToIndex({ index: initialIndex, animated: false });
-      setCurrent(initialIndex);
-    }, 50);
-  };
-
+  const ref = useRef<FlatList>(null);
+  const [cur, setCur] = useState(index);
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      statusBarTranslucent
-      onShow={handleShow}
-      onRequestClose={onClose}
-    >
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent
+      onShow={() => { setTimeout(() => { ref.current?.scrollToIndex({ index, animated: false }); setCur(index); }, 50); }}
+      onRequestClose={onClose}>
       <StatusBar hidden />
-      <View style={lb.container}>
-        {/* Close */}
-        <TouchableOpacity style={lb.closeBtn} onPress={onClose}>
-          <Feather name="x" size={24} color={colors.white} />
+      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.96)', justifyContent: 'center' }}>
+        <TouchableOpacity style={lb.close} onPress={onClose}>
+          <Feather name="x" size={22} color="#fff" />
         </TouchableOpacity>
-
-        {/* Counter */}
-        <View style={lb.counter}>
-          <Text style={lb.counterText}>{current + 1} / {images.length}</Text>
-        </View>
-
-        {/* Pager */}
-        <FlatList
-          ref={flatRef}
-          data={images}
-          keyExtractor={(item) => item.id}
-          horizontal
-          pagingEnabled
+        <Text style={lb.counter}>{cur + 1} / {images.length}</Text>
+        <FlatList ref={ref} data={images} keyExtractor={i => i.id} horizontal pagingEnabled
           showsHorizontalScrollIndicator={false}
-          onScroll={handleScroll}
+          getItemLayout={(_, idx) => ({ length: W, offset: W * idx, index: idx })}
+          onScroll={e => setCur(Math.round(e.nativeEvent.contentOffset.x / W))}
           scrollEventThrottle={16}
-          getItemLayout={(_, index) => ({
-            length: SCREEN_WIDTH,
-            offset: SCREEN_WIDTH * index,
-            index,
-          })}
           renderItem={({ item }) => (
-            <View style={lb.slide}>
-              <Image
-                source={{ uri: item.url }}
-                style={lb.image}
-                resizeMode="contain"
-              />
+            <View style={{ width: W, height: H, justifyContent: 'center', alignItems: 'center' }}>
+              <Image source={{ uri: item.url }} style={{ width: W, height: H * 0.75 }} resizeMode="contain" />
             </View>
           )}
         />
-
-        {/* Dots */}
         {images.length > 1 && (
           <View style={lb.dots}>
-            {images.map((_, i) => (
-              <View key={i} style={[lb.dot, i === current && lb.dotActive]} />
-            ))}
+            {images.map((_, i) => <View key={i} style={[lb.dot, i === cur && lb.dotActive]} />)}
           </View>
         )}
       </View>
@@ -171,78 +136,265 @@ function ImageLightbox({
 }
 
 const lb = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.95)',
-    justifyContent: 'center',
-  },
-  closeBtn: {
-    position: 'absolute',
-    top: 50,
-    right: 20,
-    zIndex: 10,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  counter: {
-    position: 'absolute',
-    top: 54,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    zIndex: 10,
-  },
-  counterText: {
-    color: colors.white,
-    fontSize: fontSize.sm,
-    fontWeight: fontWeight.semibold,
-  },
-  slide: {
-    width: SCREEN_WIDTH,
-    height: SCREEN_HEIGHT,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  image: {
-    width: SCREEN_WIDTH,
-    height: SCREEN_HEIGHT * 0.75,
-  },
-  dots: {
-    position: 'absolute',
-    bottom: 50,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255,255,255,0.35)',
-  },
-  dotActive: {
-    backgroundColor: colors.white,
-    width: 18,
-  },
+  close: { position: 'absolute', top: 52, right: 16, zIndex: 10, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' },
+  counter: { position: 'absolute', top: 56, alignSelf: 'center', color: '#fff', fontSize: 13, zIndex: 10 },
+  dots: { position: 'absolute', bottom: 44, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.35)' },
+  dotActive: { width: 18, backgroundColor: '#fff' },
 });
+
+// ─── Services Tab ─────────────────────────────────────────────────────────────
+type ServiceItem = BusinessDetail['services'][number];
+
+function ServicesTab({ services, onSelect }: { services: ServiceItem[]; onSelect: (s: ServiceItem) => void }) {
+  const [search, setSearch] = useState('');
+  const [openCats, setOpenCats] = useState<string[]>([]);
+  const [initialized, setInitialized] = useState(false);
+
+  const groups = useMemo(() => {
+    const map = new Map<string, { name: string; items: ServiceItem[] }>();
+    services.forEach(s => {
+      const key = s.categoryId ?? '__other__';
+      const label = s.category?.name ?? 'Diğer';
+      if (!map.has(key)) map.set(key, { name: label, items: [] });
+      map.get(key)!.items.push(s);
+    });
+    return Array.from(map.entries());
+  }, [services]);
+
+  // İlk render'da tüm kategorileri aç
+  if (!initialized && groups.length > 0) {
+    setOpenCats(groups.map(([k]) => k));
+    setInitialized(true);
+  }
+
+  const toggle = (key: string) =>
+    setOpenCats(cur => cur.includes(key) ? cur.filter(x => x !== key) : [...cur, key]);
+
+  const q = search.toLowerCase().trim();
+  const filtered = q
+    ? groups.map(([k, g]) => [k, { ...g, items: g.items.filter(s => s.name.toLowerCase().includes(q) || s.description?.toLowerCase().includes(q)) }] as [string, typeof g])
+        .filter(([, g]) => g.items.length > 0)
+    : groups;
+
+  return (
+    <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+      <View>
+        {/* Search */}
+        <View style={st.searchBox}>
+          <Feather name="search" size={15} color={colors.textTertiary} />
+          <TextInput
+            style={st.searchInput}
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Hizmet ara…"
+            placeholderTextColor={colors.textTertiary}
+            returnKeyType="search"
+            onSubmitEditing={Keyboard.dismiss}
+          />
+          {search.length > 0 && (
+            <TouchableOpacity onPress={() => setSearch('')} hitSlop={8}>
+              <Feather name="x" size={15} color={colors.textTertiary} />
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {filtered.length === 0 && (
+          <Text style={st.empty}>Sonuç bulunamadı</Text>
+        )}
+
+        {filtered.map(([key, group]) => {
+          const isOpen = openCats.includes(key);
+          return (
+            <View key={key} style={st.catGroup}>
+              <TouchableOpacity style={st.catHeader} onPress={() => toggle(key)} activeOpacity={0.7}>
+                <View style={{ flex: 1 }}>
+                  <Text style={st.catName}>{group.name}</Text>
+                  {!isOpen && <Text style={st.catSub}>{group.items.length} hizmet</Text>}
+                </View>
+                <Feather name={isOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textTertiary} />
+              </TouchableOpacity>
+
+              {isOpen && group.items.map(svc => (
+                <View key={svc.id} style={st.serviceRow}>
+                  <View style={{ flex: 1, marginRight: spacing[3] }}>
+                    <Text style={st.svcName}>{svc.name}</Text>
+                    {svc.description ? (
+                      <Text style={st.svcDesc} numberOfLines={2}>{svc.description}</Text>
+                    ) : null}
+                    <Text style={st.svcMeta}>{svc.durationMinutes} dk</Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={st.svcPrice}>
+                      {svc.price} {svc.currency === 'TRY' ? '₺' : svc.currency}
+                    </Text>
+                    <TouchableOpacity style={st.selectBtn} onPress={() => onSelect(svc)} activeOpacity={0.8}>
+                      <Text style={st.selectBtnText}>Seç</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))}
+            </View>
+          );
+        })}
+      </View>
+    </TouchableWithoutFeedback>
+  );
+}
+
+// ─── Reviews Tab ──────────────────────────────────────────────────────────────
+function ReviewsTab({ reviews, avgRating, reviewCount }: { reviews: BusinessDetail['reviews']; avgRating: number; reviewCount: number }) {
+  return (
+    <View>
+      {/* Summary */}
+      <View style={rv.summary}>
+        <Text style={rv.big}>{avgRating.toFixed(1)}</Text>
+        <View>
+          <View style={{ flexDirection: 'row', gap: 2 }}>
+            {[1, 2, 3, 4, 5].map(i => (
+              <Feather key={i} name="star" size={16} color={i <= Math.round(avgRating) ? '#f59e0b' : colors.border} />
+            ))}
+          </View>
+          <Text style={rv.total}>{reviewCount} değerlendirme</Text>
+        </View>
+      </View>
+
+      {reviews.length === 0 && <Text style={st.empty}>Henüz yorum yok.</Text>}
+      {reviews.map((r, i) => (
+        <View key={i} style={rv.card}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+            <Text style={rv.name}>{r.customerFirstName}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+              <Feather name="star" size={12} color="#f59e0b" />
+              <Text style={rv.score}>{r.rating}</Text>
+            </View>
+          </View>
+          {r.comment && <Text style={rv.comment}>{r.comment}</Text>}
+          <Text style={rv.date}>{new Date(r.createdAt).toLocaleDateString('tr-TR')}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+// ─── Team Tab ─────────────────────────────────────────────────────────────────
+function TeamTab({ staff }: { staff: BusinessDetail['staff'] }) {
+  if (staff.length === 0) return <Text style={st.empty}>Kayıtlı personel yok.</Text>;
+  return (
+    <View style={{ gap: spacing[3] }}>
+      {staff.map(m => (
+        <View key={m.id} style={tm.card}>
+          <Avatar source={m.avatarUrl} name={`${m.firstName} ${m.lastName}`} size="md" />
+          <View style={{ flex: 1, marginLeft: spacing[3] }}>
+            <Text style={tm.name}>{m.firstName} {m.lastName}</Text>
+            {m.bio ? <Text style={tm.bio} numberOfLines={2}>{m.bio}</Text> : null}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+// ─── Details Tab ──────────────────────────────────────────────────────────────
+function DetailsTab({ business }: { business: BusinessDetail }) {
+  const [showAllHours, setShowAllHours] = useState(false);
+  const today = new Date().getDay();
+  const todayH = business.businessHours.find(h => h.dayOfWeek === today);
+
+  const handleLink = (url: string) => void Linking.openURL(url);
+  const handleMap = () => {
+    if (!business.address) return;
+    const { latitude, longitude } = business.address;
+    void Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`);
+  };
+
+  return (
+    <View style={{ gap: spacing[4] }}>
+      {/* Address */}
+      {business.address && (
+        <View style={dt.block}>
+          <Text style={dt.title}>Adres</Text>
+          <TouchableOpacity style={dt.row} onPress={handleMap} activeOpacity={0.7}>
+            <View style={dt.icon}><Feather name="map-pin" size={16} color={colors.primary} /></View>
+            <Text style={dt.val}>
+              {business.address.street}{business.address.district ? `, ${business.address.district}` : ''}, {business.address.city}
+            </Text>
+            <Feather name="external-link" size={14} color={colors.textTertiary} />
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Contact */}
+      <View style={dt.block}>
+        <Text style={dt.title}>İletişim</Text>
+        <TouchableOpacity style={dt.row} onPress={() => handleLink(`tel:${business.phone}`)} activeOpacity={0.7}>
+          <View style={dt.icon}><Feather name="phone" size={16} color={colors.primary} /></View>
+          <Text style={dt.val}>{business.phone}</Text>
+        </TouchableOpacity>
+        {business.email && (
+          <TouchableOpacity style={dt.row} onPress={() => handleLink(`mailto:${business.email}`)} activeOpacity={0.7}>
+            <View style={dt.icon}><Feather name="mail" size={16} color={colors.primary} /></View>
+            <Text style={dt.val}>{business.email}</Text>
+          </TouchableOpacity>
+        )}
+        {business.website && (
+          <TouchableOpacity style={dt.row} onPress={() => handleLink(business.website!)} activeOpacity={0.7}>
+            <View style={dt.icon}><Feather name="globe" size={16} color={colors.primary} /></View>
+            <Text style={[dt.val, { color: colors.primary }]}>{business.website}</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* Hours */}
+      {business.businessHours.length > 0 && (
+        <View style={dt.block}>
+          <TouchableOpacity style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+            onPress={() => setShowAllHours(v => !v)} activeOpacity={0.7}>
+            <Text style={dt.title}>Çalışma Saatleri</Text>
+            <Feather name={showAllHours ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textTertiary} />
+          </TouchableOpacity>
+          <Text style={dt.todayH}>
+            {todayH?.isClosed ? '🔴 Bugün kapalı' : `🟢 Bugün: ${todayH?.openTime} – ${todayH?.closeTime}`}
+          </Text>
+          {showAllHours && (
+            <View style={{ marginTop: spacing[3], gap: spacing[2] }}>
+              {business.businessHours.map(h => (
+                <View key={h.dayOfWeek} style={[dt.hRow, h.dayOfWeek === today && dt.hRowToday]}>
+                  <Text style={[dt.hDay, h.dayOfWeek === today && { color: colors.primary, fontWeight: fontWeight.semibold }]}>
+                    {DAY_NAMES[h.dayOfWeek]}
+                  </Text>
+                  <Text style={dt.hTime}>{h.isClosed ? 'Kapalı' : `${h.openTime} – ${h.closeTime}`}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
+      )}
+
+      {/* Description */}
+      {business.description && (
+        <View style={dt.block}>
+          <Text style={dt.title}>Hakkında</Text>
+          <Text style={dt.desc}>{business.description}</Text>
+        </View>
+      )}
+    </View>
+  );
+}
 
 // ─── Main Screen ──────────────────────────────────────────────────────────────
 export default function BusinessProfileScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const router = useRouter();
-  const setBookingBusiness = useBookingStore((s) => s.setBusiness);
-  const setBookingService = useBookingStore((s) => s.setService);
+  const insets = useSafeAreaInsets();
+  const setBusiness = useBookingStore(s => s.setBusiness);
+  const setService = useBookingStore(s => s.setService);
 
-  const [isFavorited, setIsFavorited] = useState(false);
-  const [showAllHours, setShowAllHours] = useState(false);
-  const [lightboxIndex, setLightboxIndex] = useState(0);
-  const [lightboxVisible, setLightboxVisible] = useState(false);
+  const [tab, setTab] = useState<Tab>('services');
+  const [isFav, setIsFav] = useState(false);
+  const [galIdx, setGalIdx] = useState(0);
+  const [lbIdx, setLbIdx] = useState(0);
+  const [lbVisible, setLbVisible] = useState(false);
 
   const { data: business, isLoading, error } = useApiQuery<BusinessDetail>(
     ['business-detail', slug],
@@ -251,309 +403,160 @@ export default function BusinessProfileScreen() {
 
   if (isLoading) {
     return (
-      <View style={styles.loadingContainer}>
+      <View style={s.center}>
         <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={styles.loadingText}>İşletme yükleniyor...</Text>
+        <Text style={s.loadTxt}>Yükleniyor…</Text>
       </View>
     );
   }
-
   if (error || !business) {
     return (
-      <View style={styles.errorContainer}>
+      <View style={s.center}>
         <Feather name="alert-circle" size={48} color={colors.error} />
-        <Text style={styles.errorText}>İşletme bilgisi yüklenemedi.</Text>
-        <Button title="Geri Dön" onPress={() => router.back()} style={{ marginTop: spacing[4] }} />
+        <Text style={{ color: colors.textSecondary, marginTop: 12 }}>İşletme bulunamadı</Text>
+        <Button title="Geri Dön" onPress={() => router.back()} style={{ marginTop: 16 }} />
       </View>
     );
   }
 
-  const handleOpenMap = () => {
-    if (!business.address) return;
-    const { latitude, longitude } = business.address;
-    const label = encodeURIComponent(`${business.name}`);
-    const url = `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}&query_place_id=${label}`;
-    void Linking.openURL(url);
-  };
+  const images = business.images?.length > 0
+    ? business.images.map(i => ({ id: i.id, url: i.url }))
+    : business.coverUrl ? [{ id: 'cover', url: business.coverUrl }] : [];
 
-  const handleSelectService = (service: typeof business.services[number]) => {
-    setBookingBusiness(business.id, business.slug, business.name);
-    setBookingService({
-      id: service.id,
-      name: service.name,
-      durationMinutes: service.durationMinutes,
-      price: service.price,
-      currency: service.currency,
-    });
+  const handleSelectService = (svc: ServiceItem) => {
+    setBusiness(business.id, business.slug, business.name);
+    setService({ id: svc.id, name: svc.name, durationMinutes: svc.durationMinutes, price: svc.price, currency: svc.currency });
     router.push(`/business/${business.id}/book`);
   };
 
-  const handleBookingCTA = () => {
-    setBookingBusiness(business.id, business.slug, business.name);
-    router.push(`/business/${business.id}/book`);
-  };
-
-  const openLightbox = (index: number) => {
-    setLightboxIndex(index);
-    setLightboxVisible(true);
-  };
-
-  // Cover: first gallery image → coverUrl → placeholder
-  const coverSource =
-    business.images?.length > 0
-      ? { uri: business.images[0].url }
-      : business.coverUrl
-      ? { uri: business.coverUrl }
-      : require('@/assets/images/placeholder-cover.png');
-
-  const today = new Date().getDay();
-  const todayHours = business.businessHours.find((h) => h.dayOfWeek === today);
-
-  const getDayName = (day: number) => {
-    const days = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
-    return days[day];
-  };
-
-  const galleryImages = (business.images ?? []).map((img) => ({ id: img.id, url: img.url }));
+  const TABS: { key: Tab; label: string }[] = [
+    { key: 'services', label: 'Hizmetler' },
+    { key: 'reviews', label: 'Yorumlar' },
+    { key: 'team', label: 'Ekip' },
+    { key: 'details', label: 'Detaylar' },
+  ];
 
   return (
-    <View style={styles.container}>
-      {/* Lightbox */}
-      <ImageLightbox
-        images={galleryImages}
-        initialIndex={lightboxIndex}
-        visible={lightboxVisible}
-        onClose={() => setLightboxVisible(false)}
-      />
+    <View style={[s.root, { paddingBottom: insets.bottom }]}>
+      <Lightbox images={images} index={lbIdx} visible={lbVisible} onClose={() => setLbVisible(false)} />
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-
-        {/* ── Cover ── */}
-        <TouchableOpacity
-          activeOpacity={galleryImages.length > 0 ? 0.9 : 1}
-          onPress={() => galleryImages.length > 0 && openLightbox(0)}
-          style={styles.coverContainer}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={0}
+      >
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={s.scroll}
+          keyboardShouldPersistTaps="handled"
         >
-          <Image source={coverSource} style={styles.coverImage} resizeMode="cover" />
-
-          {/* Photo count badge */}
-          {galleryImages.length > 1 && (
-            <View style={styles.photoBadge}>
-              <Feather name="image" size={12} color={colors.white} />
-              <Text style={styles.photoBadgeText}>{galleryImages.length} fotoğraf</Text>
-            </View>
-          )}
-
-          {/* Header buttons */}
-          <View style={styles.overlayHeader}>
-            <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()}>
-              <Feather name="arrow-left" size={20} color={colors.textPrimary} />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.headerBtn} onPress={() => setIsFavorited(!isFavorited)}>
-              <Feather
-                name="heart"
-                size={20}
-                color={isFavorited ? colors.secondary : colors.textPrimary}
-              />
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-
-        {/* ── Avatar + Info ── */}
-        <View style={styles.profileSection}>
-          <View style={styles.avatarContainer}>
-            <Avatar
-              src={business.avatarUrl || undefined}
-              name={business.name}
-              size="xl"
-              style={styles.avatar}
-            />
-          </View>
-
-          <Text style={styles.name}>{business.name}</Text>
-
-          <View style={styles.categoryRow}>
-            {business.category && (
-              <Badge variant="primary" style={{ marginRight: spacing[2] }}>
-                {business.category.name}
-              </Badge>
-            )}
-            <View style={styles.ratingRow}>
-              <Feather name="star" size={14} color={colors.star} style={{ marginRight: 4 }} />
-              <Text style={styles.ratingVal}>{business.avgRating.toFixed(1)}</Text>
-              <Text style={styles.ratingCount}>{`(${business.reviewCount} yorum)`}</Text>
-            </View>
-          </View>
-
-          {business.description && (
-            <Text style={styles.description}>{business.description}</Text>
-          )}
-        </View>
-
-        {/* ── Gallery thumbnails ── */}
-        {galleryImages.length > 0 && (
-          <View style={styles.gallerySection}>
-            <Text style={styles.sectionHeaderTitle}>Fotoğraflar</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.galleryScroll}
-            >
-              {galleryImages.map((img, i) => (
-                <TouchableOpacity
-                  key={img.id}
-                  activeOpacity={0.8}
-                  onPress={() => openLightbox(i)}
-                >
-                  <Image
-                    source={{ uri: img.url }}
-                    style={styles.galleryThumb}
-                    resizeMode="cover"
-                  />
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
-        )}
-
-        {/* ── Address & Map ── */}
-        {business.address && (
-          <Card style={styles.sectionCard}>
-            <Text style={styles.cardTitle}>Konum & Adres</Text>
-            <Text style={styles.addressText}>
-              {`${business.address.street}, ${business.address.district || ''} ${business.address.city}`}
-            </Text>
-            <TouchableOpacity activeOpacity={0.9} onPress={handleOpenMap} style={styles.mapContainer}>
-              <MiniMapPreview
-                style={styles.map}
-                latitude={business.address.latitude}
-                longitude={business.address.longitude}
-                title={business.name}
-              />
-              <View style={styles.mapOverlay}>
-                <Feather name="map" size={16} color={colors.white} style={{ marginRight: 6 }} />
-                <Text style={styles.mapOverlayText}>Haritada Aç</Text>
+          {/* ── Gallery ───────────────────────────────────────────── */}
+          <View style={s.galWrap}>
+            {images.length === 0 ? (
+              <View style={[s.galSlide, { backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' }]}>
+                <Feather name="image" size={40} color={colors.primary + '60'} />
               </View>
-            </TouchableOpacity>
-          </Card>
-        )}
+            ) : (
+              <FlatList
+                data={images}
+                keyExtractor={i => i.id}
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                scrollEventThrottle={16}
+                onScroll={e => setGalIdx(Math.round(e.nativeEvent.contentOffset.x / W))}
+                renderItem={({ item, index }) => (
+                  <TouchableOpacity activeOpacity={0.9} onPress={() => { setLbIdx(index); setLbVisible(true); }}>
+                    <Image source={{ uri: item.url }} style={s.galSlide} resizeMode="cover" />
+                  </TouchableOpacity>
+                )}
+              />
+            )}
 
-        {/* ── Business Hours ── */}
-        <Card style={styles.sectionCard}>
-          <TouchableOpacity
-            style={styles.hoursHeader}
-            activeOpacity={0.7}
-            onPress={() => setShowAllHours(!showAllHours)}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>Çalışma Saatleri</Text>
-              <Text style={styles.todayHoursText}>
-                {todayHours?.isClosed
-                  ? 'Bugün Kapalı'
-                  : `Bugün: ${todayHours?.openTime} - ${todayHours?.closeTime}`}
-              </Text>
+            {/* Dots */}
+            {images.length > 1 && (
+              <View style={s.galDots}>
+                {images.map((_, i) => <View key={i} style={[s.galDot, i === galIdx && s.galDotActive]} />)}
+              </View>
+            )}
+
+            {/* Header buttons */}
+            <View style={[s.headerBtns, { top: insets.top + 8 }]}>
+              <TouchableOpacity style={s.headerBtn} onPress={() => router.back()}>
+                <Feather name="arrow-left" size={20} color={colors.textPrimary} />
+              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity style={s.headerBtn} onPress={() => {}}>
+                  <Feather name="share" size={18} color={colors.textPrimary} />
+                </TouchableOpacity>
+                <TouchableOpacity style={[s.headerBtn, isFav && s.headerBtnFav]} onPress={() => setIsFav(v => !v)}>
+                  <Feather name="heart" size={18} color={isFav ? '#fff' : colors.textPrimary} />
+                </TouchableOpacity>
+              </View>
             </View>
-            <Feather
-              name={showAllHours ? 'chevron-up' : 'chevron-down'}
-              size={20}
-              color={colors.textSecondary}
-            />
-          </TouchableOpacity>
+          </View>
 
-          {showAllHours && (
-            <View style={styles.hoursList}>
-              {business.businessHours.map((h) => (
-                <View key={h.dayOfWeek} style={[styles.hoursRow, h.dayOfWeek === today && styles.hoursRowToday]}>
-                  <Text style={[styles.hoursDay, h.dayOfWeek === today && styles.hoursDayToday]}>
-                    {getDayName(h.dayOfWeek)}
-                  </Text>
-                  <Text style={styles.hoursTime}>
-                    {h.isClosed ? 'Kapalı' : `${h.openTime} - ${h.closeTime}`}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          )}
-        </Card>
-
-        {/* ── Services (Kategori bazlı accordion) ── */}
-        <View style={styles.servicesSection}>
-          <Text style={styles.sectionHeaderTitle}>Hizmetlerimiz</Text>
-          {business.services.length === 0 ? (
-            <Text style={styles.emptySectionText}>Kayıtlı aktif hizmet bulunmamaktadır.</Text>
-          ) : (
-            <ServiceCategoryGroups
-              services={business.services}
-              onSelect={handleSelectService}
-            />
-          )}
-        </View>
-
-        {/* ── Staff ── */}
-        <View style={styles.staffSection}>
-          <Text style={[styles.sectionHeaderTitle, { paddingHorizontal: spacing[4] }]}>Ekibimiz</Text>
-          {business.staff.length === 0 ? (
-            <Text style={[styles.emptySectionText, { paddingHorizontal: spacing[4] }]}>
-              Kayıtlı personel bulunmamaktadır.
-            </Text>
-          ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.staffScroll}>
-              {business.staff.map((member) => (
-                <View key={member.id} style={styles.staffItem}>
-                  <Avatar
-                    src={member.avatarUrl || undefined}
-                    name={`${member.firstName} ${member.lastName}`}
-                    size="lg"
-                    style={{ marginBottom: spacing[2] }}
-                  />
-                  <Text style={styles.staffNameText}>
-                    {`${member.firstName} ${member.lastName}`}
-                  </Text>
-                  <Text style={styles.staffBio} numberOfLines={2}>
-                    {member.bio || 'Uzman Stilist'}
-                  </Text>
-                </View>
-              ))}
-            </ScrollView>
-          )}
-        </View>
-
-        {/* ── Reviews ── */}
-        <View style={[styles.reviewsSection, { marginBottom: spacing[12] }]}>
-          <Text style={styles.sectionHeaderTitle}>Değerlendirmeler</Text>
-          {business.reviews.length === 0 ? (
-            <Text style={styles.emptySectionText}>Bu işletmeye henüz değerlendirme yapılmamış.</Text>
-          ) : (
-            business.reviews.slice(0, 3).map((r, index) => (
-              <Card key={index} style={styles.reviewItem}>
-                <View style={styles.reviewHeader}>
-                  <Text style={styles.reviewCustomer}>{r.customerFirstName}</Text>
-                  <View style={styles.ratingRow}>
-                    <Feather name="star" size={12} color={colors.star} style={{ marginRight: 2 }} />
-                    <Text style={styles.reviewRating}>{r.rating}</Text>
-                  </View>
-                </View>
-                {r.comment && <Text style={styles.reviewComment}>{r.comment}</Text>}
-                <Text style={styles.reviewDate}>
-                  {new Date(r.createdAt).toLocaleDateString('tr-TR')}
+          {/* ── Business Info ─────────────────────────────────────── */}
+          <View style={s.info}>
+            <Text style={s.bizName}>{business.name}</Text>
+            {business.address && (
+              <View style={s.addrRow}>
+                <Feather name="map-pin" size={13} color={colors.textTertiary} />
+                <Text style={s.addrTxt}>
+                  {business.address.street}{business.address.district ? `, ${business.address.district}` : ''}, {business.address.city}
                 </Text>
-              </Card>
-            ))
-          )}
-        </View>
-      </ScrollView>
+              </View>
+            )}
+            {business.avgRating > 0 && (
+              <TouchableOpacity style={s.ratingRow} activeOpacity={0.7} onPress={() => setTab('reviews')}>
+                <Feather name="star" size={14} color="#f59e0b" />
+                <Text style={s.ratingTxt}>{business.avgRating.toFixed(1)}</Text>
+                <Text style={s.ratingCnt}>({business.reviewCount} yorum)</Text>
+              </TouchableOpacity>
+            )}
+            {business.category && (
+              <Text style={s.catTag}>{business.category.name}</Text>
+            )}
+          </View>
 
-      {/* ── Sticky Booking Bar ── */}
-      <View style={styles.bottomBar}>
-        <View style={styles.bottomBarTextContainer}>
-          <Text style={styles.bottomBarLabel}>Uygun Saatler İçin</Text>
-          <Text style={styles.bottomBarValue}>Şimdi Randevu Al</Text>
+          {/* ── Tabs ─────────────────────────────────────────────── */}
+          <View style={s.tabBar}>
+            {TABS.map(t => (
+              <TouchableOpacity key={t.key} style={s.tabBtn} onPress={() => { Keyboard.dismiss(); setTab(t.key); }}>
+                <Text style={[s.tabTxt, tab === t.key && s.tabTxtActive]}>{t.label}</Text>
+                {tab === t.key && <View style={s.tabUnder} />}
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* ── Tab Content ───────────────────────────────────────── */}
+          <View style={s.tabContent}>
+            {tab === 'services' && (
+              <ServicesTab services={business.services} onSelect={handleSelectService} />
+            )}
+            {tab === 'reviews' && (
+              <ReviewsTab reviews={business.reviews} avgRating={business.avgRating} reviewCount={business.reviewCount} />
+            )}
+            {tab === 'team' && <TeamTab staff={business.staff} />}
+            {tab === 'details' && <DetailsTab business={business} />}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      {/* ── Sticky Bottom ─────────────────────────────────────────── */}
+      <View style={[s.bottom, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <View>
+          <Text style={s.bottomLabel}>Hemen randevu al</Text>
+          <Text style={s.bottomSub}>{business.name}</Text>
         </View>
         <Button
           title="Randevu Al"
-          variant="primary"
-          style={styles.bottomBarBtn}
-          onPress={handleBookingCTA}
+          onPress={() => {
+            Keyboard.dismiss();
+            setBusiness(business.id, business.slug, business.name);
+            router.push(`/business/${business.id}/book`);
+          }}
+          style={s.bottomBtn}
         />
       </View>
     </View>
@@ -561,296 +564,115 @@ export default function BusinessProfileScreen() {
 }
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
-  loadingText: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: spacing[2] },
-  errorContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing[8] },
-  errorText: { fontSize: fontSize.md, color: colors.textSecondary, textAlign: 'center' },
-  scrollContent: { paddingBottom: 100 },
+const s = StyleSheet.create({
+  root: { flex: 1, backgroundColor: '#fff' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
+  loadTxt: { color: colors.textSecondary, marginTop: 8, fontSize: fontSize.sm },
+  scroll: { paddingBottom: 100 },
 
-  // Cover
-  coverContainer: { height: COVER_HEIGHT, backgroundColor: colors.primaryLight },
-  coverImage: { width: '100%', height: '100%' },
-  photoBadge: {
-    position: 'absolute',
-    bottom: spacing[3],
-    right: spacing[3],
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.full,
-  },
-  photoBadgeText: { color: colors.white, fontSize: fontSize.xs, fontWeight: fontWeight.semibold },
-  overlayHeader: {
-    position: 'absolute',
-    top: spacing[12],
-    left: spacing[4],
-    right: spacing[4],
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    zIndex: 10,
-  },
-  headerBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...shadow.sm,
-  },
+  // Gallery
+  galWrap: { position: 'relative', height: GALLERY_H, backgroundColor: colors.primaryLight },
+  galSlide: { width: W, height: GALLERY_H },
+  galDots: { position: 'absolute', bottom: 10, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 5 },
+  galDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.45)' },
+  galDotActive: { width: 18, backgroundColor: '#fff' },
+  headerBtns: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between' },
+  headerBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.92)', alignItems: 'center', justifyContent: 'center', ...shadow.sm },
+  headerBtnFav: { backgroundColor: '#ef4444' },
 
-  // Profile section
-  profileSection: {
-    alignItems: 'center',
-    paddingHorizontal: spacing[4],
-    paddingBottom: spacing[4],
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  avatarContainer: {
-    marginTop: -48,
-    padding: 4,
-    backgroundColor: colors.background,
-    borderRadius: radius.full,
-    elevation: 4,
-  },
-  avatar: { borderWidth: 2, borderColor: colors.background },
-  name: {
-    fontSize: fontSize.xxl,
-    fontWeight: fontWeight.bold,
-    color: colors.textPrimary,
-    marginTop: spacing[2],
-    textAlign: 'center',
-  },
-  categoryRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing[2] },
-  ratingRow: { flexDirection: 'row', alignItems: 'center' },
-  ratingVal: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary, marginRight: 4 },
-  ratingCount: { fontSize: fontSize.xs, color: colors.textTertiary },
-  description: {
-    fontSize: fontSize.md,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: spacing[3],
-    lineHeight: fontSize.md * 1.4,
-  },
+  // Info
+  info: { paddingHorizontal: spacing[4], paddingTop: spacing[4], paddingBottom: spacing[3], borderBottomWidth: 1, borderBottomColor: colors.border + '30' },
+  bizName: { fontSize: 22, fontWeight: fontWeight.bold, color: colors.textPrimary, marginBottom: 6 },
+  addrRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 6 },
+  addrTxt: { fontSize: fontSize.sm, color: colors.textSecondary, flex: 1 },
+  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 6 },
+  ratingTxt: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  ratingCnt: { fontSize: fontSize.xs, color: '#f59e0b' },
+  catTag: { fontSize: fontSize.xs, color: colors.textTertiary },
 
-  // Gallery thumbnails
-  gallerySection: { marginTop: spacing[6], paddingHorizontal: spacing[4] },
-  galleryScroll: { gap: spacing[2], paddingBottom: spacing[1] },
-  galleryThumb: {
-    width: 110,
-    height: 82,
-    borderRadius: radius.md,
-  },
+  // Tabs
+  tabBar: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.border + '30', backgroundColor: '#fff' },
+  tabBtn: { flex: 1, alignItems: 'center', paddingVertical: 12, position: 'relative' },
+  tabTxt: { fontSize: fontSize.sm, color: colors.textTertiary, fontWeight: fontWeight.medium },
+  tabTxtActive: { color: colors.primary, fontWeight: fontWeight.semibold },
+  tabUnder: { position: 'absolute', bottom: 0, left: 12, right: 12, height: 2, borderRadius: 1, backgroundColor: colors.primary },
 
-  // Cards
-  sectionCard: { marginHorizontal: spacing[4], marginTop: spacing[4], padding: spacing[4] },
-  cardTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary, marginBottom: spacing[2] },
-  addressText: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: fontSize.sm * 1.4 },
-  mapContainer: { height: 120, borderRadius: radius.md, overflow: 'hidden', marginTop: spacing[3], borderWidth: 1, borderColor: colors.border },
-  map: { width: '100%', height: '100%' },
-  mapOverlay: {
-    position: 'absolute',
-    bottom: spacing[2],
-    right: spacing[2],
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.overlay,
-    paddingVertical: spacing[1],
-    paddingHorizontal: spacing[3],
-    borderRadius: radius.full,
-  },
-  mapOverlayText: { fontSize: fontSize.xs, color: colors.white, fontWeight: fontWeight.semibold },
+  // Content
+  tabContent: { padding: spacing[4] },
 
-  // Hours
-  hoursHeader: { flexDirection: 'row', alignItems: 'center' },
-  todayHoursText: { fontSize: fontSize.sm, color: colors.textSecondary },
-  hoursList: { marginTop: spacing[3], paddingTop: spacing[3], borderTopWidth: 1, borderTopColor: colors.border, gap: spacing[2] },
-  hoursRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 2 },
-  hoursRowToday: { backgroundColor: colors.primaryLight, paddingHorizontal: spacing[2], borderRadius: radius.sm },
-  hoursDay: { fontSize: fontSize.sm, color: colors.textSecondary },
-  hoursDayToday: { color: colors.primary, fontWeight: fontWeight.semibold },
-  hoursTime: { fontSize: fontSize.sm, color: colors.textPrimary },
-
-  // Services
-  servicesSection: { marginTop: spacing[6], paddingHorizontal: spacing[4] },
-  sectionHeaderTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary, marginBottom: spacing[3] },
-  serviceItem: { flexDirection: 'row', justifyContent: 'space-between', padding: spacing[4], marginBottom: spacing[3] },
-  serviceDetails: { flex: 1, marginRight: spacing[3] },
-  serviceName: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
-  serviceDesc: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: spacing[1], lineHeight: fontSize.xs * 1.3 },
-  serviceMetaRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing[2] },
-  serviceMetaText: { fontSize: fontSize.xs, color: colors.textTertiary },
-  serviceActions: { alignItems: 'flex-end', justifyContent: 'space-between' },
-  servicePrice: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.primary, marginBottom: spacing[2] },
-  emptySectionText: { fontSize: fontSize.sm, color: colors.textTertiary, fontStyle: 'italic', paddingLeft: spacing[2] },
-
-  // Staff
-  staffSection: { marginTop: spacing[6] },
-  staffScroll: { paddingHorizontal: spacing[4], paddingBottom: spacing[2] },
-  staffItem: {
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    padding: spacing[3],
-    borderRadius: radius.md,
-    marginRight: spacing[3],
-    width: 120,
-    borderWidth: 1,
-    borderColor: colors.border,
+  // Bottom
+  bottom: {
+    position: 'absolute', bottom: 0, left: 0, right: 0,
+    backgroundColor: '#fff',
+    borderTopWidth: 1, borderTopColor: colors.border + '40',
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: spacing[4], paddingTop: 12,
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: -2 }, shadowOpacity: 0.06, shadowRadius: 8 },
+      android: { elevation: 8 },
+    }),
   },
-  staffNameText: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.textPrimary, textAlign: 'center' },
-  staffBio: { fontSize: fontSize.xs, color: colors.textSecondary, textAlign: 'center', marginTop: spacing[1] },
-
-  // Reviews
-  reviewsSection: { marginTop: spacing[6], paddingHorizontal: spacing[4] },
-  reviewItem: { padding: spacing[4], marginBottom: spacing[3] },
-  reviewHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  reviewCustomer: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-  reviewRating: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: colors.textPrimary, marginLeft: 2 },
-  reviewComment: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: spacing[2], lineHeight: fontSize.sm * 1.3 },
-  reviewDate: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: spacing[2] },
-
-  // Bottom bar
-  bottomBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 80,
-    backgroundColor: colors.background,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing[4],
-    paddingBottom: spacing[4],
-    zIndex: 100,
-  },
-  bottomBarTextContainer: { flex: 1 },
-  bottomBarLabel: { fontSize: fontSize.xs, color: colors.textTertiary },
-  bottomBarValue: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
-  bottomBarBtn: { flex: 1, maxWidth: 160 },
-
-  // Service Category Accordion
-  catGroup: {
-    backgroundColor: colors.white,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border + '40',
-    marginBottom: spacing[2],
-    overflow: 'hidden',
-  },
-  catHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing[3],
-  },
-  catTitle: { flex: 1, fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-  catCount: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
-  catService: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    padding: spacing[3],
-    borderTopWidth: 1,
-    borderTopColor: colors.border + '30',
-    gap: spacing[3],
-  },
-  catServiceName: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-  catServiceDesc: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
-  catServiceMeta: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 4 },
-  catServicePrice: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.primary, marginBottom: spacing[1] },
+  bottomLabel: { fontSize: fontSize.xs, color: colors.textTertiary },
+  bottomSub: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  bottomBtn: { minWidth: 140 },
 });
 
-// ─── Service Category Accordion Component ─────────────────────────────────────
-type ServiceItem = {
-  id: string;
-  name: string;
-  description?: string | null;
-  durationMinutes: number;
-  price: number;
-  currency: string;
-  categoryId?: string | null;
-  category?: { id: string; name: string; icon?: string | null } | null;
-};
+// ─── Service tab styles ───────────────────────────────────────────────────────
+const st = StyleSheet.create({
+  searchBox: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    backgroundColor: colors.surface, borderRadius: radius.lg,
+    paddingHorizontal: spacing[3], height: 42,
+    borderWidth: 1, borderColor: colors.border + '40',
+    marginBottom: spacing[3],
+  },
+  searchInput: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary, paddingVertical: 0 },
+  empty: { fontSize: fontSize.sm, color: colors.textTertiary, fontStyle: 'italic', paddingVertical: spacing[4], textAlign: 'center' },
 
-function ServiceCategoryGroups({
-  services,
-  onSelect,
-}: {
-  services: ServiceItem[];
-  onSelect: (s: ServiceItem) => void;
-}) {
-  const groups = React.useMemo(() => {
-    const map = new Map<string, { name: string; icon?: string | null; services: ServiceItem[] }>();
-    services.forEach((s) => {
-      const cid = s.categoryId ?? 'uncategorized';
-      const cname = s.category?.name ?? 'Diğer';
-      if (!map.has(cid)) map.set(cid, { name: cname, icon: s.category?.icon ?? null, services: [] });
-      map.get(cid)!.services.push(s);
-    });
-    return Array.from(map.entries());
-  }, [services]);
+  catGroup: { backgroundColor: '#fff', borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border + '40', marginBottom: spacing[2], overflow: 'hidden' },
+  catHeader: { flexDirection: 'row', alignItems: 'center', padding: spacing[3] },
+  catName: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  catSub: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
 
-  // Tek kategori varsa default açık; çok kategori varsa hepsi açık başlasın
-  const [open, setOpen] = useState<string[]>(() => groups.map(([id]) => id));
-  const toggle = (id: string) =>
-    setOpen((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  serviceRow: { flexDirection: 'row', alignItems: 'flex-start', padding: spacing[3], borderTopWidth: 1, borderTopColor: colors.border + '25' },
+  svcName: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  svcDesc: { fontSize: 12, color: colors.textSecondary, marginTop: 3, lineHeight: 17 },
+  svcMeta: { fontSize: 12, color: colors.textTertiary, marginTop: 4 },
+  svcPrice: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.primary, marginBottom: 8 },
+  selectBtn: { backgroundColor: colors.primary, paddingHorizontal: 16, paddingVertical: 7, borderRadius: radius.md },
+  selectBtnText: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: '#fff' },
+});
 
-  return (
-    <View>
-      {groups.map(([id, group]) => {
-        const isOpen = open.includes(id);
-        return (
-          <View key={id} style={styles.catGroup}>
-            <TouchableOpacity
-              style={styles.catHeader}
-              onPress={() => toggle(id)}
-              activeOpacity={0.7}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.catTitle}>{group.name}</Text>
-                <Text style={styles.catCount}>{group.services.length} hizmet</Text>
-              </View>
-              <Feather
-                name={isOpen ? 'chevron-up' : 'chevron-down'}
-                size={18}
-                color={colors.textTertiary}
-              />
-            </TouchableOpacity>
-            {isOpen &&
-              group.services.map((service) => (
-                <View key={service.id} style={styles.catService}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.catServiceName}>{service.name}</Text>
-                    {service.description ? (
-                      <Text style={styles.catServiceDesc} numberOfLines={2}>
-                        {service.description}
-                      </Text>
-                    ) : null}
-                    <Text style={styles.catServiceMeta}>{service.durationMinutes} dk</Text>
-                  </View>
-                  <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={styles.catServicePrice}>
-                      {service.price} {service.currency === 'TRY' ? '₺' : service.currency}
-                    </Text>
-                    <Button
-                      title="Seç"
-                      size="sm"
-                      variant="outline"
-                      onPress={() => onSelect(service)}
-                    />
-                  </View>
-                </View>
-              ))}
-          </View>
-        );
-      })}
-    </View>
-  );
-}
+// ─── Review styles ────────────────────────────────────────────────────────────
+const rv = StyleSheet.create({
+  summary: { flexDirection: 'row', alignItems: 'center', gap: spacing[4], padding: spacing[4], backgroundColor: colors.surface, borderRadius: radius.lg, marginBottom: spacing[3] },
+  big: { fontSize: 40, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  total: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 4 },
+  card: { backgroundColor: '#fff', borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border + '40', padding: spacing[3], marginBottom: spacing[2] },
+  name: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  score: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  comment: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 20 },
+  date: { fontSize: 11, color: colors.textTertiary, marginTop: 6 },
+});
+
+// ─── Team styles ──────────────────────────────────────────────────────────────
+const tm = StyleSheet.create({
+  card: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border + '40', padding: spacing[3] },
+  name: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  bio: { fontSize: 12, color: colors.textSecondary, marginTop: 3 },
+});
+
+// ─── Details styles ───────────────────────────────────────────────────────────
+const dt = StyleSheet.create({
+  block: { backgroundColor: '#fff', borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border + '40', padding: spacing[3] },
+  title: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.textPrimary, marginBottom: spacing[2] },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], paddingVertical: 6 },
+  icon: { width: 30, height: 30, borderRadius: 8, backgroundColor: colors.primary + '12', alignItems: 'center', justifyContent: 'center' },
+  val: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary },
+  todayH: { fontSize: fontSize.sm, color: colors.textSecondary },
+  hRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 },
+  hRowToday: { backgroundColor: colors.primaryLight, paddingHorizontal: 6, borderRadius: 4 },
+  hDay: { fontSize: fontSize.sm, color: colors.textSecondary, width: 100 },
+  hTime: { fontSize: fontSize.sm, color: colors.textPrimary },
+  desc: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 21 },
+});
