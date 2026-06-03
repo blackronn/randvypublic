@@ -51,12 +51,26 @@ export class SubscriptionsService {
 
     const startDate = new Date();
 
-    // Aktif abonelik varsa bitiş tarihinden uzat, değilse bugünden başla
+    // KRİTİK BILLING KURALI:
+    // Kullanıcının ödediği günler hiçbir koşulda KAYBOLMAZ.
+    //
+    // Yeni abonelik satın alınırken:
+    //  - existing.endDate gelecekteyse (henüz para verdiği gün var)
+    //    → status ne olursa olsun (ACTIVE veya CANCELLED) o tarihten uzat
+    //  - existing yok veya endDate geçmişse (EXPIRED durum)
+    //    → bugünden başlat
+    //
+    // Örnek: 3 aylık alıp 1 ay sonra iptal eden kullanıcı, geri kalan 2 ay
+    // boyunca 1 aylık satın alırsa → toplam 3 ay (2 kalan + 1 yeni) olur.
     const existing = business.subscription;
-    const baseDate =
-      existing?.status === SubscriptionStatus.ACTIVE && existing.endDate > startDate
-        ? new Date(existing.endDate)
-        : new Date(startDate);
+    const hasPaidPeriodRemaining =
+      existing &&
+      existing.status !== SubscriptionStatus.EXPIRED &&
+      existing.endDate > startDate;
+
+    const baseDate = hasPaidPeriodRemaining
+      ? new Date(existing!.endDate)
+      : new Date(startDate);
 
     const endDate = new Date(baseDate);
     endDate.setMonth(endDate.getMonth() + months);
@@ -77,9 +91,15 @@ export class SubscriptionsService {
         data: {
           plan: input.plan,
           status: SubscriptionStatus.ACTIVE,
-          startDate: existing?.status === SubscriptionStatus.ACTIVE ? existing.startDate : startDate,
+          // Eğer mevcut abonelik (active veya cancelled) hâlâ devam ediyorsa
+          // orijinal startDate'i koru — yoksa bugünden başla
+          startDate: hasPaidPeriodRemaining ? existing!.startDate : startDate,
           endDate,
           price: input.price,
+          // Yeni manuel satın alma → otomatik yenileme kapalı (kullanıcı
+          // tekrar iptal etmesin diye). Recurring isteniyorsa ayrı akış.
+          isRecurring: false,
+          cancelledAt: null, // iptal kaydı temizlenir
           payments: {
             create: {
               amount: input.price,
@@ -268,6 +288,8 @@ export class SubscriptionsService {
       data: {
         status: SubscriptionStatus.CANCELLED,
         isRecurring: false,
+        cancelledAt: new Date(), // audit: ne zaman iptal edildi
+        // endDate KESİNLİKLE DEĞİŞMEZ — ödediği gün korunur
       },
       include: { payments: { orderBy: { createdAt: 'desc' } } },
     });
@@ -294,7 +316,10 @@ export class SubscriptionsService {
 
     return prisma.subscription.update({
       where: { businessId },
-      data: { status: SubscriptionStatus.ACTIVE },
+      data: {
+        status: SubscriptionStatus.ACTIVE,
+        cancelledAt: null,
+      },
       include: { payments: { orderBy: { createdAt: 'desc' } } },
     });
   }

@@ -403,8 +403,23 @@ export default function AbonelikScreen() {
           {showRenew && plans.length > 0 && (
             <View style={s.renewSection}>
               <Text style={s.sectionTitle}>
-                {sub?.status === 'ACTIVE' ? 'Aboneliği Uzat' : 'Plan Seç'}
+                {sub && daysLeft > 0
+                  ? 'Aboneliği Uzat'
+                  : sub?.status === 'EXPIRED'
+                    ? 'Yeni Plan Al'
+                    : 'Plan Seç'}
               </Text>
+
+              {/* Ödenen günler korunduğunu göster */}
+              {sub && daysLeft > 0 && (
+                <View style={s.creditBox}>
+                  <Feather name="check-circle" size={13} color="#059669" />
+                  <Text style={s.creditText}>
+                    Mevcut {daysLeft} gününüz korunacak. Seçtiğiniz planın süresi üzerine eklenir.
+                  </Text>
+                </View>
+              )}
+
               <PlanSelector plans={plans} selected={selectedPlan} onSelect={setSelectedPlan} />
 
               <TouchableOpacity
@@ -613,6 +628,20 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: '#fca5a5',
   },
   retryBtnText: { fontSize: fontSize.xs, color: '#991b1b', fontWeight: fontWeight.semibold as any },
+
+  // Kalan gün koruma kutusu
+  creditBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#d1fae5',
+    borderWidth: 1,
+    borderColor: '#86efac',
+    borderRadius: radius.md,
+    padding: spacing[2],
+    paddingHorizontal: spacing[3],
+  },
+  creditText: { flex: 1, fontSize: 12, color: '#065f46', lineHeight: 17, fontWeight: fontWeight.medium },
 
   // Boş abonelik
   emptySubBox: {
