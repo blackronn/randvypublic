@@ -11,7 +11,8 @@ import {
   Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import MapView, { Marker, Callout, PROVIDER_GOOGLE } from 'react-native-maps';
+import MapView, { Marker, Callout, PROVIDER_DEFAULT } from 'react-native-maps';
+import { OSMTileLayer, OSM_ATTRIBUTION } from '@/components/maps/OSMTileLayer';
 import { Feather } from '@expo/vector-icons';
 import { addDays, format } from 'date-fns';
 import { FlashList } from '@shopify/flash-list';
@@ -690,6 +691,16 @@ const styles = StyleSheet.create({
 
   // Map view
   mapContainer: { flex: 1, marginTop: spacing[2], borderRadius: radius.lg, overflow: 'hidden' },
+  osmBadge: {
+    position: 'absolute',
+    bottom: 6,
+    right: 6,
+    backgroundColor: 'rgba(255,255,255,0.85)',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 3,
+  },
+  osmBadgeText: { fontSize: 9, color: '#374151' },
   mapEmpty: { padding: spacing[6], alignItems: 'center', gap: spacing[2] },
   mapEmptyText: { color: colors.textTertiary, fontSize: fontSize.sm, textAlign: 'center' },
   mapCallout: { padding: spacing[2], minWidth: 180 },
@@ -740,7 +751,8 @@ function BusinessMapView({
   return (
     <View style={styles.mapContainer}>
       <MapView
-        provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
+        provider={PROVIDER_DEFAULT}
+        mapType="none"
         style={{ flex: 1 }}
         initialRegion={{
           latitude: initial.latitude,
@@ -751,6 +763,8 @@ function BusinessMapView({
         showsUserLocation
         showsMyLocationButton
       >
+        <OSMTileLayer />
+        {/* Marker'lar aşağıda — UrlTile içeride değil ama JSX sıralaması önemli değil */}
         {withCoords.map((b) => (
           <Marker
             key={b.id}
@@ -784,6 +798,10 @@ function BusinessMapView({
           </Marker>
         ))}
       </MapView>
+      {/* OSM telif */}
+      <View style={styles.osmBadge}>
+        <Text style={styles.osmBadgeText}>{OSM_ATTRIBUTION}</Text>
+      </View>
     </View>
   );
 }
