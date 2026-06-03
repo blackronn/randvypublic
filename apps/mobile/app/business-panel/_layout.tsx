@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fontSize, fontWeight } from '@/constants/theme';
 import { LoadingSpinner } from '@/components/ui';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { getApiBaseUrl } from '@/utils/api-config';
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
 export default function BusinessPanelLayout() {
@@ -22,14 +23,22 @@ export default function BusinessPanelLayout() {
   if (isLoading) return <LoadingSpinner fullScreen message="Yükleniyor..." />;
 
   if (isError || (!isLoading && !canAccessPanel)) {
+    const apiUrl = getApiBaseUrl();
     return (
       <View style={err.container}>
         <Feather name={isError ? 'wifi-off' : 'briefcase'} size={48} color={colors.textTertiary} />
         <Text style={err.title}>{isError ? 'Sunucuya Bağlanılamadı' : 'İşletme Bulunamadı'}</Text>
         {isError && (
-          <TouchableOpacity style={err.btn} onPress={() => void refetch()}>
-            <Text style={err.btnText}>Yeniden Dene</Text>
-          </TouchableOpacity>
+          <>
+            <Text style={err.hint}>
+              Telefonun aynı Wi-Fi'de olduğundan emin ol{'\n'}
+              ve API'nin çalıştığını kontrol et.
+            </Text>
+            <Text style={err.url}>{apiUrl}</Text>
+            <TouchableOpacity style={err.btn} onPress={() => void refetch()}>
+              <Text style={err.btnText}>Yeniden Dene</Text>
+            </TouchableOpacity>
+          </>
         )}
       </View>
     );
@@ -121,6 +130,8 @@ const styles = StyleSheet.create({
 const err = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 },
   title: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary, textAlign: 'center' },
+  hint: { fontSize: fontSize.sm, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 },
+  url: { fontSize: fontSize.xs, color: colors.textTertiary, fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace' }), marginTop: 4 },
   btn: { marginTop: 8, paddingHorizontal: 24, paddingVertical: 12, backgroundColor: colors.primary, borderRadius: 12 },
   btnText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.white },
 });
