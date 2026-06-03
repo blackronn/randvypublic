@@ -16,12 +16,8 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useForm, Controller } from 'react-hook-form';
-import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { Feather } from '@expo/vector-icons';
-import { PasswordStrength } from '@/components/auth/PasswordStrength';
-import { Button, Input } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { authService } from '@/services/auth.service';
 import { api } from '@/services/api';
 import { useAuthStore } from '@/stores/auth.store';
@@ -45,7 +41,6 @@ interface PlaceDetails {
 }
 interface Category { id: string; name: string; children?: { id: string; name: string }[] }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
 function parseAddr(comps: PlaceDetails['address_components']) {
   let street = '', num = '', city = '', district = '', postalCode = '';
   for (const c of comps) {
@@ -59,22 +54,6 @@ function parseAddr(comps: PlaceDetails['address_components']) {
   }
   return { street: num ? `${street} No:${num}` : street, city, district, postalCode };
 }
-
-// ─── Schema ───────────────────────────────────────────────────────────────────
-const accountSchema = z
-  .object({
-    firstName: z.string().min(2, 'En az 2 karakter'),
-    lastName: z.string().min(2, 'En az 2 karakter'),
-    email: z.string().email('Geçerli e-posta girin'),
-    password: z
-      .string().min(8, 'En az 8 karakter')
-      .regex(/[A-Z]/, 'Büyük harf içermeli')
-      .regex(/[a-z]/, 'Küçük harf içermeli')
-      .regex(/[0-9]/, 'Rakam içermeli'),
-    passwordConfirm: z.string(),
-  })
-  .refine(d => d.password === d.passwordConfirm, { message: 'Şifreler eşleşmiyor', path: ['passwordConfirm'] });
-type AccountForm = z.infer<typeof accountSchema>;
 
 // ─── Category Modal ───────────────────────────────────────────────────────────
 function CategoryModal({ visible, categories, selected, onSelect, onClose }: {
@@ -97,20 +76,16 @@ function CategoryModal({ visible, categories, selected, onSelect, onClose }: {
           <FlatList
             data={categories}
             keyExtractor={i => i.id}
-            contentContainerStyle={{ paddingBottom: 24 }}
+            contentContainerStyle={{ paddingBottom: 32 }}
             renderItem={({ item }) => (
-              <TouchableOpacity
-                style={cm.item}
-                activeOpacity={0.7}
-                onPress={() => { onSelect(item.id, item.name); onClose(); }}
-              >
+              <TouchableOpacity style={cm.item} activeOpacity={0.7}
+                onPress={() => { onSelect(item.id, item.name); onClose(); }}>
                 <Text style={[cm.itemText, item.id === selected && { color: colors.primary }]}>
                   {item.name}
                 </Text>
                 {item.id === selected
                   ? <Feather name="check" size={16} color={colors.primary} />
-                  : <Feather name="chevron-right" size={16} color={colors.textTertiary} />
-                }
+                  : <Feather name="chevron-right" size={16} color={colors.textTertiary} />}
               </TouchableOpacity>
             )}
             ItemSeparatorComponent={() => <View style={cm.sep} />}
@@ -122,7 +97,7 @@ function CategoryModal({ visible, categories, selected, onSelect, onClose }: {
 }
 const cm = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: colors.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '72%', paddingBottom: 8 },
+  sheet: { backgroundColor: colors.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '72%' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing[4], paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: colors.border + '33' },
   title: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary },
   item: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing[4], paddingVertical: 14 },
@@ -130,35 +105,25 @@ const cm = StyleSheet.create({
   sep: { height: 1, backgroundColor: colors.border + '22', marginLeft: spacing[4] },
 });
 
-// ─── Step indicator ───────────────────────────────────────────────────────────
-function Steps({ current, total }: { current: number; total: number }) {
+// ─── Section header ───────────────────────────────────────────────────────────
+function SectionTitle({ icon, label }: { icon: string; label: string }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: spacing[5] }}>
-      {Array.from({ length: total }, (_, i) => (
-        <View key={i} style={[
-          { height: 4, borderRadius: 2, flex: i === current - 1 ? 2 : 1 },
-          { backgroundColor: i < current ? colors.primary : colors.border + '60' },
-        ]} />
-      ))}
-      <Text style={{ fontSize: fontSize.xs, color: colors.textTertiary, marginLeft: 4, width: 32 }}>
-        {current}/{total}
-      </Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: spacing[1] }}>
+      <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: colors.primary + '12', alignItems: 'center', justifyContent: 'center' }}>
+        <Feather name={icon as any} size={14} color={colors.primary} />
+      </View>
+      <Text style={{ fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.textPrimary }}>{label}</Text>
     </View>
   );
 }
 
-// ─── Field wrapper ────────────────────────────────────────────────────────────
-function Field({ label, error, optional, children }: {
-  label: string; error?: string; optional?: boolean; children: React.ReactNode;
-}) {
+// ─── Input row ────────────────────────────────────────────────────────────────
+function FieldLabel({ label, optional }: { label: string; optional?: boolean }) {
   return (
-    <View style={{ gap: 6 }}>
-      <Text style={s.label}>
-        {label}{optional && <Text style={s.optional}> (opsiyonel)</Text>}
-      </Text>
-      {children}
-      {error && <Text style={s.errText}>{error}</Text>}
-    </View>
+    <Text style={s.label}>
+      {label}
+      {optional && <Text style={s.optional}> (opsiyonel)</Text>}
+    </Text>
   );
 }
 
@@ -167,19 +132,8 @@ export default function RegisterBusinessScreen() {
   const isLoggedIn = useAuthStore(st => st.isAuthenticated);
   const { setPending } = usePendingBusiness();
 
-  // Zaten giriş yapmışsa direkt Step 2'den başla
-  const [step, setStep] = useState<1 | 2>(isLoggedIn ? 2 : 1);
-  const [accountData, setAccountData] = useState<AccountForm | null>(null);
   const [apiError, setApiError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  // ── Step 1 form ──
-  const { control, handleSubmit, watch, formState: { errors } } = useForm<AccountForm>({
-    resolver: zodResolver(accountSchema),
-    defaultValues: { firstName: '', lastName: '', email: '', password: '', passwordConfirm: '' },
-    mode: 'onChange',
-  });
-  const password = watch('password');
 
   // ── Categories ──
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
@@ -204,7 +158,17 @@ export default function RegisterBusinessScreen() {
     street: '', city: '', district: '', postalCode: '', latitude: 0, longitude: 0,
   });
   const [googleFilled, setGoogleFilled] = useState(false);
-  const [bizErrors, setBizErrors] = useState<Record<string, string>>({});
+
+  // ── Account fields (only if not logged in) ──
+  const [ownerFirst, setOwnerFirst] = useState('');
+  const [ownerLast, setOwnerLast] = useState('');
+  const [ownerEmail, setOwnerEmail] = useState('');
+  const [ownerPass, setOwnerPass] = useState('');
+  const [ownerPassConfirm, setOwnerPassConfirm] = useState('');
+  const [showPass, setShowPass] = useState(false);
+
+  // ── Errors ──
+  const [errs, setErrs] = useState<Record<string, string>>({});
 
   // ── Places autocomplete ──
   const [predictions, setPredictions] = useState<PlacePrediction[]>([]);
@@ -217,7 +181,6 @@ export default function RegisterBusinessScreen() {
     setBizName(text);
     setBizPlaceId('');
     setGoogleFilled(false);
-    setBizAddr({ street: '', city: '', district: '', postalCode: '', latitude: 0, longitude: 0 });
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (text.length < 2) { setPredictions([]); setShowPredictions(false); return; }
     debounceRef.current = setTimeout(async () => {
@@ -258,27 +221,32 @@ export default function RegisterBusinessScreen() {
     finally { setLoadingDetails(false); }
   };
 
-  // ── Validation ──
-  const validateBiz = () => {
-    const errs: Record<string, string> = {};
-    if (!bizName.trim()) errs.name = 'İşletme adı gerekli';
-    if (!bizCatId) errs.cat = 'Kategori seçin';
-    const phone = bizPhone.replace(/\D/g, '');
-    if (!phone || phone.length < 10) errs.phone = 'Geçerli telefon girin (10 hane)';
-    setBizErrors(errs);
-    return Object.keys(errs).length === 0;
+  // ── Validate ──
+  const validate = () => {
+    const e: Record<string, string> = {};
+    if (!bizName.trim()) e.name = 'İşletme adı gerekli';
+    if (!bizCatId) e.cat = 'Kategori seçin';
+    const ph = bizPhone.replace(/\D/g, '');
+    if (!ph || ph.length < 10) e.phone = 'Geçerli telefon girin (10 hane)';
+
+    if (!isLoggedIn) {
+      if (!ownerFirst.trim()) e.ownerFirst = 'Ad gerekli';
+      if (!ownerLast.trim()) e.ownerLast = 'Soyad gerekli';
+      if (!ownerEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) e.ownerEmail = 'Geçerli e-posta girin';
+      if (ownerPass.length < 8) e.ownerPass = 'En az 8 karakter';
+      else if (!/[A-Z]/.test(ownerPass)) e.ownerPass = 'Büyük harf içermeli';
+      else if (!/[a-z]/.test(ownerPass)) e.ownerPass = 'Küçük harf içermeli';
+      else if (!/[0-9]/.test(ownerPass)) e.ownerPass = 'Rakam içermeli';
+      if (ownerPass !== ownerPassConfirm) e.ownerPassConfirm = 'Şifreler eşleşmiyor';
+    }
+    setErrs(e);
+    return Object.keys(e).length === 0;
   };
 
-  // ── Submit Step 1 ──
-  const handleStep1 = handleSubmit(data => {
-    setAccountData(data);
-    setStep(2);
-    setApiError('');
-  });
-
-  // ── Submit Step 2 (final) ──
-  const handleSubmitBiz = async () => {
-    if (!validateBiz()) return;
+  // ── Submit ──
+  const handleSubmit = async () => {
+    Keyboard.dismiss();
+    if (!validate()) return;
     setApiError('');
     setSubmitting(true);
 
@@ -295,22 +263,18 @@ export default function RegisterBusinessScreen() {
 
     try {
       if (isLoggedIn) {
-        // Zaten giriş yapmış → direkt işletme oluştur
         await api.post('/api/businesses', bizPayload);
-        // Rolü güncelle (CUSTOMER → BUSINESS_OWNER)
         router.replace('/business-panel');
       } else {
-        // Yeni kullanıcı → önce kayıt ol, sonra işletme
-        if (!accountData) return;
         setPending(bizPayload);
         await authService.register({
-          firstName: accountData.firstName,
-          lastName: accountData.lastName,
-          email: accountData.email,
-          password: accountData.password,
+          firstName: ownerFirst.trim(),
+          lastName: ownerLast.trim(),
+          email: ownerEmail.trim(),
+          password: ownerPass,
           role: 'BUSINESS_OWNER',
         });
-        router.push({ pathname: '/(auth)/verify-email', params: { email: accountData.email } });
+        router.push({ pathname: '/(auth)/verify-email', params: { email: ownerEmail.trim() } });
       }
     } catch (err) {
       const { status, message } = getApiError(err);
@@ -323,38 +287,22 @@ export default function RegisterBusinessScreen() {
   // ─── Render ─────────────────────────────────────────────────────────────────
   return (
     <SafeAreaView style={s.safe} edges={['top', 'bottom']}>
-      <KeyboardAvoidingView
-        style={s.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
-      >
+      <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={s.scroll}
         >
-          {/* Header */}
+          {/* ── Header ── */}
           <View style={s.header}>
-            <TouchableOpacity
-              onPress={() => step === 2 && !isLoggedIn ? setStep(1) : router.back()}
-              style={s.backBtn}
-              hitSlop={12}
-            >
+            <TouchableOpacity onPress={() => router.back()} style={s.backBtn} hitSlop={12}>
               <Feather name="arrow-left" size={22} color={colors.textPrimary} />
             </TouchableOpacity>
-            <View style={{ flex: 1 }}>
-              <Text style={s.title}>
-                {step === 1 ? 'Hesap Oluştur' : 'İşletme Bilgileri'}
-              </Text>
-              <Text style={s.subtitle}>
-                {step === 1
-                  ? 'İlk önce hesabını oluşturalım'
-                  : 'Google\'dan ara, otomatik doldur'}
-              </Text>
+            <View>
+              <Text style={s.title}>İşletme Kaydı</Text>
+              <Text style={s.subtitle}>30 gün ücretsiz başla</Text>
             </View>
           </View>
-
-          {!isLoggedIn && <Steps current={step} total={2} />}
 
           {apiError ? (
             <View style={s.errorBox}>
@@ -363,254 +311,271 @@ export default function RegisterBusinessScreen() {
             </View>
           ) : null}
 
-          {/* ═══ STEP 1: Hesap ══════════════════════════════════════════════ */}
-          {step === 1 && (
-            <View style={s.form}>
-              <View style={s.row2}>
-                <View style={s.col}>
-                  <Controller control={control} name="firstName" render={({ field: { onChange, onBlur, value } }) => (
-                    <Input label="Ad" placeholder="Adınız" value={value} onChangeText={onChange} onBlur={onBlur} error={errors.firstName?.message} autoCapitalize="words" />
-                  )} />
-                </View>
-                <View style={s.col}>
-                  <Controller control={control} name="lastName" render={({ field: { onChange, onBlur, value } }) => (
-                    <Input label="Soyad" placeholder="Soyadınız" value={value} onChangeText={onChange} onBlur={onBlur} error={errors.lastName?.message} autoCapitalize="words" />
-                  )} />
-                </View>
-              </View>
-              <Controller control={control} name="email" render={({ field: { onChange, onBlur, value } }) => (
-                <Input label="E-posta" placeholder="ornek@email.com" keyboardType="email-address" autoCapitalize="none" value={value} onChangeText={onChange} onBlur={onBlur} error={errors.email?.message} />
-              )} />
-              <View>
-                <Controller control={control} name="password" render={({ field: { onChange, onBlur, value } }) => (
-                  <Input label="Şifre" placeholder="••••••••" secureTextEntry value={value} onChangeText={onChange} onBlur={onBlur} error={errors.password?.message} />
-                )} />
-                <PasswordStrength password={password} />
-              </View>
-              <Controller control={control} name="passwordConfirm" render={({ field: { onChange, onBlur, value } }) => (
-                <Input label="Şifre Tekrar" placeholder="••••••••" secureTextEntry value={value} onChangeText={onChange} onBlur={onBlur} error={errors.passwordConfirm?.message} />
-              )} />
-              <Button title="Devam Et →" onPress={handleStep1} fullWidth size="lg" style={{ marginTop: spacing[2] }} />
-            </View>
-          )}
+          {/* ══════════════════════════════════════════════════════════════
+              BÖLÜM 1 — İŞLETME BİLGİLERİ
+          ══════════════════════════════════════════════════════════════ */}
+          <View style={s.section}>
+            <SectionTitle icon="briefcase" label="İşletme Bilgileri" />
 
-          {/* ═══ STEP 2: İşletme ════════════════════════════════════════════ */}
-          {step === 2 && (
-            <View style={s.form}>
-
-              {/* ── İşletme Adı + Google Autocomplete ── */}
-              <Field label="İşletme Adı" error={bizErrors.name}>
-                <View style={[s.inputRow, bizErrors.name ? s.fieldErr : null]}>
-                  <Feather name="search" size={16} color={colors.textTertiary} />
-                  <TextInput
-                    style={s.inputText}
-                    placeholder="Adını yazın, listeden seçin…"
-                    placeholderTextColor={colors.textTertiary}
-                    value={bizName}
-                    onChangeText={handleNameChange}
-                    autoCorrect={false}
-                    returnKeyType="search"
-                  />
-                  {(loadingSearch || loadingDetails) && (
-                    <ActivityIndicator size="small" color={colors.primary} />
-                  )}
-                  {bizName.length > 0 && !loadingSearch && !loadingDetails && (
-                    <TouchableOpacity onPress={() => { setBizName(''); setShowPredictions(false); setGoogleFilled(false); }} hitSlop={8}>
-                      <Feather name="x" size={15} color={colors.textTertiary} />
-                    </TouchableOpacity>
-                  )}
-                </View>
-
-                {/* Dropdown */}
-                {showPredictions && predictions.length > 0 && (
-                  <View style={s.dropdown}>
-                    {predictions.slice(0, 5).map((p, i) => (
-                      <TouchableOpacity
-                        key={p.place_id}
-                        style={[s.predRow, i < predictions.length - 1 && s.predBorder]}
-                        onPress={() => void handleSelectPlace(p)}
-                        activeOpacity={0.7}
-                      >
-                        <View style={s.predIcon}>
-                          <Feather name="map-pin" size={14} color={colors.primary} />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={s.predMain} numberOfLines={1}>{p.structured_formatting.main_text}</Text>
-                          <Text style={s.predSub} numberOfLines={1}>{p.structured_formatting.secondary_text}</Text>
-                        </View>
-                      </TouchableOpacity>
-                    ))}
-                    {/* Manuel devam hint */}
-                    <TouchableOpacity
-                      style={s.predManual}
-                      onPress={() => { setShowPredictions(false); Keyboard.dismiss(); }}
-                    >
-                      <Feather name="edit-2" size={13} color={colors.textTertiary} />
-                      <Text style={s.predManualText}>Listede yok, elle devam et</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
-
-                {/* Google filled badge */}
-                {googleFilled && (
-                  <View style={s.googleBadge}>
-                    <Feather name="check-circle" size={13} color={colors.success} />
-                    <Text style={s.googleBadgeText}>Google'dan otomatik dolduruldu</Text>
-                  </View>
-                )}
-              </Field>
-
-              {/* ── Kategori ── */}
-              <Field label="Kategori" error={bizErrors.cat}>
-                <TouchableOpacity
-                  style={[s.inputRow, bizErrors.cat ? s.fieldErr : null]}
-                  onPress={() => { Keyboard.dismiss(); setShowCategoryModal(true); }}
-                  activeOpacity={0.7}
-                >
-                  <Feather name="tag" size={16} color={colors.textTertiary} />
-                  <Text style={[s.inputText, { color: bizCatId ? colors.textPrimary : colors.textTertiary }]}>
-                    {bizCatName || 'Kategori seçin…'}
-                  </Text>
-                  <Feather name="chevron-down" size={16} color={colors.textTertiary} />
-                </TouchableOpacity>
-              </Field>
-
-              {/* ── Açıklama ── */}
-              <Field label="İşletme Açıklaması" optional>
+            {/* İşletme Adı — Google Autocomplete */}
+            <View style={{ gap: 6 }}>
+              <FieldLabel label="İşletme Adı" />
+              <View style={[s.inputRow, errs.name ? s.fieldErr : null]}>
+                <Feather name="search" size={16} color={colors.textTertiary} />
                 <TextInput
-                  style={[s.inputRow, { height: 80, alignItems: 'flex-start', paddingTop: 12, textAlignVertical: 'top' }]}
-                  placeholder="Müşterilere işletmenizi tanıtın…"
+                  style={s.inputText}
+                  placeholder="İşletme adını yazın, listeden seçin…"
                   placeholderTextColor={colors.textTertiary}
-                  value={bizDesc}
-                  onChangeText={setBizDesc}
-                  multiline
-                  numberOfLines={3}
+                  value={bizName}
+                  onChangeText={handleNameChange}
+                  autoCorrect={false}
+                  returnKeyType="search"
                 />
-              </Field>
-
-              {/* ── Telefon + Email ── */}
-              <View style={s.row2}>
-                <View style={s.col}>
-                  <Field label="İşletme Telefonu" error={bizErrors.phone}>
-                    <View style={[s.inputRow, bizErrors.phone ? s.fieldErr : null]}>
-                      <Text style={s.prefix}>+90</Text>
-                      <View style={s.divider} />
-                      <TextInput
-                        style={s.inputText}
-                        placeholder="5XX XXX XX XX"
-                        placeholderTextColor={colors.textTertiary}
-                        value={bizPhone}
-                        onChangeText={setBizPhone}
-                        keyboardType="phone-pad"
-                      />
-                    </View>
-                  </Field>
-                </View>
-                <View style={s.col}>
-                  <Field label="E-posta" optional>
-                    <View style={s.inputRow}>
-                      <Feather name="mail" size={15} color={colors.textTertiary} />
-                      <TextInput
-                        style={s.inputText}
-                        placeholder="info@..."
-                        placeholderTextColor={colors.textTertiary}
-                        value={bizEmail}
-                        onChangeText={setBizEmail}
-                        keyboardType="email-address"
-                        autoCapitalize="none"
-                      />
-                    </View>
-                  </Field>
-                </View>
+                {(loadingSearch || loadingDetails) && (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                )}
+                {bizName.length > 0 && !loadingSearch && !loadingDetails && (
+                  <TouchableOpacity onPress={() => { setBizName(''); setShowPredictions(false); setGoogleFilled(false); setBizAddr({ street: '', city: '', district: '', postalCode: '', latitude: 0, longitude: 0 }); }} hitSlop={8}>
+                    <Feather name="x" size={15} color={colors.textTertiary} />
+                  </TouchableOpacity>
+                )}
               </View>
+              {errs.name && <Text style={s.errText}>{errs.name}</Text>}
 
-              {/* ── Website ── */}
-              <Field label="Website" optional>
-                <View style={s.inputRow}>
-                  <Feather name="globe" size={15} color={colors.textTertiary} />
-                  <TextInput
-                    style={s.inputText}
-                    placeholder="https://..."
-                    placeholderTextColor={colors.textTertiary}
-                    value={bizWebsite}
-                    onChangeText={setBizWebsite}
-                    keyboardType="url"
-                    autoCapitalize="none"
-                  />
-                </View>
-              </Field>
-
-              {/* ── Adres kartı (Google'dan gelirse) ── */}
-              {(bizAddr.street || bizAddr.city) ? (
-                <View style={s.addrCard}>
-                  <View style={s.addrCardHeader}>
-                    <Feather name="map-pin" size={14} color={colors.primary} />
-                    <Text style={s.addrCardTitle}>Konum</Text>
-                    <TouchableOpacity onPress={() => setBizAddr({ street: '', city: '', district: '', postalCode: '', latitude: 0, longitude: 0 })} hitSlop={8} style={{ marginLeft: 'auto' }}>
-                      <Feather name="edit-2" size={13} color={colors.textTertiary} />
+              {/* Dropdown */}
+              {showPredictions && predictions.length > 0 && (
+                <View style={s.dropdown}>
+                  {predictions.slice(0, 5).map((p, i) => (
+                    <TouchableOpacity
+                      key={p.place_id}
+                      style={[s.predRow, i < predictions.slice(0, 5).length - 1 && s.predBorder]}
+                      onPress={() => void handleSelectPlace(p)}
+                      activeOpacity={0.7}
+                    >
+                      <View style={s.predIcon}>
+                        <Feather name="map-pin" size={13} color={colors.primary} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.predMain} numberOfLines={1}>{p.structured_formatting.main_text}</Text>
+                        <Text style={s.predSub} numberOfLines={1}>{p.structured_formatting.secondary_text}</Text>
+                      </View>
                     </TouchableOpacity>
-                  </View>
-
-                  <View style={{ gap: 4 }}>
-                    <View style={s.addrRow}>
-                      <Text style={s.addrLabel}>Sokak</Text>
-                      <TextInput
-                        style={s.addrInput}
-                        value={bizAddr.street}
-                        onChangeText={v => setBizAddr(a => ({ ...a, street: v }))}
-                        placeholder="Sokak / Cadde"
-                        placeholderTextColor={colors.textTertiary}
-                      />
-                    </View>
-                    <View style={s.addrRow}>
-                      <Text style={s.addrLabel}>İlçe</Text>
-                      <TextInput
-                        style={s.addrInput}
-                        value={bizAddr.district}
-                        onChangeText={v => setBizAddr(a => ({ ...a, district: v }))}
-                        placeholder="İlçe"
-                        placeholderTextColor={colors.textTertiary}
-                      />
-                    </View>
-                    <View style={s.addrRow}>
-                      <Text style={s.addrLabel}>Şehir</Text>
-                      <TextInput
-                        style={s.addrInput}
-                        value={bizAddr.city}
-                        onChangeText={v => setBizAddr(a => ({ ...a, city: v }))}
-                        placeholder="Şehir"
-                        placeholderTextColor={colors.textTertiary}
-                      />
-                    </View>
-                    {bizAddr.latitude !== 0 && (
-                      <Text style={s.addrCoord}>
-                        📍 {bizAddr.latitude.toFixed(5)}, {bizAddr.longitude.toFixed(5)}
-                      </Text>
-                    )}
-                  </View>
+                  ))}
+                  <TouchableOpacity style={s.predSkip} onPress={() => { setShowPredictions(false); Keyboard.dismiss(); }}>
+                    <Feather name="edit-2" size={12} color={colors.textTertiary} />
+                    <Text style={s.predSkipText}>Listede yok, elle devam et</Text>
+                  </TouchableOpacity>
                 </View>
-              ) : null}
+              )}
 
-              <Button
-                title={submitting ? 'Kaydediliyor…' : isLoggedIn ? 'İşletme Aç' : 'Kaydol'}
-                onPress={() => { Keyboard.dismiss(); void handleSubmitBiz(); }}
-                loading={submitting}
-                disabled={submitting}
-                fullWidth
-                size="lg"
-                style={{ marginTop: spacing[2] }}
-              />
-
-              {!isLoggedIn && (
-                <Pressable onPress={() => router.push('/(auth)/login' as any)} style={s.footer}>
-                  <Text style={s.footerText}>
-                    Zaten hesabın var mı?{' '}
-                    <Text style={s.footerLink}>Giriş Yap</Text>
-                  </Text>
-                </Pressable>
+              {googleFilled && (
+                <View style={s.googleBadge}>
+                  <Feather name="check-circle" size={13} color={colors.success} />
+                  <Text style={s.googleBadgeText}>Google'dan bilgiler otomatik dolduruldu</Text>
+                </View>
               )}
             </View>
+
+            {/* Kategori */}
+            <View style={{ gap: 6 }}>
+              <FieldLabel label="İşletme Kategorisi" />
+              <TouchableOpacity
+                style={[s.inputRow, errs.cat ? s.fieldErr : null]}
+                onPress={() => { Keyboard.dismiss(); setShowCategoryModal(true); }}
+                activeOpacity={0.7}
+              >
+                <Feather name="tag" size={16} color={colors.textTertiary} />
+                <Text style={[s.inputText, { color: bizCatId ? colors.textPrimary : colors.textTertiary }]}>
+                  {bizCatName || 'Kuaför, Güzellik, Masaj…'}
+                </Text>
+                <Feather name="chevron-down" size={16} color={colors.textTertiary} />
+              </TouchableOpacity>
+              {errs.cat && <Text style={s.errText}>{errs.cat}</Text>}
+            </View>
+
+            {/* Açıklama */}
+            <View style={{ gap: 6 }}>
+              <FieldLabel label="Açıklama" optional />
+              <TextInput
+                style={[s.inputRow, { height: 80, alignItems: 'flex-start', paddingTop: 12, textAlignVertical: 'top' }]}
+                placeholder="İşletmenizi müşterilere kısaca tanıtın…"
+                placeholderTextColor={colors.textTertiary}
+                value={bizDesc}
+                onChangeText={setBizDesc}
+                multiline
+              />
+            </View>
+          </View>
+
+          {/* ══════════════════════════════════════════════════════════════
+              BÖLÜM 2 — İLETİŞİM
+          ══════════════════════════════════════════════════════════════ */}
+          <View style={s.section}>
+            <SectionTitle icon="phone" label="İletişim Bilgileri" />
+
+            {/* Telefon */}
+            <View style={{ gap: 6 }}>
+              <FieldLabel label="İşletme Telefonu" />
+              <View style={[s.inputRow, errs.phone ? s.fieldErr : null]}>
+                <Text style={s.prefix}>+90</Text>
+                <View style={s.divider} />
+                <TextInput
+                  style={s.inputText}
+                  placeholder="5XX XXX XX XX"
+                  placeholderTextColor={colors.textTertiary}
+                  value={bizPhone}
+                  onChangeText={setBizPhone}
+                  keyboardType="phone-pad"
+                />
+              </View>
+              {errs.phone && <Text style={s.errText}>{errs.phone}</Text>}
+            </View>
+
+            {/* Email */}
+            <View style={{ gap: 6 }}>
+              <FieldLabel label="İşletme E-postası" optional />
+              <View style={s.inputRow}>
+                <Feather name="mail" size={15} color={colors.textTertiary} />
+                <TextInput
+                  style={s.inputText}
+                  placeholder="info@isletme.com"
+                  placeholderTextColor={colors.textTertiary}
+                  value={bizEmail}
+                  onChangeText={setBizEmail}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                />
+              </View>
+            </View>
+
+            {/* Website */}
+            <View style={{ gap: 6 }}>
+              <FieldLabel label="Website" optional />
+              <View style={s.inputRow}>
+                <Feather name="globe" size={15} color={colors.textTertiary} />
+                <TextInput
+                  style={s.inputText}
+                  placeholder="https://..."
+                  placeholderTextColor={colors.textTertiary}
+                  value={bizWebsite}
+                  onChangeText={setBizWebsite}
+                  keyboardType="url"
+                  autoCapitalize="none"
+                />
+              </View>
+            </View>
+          </View>
+
+          {/* ══════════════════════════════════════════════════════════════
+              BÖLÜM 3 — ADRES (Google'dan otomatik dolar)
+          ══════════════════════════════════════════════════════════════ */}
+          {(bizAddr.street || bizAddr.city) ? (
+            <View style={s.section}>
+              <SectionTitle icon="map-pin" label="Konum" />
+              <View style={s.addrCard}>
+                <View style={{ gap: 8 }}>
+                  <View style={s.addrRow}>
+                    <Text style={s.addrLabel}>Sokak</Text>
+                    <TextInput style={s.addrInput} value={bizAddr.street} onChangeText={v => setBizAddr(a => ({ ...a, street: v }))} placeholder="Sokak / Cadde" placeholderTextColor={colors.textTertiary} />
+                  </View>
+                  <View style={s.addrRow}>
+                    <Text style={s.addrLabel}>İlçe</Text>
+                    <TextInput style={s.addrInput} value={bizAddr.district} onChangeText={v => setBizAddr(a => ({ ...a, district: v }))} placeholder="İlçe" placeholderTextColor={colors.textTertiary} />
+                  </View>
+                  <View style={s.addrRow}>
+                    <Text style={s.addrLabel}>Şehir</Text>
+                    <TextInput style={s.addrInput} value={bizAddr.city} onChangeText={v => setBizAddr(a => ({ ...a, city: v }))} placeholder="Şehir" placeholderTextColor={colors.textTertiary} />
+                  </View>
+                </View>
+                {bizAddr.latitude !== 0 && (
+                  <Text style={s.addrCoord}>📍 {bizAddr.latitude.toFixed(5)}, {bizAddr.longitude.toFixed(5)}</Text>
+                )}
+              </View>
+            </View>
+          ) : null}
+
+          {/* ══════════════════════════════════════════════════════════════
+              BÖLÜM 4 — HESAP BİLGİLERİ (sadece giriş yapmamışsa)
+          ══════════════════════════════════════════════════════════════ */}
+          {!isLoggedIn && (
+            <View style={s.section}>
+              <SectionTitle icon="user" label="Hesap Bilgileri" />
+
+              <View style={s.row2}>
+                <View style={s.col}>
+                  <View style={{ gap: 6 }}>
+                    <FieldLabel label="Ad" />
+                    <View style={[s.inputRow, errs.ownerFirst ? s.fieldErr : null]}>
+                      <TextInput style={s.inputText} placeholder="Adınız" placeholderTextColor={colors.textTertiary} value={ownerFirst} onChangeText={setOwnerFirst} autoCapitalize="words" />
+                    </View>
+                    {errs.ownerFirst && <Text style={s.errText}>{errs.ownerFirst}</Text>}
+                  </View>
+                </View>
+                <View style={s.col}>
+                  <View style={{ gap: 6 }}>
+                    <FieldLabel label="Soyad" />
+                    <View style={[s.inputRow, errs.ownerLast ? s.fieldErr : null]}>
+                      <TextInput style={s.inputText} placeholder="Soyadınız" placeholderTextColor={colors.textTertiary} value={ownerLast} onChangeText={setOwnerLast} autoCapitalize="words" />
+                    </View>
+                    {errs.ownerLast && <Text style={s.errText}>{errs.ownerLast}</Text>}
+                  </View>
+                </View>
+              </View>
+
+              <View style={{ gap: 6 }}>
+                <FieldLabel label="E-posta" />
+                <View style={[s.inputRow, errs.ownerEmail ? s.fieldErr : null]}>
+                  <Feather name="mail" size={15} color={colors.textTertiary} />
+                  <TextInput style={s.inputText} placeholder="ornek@email.com" placeholderTextColor={colors.textTertiary} value={ownerEmail} onChangeText={setOwnerEmail} keyboardType="email-address" autoCapitalize="none" />
+                </View>
+                {errs.ownerEmail && <Text style={s.errText}>{errs.ownerEmail}</Text>}
+              </View>
+
+              <View style={{ gap: 6 }}>
+                <FieldLabel label="Şifre" />
+                <View style={[s.inputRow, errs.ownerPass ? s.fieldErr : null]}>
+                  <Feather name="lock" size={15} color={colors.textTertiary} />
+                  <TextInput style={s.inputText} placeholder="En az 8 karakter" placeholderTextColor={colors.textTertiary} value={ownerPass} onChangeText={setOwnerPass} secureTextEntry={!showPass} />
+                  <TouchableOpacity onPress={() => setShowPass(v => !v)} hitSlop={8}>
+                    <Feather name={showPass ? 'eye-off' : 'eye'} size={16} color={colors.textTertiary} />
+                  </TouchableOpacity>
+                </View>
+                {errs.ownerPass && <Text style={s.errText}>{errs.ownerPass}</Text>}
+              </View>
+
+              <View style={{ gap: 6 }}>
+                <FieldLabel label="Şifre Tekrar" />
+                <View style={[s.inputRow, errs.ownerPassConfirm ? s.fieldErr : null]}>
+                  <Feather name="lock" size={15} color={colors.textTertiary} />
+                  <TextInput style={s.inputText} placeholder="Şifrenizi tekrar girin" placeholderTextColor={colors.textTertiary} value={ownerPassConfirm} onChangeText={setOwnerPassConfirm} secureTextEntry={!showPass} />
+                </View>
+                {errs.ownerPassConfirm && <Text style={s.errText}>{errs.ownerPassConfirm}</Text>}
+              </View>
+            </View>
           )}
+
+          {/* ── Submit ── */}
+          <View style={{ paddingHorizontal: spacing[1], paddingTop: spacing[2] }}>
+            <Button
+              title={submitting ? 'Kaydediliyor…' : isLoggedIn ? 'İşletme Aç' : 'Kaydol ve Başla'}
+              onPress={handleSubmit}
+              loading={submitting}
+              disabled={submitting}
+              fullWidth
+              size="lg"
+            />
+
+            {!isLoggedIn && (
+              <Pressable onPress={() => router.push('/(auth)/login' as any)} style={s.footer}>
+                <Text style={s.footerText}>
+                  Zaten hesabın var mı?{' '}
+                  <Text style={s.footerLink}>Giriş Yap</Text>
+                </Text>
+              </Pressable>
+            )}
+          </View>
+
+          <View style={{ height: 40 }} />
         </ScrollView>
       </KeyboardAvoidingView>
 
@@ -629,19 +594,30 @@ export default function RegisterBusinessScreen() {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
-  scroll: { flexGrow: 1, paddingHorizontal: spacing[4], paddingBottom: spacing[10] },
+  scroll: { flexGrow: 1, paddingHorizontal: spacing[4], paddingBottom: spacing[6] },
 
-  header: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing[3], paddingTop: spacing[2], paddingBottom: spacing[4] },
-  backBtn: { marginTop: 2, padding: 4 },
-  title: { fontSize: 24, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing[3], paddingTop: spacing[2], paddingBottom: spacing[5] },
+  backBtn: { marginTop: 3, padding: 2 },
+  title: { fontSize: 26, fontWeight: fontWeight.bold, color: colors.textPrimary },
   subtitle: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: 3 },
 
-  form: { gap: spacing[4] },
-  row2: { flexDirection: 'row', gap: spacing[3] },
-  col: { flex: 1 },
-
-  errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FEE2E2', padding: spacing[3], borderRadius: radius.md, marginBottom: spacing[2] },
+  errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FEE2E2', padding: spacing[3], borderRadius: radius.md, marginBottom: spacing[3] },
   apiError: { color: colors.error, fontSize: fontSize.sm, flex: 1 },
+
+  // Section
+  section: {
+    gap: spacing[4],
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    padding: spacing[4],
+    marginBottom: spacing[3],
+    borderWidth: 1,
+    borderColor: colors.border + '40',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4 },
+      android: { elevation: 1 },
+    }),
+  },
 
   label: { fontSize: fontSize.sm, fontWeight: fontWeight.medium, color: colors.textSecondary },
   optional: { color: colors.textTertiary, fontWeight: fontWeight.regular },
@@ -651,21 +627,23 @@ const s = StyleSheet.create({
   inputRow: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
     minHeight: 48, paddingHorizontal: spacing[3],
-    borderWidth: 1.5, borderColor: colors.border + '80',
+    borderWidth: 1.5, borderColor: colors.border + '70',
     borderRadius: radius.md, backgroundColor: colors.white,
   },
   inputText: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary },
   prefix: { fontSize: fontSize.sm, color: colors.textSecondary, fontWeight: fontWeight.medium },
   divider: { width: 1, height: 18, backgroundColor: colors.border + '60' },
 
-  // Google autocomplete
+  row2: { flexDirection: 'row', gap: spacing[3] },
+  col: { flex: 1 },
+
+  // Dropdown
   dropdown: {
-    marginTop: 4, borderWidth: 1, borderColor: colors.border + '60',
-    borderRadius: radius.md, backgroundColor: colors.white,
-    overflow: 'hidden',
+    borderWidth: 1, borderColor: colors.border + '55',
+    borderRadius: radius.md, backgroundColor: colors.white, overflow: 'hidden',
     ...Platform.select({
       ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 8 },
-      android: { elevation: 4 },
+      android: { elevation: 5 },
     }),
   },
   predRow: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 10 },
@@ -673,30 +651,24 @@ const s = StyleSheet.create({
   predIcon: { width: 28, height: 28, borderRadius: 8, backgroundColor: colors.primary + '12', alignItems: 'center', justifyContent: 'center' },
   predMain: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
   predSub: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
-  predManual: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderTopWidth: 1, borderTopColor: colors.border + '25', backgroundColor: colors.surface },
-  predManualText: { fontSize: fontSize.xs, color: colors.textTertiary },
+  predSkip: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderTopWidth: 1, borderTopColor: colors.border + '25', backgroundColor: colors.surface },
+  predSkipText: { fontSize: fontSize.xs, color: colors.textTertiary },
 
   googleBadge: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6,
+    flexDirection: 'row', alignItems: 'center', gap: 6,
     backgroundColor: colors.success + '12', paddingHorizontal: 10, paddingVertical: 5,
     borderRadius: radius.full, alignSelf: 'flex-start',
   },
   googleBadgeText: { fontSize: fontSize.xs, color: colors.success, fontWeight: fontWeight.medium },
 
-  // Address card
-  addrCard: {
-    backgroundColor: colors.primary + '06', borderRadius: radius.lg,
-    padding: spacing[3], gap: spacing[2],
-    borderWidth: 1, borderColor: colors.primary + '20',
-  },
-  addrCardHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
-  addrCardTitle: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: colors.primary, textTransform: 'uppercase', letterSpacing: 0.5 },
+  // Address
+  addrCard: { backgroundColor: colors.primary + '06', borderRadius: radius.md, padding: spacing[3], gap: spacing[2], borderWidth: 1, borderColor: colors.primary + '20' },
   addrRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2] },
-  addrLabel: { fontSize: fontSize.xs, color: colors.textTertiary, width: 42 },
+  addrLabel: { fontSize: fontSize.xs, color: colors.textTertiary, width: 44 },
   addrInput: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary, borderBottomWidth: 1, borderBottomColor: colors.border + '40', paddingVertical: 4 },
   addrCoord: { fontSize: 11, color: colors.textTertiary, marginTop: 4 },
 
-  footer: { alignItems: 'center', paddingVertical: spacing[5], marginTop: spacing[2] },
+  footer: { alignItems: 'center', paddingVertical: spacing[5] },
   footerText: { fontSize: fontSize.sm, color: colors.textSecondary },
   footerLink: { color: colors.primary, fontWeight: fontWeight.semibold },
 });
