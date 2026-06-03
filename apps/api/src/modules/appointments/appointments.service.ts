@@ -6,6 +6,7 @@ import {
 } from '@prisma/client';
 import {
   assertBusinessMemberOrAssignedStaff,
+  assertAssignedStaffOrAdmin,
   assertBusinessOwnerForAppointment,
   assertCanViewAppointment,
   getAppointmentOrThrow,
@@ -328,7 +329,16 @@ export class AppointmentsService {
     return { appointment: formatAppointment(appointment as Appointment & Record<string, unknown>) };
   }
 
-  async listMine(userId: string, role: string, query: { status?: AppointmentStatus; page?: number; limit?: number }) {
+  async listMine(
+    userId: string,
+    role: string,
+    query: {
+      status?: AppointmentStatus;
+      filter?: 'upcoming' | 'past' | 'all';
+      page?: number;
+      limit?: number;
+    },
+  ) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const skip = (page - 1) * limit;
@@ -348,11 +358,42 @@ export class AppointmentsService {
       where.status = query.status;
     }
 
+    // Tarih filtresi: upcoming = aktif/gelecek; past = bitmiş/iptal/no-show
+    const now = new Date();
+    if (query.filter === 'upcoming') {
+      where.AND = [
+        { startTime: { gte: now } },
+        {
+          status: {
+            in: [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED],
+          },
+        },
+      ];
+    } else if (query.filter === 'past') {
+      where.OR = [
+        { startTime: { lt: now } },
+        {
+          status: {
+            in: [
+              AppointmentStatus.COMPLETED,
+              AppointmentStatus.CANCELLED_BY_CUSTOMER,
+              AppointmentStatus.CANCELLED_BY_BUSINESS,
+              AppointmentStatus.NO_SHOW,
+            ],
+          },
+        },
+      ];
+    }
+
+    // Sıralama: upcoming → en yakın önce; past/all → en yeni önce
+    const orderBy: Prisma.AppointmentOrderByWithRelationInput =
+      query.filter === 'upcoming' ? { startTime: 'asc' } : { startTime: 'desc' };
+
     const [items, total] = await Promise.all([
       prisma.appointment.findMany({
         where,
         include: appointmentInclude,
-        orderBy: { startTime: 'desc' },
+        orderBy,
         skip,
         take: limit,
       }),
@@ -380,8 +421,8 @@ export class AppointmentsService {
 
   async confirm(appointmentId: string, userId: string, role: string) {
     const appointment = await getAppointmentOrThrow(appointmentId);
-    // İşletme sahibi, atanan personel veya admin onaylayabilir
-    await assertBusinessMemberOrAssignedStaff(appointment, userId, role);
+    // Sadece atanan personel (veya owner, kendine atanmışsa) onaylayabilir
+    await assertAssignedStaffOrAdmin(appointment, userId, role);
 
     if (appointment.status !== AppointmentStatus.PENDING) {
       throw new AppError('Yalnızca bekleyen randevular onaylanabilir', 400, ErrorCodes.BAD_REQUEST);
@@ -511,8 +552,8 @@ export class AppointmentsService {
 
   async complete(appointmentId: string, userId: string, role: string) {
     const appointment = await getAppointmentOrThrow(appointmentId);
-    // İşletme sahibi, atanan personel veya admin tamamlayabilir
-    await assertBusinessMemberOrAssignedStaff(appointment, userId, role);
+    // Sadece atanan personel (veya owner, kendine atanmışsa) tamamlayabilir
+    await assertAssignedStaffOrAdmin(appointment, userId, role);
 
     if (appointment.status !== AppointmentStatus.CONFIRMED) {
       throw new AppError('Yalnızca onaylanmış randevular tamamlanabilir', 400, ErrorCodes.BAD_REQUEST);

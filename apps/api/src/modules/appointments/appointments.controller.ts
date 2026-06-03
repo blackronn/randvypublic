@@ -12,6 +12,7 @@ export class AppointmentsController {
   listMine = asyncHandler(async (req: Request, res: Response) => {
     const result = await appointmentsService.listMine(req.user!.userId, req.user!.role, {
       status: req.query.status as AppointmentStatus | undefined,
+      filter: req.query.filter as 'upcoming' | 'past' | 'all' | undefined,
       page: req.query.page !== undefined ? Number(req.query.page) : undefined,
       limit: req.query.limit !== undefined ? Number(req.query.limit) : undefined,
     });

@@ -82,17 +82,29 @@ export default function AppointmentsScreen() {
   const appointments = appointmentsData?.items || [];
 
   // Filter appointments client-side for immediate responsive tab transitions
-  const upcomingAppointments = appointments.filter(
-    (ap) => ap.status === 'PENDING' || ap.status === 'CONFIRMED'
-  );
-  
-  const pastAppointments = appointments.filter(
-    (ap) => ap.status === 'COMPLETED' || ap.status === 'NO_SHOW'
-  );
+  // upcoming → en yakın önce, diğerleri → en yeni önce
+  const now = Date.now();
+  const upcomingAppointments = appointments
+    .filter(
+      (ap) =>
+        (ap.status === 'PENDING' || ap.status === 'CONFIRMED') &&
+        new Date(ap.startTime).getTime() >= now,
+    )
+    .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
 
-  const cancelledAppointments = appointments.filter(
-    (ap) => ap.status === 'CANCELLED_BY_CUSTOMER' || ap.status === 'CANCELLED_BY_BUSINESS'
-  );
+  const pastAppointments = appointments
+    .filter(
+      (ap) =>
+        ap.status === 'COMPLETED' ||
+        ap.status === 'NO_SHOW' ||
+        ((ap.status === 'PENDING' || ap.status === 'CONFIRMED') &&
+          new Date(ap.startTime).getTime() < now),
+    )
+    .sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime());
+
+  const cancelledAppointments = appointments
+    .filter((ap) => ap.status === 'CANCELLED_BY_CUSTOMER' || ap.status === 'CANCELLED_BY_BUSINESS')
+    .sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime());
 
   const getFilteredData = () => {
     switch (activeTab) {
@@ -145,7 +157,8 @@ export default function AppointmentsScreen() {
               {item.business.name}
             </Text>
             <Text style={styles.serviceName} numberOfLines={1}>
-              {item.service.name}
+              {item.service?.name ?? 'Hizmet'}
+              {item.service?.durationMinutes ? ` · ${item.service.durationMinutes} dk` : ''}
             </Text>
           </View>
           <Text style={styles.priceText}>
@@ -168,7 +181,7 @@ export default function AppointmentsScreen() {
           <View style={styles.detailItem}>
             <Feather name="user" size={14} color={colors.textSecondary} style={styles.detailIcon} />
             <Text style={styles.detailText} numberOfLines={1}>
-              {item.staff.firstName} {item.staff.lastName}
+              {item.staff ? `${item.staff.firstName} ${item.staff.lastName}` : '—'}
             </Text>
           </View>
         </View>

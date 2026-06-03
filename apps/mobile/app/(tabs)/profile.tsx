@@ -1,10 +1,42 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { ScreenShell } from '@/components/ScreenShell';
 import { Avatar, Button, Card } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+
+interface MenuItem {
+  icon: keyof typeof Feather.glyphMap;
+  iconColor: string;
+  label: string;
+  subtitle?: string;
+  badge?: string | number;
+  onPress: () => void;
+  danger?: boolean;
+}
+
+function MenuRow({ item }: { item: MenuItem }) {
+  return (
+    <TouchableOpacity style={s.row} onPress={item.onPress} activeOpacity={0.65}>
+      <View style={[s.rowIcon, { backgroundColor: item.iconColor + '18' }]}>
+        <Feather name={item.icon} size={18} color={item.iconColor} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[s.rowLabel, item.danger && { color: colors.error }]}>{item.label}</Text>
+        {item.subtitle ? <Text style={s.rowSub}>{item.subtitle}</Text> : null}
+      </View>
+      {item.badge !== undefined && (
+        <View style={s.badge}>
+          <Text style={s.badgeText}>{item.badge}</Text>
+        </View>
+      )}
+      {!item.danger && (
+        <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+      )}
+    </TouchableOpacity>
+  );
+}
 
 export default function ProfileScreen() {
   const { user, logout, isAuthenticated } = useAuth();
@@ -17,14 +49,14 @@ export default function ProfileScreen() {
   if (!isAuthenticated || !user) {
     return (
       <ScreenShell title="Hesap">
-        <Card padding="lg" style={styles.guestCard}>
-          <View style={styles.guestIconWrap}>
+        <Card padding="lg" style={s.guestCard}>
+          <View style={s.guestIconWrap}>
             <Feather name="user" size={32} color={colors.primary} />
           </View>
-          <Text style={styles.guestTitle}>Randevu almak için giriş yap</Text>
-          <Text style={styles.guestSub}>
-            İşletmeleri ve müsait saatleri giriş yapmadan keşfedebilirsin. Randevu oluşturmak için
-            ücretsiz hesap açman yeterli.
+          <Text style={s.guestTitle}>Randevu almak için giriş yap</Text>
+          <Text style={s.guestSub}>
+            İşletmeleri ve müsait saatleri giriş yapmadan keşfedebilirsin.
+            Randevu oluşturmak için ücretsiz hesap açman yeterli.
           </Text>
           <Button
             title="Giriş Yap"
@@ -45,49 +77,283 @@ export default function ProfileScreen() {
     );
   }
 
+  const isBusinessOwner = user.role === 'BUSINESS_OWNER';
+  const isStaff = user.role === 'STAFF';
+
+  const sections: { title: string; items: MenuItem[] }[] = [
+    // ─── Müşteri özellikleri (herkese) ──────────────────────────────
+    {
+      title: 'Randevular',
+      items: [
+        {
+          icon: 'calendar',
+          iconColor: '#00535b',
+          label: 'Randevularım',
+          subtitle: 'Yaklaşan ve geçmiş randevular',
+          onPress: () => router.push('/(tabs)/appointments'),
+        },
+        {
+          icon: 'heart',
+          iconColor: '#ef4444',
+          label: 'Favorilerim',
+          subtitle: 'Beğendiğin işletmeler',
+          onPress: () => router.push('/profile-favoriler' as any),
+        },
+        {
+          icon: 'message-square',
+          iconColor: '#f59e0b',
+          label: 'Yorumlarım',
+          subtitle: 'Yazdığın değerlendirmeler',
+          onPress: () => router.push('/profile-yorumlar' as any),
+        },
+      ],
+    },
+    // ─── İşletme özellikleri (sadece BUSINESS_OWNER/STAFF) ───────
+    ...(isBusinessOwner || isStaff
+      ? [
+          {
+            title: 'İşletme',
+            items: [
+              {
+                icon: 'briefcase' as const,
+                iconColor: '#6C47FF',
+                label: isBusinessOwner ? 'İşletme Panelim' : 'Çalıştığım İşletme',
+                subtitle: isBusinessOwner
+                  ? 'Randevular, müşteriler, raporlar'
+                  : 'Bugünkü programın ve randevular',
+                onPress: () => router.push('/business-panel'),
+              },
+            ] as MenuItem[],
+          },
+        ]
+      : [
+          // Customer için: "İşletme aç"
+          {
+            title: 'İşletmen mi var?',
+            items: [
+              {
+                icon: 'plus-circle' as const,
+                iconColor: '#10b981',
+                label: 'İşletme Kaydı Aç',
+                subtitle: '30 gün ücretsiz dene',
+                onPress: () => router.push('/register-business' as any),
+              },
+            ] as MenuItem[],
+          },
+        ]),
+    // ─── Hesap ayarları ──────────────────────────────────────────
+    {
+      title: 'Hesap',
+      items: [
+        {
+          icon: 'user',
+          iconColor: '#3b82f6',
+          label: 'Profili Düzenle',
+          subtitle: 'Ad, telefon, fotoğraf',
+          onPress: () => router.push('/profile-edit' as any),
+        },
+        {
+          icon: 'lock',
+          iconColor: '#8b5cf6',
+          label: 'Şifre Değiştir',
+          onPress: () => router.push('/profile-password' as any),
+        },
+        {
+          icon: 'bell',
+          iconColor: '#ec4899',
+          label: 'Bildirim Ayarları',
+          subtitle: 'Hatırlatma ve kampanyalar',
+          onPress: () => router.push('/profile-notifications' as any),
+        },
+      ],
+    },
+    // ─── Destek + Çıkış ──────────────────────────────────────────
+    {
+      title: 'Diğer',
+      items: [
+        {
+          icon: 'help-circle',
+          iconColor: '#14b8a6',
+          label: 'Yardım & Destek',
+          onPress: () => router.push('/profile-help' as any),
+        },
+        {
+          icon: 'info',
+          iconColor: '#64748b',
+          label: 'Hakkında',
+          subtitle: 'Appointly v0.1.0',
+          onPress: () => router.push('/profile-about' as any),
+        },
+        {
+          icon: 'log-out',
+          iconColor: colors.error,
+          label: 'Çıkış Yap',
+          onPress: handleLogout,
+          danger: true,
+        },
+      ],
+    },
+  ];
+
   return (
     <ScreenShell title="Profil">
-      <Card padding="lg" style={styles.card}>
-        <View style={styles.row}>
-          <Avatar
-            source={user.avatarUrl}
-            firstName={user.firstName}
-            lastName={user.lastName}
-            size="lg"
-          />
-          <View>
-            <Text style={styles.name}>
-              {user.firstName} {user.lastName}
-            </Text>
-            <Text style={styles.email}>{user.email}</Text>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll}>
+        {/* ── Kimlik kartı ── */}
+        <Card padding="md" style={s.identityCard}>
+          <View style={s.identityRow}>
+            <Avatar
+              source={user.avatarUrl}
+              firstName={user.firstName}
+              lastName={user.lastName}
+              size="lg"
+            />
+            <View style={{ flex: 1, marginLeft: spacing[3] }}>
+              <Text style={s.name}>
+                {user.firstName} {user.lastName}
+              </Text>
+              <Text style={s.email}>{user.email}</Text>
+              <View style={s.roleBadge}>
+                <Text style={s.roleBadgeText}>
+                  {user.role === 'BUSINESS_OWNER'
+                    ? 'İşletme Sahibi'
+                    : user.role === 'STAFF'
+                      ? 'Personel'
+                      : 'Müşteri'}
+                </Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              style={s.editBtn}
+              onPress={() => router.push('/profile-edit' as any)}
+            >
+              <Feather name="edit-2" size={15} color={colors.primary} />
+            </TouchableOpacity>
           </View>
-        </View>
-      </Card>
-      {user.role === 'BUSINESS_OWNER' && (
-        <Button
-          title="İşletmemi Yönet"
-          variant="primary"
-          onPress={() => router.push('/business-panel')}
-          fullWidth
-          style={{ marginTop: spacing[4] }}
-        />
-      )}
-      <Button
-        title="Çıkış Yap"
-        variant="outline"
-        onPress={handleLogout}
-        fullWidth
-        style={{ marginTop: spacing[4] }}
-      />
+        </Card>
+
+        {/* ── Menü bölümleri ── */}
+        {sections.map((section) => (
+          <View key={section.title} style={s.section}>
+            <Text style={s.sectionTitle}>{section.title.toUpperCase()}</Text>
+            <View style={s.sectionCard}>
+              {section.items.map((item, i) => (
+                <View key={item.label}>
+                  <MenuRow item={item} />
+                  {i < section.items.length - 1 && <View style={s.divider} />}
+                </View>
+              ))}
+            </View>
+          </View>
+        ))}
+
+        <Text style={s.versionText}>Appointly v0.1.0</Text>
+        <View style={{ height: 60 }} />
+      </ScrollView>
     </ScreenShell>
   );
 }
 
-const styles = StyleSheet.create({
-  card: { marginTop: spacing[4] },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing[4] },
-  name: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+const s = StyleSheet.create({
+  scroll: { paddingBottom: spacing[6] },
+
+  // Kimlik
+  identityCard: { marginTop: spacing[3] },
+  identityRow: { flexDirection: 'row', alignItems: 'center' },
+  name: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
   email: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: 2 },
+  roleBadge: {
+    alignSelf: 'flex-start',
+    marginTop: 6,
+    backgroundColor: colors.primary + '15',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+  },
+  roleBadgeText: {
+    fontSize: 11,
+    color: colors.primary,
+    fontWeight: fontWeight.semibold,
+  },
+  editBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.primary + '15',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // Section
+  section: { marginTop: spacing[5] },
+  sectionTitle: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
+    color: colors.textTertiary,
+    letterSpacing: 1.2,
+    marginBottom: spacing[2],
+    paddingHorizontal: spacing[1],
+  },
+  sectionCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: colors.border + '40',
+  },
+
+  // Row
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[3],
+    gap: spacing[3],
+  },
+  rowIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowLabel: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.textPrimary,
+  },
+  rowSub: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    marginTop: 2,
+  },
+  badge: {
+    backgroundColor: colors.error,
+    borderRadius: 10,
+    minWidth: 20,
+    height: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  badgeText: {
+    fontSize: 10,
+    color: colors.white,
+    fontWeight: fontWeight.bold,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: colors.border + '30',
+    marginLeft: 60,
+  },
+
+  versionText: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    textAlign: 'center',
+    marginTop: spacing[6],
+  },
+
+  // Guest mode
   guestCard: { marginTop: spacing[4], alignItems: 'center' },
   guestIconWrap: {
     width: 72,

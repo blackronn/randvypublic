@@ -8,7 +8,10 @@ import {
   Keyboard,
   ScrollView,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
+import { useRouter } from 'expo-router';
+import MapView, { Marker, Callout, PROVIDER_GOOGLE } from 'react-native-maps';
 import { Feather } from '@expo/vector-icons';
 import { addDays, format } from 'date-fns';
 import { FlashList } from '@shopify/flash-list';
@@ -31,7 +34,7 @@ interface Business {
   avatarUrl?: string | null;
   coverUrl?: string | null;
   category?: { id: string; name: string; slug: string } | null;
-  address?: { city: string; district?: string } | null;
+  address?: { city: string; district?: string; latitude?: number; longitude?: number } | null;
   avgRating: number;
   reviewCount: number;
   distance?: number;
@@ -57,6 +60,7 @@ export default function SearchScreen() {
   const [filterTime, setFilterTime] = useState('');
   const [sortBy, setSortBy] = useState<'proximity' | 'rating' | 'reviews'>('rating');
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
 
   const bottomSheetRef = useRef<GorhomBottomSheet>(null);
   const whenSheetRef = useRef<GorhomBottomSheet>(null);
@@ -251,6 +255,24 @@ export default function SearchScreen() {
                   <Text style={styles.sortValue}>{SORT_LABELS[sortBy]}</Text>
                   <Feather name="chevron-down" size={16} color={colors.textSecondary} />
                 </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.toolbarBtn, viewMode === 'map' && styles.toolbarBtnActive]}
+                  onPress={() => setViewMode(viewMode === 'list' ? 'map' : 'list')}
+                >
+                  <Feather
+                    name={viewMode === 'list' ? 'map' : 'list'}
+                    size={16}
+                    color={viewMode === 'map' ? colors.primary : colors.textPrimary}
+                  />
+                  <Text
+                    style={[
+                      styles.toolbarBtnText,
+                      viewMode === 'map' && { color: colors.primary, fontWeight: fontWeight.semibold },
+                    ]}
+                  >
+                    {viewMode === 'list' ? 'Harita' : 'Liste'}
+                  </Text>
+                </TouchableOpacity>
               </View>
             </View>
 
@@ -273,6 +295,8 @@ export default function SearchScreen() {
                     onPress={handleClearFilters}
                   />
                 </View>
+              ) : viewMode === 'map' ? (
+                <BusinessMapView businesses={businesses} userCoords={coords} />
               ) : (
                 <>
                   <View style={styles.resultsCount}>
@@ -657,4 +681,109 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontWeight: fontWeight.semibold,
   },
+
+  // Toggle: harita/liste
+  toolbarBtnActive: {
+    backgroundColor: colors.primary + '15',
+    borderColor: colors.primary + '40',
+  },
+
+  // Map view
+  mapContainer: { flex: 1, marginTop: spacing[2], borderRadius: radius.lg, overflow: 'hidden' },
+  mapEmpty: { padding: spacing[6], alignItems: 'center', gap: spacing[2] },
+  mapEmptyText: { color: colors.textTertiary, fontSize: fontSize.sm, textAlign: 'center' },
+  mapCallout: { padding: spacing[2], minWidth: 180 },
+  mapCalloutName: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  mapCalloutRating: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 4 },
+  mapCalloutAddr: { fontSize: 11, color: colors.textTertiary, marginTop: 2 },
+  mapMarker: {
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: colors.primary,
+    alignItems: 'center', justifyContent: 'center',
+    borderWidth: 3, borderColor: colors.white,
+  },
 });
+
+// ─── BusinessMapView Component ────────────────────────────────────────────────
+function BusinessMapView({
+  businesses,
+  userCoords,
+}: {
+  businesses: Business[];
+  userCoords: { latitude: number; longitude: number } | null;
+}) {
+  const router = useRouter();
+  const withCoords = businesses.filter(
+    (b) =>
+      typeof b.address?.latitude === 'number' &&
+      typeof b.address?.longitude === 'number',
+  );
+
+  if (withCoords.length === 0) {
+    return (
+      <View style={styles.mapEmpty}>
+        <Feather name="map-pin" size={32} color={colors.textTertiary} />
+        <Text style={styles.mapEmptyText}>
+          Bu sonuçların konum bilgisi yok.{'\n'}
+          Liste görünümüne geri dönebilirsin.
+        </Text>
+      </View>
+    );
+  }
+
+  // Başlangıç bölgesi: user varsa user, yoksa ilk işletme
+  const initial = userCoords ?? {
+    latitude: withCoords[0]!.address!.latitude!,
+    longitude: withCoords[0]!.address!.longitude!,
+  };
+
+  return (
+    <View style={styles.mapContainer}>
+      <MapView
+        provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
+        style={{ flex: 1 }}
+        initialRegion={{
+          latitude: initial.latitude,
+          longitude: initial.longitude,
+          latitudeDelta: 0.1,
+          longitudeDelta: 0.1,
+        }}
+        showsUserLocation
+        showsMyLocationButton
+      >
+        {withCoords.map((b) => (
+          <Marker
+            key={b.id}
+            coordinate={{
+              latitude: b.address!.latitude!,
+              longitude: b.address!.longitude!,
+            }}
+            onCalloutPress={() => router.push(`/business/${b.slug}` as any)}
+          >
+            <View style={styles.mapMarker}>
+              <Feather name="scissors" size={14} color={colors.white} />
+            </View>
+            <Callout tooltip>
+              <View style={[styles.mapCallout, { backgroundColor: colors.white, borderRadius: radius.md }]}>
+                <Text style={styles.mapCalloutName} numberOfLines={1}>
+                  {b.name}
+                </Text>
+                {b.avgRating > 0 && (
+                  <Text style={styles.mapCalloutRating}>
+                    ⭐ {b.avgRating.toFixed(1)} ({b.reviewCount})
+                  </Text>
+                )}
+                {b.address?.city && (
+                  <Text style={styles.mapCalloutAddr}>
+                    {b.address.district ? `${b.address.district}, ` : ''}
+                    {b.address.city}
+                  </Text>
+                )}
+              </View>
+            </Callout>
+          </Marker>
+        ))}
+      </MapView>
+    </View>
+  );
+}

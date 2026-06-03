@@ -100,3 +100,32 @@ export async function assertBusinessMemberOrAssignedStaff(
 
   throw new AppError('Bu işlem için yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
 }
+
+/**
+ * SADECE atanan personel veya admin onaylayabilir/tamamlayabilir.
+ *
+ * Owner kendi randevularını onaylayabilir (kendisi staff olarak atandıysa);
+ * diğer staff'a atanmış randevulara dokunamaz.
+ * Staff yalnızca kendine atanmış randevulara dokunabilir.
+ */
+export async function assertAssignedStaffOrAdmin(
+  appointment: {
+    businessId: string;
+    staff: { userId: string | null };
+  },
+  userId: string,
+  role: string,
+): Promise<void> {
+  if (role === 'ADMIN') return;
+
+  // Atanan staff'in userId'si geliyorsa direkt karşılaştır
+  if (appointment.staff.userId === userId) return;
+
+  // Atanan staff'in userId'si null olabilir (ör. ekibe henüz kayıt olmamış kişi).
+  // Bu durumda owner'a izin verme — açıkça hata mesajı dön.
+  throw new AppError(
+    'Sadece kendinize atanmış randevuları onaylayabilirsiniz',
+    403,
+    ErrorCodes.FORBIDDEN,
+  );
+}

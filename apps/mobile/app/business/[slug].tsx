@@ -63,6 +63,8 @@ interface BusinessDetail {
     durationMinutes: number;
     price: number;
     currency: string;
+    categoryId?: string | null;
+    category?: { id: string; name: string; icon?: string | null } | null;
   }>;
   staff: Array<{
     id: string;
@@ -474,37 +476,16 @@ export default function BusinessProfileScreen() {
           )}
         </Card>
 
-        {/* ── Services ── */}
+        {/* ── Services (Kategori bazlı accordion) ── */}
         <View style={styles.servicesSection}>
           <Text style={styles.sectionHeaderTitle}>Hizmetlerimiz</Text>
           {business.services.length === 0 ? (
             <Text style={styles.emptySectionText}>Kayıtlı aktif hizmet bulunmamaktadır.</Text>
           ) : (
-            business.services.map((service) => (
-              <Card key={service.id} style={styles.serviceItem}>
-                <View style={styles.serviceDetails}>
-                  <Text style={styles.serviceName}>{service.name}</Text>
-                  {service.description && (
-                    <Text style={styles.serviceDesc}>{service.description}</Text>
-                  )}
-                  <View style={styles.serviceMetaRow}>
-                    <Feather name="clock" size={12} color={colors.textTertiary} style={{ marginRight: 4 }} />
-                    <Text style={styles.serviceMetaText}>{`${service.durationMinutes} dk`}</Text>
-                  </View>
-                </View>
-                <View style={styles.serviceActions}>
-                  <Text style={styles.servicePrice}>
-                    {`${service.price} ${service.currency === 'TRY' ? 'TL' : service.currency}`}
-                  </Text>
-                  <Button
-                    title="Seç"
-                    size="sm"
-                    variant="outline"
-                    onPress={() => handleSelectService(service)}
-                  />
-                </View>
-              </Card>
-            ))
+            <ServiceCategoryGroups
+              services={business.services}
+              onSelect={handleSelectService}
+            />
           )}
         </View>
 
@@ -755,4 +736,121 @@ const styles = StyleSheet.create({
   bottomBarLabel: { fontSize: fontSize.xs, color: colors.textTertiary },
   bottomBarValue: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
   bottomBarBtn: { flex: 1, maxWidth: 160 },
+
+  // Service Category Accordion
+  catGroup: {
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border + '40',
+    marginBottom: spacing[2],
+    overflow: 'hidden',
+  },
+  catHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: spacing[3],
+  },
+  catTitle: { flex: 1, fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  catCount: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
+  catService: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    padding: spacing[3],
+    borderTopWidth: 1,
+    borderTopColor: colors.border + '30',
+    gap: spacing[3],
+  },
+  catServiceName: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  catServiceDesc: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
+  catServiceMeta: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 4 },
+  catServicePrice: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.primary, marginBottom: spacing[1] },
 });
+
+// ─── Service Category Accordion Component ─────────────────────────────────────
+type ServiceItem = {
+  id: string;
+  name: string;
+  description?: string | null;
+  durationMinutes: number;
+  price: number;
+  currency: string;
+  categoryId?: string | null;
+  category?: { id: string; name: string; icon?: string | null } | null;
+};
+
+function ServiceCategoryGroups({
+  services,
+  onSelect,
+}: {
+  services: ServiceItem[];
+  onSelect: (s: ServiceItem) => void;
+}) {
+  const groups = React.useMemo(() => {
+    const map = new Map<string, { name: string; icon?: string | null; services: ServiceItem[] }>();
+    services.forEach((s) => {
+      const cid = s.categoryId ?? 'uncategorized';
+      const cname = s.category?.name ?? 'Diğer';
+      if (!map.has(cid)) map.set(cid, { name: cname, icon: s.category?.icon ?? null, services: [] });
+      map.get(cid)!.services.push(s);
+    });
+    return Array.from(map.entries());
+  }, [services]);
+
+  // Tek kategori varsa default açık; çok kategori varsa hepsi açık başlasın
+  const [open, setOpen] = useState<string[]>(() => groups.map(([id]) => id));
+  const toggle = (id: string) =>
+    setOpen((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+
+  return (
+    <View>
+      {groups.map(([id, group]) => {
+        const isOpen = open.includes(id);
+        return (
+          <View key={id} style={styles.catGroup}>
+            <TouchableOpacity
+              style={styles.catHeader}
+              onPress={() => toggle(id)}
+              activeOpacity={0.7}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.catTitle}>{group.name}</Text>
+                <Text style={styles.catCount}>{group.services.length} hizmet</Text>
+              </View>
+              <Feather
+                name={isOpen ? 'chevron-up' : 'chevron-down'}
+                size={18}
+                color={colors.textTertiary}
+              />
+            </TouchableOpacity>
+            {isOpen &&
+              group.services.map((service) => (
+                <View key={service.id} style={styles.catService}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.catServiceName}>{service.name}</Text>
+                    {service.description ? (
+                      <Text style={styles.catServiceDesc} numberOfLines={2}>
+                        {service.description}
+                      </Text>
+                    ) : null}
+                    <Text style={styles.catServiceMeta}>{service.durationMinutes} dk</Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={styles.catServicePrice}>
+                      {service.price} {service.currency === 'TRY' ? '₺' : service.currency}
+                    </Text>
+                    <Button
+                      title="Seç"
+                      size="sm"
+                      variant="outline"
+                      onPress={() => onSelect(service)}
+                    />
+                  </View>
+                </View>
+              ))}
+          </View>
+        );
+      })}
+    </View>
+  );
+}

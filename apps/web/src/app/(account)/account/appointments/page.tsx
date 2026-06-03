@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
-import { Calendar, Clock, X } from '@/components/icons';
+import { Calendar, Clock, X, MapPin, User } from '@/components/icons';
 import { useMyAppointments, useCancelAppointment } from '@/hooks/useAppointments';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
@@ -16,13 +16,16 @@ const FILTERS = [
 
 type StatusVariant = 'primary' | 'success' | 'danger' | 'warning' | 'neutral';
 const STATUS_LABELS: Record<string, { label: string; v: StatusVariant }> = {
-  PENDING: { label: 'Bekliyor', v: 'warning' },
+  PENDING: { label: 'Onay Bekliyor', v: 'warning' },
   CONFIRMED: { label: 'Onaylı', v: 'success' },
-  COMPLETED: { label: 'Tamamlandı', v: 'neutral' },
+  COMPLETED: { label: 'Tamamlandı', v: 'primary' },
   CANCELLED: { label: 'İptal Edildi', v: 'danger' },
+  CANCELLED_BY_CUSTOMER: { label: 'Sen İptal Ettin', v: 'danger' },
+  CANCELLED_BY_BUSINESS: { label: 'İşletme İptal Etti', v: 'danger' },
   NO_SHOW: { label: 'Gelinmedi', v: 'danger' },
+  CHECKED_OUT: { label: 'Ödendi', v: 'success' },
 };
-const DEFAULT_STATUS = { label: '—', v: 'neutral' as StatusVariant };
+const DEFAULT_STATUS = { label: 'Bekleniyor', v: 'neutral' as StatusVariant };
 
 export default function AppointmentsPage() {
   const [filter, setFilter] = useState<'upcoming' | 'past' | 'all'>('upcoming');
@@ -64,21 +67,27 @@ export default function AppointmentsPage() {
             const statusKey = String(a.status ?? '').toUpperCase();
             const status = STATUS_LABELS[statusKey] ?? DEFAULT_STATUS;
             const canCancel = statusKey === 'PENDING' || statusKey === 'CONFIRMED';
+            const serviceName = a.service?.name ?? 'Hizmet';
+            const staffName = a.staff
+              ? `${a.staff.firstName} ${a.staff.lastName}`
+              : null;
+            const duration = a.service?.durationMinutes ?? null;
             return (
-              <div key={a.id} className="bg-white rounded-xl border border-border-soft p-4 sm:p-5">
+              <div key={a.id} className="bg-white rounded-xl border border-border-soft p-4 sm:p-5 hover:shadow-soft transition-shadow">
                 <div className="flex items-start justify-between gap-3 mb-3">
                   <div className="flex-1 min-w-0">
-                    <Link href={`/salon/${a.business.slug}`} className="font-semibold hover:text-primary">
+                    <Link href={`/salon/${a.business.slug}`} className="font-semibold hover:text-primary block truncate">
                       {a.business.name}
                     </Link>
-                    <p className="text-sm text-ink-mid mt-1">
-                      {a.services?.map((s) => s.name).join(', ')}
+                    <p className="text-sm text-ink-mid mt-1 truncate">
+                      {serviceName}
+                      {duration && <span className="text-ink-dim"> · {duration} dk</span>}
                     </p>
                   </div>
                   <Badge variant={status.v}>{status.label}</Badge>
                 </div>
 
-                <div className="flex flex-wrap gap-4 text-sm text-ink-mid">
+                <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-ink-mid">
                   <span className="flex items-center gap-1.5">
                     <Calendar size={14} />
                     {start.toLocaleDateString('tr-TR', { day: '2-digit', month: 'short', year: 'numeric' })}
@@ -87,13 +96,24 @@ export default function AppointmentsPage() {
                     <Clock size={14} />
                     {start.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}
                   </span>
-                  <span className="font-semibold text-ink">
+                  {staffName && (
+                    <span className="flex items-center gap-1.5">
+                      <User size={14} />
+                      {staffName}
+                    </span>
+                  )}
+                  <span className="font-semibold text-ink ml-auto">
                     {formatPrice(a.totalPrice)}
                   </span>
                 </div>
 
                 {canCancel && (
-                  <div className="flex justify-end mt-4">
+                  <div className="flex justify-end mt-4 gap-2">
+                    <Link href={`/salon/${a.business.slug}`}>
+                      <Button variant="ghost" size="sm">
+                        İşletmeye Git
+                      </Button>
+                    </Link>
                     <Button
                       variant="outline"
                       size="sm"

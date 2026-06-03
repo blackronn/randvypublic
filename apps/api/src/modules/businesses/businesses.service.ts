@@ -66,6 +66,11 @@ export class BusinessesService {
     const businesses = await prisma.business.findMany({
       where: {
         isActive: true,
+        // Sadece aktif aboneliği olan işletmeler listelenir
+        subscription: {
+          status: 'ACTIVE',
+          endDate: { gt: new Date() },
+        },
         ...(query.search && {
           OR: [
             { name: { contains: query.search, mode: 'insensitive' } },
@@ -331,6 +336,21 @@ export class BusinessesService {
           latitude: data.address.latitude,
           longitude: data.address.longitude,
           postalCode: data.address.postalCode,
+        },
+      });
+
+      // 30 günlük ücretsiz deneme aboneliği — listede gözükmesi için ACTIVE
+      const trialEnd = new Date();
+      trialEnd.setDate(trialEnd.getDate() + 30);
+      await tx.subscription.create({
+        data: {
+          businessId: business.id,
+          plan: 'MONTHLY',
+          status: 'ACTIVE',
+          startDate: new Date(),
+          endDate: trialEnd,
+          price: 0,
+          isRecurring: false,
         },
       });
 
