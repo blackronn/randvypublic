@@ -160,6 +160,8 @@ function AppointmentCard({
   const showService = height >= 38;
   const showTime = height >= 52;
   const isCancelled = CANCELLED_STATUSES.includes(appt.status);
+  const isCompleted = appt.status === 'COMPLETED' || appt.status === 'CHECKED_OUT';
+  const isNoShow = appt.status === 'NO_SHOW';
   const cancelledBy = appt.status === 'CANCELLED_BY_CUSTOMER' ? 'Müşteri iptal' : 'İşletme iptal';
 
   const leftPx = colWidth * leftPct + 4;
@@ -176,18 +178,57 @@ function AppointmentCard({
           height,
           left: leftPx,
           width: widthPx,
-          backgroundColor: isCancelled ? colors.border + '30' : staffColor + '20',
-          borderLeftColor: isCancelled ? colors.border : staffColor,
-          opacity: isCancelled ? 0.5 : 1,
-          zIndex: isCancelled ? 0 : 1,
+          backgroundColor: isCancelled
+            ? colors.border + '30'
+            : isCompleted
+              ? '#10b98115' // hafif yeşil zemin
+              : isNoShow
+                ? '#fee2e2' // hafif kırmızı zemin
+                : staffColor + '20',
+          borderLeftColor: isCancelled
+            ? colors.border
+            : isCompleted
+              ? '#10b981'
+              : isNoShow
+                ? '#dc2626'
+                : staffColor,
+          opacity: isCancelled ? 0.5 : isCompleted ? 0.85 : 1,
+          zIndex: isCancelled || isCompleted ? 0 : 1,
         },
       ]}
     >
       {isCancelled && (
         <Text style={styles.apptCardCancelled} numberOfLines={1}>✕ {cancelledBy}</Text>
       )}
+
+      {/* Tamamlandı işareti — sağ üst köşede yeşil tik */}
+      {isCompleted && (
+        <View style={styles.apptCardCompletedBadge}>
+          <Feather name="check" size={9} color={colors.white} />
+        </View>
+      )}
+
+      {/* No-show — sağ üst kırmızı X */}
+      {isNoShow && (
+        <View style={[styles.apptCardCompletedBadge, { backgroundColor: '#dc2626' }]}>
+          <Feather name="x" size={9} color={colors.white} />
+        </View>
+      )}
+
       <Text
-        style={[styles.apptCardName, { color: isCancelled ? colors.textTertiary : staffColor }]}
+        style={[
+          styles.apptCardName,
+          {
+            color: isCancelled
+              ? colors.textTertiary
+              : isCompleted
+                ? '#065f46'
+                : isNoShow
+                  ? '#991b1b'
+                  : staffColor,
+            textDecorationLine: isCompleted ? 'line-through' : 'none',
+          },
+        ]}
         numberOfLines={1}
       >
         {name}
@@ -1196,6 +1237,18 @@ const styles = StyleSheet.create({
     color: colors.textTertiary,
     lineHeight: 11,
     marginBottom: 1,
+  },
+  apptCardCompletedBadge: {
+    position: 'absolute',
+    top: 3,
+    right: 3,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#10b981',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
   },
   apptCardName: {
     fontSize: 10,

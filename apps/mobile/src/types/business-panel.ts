@@ -2,6 +2,7 @@ export type AppointmentStatus =
   | 'PENDING'
   | 'CONFIRMED'
   | 'COMPLETED'
+  | 'CHECKED_OUT'
   | 'NO_SHOW'
   | 'CANCELLED_BY_CUSTOMER'
   | 'CANCELLED_BY_BUSINESS';
