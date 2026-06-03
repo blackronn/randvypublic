@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Platform,
   RefreshControl,
   ScrollView,
@@ -31,6 +33,10 @@ import { api } from '@/services/api';
 import { Badge, Button, Input, LoadingSpinner } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import { SwipeNavigator } from '@/components/panel/SwipeNavigator';
+import {
+  exportAppointmentsToCalendar,
+  requestCalendarPermission,
+} from '@/utils/google-calendar';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { PanelAppointment, PanelService, PanelStaff } from '@/types/business-panel';
 
@@ -251,7 +257,7 @@ function AppointmentCard({
 export default function BusinessCalendarScreen() {
   const queryClient = useQueryClient();
   const router = useRouter();
-  const { businessId } = useOwnedBusiness();
+  const { businessId, business } = useOwnedBusiness();
   const insets = useSafeAreaInsets();
 
   const manualSheetRef = useRef<GorhomBottomSheet>(null);
@@ -261,6 +267,7 @@ export default function BusinessCalendarScreen() {
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [staffFilter, setStaffFilter] = useState<string | 'ALL'>('ALL');
   const [refreshing, setRefreshing] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [selectedAppt, setSelectedAppt] = useState<PanelAppointment | null>(null);
 
   // ── Now indicator ──────────────────────────────────────────────────────────
@@ -332,6 +339,49 @@ export default function BusinessCalendarScreen() {
     setRefreshing(true);
     await refetch();
     setRefreshing(false);
+  };
+
+  // ── Google Takvim'e Aktar ──────────────────────────────────────────────────
+  // Cihaz takvimine ekler. Cihaz Google hesabıyla sync ediliyorsa
+  // (Android: gmail / iOS: Google hesabı eklenmiş) → Google Calendar'a da
+  // otomatik akar. Tüm bu işi expo-calendar ve OS native sync arkaplanda yapar.
+  const handleGoogleSync = async () => {
+    if (syncing) return;
+    const appts = appointments?.items ?? [];
+    if (appts.length === 0) {
+      Alert.alert('Aktarılacak randevu yok', 'Önce takvimde randevu olması gerek.');
+      return;
+    }
+
+    setSyncing(true);
+    try {
+      const ok = await requestCalendarPermission();
+      if (!ok) {
+        Alert.alert(
+          'Takvim İzni Gerekli',
+          'Google takvimine aktarabilmek için cihaz ayarlarından takvim iznini ver.',
+        );
+        return;
+      }
+
+      const result = await exportAppointmentsToCalendar(
+        appts,
+        business?.name ?? 'Appointly',
+      );
+
+      Alert.alert(
+        '✓ Google Takvim',
+        `${result.exported} randevu eklendi${result.skipped > 0 ? `, ${result.skipped} zaten vardı` : ''}.\n\n` +
+          `Cihazınız Google hesabınızla senkronlanıyorsa, Google Takvim'de otomatik gözükecek.`,
+      );
+    } catch (e: any) {
+      Alert.alert(
+        'Aktarım Başarısız',
+        e?.message ?? 'Beklenmeyen bir hata oluştu.',
+      );
+    } finally {
+      setSyncing(false);
+    }
   };
 
   // ── Staff color map ────────────────────────────────────────────────────────
@@ -460,6 +510,18 @@ export default function BusinessCalendarScreen() {
           onPress={() => setSelectedDate(addDays(selectedDate, 30))}
         >
           <Feather name="chevron-right" size={20} color={colors.textPrimary} />
+        </TouchableOpacity>
+        {/* Google Takvim aktar */}
+        <TouchableOpacity
+          style={styles.syncBtn}
+          onPress={() => void handleGoogleSync()}
+          disabled={syncing}
+        >
+          {syncing ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Feather name="calendar" size={16} color={colors.primary} />
+          )}
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.todayBtn}
@@ -1019,6 +1081,16 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     borderWidth: 1.5,
     borderColor: colors.primary,
+  },
+  syncBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary + '12',
+    borderWidth: 1,
+    borderColor: colors.primary + '30',
   },
   todayBtnText: {
     fontSize: fontSize.xs,

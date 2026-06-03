@@ -11,7 +11,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.appointly.mobile",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Yakındaki kuaför ve güzellik işletmelerini göstermek için konumunuza ihtiyacımız var."
+        "NSLocationWhenInUseUsageDescription": "Yakındaki kuaför ve güzellik işletmelerini göstermek için konumunuza ihtiyacımız var.",
+        "NSCalendarsUsageDescription": "Randevularınızı Google takviminize aktarmak için takvim erişimi gerekir."
       }
     },
     "android": {
@@ -21,7 +22,9 @@
       "package": "com.appointly.mobile",
       "permissions": [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "READ_CALENDAR",
+        "WRITE_CALENDAR"
       ]
     },
     "web": {
@@ -45,7 +48,13 @@
       "expo-notifications",
       "expo-font",
       "expo-web-browser",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Randevularınızı Google takviminize aktarmak için takvim erişimi gerekir."
+        }
+      ]
     ]
   }
 }
