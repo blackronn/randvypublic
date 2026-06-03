@@ -98,6 +98,12 @@ export interface TimeOff {
   endDate: string;
   reason?: string | null;
   type?: 'VACATION' | 'SICK' | 'PERSONAL' | 'OTHER' | string;
+  staff?: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    color?: string | null;
+  } | null;
 }
 
 export interface PanelStaff {

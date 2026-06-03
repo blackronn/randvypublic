@@ -4,10 +4,9 @@
  * Yatay swipe ile business-panel tab'ları arasında geçiş.
  * Bugün → Takvim → Müşteriler → Menü sırası.
  *
- * Kullanım:
- *   <SwipeNavigator current="index">
- *     <BugunScreen />
- *   </SwipeNavigator>
+ * Reanimated worklet KULLANMAZ — Gesture.Pan().runOnJS(true) ile
+ * doğrudan JS thread'inde çalışır. Bu, reanimated kurulum
+ * problemlerine karşı dayanıklıdır.
  */
 import React, { useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
@@ -16,7 +15,6 @@ import {
   GestureDetector,
   Gesture,
 } from 'react-native-gesture-handler';
-import { runOnJS } from 'react-native-reanimated';
 
 export type PanelTab = 'index' | 'calendar' | 'musteriler' | 'menu';
 
@@ -41,35 +39,27 @@ export function SwipeNavigator({ current, children, threshold = 60 }: Props) {
   const router = useRouter();
   const idx = TAB_ORDER.indexOf(current);
 
-  const goTo = useCallback(
-    (tab: PanelTab) => {
-      const target = ROUTE_MAP[tab];
-      if (target) {
-        // replace yerine navigate kullan ki tab state korunsun
-        router.navigate(target as any);
+  const handleSwipe = useCallback(
+    (dx: number, vx: number) => {
+      if (Math.abs(dx) < threshold && Math.abs(vx) < 500) return;
+      if (dx > 0 && idx > 0) {
+        const tab = TAB_ORDER[idx - 1];
+        router.navigate(ROUTE_MAP[tab] as any);
+      } else if (dx < 0 && idx < TAB_ORDER.length - 1) {
+        const tab = TAB_ORDER[idx + 1];
+        router.navigate(ROUTE_MAP[tab] as any);
       }
     },
-    [router],
+    [idx, router, threshold],
   );
 
-  // Pan jesti — sadece yatay (dikey scroll bozulmasın)
+  // Pan jesti — JS modunda çalışır (worklet kurulumuna bağımlı değil)
   const pan = Gesture.Pan()
     .activeOffsetX([-15, 15])
     .failOffsetY([-12, 12])
+    .runOnJS(true)
     .onEnd((e) => {
-      'worklet';
-      // Hızlı/yeterince çekildi mi?
-      const dx = e.translationX;
-      const vx = e.velocityX;
-      if (Math.abs(dx) < threshold && Math.abs(vx) < 500) return;
-
-      if (dx > 0 && idx > 0) {
-        // Sağa kaydır → önceki tab
-        runOnJS(goTo)(TAB_ORDER[idx - 1]);
-      } else if (dx < 0 && idx < TAB_ORDER.length - 1) {
-        // Sola kaydır → sonraki tab
-        runOnJS(goTo)(TAB_ORDER[idx + 1]);
-      }
+      handleSwipe(e.translationX, e.velocityX);
     });
 
   return (
