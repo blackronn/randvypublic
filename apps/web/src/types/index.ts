@@ -80,10 +80,10 @@ export interface BusinessDetail extends BusinessListItem {
 }
 
 export interface TimeSlot {
-  startTime: string; // ISO
+  // Backend "HH:mm" formatında döner — date ile birleştirilerek ISO oluşturulur
+  startTime: string;
   endTime: string;
-  staffId: string;
-  available: boolean;
+  isAvailable: boolean;
 }
 
 export interface Appointment {

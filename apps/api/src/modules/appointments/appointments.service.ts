@@ -100,6 +100,18 @@ export interface CreateManualAppointmentInput {
   notes?: string;
 }
 
+export interface CreateGuestAppointmentInput {
+  businessId: string;
+  staffId: string;
+  serviceId: string;
+  startTime: string;
+  firstName: string;
+  lastName?: string;
+  phone: string;
+  email?: string;
+  notes?: string;
+}
+
 export class AppointmentsService {
   private validateWorkingHours(
     startTime: Date,
@@ -253,6 +265,142 @@ export class AppointmentsService {
     });
 
     return { appointment: formatAppointment(appointment as Appointment & Record<string, unknown>) };
+  }
+
+  /**
+   * Misafir (üyeliği olmayan) kullanıcı için randevu oluşturma.
+   * Hesap yok → ad/soyad/telefon ile randevu açılır.
+   * Backend manualCustomer kaydı oluşturur ve appointment.walkInName set eder.
+   */
+  async createGuest(data: CreateGuestAppointmentInput) {
+    const startTime = new Date(data.startTime);
+    if (Number.isNaN(startTime.getTime())) {
+      throw new AppError('Geçersiz başlangıç zamanı', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+    if (startTime <= new Date()) {
+      throw new AppError('Randevu geçmiş bir zamana alınamaz', 400, ErrorCodes.BAD_REQUEST);
+    }
+    if (!data.firstName?.trim()) {
+      throw new AppError('Ad zorunlu', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+    const phone = data.phone?.trim();
+    if (!phone || phone.replace(/\D/g, '').length < 10) {
+      throw new AppError('Geçerli telefon zorunlu (en az 10 hane)', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const [business, service, staff, staffService] = await Promise.all([
+      prisma.business.findFirst({
+        where: { id: data.businessId, isActive: true },
+        include: { owner: { select: { id: true } } },
+      }) as Promise<({ autoConfirmAppointments?: boolean; owner: { id: string }; name: string; id: string } | null)>,
+      prisma.service.findFirst({
+        where: { id: data.serviceId, businessId: data.businessId, isActive: true },
+      }),
+      prisma.staff.findFirst({
+        where: { id: data.staffId, businessId: data.businessId, isActive: true },
+      }),
+      prisma.staffService.findUnique({
+        where: { staffId_serviceId: { staffId: data.staffId, serviceId: data.serviceId } },
+      }),
+    ]);
+
+    if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    if (!service) throw new AppError('Hizmet bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    if (!staff) throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    if (!staffService) throw new AppError('Bu personel seçilen hizmeti vermiyor', 400, ErrorCodes.BAD_REQUEST);
+
+    const endTime = new Date(startTime.getTime() + service.durationMinutes * 60 * 1000);
+
+    const dayHours = await prisma.businessHour.findUnique({
+      where: {
+        businessId_dayOfWeek: {
+          businessId: data.businessId,
+          dayOfWeek: getLocalDayOfWeek(startTime),
+        },
+      },
+    });
+    this.validateWorkingHours(startTime, endTime, dayHours);
+
+    const fullName = `${data.firstName.trim()} ${(data.lastName ?? '').trim()}`.trim();
+
+    const appointment = await prisma.$transaction(
+      async (tx) => {
+        // Çakışma kontrolü
+        const conflicts = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM appointments
+          WHERE staff_id = ${data.staffId}::uuid
+          AND status IN ('PENDING', 'CONFIRMED')
+          AND NOT (end_time <= ${startTime} OR start_time >= ${endTime})
+          FOR UPDATE
+        `;
+        if (conflicts.length > 0) {
+          throw new AppError(
+            'Seçilen personel bu saat diliminde müsait değil',
+            409,
+            ErrorCodes.CONFLICT,
+          );
+        }
+
+        // Telefon ile mevcut ManualCustomer var mı? Varsa onu kullan, yoksa oluştur
+        let manualCustomer = await tx.manualCustomer.findFirst({
+          where: { businessId: data.businessId, phone, isActive: true },
+        });
+        if (!manualCustomer) {
+          manualCustomer = await tx.manualCustomer.create({
+            data: {
+              businessId: data.businessId,
+              firstName: data.firstName.trim(),
+              lastName: data.lastName?.trim() || null,
+              phone,
+              email: data.email?.trim() || null,
+              notes: 'Misafir kanalından kayıt',
+              isActive: true,
+            },
+          });
+        }
+
+        const autoConfirm = business.autoConfirmAppointments === true;
+
+        return tx.appointment.create({
+          data: {
+            businessId: data.businessId,
+            staffId: data.staffId,
+            serviceId: data.serviceId,
+            startTime,
+            endTime,
+            notes: data.notes,
+            walkInName: fullName,
+            isManual: false, // online kanaldan ama misafir
+            totalPrice: service.price,
+            currency: service.currency,
+            status: autoConfirm ? AppointmentStatus.CONFIRMED : AppointmentStatus.PENDING,
+          },
+          include: appointmentInclude,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+
+    // İşletmeye bildirim
+    dispatchInAppNotification({
+      userId: business.owner.id,
+      type: 'SYSTEM',
+      title: appointment.status === AppointmentStatus.CONFIRMED
+        ? 'Yeni misafir randevusu (otomatik onaylandı)'
+        : 'Yeni misafir randevu isteği',
+      body: `${fullName} (${phone}) — ${service.name} (${startTime.toLocaleString('tr-TR')})`,
+      data: { appointmentId: appointment.id, businessId: business.id },
+    });
+
+    return {
+      appointment: formatAppointment(appointment as Appointment & Record<string, unknown>),
+      // Misafir için takip bilgisi — sonradan görebilmesi için
+      trackingInfo: {
+        appointmentId: appointment.id,
+        phone,
+        startTime: appointment.startTime,
+      },
+    };
   }
 
   async createManual(

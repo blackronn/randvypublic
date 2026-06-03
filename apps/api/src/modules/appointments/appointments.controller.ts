@@ -9,6 +9,12 @@ export class AppointmentsController {
     sendSuccess(res, result, 201, 'Randevu oluşturuldu');
   });
 
+  // Misafir randevu — auth gerekmez, sadece ad/soyad/telefon ile
+  createGuest = asyncHandler(async (req: Request, res: Response) => {
+    const result = await appointmentsService.createGuest(req.body);
+    sendSuccess(res, result, 201, 'Randevu oluşturuldu');
+  });
+
   listMine = asyncHandler(async (req: Request, res: Response) => {
     const result = await appointmentsService.listMine(req.user!.userId, req.user!.role, {
       status: req.query.status as AppointmentStatus | undefined,

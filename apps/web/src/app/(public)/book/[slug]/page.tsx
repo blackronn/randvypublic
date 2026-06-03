@@ -7,6 +7,7 @@ import { useBusiness, useAvailability } from '@/hooks/useBusinesses';
 import { useCreateAppointment } from '@/hooks/useAppointments';
 import { useBookingStore } from '@/stores/booking.store';
 import { useAuthStore } from '@/stores/auth.store';
+import { api } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { Avatar } from '@/components/ui/Avatar';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -29,7 +30,14 @@ export default function BookingPage() {
   const [step, setStep] = useState<Step>('service');
   const [error, setError] = useState<string | null>(null);
 
-  // Initialize from URL serviceId
+  // Misafir checkout state
+  const [guestMode, setGuestMode] = useState(false);
+  const [guestFirstName, setGuestFirstName] = useState('');
+  const [guestLastName, setGuestLastName] = useState('');
+  const [guestPhone, setGuestPhone] = useState('');
+  const [guestEmail, setGuestEmail] = useState('');
+  const [guestSubmitting, setGuestSubmitting] = useState(false);
+
   useEffect(() => {
     if (initialServiceId && business?.services && !booking.service) {
       const s = business.services.find((x) => x.id === initialServiceId);
@@ -64,15 +72,14 @@ export default function BookingPage() {
   });
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
-      <Link href={`/salon/${slug}`} className="inline-flex items-center gap-1 text-sm text-ink-dim hover:text-primary mb-6">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <Link href={`/salon/${slug}`} className="inline-flex items-center gap-1 text-sm text-ink-dim hover:text-primary mb-4 sm:mb-6">
         <ArrowLeft size={14} /> {business.name}'e dön
       </Link>
 
-      {/* Stepper */}
       <Stepper current={step} />
 
-      <div className="bg-white rounded-2xl border border-border-soft p-6 mt-6">
+      <div className="bg-white rounded-2xl border border-border-soft p-4 sm:p-6 mt-4 sm:mt-6">
         {step === 'service' && (
           <ServiceStep
             services={business.services ?? []}
@@ -109,8 +116,8 @@ export default function BookingPage() {
             selectedDate={booking.date}
             selectedTime={booking.startTime}
             onBack={() => setStep('staff')}
-            onPick={(date, time) => {
-              booking.set({ date, startTime: time });
+            onPick={(date, isoStart) => {
+              booking.set({ date, startTime: isoStart });
               setStep('confirm');
             }}
           />
@@ -126,9 +133,52 @@ export default function BookingPage() {
             onNotesChange={(v) => booking.set({ notes: v })}
             onBack={() => setStep('datetime')}
             error={error}
-            loading={create.isPending}
+            loading={create.isPending || guestSubmitting}
+            isLoggedIn={!!user}
+            guestMode={guestMode}
+            onToggleGuest={() => setGuestMode((v) => !v)}
+            guestFirstName={guestFirstName}
+            guestLastName={guestLastName}
+            guestPhone={guestPhone}
+            guestEmail={guestEmail}
+            onGuestChange={(field, value) => {
+              if (field === 'firstName') setGuestFirstName(value);
+              if (field === 'lastName') setGuestLastName(value);
+              if (field === 'phone') setGuestPhone(value);
+              if (field === 'email') setGuestEmail(value);
+            }}
             onConfirm={async () => {
               setError(null);
+
+              // Misafir akışı
+              if (!user && guestMode) {
+                if (!guestFirstName.trim()) { setError('Ad zorunlu'); return; }
+                const digits = guestPhone.replace(/\D/g, '');
+                if (digits.length < 10) { setError('Geçerli telefon numarası girin (en az 10 hane)'); return; }
+                setGuestSubmitting(true);
+                try {
+                  await api.post('/api/appointments/guest', {
+                    businessId: business.id,
+                    staffId: booking.staff!.id,
+                    serviceId: booking.service!.id,
+                    startTime: booking.startTime!,
+                    firstName: guestFirstName.trim(),
+                    lastName: guestLastName.trim() || undefined,
+                    phone: `+90${digits.slice(-10)}`,
+                    email: guestEmail.trim() || undefined,
+                    notes: booking.notes || undefined,
+                  });
+                  booking.reset();
+                  router.push(`/salon/${slug}?booked=1`);
+                } catch (e: any) {
+                  setError(e.response?.data?.message ?? e.response?.data?.error ?? 'Randevu oluşturulamadı');
+                } finally {
+                  setGuestSubmitting(false);
+                }
+                return;
+              }
+
+              // Üye akışı
               if (!user) {
                 router.push(`/login?redirect=/book/${slug}`);
                 return;
@@ -144,7 +194,7 @@ export default function BookingPage() {
                 booking.reset();
                 router.push('/account/appointments?just=1');
               } catch (e: any) {
-                setError(e.response?.data?.error ?? 'Randevu oluşturulamadı');
+                setError(e.response?.data?.message ?? e.response?.data?.error ?? 'Randevu oluşturulamadı');
               }
             }}
           />
@@ -163,20 +213,20 @@ function Stepper({ current }: { current: Step }) {
   ];
   const idx = steps.findIndex((s) => s.id === current);
   return (
-    <div className="flex items-center justify-between">
+    <div className="flex items-center">
       {steps.map((s, i) => (
         <div key={s.id} className="flex-1 flex items-center">
           <div className={cn(
-            'w-8 h-8 rounded-full grid place-items-center text-sm font-semibold',
+            'w-7 h-7 sm:w-8 sm:h-8 rounded-full grid place-items-center text-xs sm:text-sm font-semibold shrink-0',
             i <= idx ? 'bg-primary text-white' : 'bg-surface-low text-ink-dim',
           )}>
             {i < idx ? <Check size={14} /> : i + 1}
           </div>
-          <span className={cn('ml-2 text-xs sm:text-sm hidden sm:inline', i <= idx ? 'text-ink' : 'text-ink-dim')}>
+          <span className={cn('ml-1.5 text-[10px] sm:text-sm hidden xs:inline truncate', i <= idx ? 'text-ink' : 'text-ink-dim')}>
             {s.label}
           </span>
           {i < steps.length - 1 && (
-            <div className={cn('flex-1 h-0.5 mx-2', i < idx ? 'bg-primary' : 'bg-surface-low')} />
+            <div className={cn('flex-1 h-0.5 mx-1.5 sm:mx-2 min-w-[8px]', i < idx ? 'bg-primary' : 'bg-surface-low')} />
           )}
         </div>
       ))}
@@ -187,22 +237,22 @@ function Stepper({ current }: { current: Step }) {
 function ServiceStep({ services, selectedId, onPick }: { services: BusinessService[]; selectedId?: string; onPick: (s: BusinessService) => void }) {
   return (
     <div>
-      <h2 className="text-xl font-semibold mb-4">Hizmet seç</h2>
+      <h2 className="text-lg sm:text-xl font-semibold mb-4">Hizmet seç</h2>
       <div className="space-y-2">
         {services.map((s) => (
           <button
             key={s.id}
             onClick={() => onPick(s)}
             className={cn(
-              'w-full flex items-center justify-between p-4 rounded-lg border text-left transition-colors',
+              'w-full flex items-center justify-between p-3 sm:p-4 rounded-lg border text-left transition-colors',
               selectedId === s.id ? 'border-primary bg-primary-100/30' : 'border-border-soft hover:border-primary',
             )}
           >
-            <div>
-              <div className="font-medium">{s.name}</div>
+            <div className="min-w-0 flex-1 mr-3">
+              <div className="font-medium truncate">{s.name}</div>
               <div className="text-xs text-ink-dim mt-1">{formatDuration(s.durationMinutes)}</div>
             </div>
-            <span className="font-semibold text-primary">{formatPrice(s.price)}</span>
+            <span className="font-semibold text-primary shrink-0">{formatPrice(s.price)}</span>
           </button>
         ))}
       </div>
@@ -214,25 +264,25 @@ function StaffStep({ staff, selectedId, onBack, onPick }: { staff: BusinessStaff
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-xl font-semibold">Personel seç</h2>
+        <h2 className="text-lg sm:text-xl font-semibold">Personel seç</h2>
         <button onClick={onBack} className="text-sm text-ink-dim hover:text-primary">← Geri</button>
       </div>
       {staff.length === 0 ? (
         <div className="text-center py-10 text-ink-dim">Bu hizmeti veren personel yok.</div>
       ) : (
-        <div className="grid sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {staff.map((s) => (
             <button
               key={s.id}
               onClick={() => onPick(s)}
               className={cn(
-                'flex items-center gap-3 p-4 rounded-lg border text-left transition-colors',
+                'flex items-center gap-3 p-3 sm:p-4 rounded-lg border text-left transition-colors',
                 selectedId === s.id ? 'border-primary bg-primary-100/30' : 'border-border-soft hover:border-primary',
               )}
             >
               <Avatar src={s.avatarUrl} name={`${s.firstName} ${s.lastName}`} size={48} />
-              <div>
-                <div className="font-medium">{s.firstName} {s.lastName}</div>
+              <div className="min-w-0">
+                <div className="font-medium truncate">{s.firstName} {s.lastName}</div>
                 {s.bio && <div className="text-xs text-ink-dim line-clamp-1">{s.bio}</div>}
               </div>
             </button>
@@ -250,7 +300,7 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
   selectedDate: string | null;
   selectedTime: string | null;
   onBack: () => void;
-  onPick: (date: string, isoTime: string) => void;
+  onPick: (date: string, isoStart: string) => void;
 }) {
   const today = useMemo(() => new Date(), []);
   const [date, setDate] = useState(selectedDate ?? today.toISOString().slice(0, 10));
@@ -264,14 +314,53 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
 
   const { data: slots, isLoading } = useAvailability({ businessId, serviceId, staffId, date });
 
+  // Backend "HH:mm" döner — date ile birleştir, gruplara ayır
+  const grouped = useMemo(() => {
+    const list = (slots ?? []).filter((s) => s.isAvailable !== false);
+    return {
+      morning: list.filter((s) => s.startTime < '12:00'),
+      afternoon: list.filter((s) => s.startTime >= '12:00' && s.startTime < '17:00'),
+      evening: list.filter((s) => s.startTime >= '17:00'),
+    };
+  }, [slots]);
+
+  const renderGroup = (label: string, items: typeof grouped.morning) => {
+    if (items.length === 0) return null;
+    return (
+      <div className="mb-4">
+        <h4 className="text-xs uppercase font-semibold text-ink-dim mb-2 tracking-wide">{label}</h4>
+        <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2">
+          {items.map((s) => {
+            const isoStart = `${date}T${s.startTime}:00`;
+            const isSelected = selectedTime === isoStart;
+            return (
+              <button
+                key={s.startTime}
+                onClick={() => onPick(date, isoStart)}
+                className={cn(
+                  'h-10 rounded-md border text-sm font-medium transition-colors',
+                  isSelected ? 'border-primary bg-primary text-white' : 'border-border-soft hover:border-primary hover:bg-primary-100/20',
+                )}
+              >
+                {s.startTime}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  const totalAvailable = grouped.morning.length + grouped.afternoon.length + grouped.evening.length;
+
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-xl font-semibold">Tarih & Saat seç</h2>
+        <h2 className="text-lg sm:text-xl font-semibold">Tarih & Saat seç</h2>
         <button onClick={onBack} className="text-sm text-ink-dim hover:text-primary">← Geri</button>
       </div>
 
-      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2 mb-4">
+      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2 mb-4 -mx-1 px-1">
         {next14.map((d) => {
           const iso = d.toISOString().slice(0, 10);
           return (
@@ -279,15 +368,15 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
               key={iso}
               onClick={() => setDate(iso)}
               className={cn(
-                'shrink-0 w-16 py-3 rounded-lg text-center border text-sm transition-colors',
+                'shrink-0 w-14 sm:w-16 py-2.5 sm:py-3 rounded-lg text-center border text-sm transition-colors',
                 date === iso ? 'border-primary bg-primary text-white' : 'border-border-soft hover:border-primary',
               )}
             >
-              <div className="text-[10px] uppercase opacity-80">
+              <div className="text-[9px] sm:text-[10px] uppercase opacity-80">
                 {d.toLocaleDateString('tr-TR', { weekday: 'short' })}
               </div>
-              <div className="text-base font-semibold">{d.getDate()}</div>
-              <div className="text-[10px] opacity-70">
+              <div className="text-sm sm:text-base font-semibold">{d.getDate()}</div>
+              <div className="text-[9px] sm:text-[10px] opacity-70">
                 {d.toLocaleDateString('tr-TR', { month: 'short' })}
               </div>
             </button>
@@ -295,43 +384,35 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
         })}
       </div>
 
-      <h3 className="font-medium text-sm mb-3 text-ink-mid">Uygun saatler</h3>
+      <h3 className="font-medium text-sm mb-3 text-ink-mid">
+        Uygun saatler {totalAvailable > 0 && <span className="text-ink-dim font-normal">({totalAvailable})</span>}
+      </h3>
       {isLoading ? (
-        <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+        <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2">
           {[...Array(12)].map((_, i) => <Skeleton key={i} className="h-10" />)}
         </div>
-      ) : (slots ?? []).length === 0 ? (
-        <div className="text-center py-10 text-ink-dim">Bu gün için uygun saat yok.</div>
-      ) : (
-        <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-          {slots!
-            .filter((s) => s.available)
-            .map((s) => {
-              const time = new Date(s.startTime).toLocaleTimeString('tr-TR', {
-                hour: '2-digit',
-                minute: '2-digit',
-              });
-              const isSelected = selectedTime === s.startTime;
-              return (
-                <button
-                  key={s.startTime}
-                  onClick={() => onPick(date, s.startTime)}
-                  className={cn(
-                    'h-10 rounded-md border text-sm transition-colors',
-                    isSelected ? 'border-primary bg-primary text-white' : 'border-border-soft hover:border-primary',
-                  )}
-                >
-                  {time}
-                </button>
-              );
-            })}
+      ) : totalAvailable === 0 ? (
+        <div className="text-center py-10 text-ink-dim border border-dashed border-border-soft rounded-lg">
+          <Clock size={28} className="mx-auto mb-2 text-ink-dim" />
+          <p className="text-sm">Bu gün için uygun saat yok</p>
+          <p className="text-xs text-ink-dim mt-1">Farklı bir tarih dene</p>
         </div>
+      ) : (
+        <>
+          {renderGroup('Sabah', grouped.morning)}
+          {renderGroup('Öğleden Sonra', grouped.afternoon)}
+          {renderGroup('Akşam', grouped.evening)}
+        </>
       )}
     </div>
   );
 }
 
-function ConfirmStep({ business, service, staff, startTime, notes, onNotesChange, onBack, onConfirm, loading, error }: {
+function ConfirmStep({
+  business, service, staff, startTime, notes, onNotesChange, onBack, onConfirm, loading, error,
+  isLoggedIn, guestMode, onToggleGuest,
+  guestFirstName, guestLastName, guestPhone, guestEmail, onGuestChange,
+}: {
   business: { name: string };
   service: BusinessService;
   staff: BusinessStaff;
@@ -342,12 +423,20 @@ function ConfirmStep({ business, service, staff, startTime, notes, onNotesChange
   onConfirm: () => void;
   loading: boolean;
   error: string | null;
+  isLoggedIn: boolean;
+  guestMode: boolean;
+  onToggleGuest: () => void;
+  guestFirstName: string;
+  guestLastName: string;
+  guestPhone: string;
+  guestEmail: string;
+  onGuestChange: (field: 'firstName' | 'lastName' | 'phone' | 'email', value: string) => void;
 }) {
   const start = new Date(startTime);
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-xl font-semibold">Randevunu onayla</h2>
+        <h2 className="text-lg sm:text-xl font-semibold">Randevunu onayla</h2>
         <button onClick={onBack} className="text-sm text-ink-dim hover:text-primary">← Geri</button>
       </div>
 
@@ -358,20 +447,88 @@ function ConfirmStep({ business, service, staff, startTime, notes, onNotesChange
       </div>
 
       <div className="bg-surface-low rounded-lg p-4 mb-5">
-        <div className="flex justify-between items-start">
-          <div>
-            <div className="text-sm text-ink-dim">{business.name}</div>
-            <div className="font-semibold">{service.name}</div>
+        <div className="flex justify-between items-start gap-3">
+          <div className="min-w-0">
+            <div className="text-sm text-ink-dim truncate">{business.name}</div>
+            <div className="font-semibold truncate">{service.name}</div>
             <div className="text-xs text-ink-dim mt-1">{formatDuration(service.durationMinutes)}</div>
           </div>
-          <div className="text-lg font-bold text-primary">{formatPrice(service.price)}</div>
+          <div className="text-lg font-bold text-primary shrink-0">{formatPrice(service.price)}</div>
         </div>
       </div>
+
+      {/* Misafir / Giriş toggle */}
+      {!isLoggedIn && (
+        <div className="mb-5">
+          <div className="flex gap-2 p-1 bg-surface-low rounded-lg">
+            <button
+              type="button"
+              onClick={() => guestMode && onToggleGuest()}
+              className={cn(
+                'flex-1 py-2 rounded-md text-sm font-medium transition-colors',
+                !guestMode ? 'bg-white shadow-soft text-primary' : 'text-ink-dim',
+              )}
+            >
+              🔑 Giriş Yap
+            </button>
+            <button
+              type="button"
+              onClick={() => !guestMode && onToggleGuest()}
+              className={cn(
+                'flex-1 py-2 rounded-md text-sm font-medium transition-colors',
+                guestMode ? 'bg-white shadow-soft text-primary' : 'text-ink-dim',
+              )}
+            >
+              👤 Misafir Olarak
+            </button>
+          </div>
+
+          {guestMode && (
+            <div className="mt-4 space-y-3 p-4 border border-border-soft rounded-lg">
+              <p className="text-xs text-ink-dim">
+                Üyelik açmadan randevu al. Sadece ad ve telefon yeterli.
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  placeholder="Ad *"
+                  value={guestFirstName}
+                  onChange={(e) => onGuestChange('firstName', e.target.value)}
+                  className="w-full p-2.5 rounded-md border border-border-soft text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                />
+                <input
+                  placeholder="Soyad"
+                  value={guestLastName}
+                  onChange={(e) => onGuestChange('lastName', e.target.value)}
+                  className="w-full p-2.5 rounded-md border border-border-soft text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+              <div className="flex items-center bg-white border border-border-soft rounded-md focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
+                <span className="px-3 text-sm text-ink-dim font-medium">+90</span>
+                <span className="w-px h-5 bg-border-soft" />
+                <input
+                  placeholder="5XX XXX XX XX"
+                  value={guestPhone}
+                  onChange={(e) => onGuestChange('phone', e.target.value)}
+                  inputMode="tel"
+                  className="flex-1 p-2.5 text-sm bg-transparent focus:outline-none"
+                />
+              </div>
+              <input
+                placeholder="E-posta (opsiyonel)"
+                value={guestEmail}
+                onChange={(e) => onGuestChange('email', e.target.value)}
+                type="email"
+                className="w-full p-2.5 rounded-md border border-border-soft text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="mb-5">
         <label className="text-sm font-medium text-ink-mid mb-1.5 block">Not (opsiyonel)</label>
         <textarea
-          rows={3}
+          rows={2}
           value={notes}
           onChange={(e) => onNotesChange(e.target.value)}
           placeholder="İşletmeye iletmek istediğin bir şey?"
@@ -382,7 +539,9 @@ function ConfirmStep({ business, service, staff, startTime, notes, onNotesChange
       {error && <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-danger">{error}</div>}
 
       <Button fullWidth size="lg" loading={loading} onClick={onConfirm}>
-        Randevuyu Onayla — {formatPrice(service.price)}
+        {!isLoggedIn && !guestMode
+          ? 'Giriş Yap ve Onayla'
+          : `Randevuyu Onayla — ${formatPrice(service.price)}`}
       </Button>
     </div>
   );
@@ -391,9 +550,9 @@ function ConfirmStep({ business, service, staff, startTime, notes, onNotesChange
 function Row({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
   return (
     <div className="flex items-center gap-3 text-sm">
-      <span className="w-8 h-8 grid place-items-center rounded-full bg-primary-100 text-primary">{icon}</span>
-      <span className="text-ink-dim">{label}:</span>
-      <span className="font-medium">{value}</span>
+      <span className="w-8 h-8 grid place-items-center rounded-full bg-primary-100 text-primary shrink-0">{icon}</span>
+      <span className="text-ink-dim shrink-0">{label}:</span>
+      <span className="font-medium truncate">{value}</span>
     </div>
   );
 }

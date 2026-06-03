@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { body } from 'express-validator';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { appointmentsController } from './appointments.controller.js';
 import {
@@ -17,6 +18,24 @@ appointmentsRouter.post(
   createAppointmentValidator,
   validateRequest,
   appointmentsController.create,
+);
+
+// Misafir (üyeliği olmayan) randevu — auth gerekmez
+appointmentsRouter.post(
+  '/guest',
+  [
+    body('businessId').isUUID(),
+    body('staffId').isUUID(),
+    body('serviceId').isUUID(),
+    body('startTime').isISO8601(),
+    body('firstName').trim().notEmpty().isLength({ max: 100 }),
+    body('lastName').optional({ values: 'falsy' }).isString().isLength({ max: 100 }),
+    body('phone').trim().notEmpty().isString(),
+    body('email').optional({ values: 'falsy' }).isEmail(),
+    body('notes').optional({ values: 'falsy' }).isString().isLength({ max: 500 }),
+  ],
+  validateRequest,
+  appointmentsController.createGuest,
 );
 
 appointmentsRouter.get(
