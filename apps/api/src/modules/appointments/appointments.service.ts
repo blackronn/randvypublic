@@ -23,6 +23,7 @@ import {
   parseTimeToMinutes,
 } from '../../utils/time.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { normalizePhone, phoneVariants } from '../../utils/phone.js';
 
 const ACTIVE_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.PENDING,
@@ -341,9 +342,16 @@ export class AppointmentsService {
           );
         }
 
-        // Telefon ile mevcut ManualCustomer var mı? Varsa onu kullan, yoksa oluştur
+        // Telefon ile mevcut ManualCustomer var mı? Var olan phone format varyantlarını da ara.
+        const phoneNormalized = normalizePhone(phone) ?? phone;
+        const phoneVars = phoneVariants(phoneNormalized);
+
         let manualCustomer = await tx.manualCustomer.findFirst({
-          where: { businessId: data.businessId, phone, isActive: true },
+          where: {
+            businessId: data.businessId,
+            phone: { in: phoneVars },
+            isActive: true,
+          },
         });
         if (!manualCustomer) {
           manualCustomer = await tx.manualCustomer.create({
@@ -351,12 +359,15 @@ export class AppointmentsService {
               businessId: data.businessId,
               firstName: data.firstName.trim(),
               lastName: data.lastName?.trim() || null,
-              phone,
+              phone: phoneNormalized, // standart +90XXXXXXXXXX formatında sakla
               email: data.email?.trim() || null,
-              notes: 'Misafir kanalından kayıt',
+              notes: 'Misafir kanalından (web) randevu',
               isActive: true,
             },
           });
+          console.log(`[createGuest] Yeni misafir müşteri oluşturuldu: ${manualCustomer.id} (${manualCustomer.firstName} ${manualCustomer.lastName ?? ''} - ${phoneNormalized})`);
+        } else {
+          console.log(`[createGuest] Mevcut müşteri kullanıldı: ${manualCustomer.id} (${manualCustomer.firstName} ${manualCustomer.lastName ?? ''})`);
         }
 
         const autoConfirm = business.autoConfirmAppointments === true;

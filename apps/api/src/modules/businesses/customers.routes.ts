@@ -52,12 +52,12 @@ customersRouter.get(
       }),
     ]);
 
-    // Linked user'lar için randevu istatistikleri (toplam tamamlanmış randevu, harcama, son ziyaret)
+    type Stat = { totalAppointments: number; totalSpent: number; lastAppointmentAt: Date | null };
+
+    // 1) linkedUser üzerinden gelen istatistikler (gerçek User hesabı bağlı)
     const linkedUserIds = customers
       .map((c) => c.linkedUser?.id)
       .filter((id): id is string => !!id);
-
-    type Stat = { totalAppointments: number; totalSpent: number; lastAppointmentAt: Date | null };
     const statsByUser = new Map<string, Stat>();
 
     if (linkedUserIds.length > 0) {
@@ -65,15 +65,15 @@ customersRouter.get(
         where: {
           businessId,
           customerId: { in: linkedUserIds },
-          status: 'COMPLETED',
+          status: { in: ['COMPLETED', 'CONFIRMED', 'PENDING'] },
         },
-        select: { customerId: true, totalPrice: true, startTime: true },
+        select: { customerId: true, totalPrice: true, startTime: true, status: true },
       });
       for (const a of completed) {
         if (!a.customerId) continue;
         const cur = statsByUser.get(a.customerId) ?? { totalAppointments: 0, totalSpent: 0, lastAppointmentAt: null };
         cur.totalAppointments += 1;
-        cur.totalSpent += Number(a.totalPrice ?? 0);
+        if (a.status === 'COMPLETED') cur.totalSpent += Number(a.totalPrice ?? 0);
         if (!cur.lastAppointmentAt || a.startTime > cur.lastAppointmentAt) {
           cur.lastAppointmentAt = a.startTime;
         }
@@ -81,13 +81,51 @@ customersRouter.get(
       }
     }
 
+    // 2) walkInName eşleşmesi üzerinden gelen istatistikler (misafir randevuları)
+    //    ManualCustomer'a bağlı user yoksa, walkInName ile randevu eşleştirmesi yap
+    const statsByName = new Map<string, Stat>();
+    const allWalkIn = await prisma.appointment.findMany({
+      where: {
+        businessId,
+        walkInName: { not: null },
+        status: { in: ['COMPLETED', 'CONFIRMED', 'PENDING'] },
+      },
+      select: { walkInName: true, totalPrice: true, startTime: true, status: true },
+    });
+    for (const a of allWalkIn) {
+      if (!a.walkInName) continue;
+      const key = a.walkInName.trim().toLocaleLowerCase('tr-TR');
+      const cur = statsByName.get(key) ?? { totalAppointments: 0, totalSpent: 0, lastAppointmentAt: null };
+      cur.totalAppointments += 1;
+      if (a.status === 'COMPLETED') cur.totalSpent += Number(a.totalPrice ?? 0);
+      if (!cur.lastAppointmentAt || a.startTime > cur.lastAppointmentAt) {
+        cur.lastAppointmentAt = a.startTime;
+      }
+      statsByName.set(key, cur);
+    }
+
     const enriched = customers.map((c) => {
-      const stat = c.linkedUser?.id ? statsByUser.get(c.linkedUser.id) : undefined;
+      // Önce linkedUser istatistikleri
+      const userStat = c.linkedUser?.id ? statsByUser.get(c.linkedUser.id) : undefined;
+      // Sonra walkInName istatistikleri (TR-locale lowercase eşleştirme)
+      const fullName = `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim().toLocaleLowerCase('tr-TR');
+      const nameStat = fullName ? statsByName.get(fullName) : undefined;
+
+      // İkisini birleştir (linkedUser + walkInName)
+      const merged: Stat = {
+        totalAppointments: (userStat?.totalAppointments ?? 0) + (nameStat?.totalAppointments ?? 0),
+        totalSpent: (userStat?.totalSpent ?? 0) + (nameStat?.totalSpent ?? 0),
+        lastAppointmentAt:
+          userStat?.lastAppointmentAt && nameStat?.lastAppointmentAt
+            ? (userStat.lastAppointmentAt > nameStat.lastAppointmentAt ? userStat.lastAppointmentAt : nameStat.lastAppointmentAt)
+            : (userStat?.lastAppointmentAt ?? nameStat?.lastAppointmentAt ?? null),
+      };
+
       return {
         ...c,
-        totalAppointments: stat?.totalAppointments ?? 0,
-        totalSpent: stat?.totalSpent ?? 0,
-        lastAppointmentAt: stat?.lastAppointmentAt ?? null,
+        totalAppointments: merged.totalAppointments,
+        totalSpent: merged.totalSpent,
+        lastAppointmentAt: merged.lastAppointmentAt,
       };
     });
 
