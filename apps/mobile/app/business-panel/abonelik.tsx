@@ -123,22 +123,30 @@ export default function AbonelikScreen() {
   const [cancelling, setCancelling]     = useState(false);
   const [reactivating, setReactivating] = useState(false);
 
-  const { data: sub, isLoading } = useApiQuery<Subscription | null>(
+  const { data: sub, isLoading, error: subError, refetch: refetchSub } = useApiQuery<Subscription | null>(
     ['business-subscription', businessId],
     `/api/businesses/${businessId}/subscription`,
     { enabled: !!businessId },
   );
 
-  const { data: plansData } = useApiQuery<{ plans: Plan[] }>(
+  const { data: plansData, isLoading: plansLoading, refetch: refetchPlans } = useApiQuery<{ plans: Plan[] }>(
     ['subscription-plans', businessId],
     `/api/businesses/${businessId}/subscription/plans`,
     { enabled: !!businessId },
   );
 
-  const plans    = plansData?.plans ?? [];
+  // Fallback planlar — backend yanıt vermezse kullanıcı en azından planları görür
+  const FALLBACK_PLANS: Plan[] = [
+    { key: 'MONTHLY',   label: 'Aylık',    months: 1,  amountKurus: 49900  },
+    { key: 'QUARTERLY', label: '3 Aylık',  months: 3,  amountKurus: 129900 },
+    { key: 'BIANNUAL',  label: '6 Aylık',  months: 6,  amountKurus: 239900 },
+    { key: 'ANNUAL',    label: 'Yıllık',   months: 12, amountKurus: 399900 },
+  ];
+  const plans    = (plansData?.plans?.length ?? 0) > 0 ? plansData!.plans : FALLBACK_PLANS;
   const daysLeft = sub ? differenceInDays(new Date(sub.endDate), new Date()) : 0;
   const isExpiring = sub?.status === 'ACTIVE' && daysLeft <= 7 && daysLeft >= 0;
-  const showRenew  = !sub || sub.status !== 'ACTIVE' || isExpiring;
+  // Plan seçimi göster: abonelik yok, aktif değil (CANCELLED/EXPIRED) ya da yakında bitiyor
+  const showRenew  = !sub || sub.status === 'EXPIRED' || sub.status === 'CANCELLED' || isExpiring;
   const cfg        = sub ? STATUS_CONFIG[sub.status] : null;
 
   const handleCancel = () => {
@@ -253,6 +261,33 @@ export default function AbonelikScreen() {
         <LoadingSpinner fullScreen />
       ) : (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.content}>
+
+          {/* ── API hatası ── */}
+          {subError && (
+            <View style={s.errorBox}>
+              <Feather name="wifi-off" size={16} color={colors.error} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.errorTitle}>Abonelik bilgileri yüklenemedi</Text>
+                <Text style={s.errorSub}>Sunucuya bağlanılamadı veya yetki sorunu olabilir.</Text>
+              </View>
+              <TouchableOpacity onPress={() => { void refetchSub(); void refetchPlans(); }} style={s.retryBtn}>
+                <Text style={s.retryBtnText}>Tekrar dene</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* ── Abonelik kaydı yok — yeni satın al ── */}
+          {!subError && !sub && (
+            <View style={s.emptySubBox}>
+              <View style={s.emptySubIcon}>
+                <Feather name="credit-card" size={28} color={colors.primary} />
+              </View>
+              <Text style={s.emptySubTitle}>Henüz aktif aboneliğin yok</Text>
+              <Text style={s.emptySubText}>
+                Aşağıdan bir plan seçerek aboneliğini başlat. İstediğin zaman iptal edebilirsin.
+              </Text>
+            </View>
+          )}
 
           {/* ── Mevcut abonelik durumu ── */}
           {sub && (
@@ -563,4 +598,34 @@ const s = StyleSheet.create({
     backgroundColor: colors.primaryLight + '22', borderRadius: radius.lg, padding: spacing[3],
   },
   supportText: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary },
+
+  // Hata kutusu
+  errorBox: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[2],
+    backgroundColor: '#fee2e2', borderRadius: radius.lg, padding: spacing[3],
+    borderWidth: 1, borderColor: '#fca5a5',
+  },
+  errorTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold as any, color: '#991b1b' },
+  errorSub: { fontSize: fontSize.xs, color: '#991b1b', marginTop: 2 },
+  retryBtn: {
+    backgroundColor: '#fff', borderRadius: radius.md,
+    paddingHorizontal: spacing[3], paddingVertical: 6,
+    borderWidth: 1, borderColor: '#fca5a5',
+  },
+  retryBtnText: { fontSize: fontSize.xs, color: '#991b1b', fontWeight: fontWeight.semibold as any },
+
+  // Boş abonelik
+  emptySubBox: {
+    backgroundColor: colors.white, borderRadius: radius.xl, padding: spacing[4],
+    alignItems: 'center', gap: spacing[2],
+    borderWidth: 1, borderColor: colors.border + '33',
+  },
+  emptySubIcon: {
+    width: 56, height: 56, borderRadius: 28,
+    backgroundColor: colors.primary + '15',
+    alignItems: 'center', justifyContent: 'center',
+    marginBottom: spacing[1],
+  },
+  emptySubTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold as any, color: colors.textPrimary },
+  emptySubText: { fontSize: fontSize.sm, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 },
 });
