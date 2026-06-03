@@ -172,21 +172,6 @@ export default function LoginScreen() {
               Hesabın yok mu? <Text style={styles.footerBold}>Kayıt ol</Text>
             </Text>
           </Pressable>
-
-          {/* İşletme kayıt linki — ayrı kart */}
-          <Pressable
-            onPress={() => router.push('/(auth)/register-business' as any)}
-            style={styles.bizCard}
-          >
-            <View style={styles.bizIconWrap}>
-              <Feather name="briefcase" size={20} color={colors.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.bizTitle}>İşletmeniz mi var?</Text>
-              <Text style={styles.bizSub}>Hemen kayıt olun, 30 gün ücretsiz başlayın</Text>
-            </View>
-            <Feather name="chevron-right" size={18} color={colors.primary} />
-          </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

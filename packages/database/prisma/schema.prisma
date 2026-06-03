@@ -149,6 +149,7 @@ model Business {
   isVerified   Boolean  @default(false) @map("is_verified")
   avgRating    Float    @default(0) @map("avg_rating")
   reviewCount  Int      @default(0) @map("review_count")
+  autoConfirmAppointments Boolean @default(false) @map("auto_confirm_appointments")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 

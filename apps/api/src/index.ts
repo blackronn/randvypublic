@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { createApp } from './app.js';
 import { startReminderJob } from './jobs/reminder.job.js';
 import { startSubscriptionJob } from './jobs/subscription.job.js';
+import { startAppointmentExpireJob } from './jobs/appointment-expire.job.js';
 import { ensureRedisConnected } from './lib/redis.js';
 
 const PORT = Number(process.env.PORT) || 4000;
@@ -12,6 +13,7 @@ async function bootstrap() {
   const app = createApp();
   startReminderJob();
   startSubscriptionJob();
+  startAppointmentExpireJob();
 
   // 0.0.0.0 → LAN'daki cihazlar (telefon, tablet) da erişebilsin
   app.listen(PORT, '0.0.0.0', () => {

@@ -231,6 +231,7 @@ export default function ExploreScreen() {
           router.push(isAuthenticated ? '/(tabs)/profile' : '/(auth)/login')
         }
         onSearchPress={() => router.push('/(tabs)/search')}
+        onMapPress={() => router.push('/map' as any)}
         userName={user?.firstName}
         scrollY={scrollY}
       />

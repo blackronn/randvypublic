@@ -1,7 +1,21 @@
-import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useState, useEffect } from 'react';
+import {
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
+import { useQueryClient } from '@tanstack/react-query';
+import { useApiQuery } from '@/hooks/useApi';
+import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { api } from '@/services/api';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 
 interface SettingItem {
@@ -66,6 +80,49 @@ function SettingRow({ item }: { item: SettingItem }) {
 export default function AyarlarScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const qc = useQueryClient();
+  const { business, businessId } = useOwnedBusiness();
+
+  // Backend'den taze detay çek (ownedBusiness summary'de bu alan yok)
+  const { data: detail } = useApiQuery<{ autoConfirmAppointments?: boolean }>(
+    ['business-detail-settings', businessId],
+    `/api/businesses/${businessId}`,
+    { enabled: !!businessId },
+  );
+
+  const [autoConfirm, setAutoConfirm] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (detail?.autoConfirmAppointments !== undefined) {
+      setAutoConfirm(detail.autoConfirmAppointments);
+    }
+  }, [detail?.autoConfirmAppointments]);
+
+  const handleToggleAutoConfirm = async (next: boolean) => {
+    if (!businessId) return;
+    setAutoConfirm(next); // optimistic
+    setSaving(true);
+    try {
+      await api.put(`/api/businesses/${businessId}`, {
+        autoConfirmAppointments: next,
+      });
+      void qc.invalidateQueries({ queryKey: ['business-detail-settings'] });
+      void qc.invalidateQueries({ queryKey: ['auth', 'me', 'business'] });
+      Toast.show({
+        type: 'success',
+        text1: next ? 'Otomatik onay AÇIK' : 'Otomatik onay KAPALI',
+        text2: next
+          ? 'Gelen randevular otomatik onaylanacak'
+          : 'Randevuları manuel olarak onaylayacaksın',
+      });
+    } catch {
+      setAutoConfirm(!next); // rollback
+      Toast.show({ type: 'error', text1: 'Güncelleme başarısız' });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -79,6 +136,40 @@ export default function AyarlarScreen() {
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.content}>
+
+        {/* ── Otomatik Onay (Dikkat Çekici Kart) ── */}
+        <View style={[s.autoCard, autoConfirm && s.autoCardActive]}>
+          <View style={s.autoCardHeader}>
+            <View style={[s.autoIcon, { backgroundColor: autoConfirm ? '#10b981' : colors.primary }]}>
+              <Feather name="zap" size={18} color={colors.white} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.autoTitle}>Otomatik Randevu Onayı</Text>
+              <Text style={s.autoSub}>
+                {autoConfirm
+                  ? 'Gelen randevular otomatik onaylanıyor'
+                  : 'Randevuları manuel olarak onaylıyorsun'}
+              </Text>
+            </View>
+            <Switch
+              value={autoConfirm}
+              onValueChange={handleToggleAutoConfirm}
+              disabled={saving || !businessId}
+              trackColor={{ false: colors.border, true: '#10b98155' }}
+              thumbColor={autoConfirm ? '#10b981' : colors.outline ?? '#fff'}
+            />
+          </View>
+
+          <View style={s.autoInfo}>
+            <Feather name="info" size={12} color={colors.textTertiary} />
+            <Text style={s.autoInfoText}>
+              Açıkken: müşteri randevu aldığı an direkt CONFIRMED olur ve onaylanma bildirimi alır.
+            </Text>
+          </View>
+        </View>
+
+        {/* ── Diğer Ayarlar ── */}
+        <Text style={s.sectionLabel}>İŞLETME AYARLARI</Text>
         <View style={s.card}>
           {SETTINGS.map((item, i) => (
             <View key={item.title}>
@@ -112,6 +203,57 @@ const s = StyleSheet.create({
   headerTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
 
   content: { padding: spacing[4], paddingBottom: 60 },
+
+  // Auto-confirm card
+  autoCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    padding: spacing[4],
+    borderWidth: 2,
+    borderColor: colors.border + '40',
+    marginBottom: spacing[4],
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 8 },
+      android: { elevation: 2 },
+    }),
+  },
+  autoCardActive: {
+    borderColor: '#10b98155',
+    backgroundColor: '#10b98108',
+  },
+  autoCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+  },
+  autoIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  autoTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  autoSub: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
+  autoInfo: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginTop: spacing[3],
+    paddingTop: spacing[3],
+    borderTopWidth: 1,
+    borderTopColor: colors.border + '30',
+  },
+  autoInfoText: { flex: 1, fontSize: 11, color: colors.textTertiary, lineHeight: 16 },
+
+  sectionLabel: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
+    color: colors.textTertiary,
+    letterSpacing: 1.2,
+    marginBottom: spacing[2],
+    paddingHorizontal: spacing[1],
+  },
 
   card: {
     backgroundColor: colors.white,

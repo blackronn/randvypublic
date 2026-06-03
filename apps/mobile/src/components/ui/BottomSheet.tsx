@@ -1,8 +1,8 @@
 import { forwardRef, useCallback, useMemo, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Keyboard, StyleSheet, Text, TouchableWithoutFeedback, View } from 'react-native';
 import GorhomBottomSheet, {
   BottomSheetBackdrop,
-  BottomSheetView,
+  BottomSheetScrollView,
   type BottomSheetBackdropProps,
   type BottomSheetProps as GorhomProps,
 } from '@gorhom/bottom-sheet';
@@ -11,10 +11,23 @@ import { colors, fontSize, fontWeight, spacing } from '@/constants/theme';
 export interface AppBottomSheetProps extends Omit<GorhomProps, 'children'> {
   title?: string;
   children: ReactNode;
+  /** Klavye ile etkileşim modu — default: 'interactive' (sheet kayar) */
+  keyboardBehavior?: 'extend' | 'fillParent' | 'interactive';
+  /** Klavye dışarısına tıklayınca kapansın mı — default: true */
+  keyboardBlurBehavior?: 'none' | 'restore';
 }
 
 export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>(
-  function AppBottomSheet({ title, children, ...props }, ref) {
+  function AppBottomSheet(
+    {
+      title,
+      children,
+      keyboardBehavior = 'interactive',
+      keyboardBlurBehavior = 'restore',
+      ...props
+    },
+    ref,
+  ) {
     const snapPoints = useMemo(() => props.snapPoints ?? ['50%', '85%'], [props.snapPoints]);
 
     const renderBackdrop = useCallback(
@@ -33,12 +46,27 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
         handleIndicatorStyle={styles.indicator}
         backgroundStyle={styles.background}
         snapPoints={snapPoints}
+        // Klavye davranışı — input açıkken sheet yukarı kayar, alt buton görünür kalır
+        keyboardBehavior={keyboardBehavior}
+        keyboardBlurBehavior={keyboardBlurBehavior}
+        android_keyboardInputMode="adjustResize"
         {...props}
       >
-        <BottomSheetView style={styles.content}>
-          {title ? <Text style={styles.title}>{title}</Text> : null}
-          {children}
-        </BottomSheetView>
+        {/* Sheet boş alana tıklayınca klavye kapansın */}
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+          <View style={{ flex: 1 }}>
+            <BottomSheetScrollView
+              contentContainerStyle={styles.content}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {title ? <Text style={styles.title}>{title}</Text> : null}
+              {children}
+              {/* Alt boşluk: klavye açıkken son input ile buton arasında nefes */}
+              <View style={{ height: 40 }} />
+            </BottomSheetScrollView>
+          </View>
+        </TouchableWithoutFeedback>
       </GorhomBottomSheet>
     );
   },
@@ -47,7 +75,7 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
 const styles = StyleSheet.create({
   background: { backgroundColor: colors.background, borderRadius: 20 },
   indicator: { backgroundColor: colors.border, width: 40 },
-  content: { flex: 1, padding: spacing[4], gap: spacing[3] },
+  content: { padding: spacing[4], gap: spacing[3] },
   title: {
     fontSize: fontSize.lg,
     fontWeight: fontWeight.semibold,

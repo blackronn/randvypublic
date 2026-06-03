@@ -134,7 +134,7 @@ export class AppointmentsService {
       prisma.business.findFirst({
         where: { id: data.businessId, isActive: true },
         include: { owner: { select: { id: true } } },
-      }),
+      }) as Promise<({ autoConfirmAppointments?: boolean; owner: { id: string }; name: string; id: string } | null)>,
       prisma.service.findFirst({
         where: { id: data.serviceId, businessId: data.businessId, isActive: true },
       }),
@@ -208,6 +208,9 @@ export class AppointmentsService {
           );
         }
 
+        // Otomatik onay aktifse direkt CONFIRMED ile oluştur
+        const autoConfirm = business.autoConfirmAppointments === true;
+
         return tx.appointment.create({
           data: {
             customerId,
@@ -219,7 +222,7 @@ export class AppointmentsService {
             notes: data.notes,
             totalPrice: service.price,
             currency: service.currency,
-            status: AppointmentStatus.PENDING,
+            status: autoConfirm ? AppointmentStatus.CONFIRMED : AppointmentStatus.PENDING,
           },
           include: appointmentInclude,
         });
@@ -227,19 +230,25 @@ export class AppointmentsService {
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
 
+    const wasAutoConfirmed = appointment.status === AppointmentStatus.CONFIRMED;
+
+    // İşletmeye bildirim (sadece manuel onay gerekiyorsa "isteği", auto-confirm ise "yeni randevu")
     dispatchInAppNotification({
       userId: business.owner.id,
       type: 'SYSTEM',
-      title: 'Yeni randevu isteği',
-      body: `${appointment.customer.firstName} ${appointment.customer.lastName} — ${service.name} (${startTime.toLocaleString('tr-TR')})`,
+      title: wasAutoConfirmed ? 'Yeni randevu (otomatik onaylandı)' : 'Yeni randevu isteği',
+      body: `${appointment.customer?.firstName ?? ''} ${appointment.customer?.lastName ?? ''} — ${service.name} (${startTime.toLocaleString('tr-TR')})`,
       data: { appointmentId: appointment.id, businessId: business.id },
     });
 
+    // Müşteriye bildirim — onaylandı veya bekleniyor durumuna göre
     dispatchInAppNotification({
       userId: customerId,
       type: 'APPOINTMENT_CONFIRMED',
-      title: 'Randevunuz alındı',
-      body: `${business.name} işletmesindeki randevu talebiniz oluşturuldu. Onay bekleniyor.`,
+      title: wasAutoConfirmed ? 'Randevunuz onaylandı!' : 'Randevunuz alındı',
+      body: wasAutoConfirmed
+        ? `${business.name} işletmesindeki randevunuz otomatik olarak onaylandı.`
+        : `${business.name} işletmesindeki randevu talebiniz oluşturuldu. Onay bekleniyor.`,
       data: { appointmentId: appointment.id },
     });
 
@@ -473,22 +482,20 @@ export class AppointmentsService {
     }
 
     const isCustomer = appointment.customerId === userId;
-    const isOwner = appointment.business.ownerId === userId;
     const isAdmin = role === 'ADMIN';
 
-    // Personel de iptal edebilir (kendi randevuları veya aynı işletme personeli)
-    let isStaff = false;
-    if (role === 'STAFF' && !isOwner) {
-      const staffProfile = await prisma.staff.findFirst({
-        where: { businessId: appointment.businessId, userId, isActive: true },
-      });
-      isStaff = !!staffProfile;
-    }
-
-    const isBusinessSide = isOwner || isStaff || isAdmin;
+    // İşletme tarafı: SADECE bu randevuya ATANAN staff veya admin iptal edebilir.
+    // Owner kendi staff kaydı ile atanmışsa iptal edebilir.
+    // Diğer staff'a atanmış randevuyu owner bile iptal EDEMEZ — bu yetki o staff'a aittir.
+    const isAssignedStaff = appointment.staff.userId === userId;
+    const isBusinessSide = isAdmin || isAssignedStaff;
 
     if (!isCustomer && !isBusinessSide) {
-      throw new AppError('Bu randevuyu iptal etme yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
+      throw new AppError(
+        'Bu randevuyu iptal etme yetkiniz yok. Sadece atanan personel iptal edebilir.',
+        403,
+        ErrorCodes.FORBIDDEN,
+      );
     }
 
     // Zaman kısıtı SADECE müşteri iptallerinde geçerli; işletme tarafı her zaman iptal edebilir
@@ -515,7 +522,11 @@ export class AppointmentsService {
     });
 
     // Manuel/kapıdan randevularda customerId null olabilir → null'a bildirim gönderilmez
-    const notifyUserId = isCustomer ? appointment.business.ownerId : appointment.customerId;
+    // Müşteri iptal ettiyse → işletmeye (atanan staff veya owner) bildir
+    // İşletme iptal ettiyse → müşteriye bildir
+    const notifyUserId = isCustomer
+      ? (appointment.staff.userId ?? appointment.business.ownerId)
+      : appointment.customerId;
 
     if (notifyUserId) {
       dispatchInAppNotification({

@@ -253,6 +253,7 @@ export class BusinessesService {
       isVerified: business.isVerified,
       avgRating: business.avgRating,
       reviewCount: business.reviewCount,
+      autoConfirmAppointments: (business as any).autoConfirmAppointments ?? false,
       category: business.category,
       address: business.address,
       businessHours: business.hours,
@@ -341,6 +342,25 @@ export class BusinessesService {
         },
       });
 
+      // Owner'ı otomatik olarak staff (personel) olarak ekle.
+      // Bu sayede owner kendi randevularını onaylayabilir, kendi takvimini görür.
+      const owner = await tx.user.findUnique({
+        where: { id: ownerId },
+        select: { firstName: true, lastName: true },
+      });
+      if (owner) {
+        await tx.staff.create({
+          data: {
+            businessId: business.id,
+            userId: ownerId,
+            firstName: owner.firstName,
+            lastName: owner.lastName,
+            isActive: true,
+            color: '#6C47FF',
+          },
+        });
+      }
+
       // 30 günlük ücretsiz deneme aboneliği — listede gözükmesi için ACTIVE
       const trialEnd = new Date();
       trialEnd.setDate(trialEnd.getDate() + 30);
@@ -372,6 +392,7 @@ export class BusinessesService {
       website?: string | null;
       avatarUrl?: string | null;
       coverUrl?: string | null;
+      autoConfirmAppointments?: boolean;
     },
   ) {
     await assertBusinessOwnerOrAdmin(businessId, userId, role);
@@ -386,6 +407,7 @@ export class BusinessesService {
         ...(data.website !== undefined && { website: data.website }),
         ...(data.avatarUrl !== undefined && { avatarUrl: data.avatarUrl }),
         ...(data.coverUrl !== undefined && { coverUrl: data.coverUrl }),
+        ...(data.autoConfirmAppointments !== undefined && { autoConfirmAppointments: data.autoConfirmAppointments }),
       },
       include: {
         category: { select: { id: true, name: true, slug: true } },

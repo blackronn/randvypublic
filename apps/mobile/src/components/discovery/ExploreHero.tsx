@@ -37,6 +37,8 @@ interface ExploreHeroProps {
   onProfilePress: () => void;
   /** Compact search bar'a tıklandığında */
   onSearchPress?: () => void;
+  /** Harita ikonuna tıklandığında */
+  onMapPress?: () => void;
   userName?: string;
   scrollY?: Animated.Value;
 }
@@ -49,6 +51,7 @@ export function ExploreHero({
   onCategoryPress,
   onProfilePress,
   onSearchPress,
+  onMapPress,
   userName,
   locationHint,
   showLocationButton,
@@ -140,6 +143,13 @@ export function ExploreHero({
                 </Text>
               </TouchableOpacity>
             </Animated.View>
+
+            {/* Harita ikonu — yanına */}
+            {onMapPress ? (
+              <TouchableOpacity onPress={onMapPress} hitSlop={12} activeOpacity={0.8} style={styles.mapIconBtn}>
+                <Feather name="map" size={20} color={colors.textOnDark} />
+              </TouchableOpacity>
+            ) : null}
 
             <TouchableOpacity onPress={onProfilePress} hitSlop={12} activeOpacity={0.8}>
               <Feather name="user" size={22} color={colors.textOnDark} />
@@ -246,6 +256,15 @@ const styles = StyleSheet.create({
   compactSearchWrap: {
     flex: 1,
     marginHorizontal: spacing[3],
+  },
+  mapIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing[2],
   },
   compactSearchPill: {
     flexDirection: 'row',

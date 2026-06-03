@@ -29,7 +29,7 @@ function Row({ item }: { item: MenuItem }) {
 
   const handlePress = () => {
     if (item.onPress) { item.onPress(); return; }
-    if (item.href) router.navigate(item.href as any);
+    if (item.href) router.push(item.href as any);
   };
 
   const bgColor = item.iconBg
@@ -170,7 +170,7 @@ export default function MenuScreen() {
         </View>
         <TouchableOpacity
           style={s.editBtn}
-          onPress={() => router.navigate(isStaff ? '/business-panel/my-profile' as any : '/business-panel/profile' as any)}
+          onPress={() => router.push(isStaff ? '/business-panel/my-profile' as any : '/business-panel/profile' as any)}
         >
           <Feather name="edit-2" size={15} color={colors.primary} />
         </TouchableOpacity>

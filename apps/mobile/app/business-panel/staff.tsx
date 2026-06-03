@@ -11,6 +11,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { api } from '@/services/api';
 import { Avatar, Button, Card, EmptyState, Input, LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
+import { pickAndUploadStaffAvatar, deleteStaffAvatar } from '@/utils/avatar-upload';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { PanelService, PanelStaff } from '@/types/business-panel';
 
@@ -103,6 +104,47 @@ export default function BusinessStaffScreen() {
     }
   };
 
+  const uploadPhoto = async (member: PanelStaff, source: 'library' | 'camera') => {
+    if (!businessId) return;
+    try {
+      const result = await pickAndUploadStaffAvatar(businessId, member.id, source);
+      if (!result) return; // cancel
+      void queryClient.invalidateQueries();
+      Toast.show({ type: 'success', text1: 'Fotoğraf güncellendi' });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Yükleme başarısız';
+      Toast.show({ type: 'error', text1: msg });
+    }
+  };
+
+  const deletePhoto = async (member: PanelStaff) => {
+    if (!businessId) return;
+    try {
+      await deleteStaffAvatar(businessId, member.id);
+      void queryClient.invalidateQueries();
+      Toast.show({ type: 'success', text1: 'Fotoğraf silindi' });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Silinemedi';
+      Toast.show({ type: 'error', text1: msg });
+    }
+  };
+
+  const handleAvatarPress = (member: PanelStaff) => {
+    const hasAvatar = !!member.avatarUrl;
+    Alert.alert(
+      `${member.firstName} ${member.lastName} — Profil Fotoğrafı`,
+      'Bir işlem seçin',
+      [
+        { text: 'Galeriden Seç', onPress: () => void uploadPhoto(member, 'library') },
+        { text: 'Fotoğraf Çek', onPress: () => void uploadPhoto(member, 'camera') },
+        ...(hasAvatar
+          ? [{ text: 'Fotoğrafı Sil', style: 'destructive' as const, onPress: () => void deletePhoto(member) }]
+          : []),
+        { text: 'İptal', style: 'cancel' as const },
+      ],
+    );
+  };
+
   const openEditServices = (member: PanelStaff) => {
     setEditingStaff(member);
     setSelectedServiceIds(member.services.map((s) => s.id));
@@ -152,7 +194,18 @@ export default function BusinessStaffScreen() {
           return (
             <Card padding="md" style={styles.card}>
               <View style={styles.row}>
-                <Avatar firstName={item.firstName} lastName={item.lastName} source={item.avatarUrl} size="md" />
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => isOwner && handleAvatarPress(item)}
+                  disabled={!isOwner}
+                >
+                  <Avatar firstName={item.firstName} lastName={item.lastName} source={item.avatarUrl} size="md" />
+                  {isOwner && (
+                    <View style={styles.cameraBadge}>
+                      <Feather name="camera" size={10} color={colors.white} />
+                    </View>
+                  )}
+                </TouchableOpacity>
                 <View style={{ flex: 1, marginLeft: spacing[3] }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <View style={[styles.colorDot, { backgroundColor: item.color ?? colors.primary }]} />
@@ -268,5 +321,20 @@ const styles = StyleSheet.create({
   colorSwatchActive: {
     borderWidth: 2.5,
     borderColor: colors.textPrimary,
+  },
+
+  // Avatar üstüne kamera badge
+  cameraBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.white,
   },
 });
