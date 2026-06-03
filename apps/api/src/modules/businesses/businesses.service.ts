@@ -66,9 +66,11 @@ export class BusinessesService {
     const businesses = await prisma.business.findMany({
       where: {
         isActive: true,
-        // Sadece aktif aboneliği olan işletmeler listelenir
+        // Aboneliği devam eden işletmeler listelenir.
+        // İptal etmiş olsa bile ödediği gün bitene kadar görünür.
+        // Sadece EXPIRED veya endDate geçmişse listeden düşer.
         subscription: {
-          status: 'ACTIVE',
+          status: { in: ['ACTIVE', 'CANCELLED'] },
           endDate: { gt: new Date() },
         },
         ...(query.search && {

@@ -6,8 +6,14 @@ import { sendEmail } from '../utils/email.service.js';
 async function expireSubscriptions() {
   const now = new Date();
 
+  // Hem ACTIVE hem CANCELLED — endDate geçince EXPIRED olur.
+  // CANCELLED iptalden sonra ödediği gün bitene kadar görünür kalır,
+  // sonra bu job ile EXPIRED'a düşer.
   const expired = await prisma.subscription.findMany({
-    where: { status: SubscriptionStatus.ACTIVE, endDate: { lt: now } },
+    where: {
+      status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.CANCELLED] },
+      endDate: { lt: now },
+    },
     include: { business: { select: { id: true, name: true } } },
   });
 
