@@ -23,14 +23,27 @@ import { UrlTile } from 'react-native-maps';
 export const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 export const OSM_ATTRIBUTION = '© OpenStreetMap';
 
+/**
+ * OSM tile katmanı.
+ *
+ * Önemli: `mapType="none"` iOS'ta tüm taban katmanı kapatıyor ve bazen
+ * UrlTile da yüklenmiyor → bom boş ekran. Bu yüzden taban katmanı
+ * (Apple Maps / Google Maps) açık bırakıyoruz; OSM tile'lar tam opak
+ * olduğundan altını tamamen kaplar.
+ *
+ * Kullanım:
+ *   <MapView provider={PROVIDER_DEFAULT} ...>
+ *     <OSMTileLayer />
+ *     <Marker ... />
+ *   </MapView>
+ */
 export function OSMTileLayer() {
   return (
     <UrlTile
       urlTemplate={OSM_TILE_URL}
       maximumZ={19}
-      flipY={false}
-      // tileSize: standart OSM 256
-      tileSize={256}
+      // iOS için z-index önemli: marker'lardan altta, base map'ten üstte
+      zIndex={-1}
     />
   );
 }

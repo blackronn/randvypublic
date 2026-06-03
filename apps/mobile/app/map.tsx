@@ -123,7 +123,6 @@ export default function MapScreen() {
       ) : (
         <MapView
           provider={PROVIDER_DEFAULT}
-          mapType="none"
           style={{ flex: 1 }}
           initialRegion={initialRegion}
           showsUserLocation

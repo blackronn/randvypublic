@@ -19,8 +19,6 @@ export function MiniMapPreview({ latitude, longitude, title, style }: MiniMapPre
         zoomEnabled={false}
         rotateEnabled={false}
         pitchEnabled={false}
-        // mapType="none" → Google/Apple base layer kapansın, sadece OSM tile'ı görünür
-        mapType="none"
         initialRegion={{
           latitude,
           longitude,

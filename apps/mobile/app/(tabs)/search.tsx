@@ -752,7 +752,6 @@ function BusinessMapView({
     <View style={styles.mapContainer}>
       <MapView
         provider={PROVIDER_DEFAULT}
-        mapType="none"
         style={{ flex: 1 }}
         initialRegion={{
           latitude: initial.latitude,
@@ -764,7 +763,6 @@ function BusinessMapView({
         showsMyLocationButton
       >
         <OSMTileLayer />
-        {/* Marker'lar aşağıda — UrlTile içeride değil ama JSX sıralaması önemli değil */}
         {withCoords.map((b) => (
           <Marker
             key={b.id}
