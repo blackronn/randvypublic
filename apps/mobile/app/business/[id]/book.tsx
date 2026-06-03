@@ -274,31 +274,53 @@ export default function BookAppointmentScreen() {
         {/* STEP 1: SERVICE & STAFF SELECTION */}
         {step === 1 && (
           <Animated.View entering={FadeIn} exiting={FadeOut} style={styles.stepContainer}>
-            <Text style={styles.stepTitle}>Hizmet Seçimi</Text>
-            {business.services.map((item) => {
-              const isSelected = selectedService?.id === item.id;
-              return (
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  key={item.id}
-                  style={[styles.serviceCard, isSelected && styles.serviceCardSelected]}
-                  onPress={() => {
-                    setService(item);
-                    setStaff(null); // Otomatik olarak "Fark Etmez" seç
-                  }}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.serviceName, isSelected && styles.serviceTextSelected]}>
-                      {item.name}
-                    </Text>
-                    <Text style={styles.serviceDuration}>{`${item.durationMinutes} dakika`}</Text>
+
+            {/* Hizmet zaten seçili: kompakt kart + değiştir butonu */}
+            {selectedService ? (
+              <View>
+                <Text style={styles.stepTitle}>Seçilen Hizmet</Text>
+                <View style={styles.selectedServiceCard}>
+                  <View style={styles.selectedServiceIcon}>
+                    <Feather name="check-circle" size={18} color={colors.white} />
                   </View>
-                  <Text style={[styles.servicePrice, isSelected && styles.serviceTextSelected]}>
-                    {`${item.price} TL`}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.selectedServiceName}>{selectedService.name}</Text>
+                    <Text style={styles.selectedServiceMeta}>
+                      {selectedService.durationMinutes} dk · ₺{selectedService.price}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setService(null as any)}
+                    style={styles.changeBtn}
+                    hitSlop={8}
+                  >
+                    <Feather name="edit-2" size={14} color={colors.primary} />
+                    <Text style={styles.changeBtnText}>Değiştir</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : (
+              <>
+                <Text style={styles.stepTitle}>Hizmet Seçimi</Text>
+                {business.services.map((item) => (
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    key={item.id}
+                    style={styles.serviceCard}
+                    onPress={() => {
+                      setService(item);
+                      setStaff(null);
+                    }}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.serviceName}>{item.name}</Text>
+                      <Text style={styles.serviceDuration}>{`${item.durationMinutes} dakika`}</Text>
+                    </View>
+                    <Text style={styles.servicePrice}>{`${item.price} TL`}</Text>
+                  </TouchableOpacity>
+                ))}
+              </>
+            )}
 
             {selectedService && (
               <>
@@ -663,6 +685,51 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   serviceTextSelected: {
+    color: colors.primary,
+  },
+
+  // Seçili hizmet kompakt kart (hizmet zaten seçildiyse)
+  selectedServiceCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    padding: spacing[3],
+    backgroundColor: colors.primary + '0C',
+    borderWidth: 1.5,
+    borderColor: colors.primary + '55',
+    borderRadius: radius.lg,
+    marginBottom: spacing[3],
+  },
+  selectedServiceIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectedServiceName: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+  },
+  selectedServiceMeta: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
+  changeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary + '15',
+  },
+  changeBtnText: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
     color: colors.primary,
   },
   staffScroll: {
