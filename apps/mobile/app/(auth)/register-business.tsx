@@ -369,9 +369,38 @@ export default function RegisterBusinessScreen() {
               )}
 
               {googleFilled && (
-                <View style={s.googleBadge}>
-                  <Feather name="check-circle" size={13} color={colors.success} />
-                  <Text style={s.googleBadgeText}>Google'dan bilgiler otomatik dolduruldu</Text>
+                <View style={s.googleSummary}>
+                  <View style={s.googleSummaryHeader}>
+                    <View style={s.googleSummaryIcon}>
+                      <Feather name="check-circle" size={14} color={colors.white} />
+                    </View>
+                    <Text style={s.googleSummaryTitle}>Google'dan bilgiler alındı</Text>
+                  </View>
+                  <View style={{ gap: 8, marginTop: 10 }}>
+                    {bizPhone ? (
+                      <View style={s.googleSummaryRow}>
+                        <Feather name="phone" size={13} color={colors.success} />
+                        <Text style={s.googleSummaryText}>+90 {bizPhone.replace(/^\+?90/, '').trim()}</Text>
+                      </View>
+                    ) : null}
+                    {bizWebsite ? (
+                      <View style={s.googleSummaryRow}>
+                        <Feather name="globe" size={13} color={colors.success} />
+                        <Text style={s.googleSummaryText} numberOfLines={1}>{bizWebsite}</Text>
+                      </View>
+                    ) : null}
+                    {(bizAddr.street || bizAddr.city) ? (
+                      <View style={s.googleSummaryRow}>
+                        <Feather name="map-pin" size={13} color={colors.success} />
+                        <Text style={s.googleSummaryText} numberOfLines={2}>
+                          {[bizAddr.street, bizAddr.district, bizAddr.city].filter(Boolean).join(', ')}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={s.googleSummaryHint}>
+                    Bilgileri aşağıdaki bölümlerden düzenleyebilirsin
+                  </Text>
                 </View>
               )}
             </View>
@@ -660,6 +689,29 @@ const s = StyleSheet.create({
     borderRadius: radius.full, alignSelf: 'flex-start',
   },
   googleBadgeText: { fontSize: fontSize.xs, color: colors.success, fontWeight: fontWeight.medium },
+
+  // Google summary card (işletme seçilince hemen altında görünür)
+  googleSummary: {
+    marginTop: 4,
+    backgroundColor: colors.success + '0E',
+    borderWidth: 1.5,
+    borderColor: colors.success + '40',
+    borderRadius: radius.lg,
+    padding: spacing[3],
+  },
+  googleSummaryHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  googleSummaryIcon: {
+    width: 24, height: 24, borderRadius: 12,
+    backgroundColor: colors.success,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  googleSummaryTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.success },
+  googleSummaryRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  googleSummaryText: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary },
+  googleSummaryHint: {
+    fontSize: 11, color: colors.textTertiary,
+    marginTop: 10, fontStyle: 'italic',
+  },
 
   // Address
   addrCard: { backgroundColor: colors.primary + '06', borderRadius: radius.md, padding: spacing[3], gap: spacing[2], borderWidth: 1, borderColor: colors.primary + '20' },
