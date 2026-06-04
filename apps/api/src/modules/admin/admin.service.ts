@@ -422,6 +422,22 @@ export class AdminService {
     let owner = await prisma.user.findUnique({ where: { email: data.ownerEmail } });
 
     if (!owner) {
+      // Telefon başka bir kullanıcıda var mı? Prisma unique constraint öncesi kontrol.
+      // Yoksa 500 INTERNAL_ERROR atıyordu — şimdi anlaşılır 409 mesaj döner.
+      if (data.ownerPhone) {
+        const phoneConflict = await prisma.user.findUnique({
+          where: { phone: data.ownerPhone },
+          select: { id: true, email: true },
+        });
+        if (phoneConflict) {
+          throw new AppError(
+            `Bu telefon (${data.ownerPhone}) baska bir kullaniciya ait: ${phoneConflict.email}. Farkli telefon kullanin veya o e-postayla kayit yapin.`,
+            409,
+            ErrorCodes.CONFLICT,
+          );
+        }
+      }
+
       const tempPassword = randomBytes(12).toString('hex');
       const hashed = await hashPassword(tempPassword);
       owner = await prisma.user.create({
