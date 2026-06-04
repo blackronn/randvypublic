@@ -5,7 +5,6 @@ import {
   StyleSheet,
   Switch,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -94,67 +93,11 @@ export default function AyarlarScreen() {
   const [autoConfirm, setAutoConfirm] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Sadakat puanı state
-  const { data: loyalty } = useApiQuery<{ enabled: boolean; earnRate: number }>(
-    ['loyalty-settings', businessId],
-    `/api/businesses/${businessId}/loyalty/settings`,
-    { enabled: !!businessId },
-  );
-  const [loyaltyEnabled, setLoyaltyEnabled] = useState(false);
-  const [loyaltyRate, setLoyaltyRate] = useState('10');
-  const [savingLoyalty, setSavingLoyalty] = useState(false);
-
   useEffect(() => {
     if (detail?.autoConfirmAppointments !== undefined) {
       setAutoConfirm(detail.autoConfirmAppointments);
     }
   }, [detail?.autoConfirmAppointments]);
-
-  useEffect(() => {
-    if (loyalty) {
-      setLoyaltyEnabled(loyalty.enabled);
-      setLoyaltyRate(String(loyalty.earnRate));
-    }
-  }, [loyalty]);
-
-  const handleToggleLoyalty = async (next: boolean) => {
-    if (!businessId) return;
-    setLoyaltyEnabled(next);
-    setSavingLoyalty(true);
-    try {
-      await api.patch(`/api/businesses/${businessId}/loyalty/settings`, { enabled: next });
-      void qc.invalidateQueries({ queryKey: ['loyalty-settings'] });
-      Toast.show({
-        type: 'success',
-        text1: next ? 'Sadakat puanı AÇIK' : 'Sadakat puanı KAPALI',
-        text2: next ? 'Tamamlanan randevularda puan eklenecek' : 'Yeni puan eklenmeyecek',
-      });
-    } catch {
-      setLoyaltyEnabled(!next);
-      Toast.show({ type: 'error', text1: 'Güncelleme başarısız' });
-    } finally {
-      setSavingLoyalty(false);
-    }
-  };
-
-  const handleSaveLoyaltyRate = async () => {
-    if (!businessId) return;
-    const rate = parseInt(loyaltyRate, 10);
-    if (Number.isNaN(rate) || rate < 0 || rate > 100) {
-      Toast.show({ type: 'error', text1: 'Geçerli oran (0-100)' });
-      return;
-    }
-    setSavingLoyalty(true);
-    try {
-      await api.patch(`/api/businesses/${businessId}/loyalty/settings`, { earnRate: rate });
-      void qc.invalidateQueries({ queryKey: ['loyalty-settings'] });
-      Toast.show({ type: 'success', text1: '✓ Oran kaydedildi', text2: `100₺ = ${rate} puan` });
-    } catch {
-      Toast.show({ type: 'error', text1: 'Kayıt başarısız' });
-    } finally {
-      setSavingLoyalty(false);
-    }
-  };
 
   const handleToggleAutoConfirm = async (next: boolean) => {
     if (!businessId) return;
@@ -221,61 +164,6 @@ export default function AyarlarScreen() {
             <Feather name="info" size={12} color={colors.textTertiary} />
             <Text style={s.autoInfoText}>
               Açıkken: müşteri randevu aldığı an direkt CONFIRMED olur ve onaylanma bildirimi alır.
-            </Text>
-          </View>
-        </View>
-
-        {/* ── Sadakat Puanı ── */}
-        <View style={[s.autoCard, loyaltyEnabled && s.autoCardActive]}>
-          <View style={s.autoCardHeader}>
-            <View style={[s.autoIcon, { backgroundColor: loyaltyEnabled ? '#f59e0b' : colors.primary }]}>
-              <Feather name="award" size={18} color={colors.white} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.autoTitle}>Sadakat Puanı Sistemi</Text>
-              <Text style={s.autoSub}>
-                {loyaltyEnabled
-                  ? `Her 100₺ harcamada ${loyaltyRate} puan kazanır`
-                  : 'Müşteriler puan toplayamıyor'}
-              </Text>
-            </View>
-            <Switch
-              value={loyaltyEnabled}
-              onValueChange={handleToggleLoyalty}
-              disabled={savingLoyalty || !businessId}
-              trackColor={{ false: colors.border, true: '#f59e0b55' }}
-              thumbColor={loyaltyEnabled ? '#f59e0b' : colors.outline ?? '#fff'}
-            />
-          </View>
-
-          {loyaltyEnabled && (
-            <View style={s.rateBox}>
-              <Text style={s.rateLabel}>100₺ harcamada kazanılan puan:</Text>
-              <View style={s.rateInputRow}>
-                <TextInput
-                  value={loyaltyRate}
-                  onChangeText={setLoyaltyRate}
-                  keyboardType="number-pad"
-                  style={s.rateInput}
-                  maxLength={3}
-                />
-                <Text style={s.rateUnit}>puan</Text>
-                <TouchableOpacity
-                  style={s.rateBtn}
-                  onPress={handleSaveLoyaltyRate}
-                  disabled={savingLoyalty}
-                  activeOpacity={0.85}
-                >
-                  <Text style={s.rateBtnText}>Kaydet</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
-
-          <View style={s.autoInfo}>
-            <Feather name="info" size={12} color={colors.textTertiary} />
-            <Text style={s.autoInfoText}>
-              Randevu COMPLETED olduğunda otomatik puan eklenir. Müşteri panelinde ve müşteri kartında gözükür.
             </Text>
           </View>
         </View>
@@ -357,40 +245,6 @@ const s = StyleSheet.create({
     borderTopColor: colors.border + '30',
   },
   autoInfoText: { flex: 1, fontSize: 11, color: colors.textTertiary, lineHeight: 16 },
-
-  // Sadakat puanı oran kutusu
-  rateBox: {
-    marginTop: spacing[3],
-    paddingTop: spacing[3],
-    borderTopWidth: 1,
-    borderTopColor: colors.border + '30',
-  },
-  rateLabel: { fontSize: fontSize.xs, color: colors.textSecondary, marginBottom: spacing[2] },
-  rateInputRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2] },
-  rateInput: {
-    width: 70,
-    height: 38,
-    paddingHorizontal: spacing[3],
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border + '66',
-    backgroundColor: colors.white,
-    fontSize: fontSize.md,
-    fontWeight: fontWeight.semibold as any,
-    color: colors.textPrimary,
-    textAlign: 'center',
-  },
-  rateUnit: { fontSize: fontSize.sm, color: colors.textSecondary },
-  rateBtn: {
-    marginLeft: 'auto',
-    height: 38,
-    paddingHorizontal: spacing[4],
-    borderRadius: radius.md,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rateBtnText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold as any, color: colors.white },
 
   sectionLabel: {
     fontSize: fontSize.xs,

@@ -785,21 +785,6 @@ export class AppointmentsService {
       data: { appointmentId: updated.id, inviteReview: true },
     });
 
-    // Sadakat puanı — async (idempotent + business.loyaltyEnabled kontrolü içeride)
-    setImmediate(() => {
-      void (async () => {
-        try {
-          const { loyaltyService } = await import('../businesses/loyalty.service.js');
-          const result = await loyaltyService.earnFromAppointment(updated.id);
-          if (result && result.earned > 0) {
-            console.log(`[loyalty] +${result.earned} puan eklendi (appt ${updated.id})`);
-          }
-        } catch (err) {
-          console.error('[loyalty] earnFromAppointment hatası:', err);
-        }
-      })();
-    });
-
     return formatAppointment(updated as Appointment & Record<string, unknown>);
   }
 

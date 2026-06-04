@@ -177,7 +177,7 @@ const FEATURES = [
   {
     icon: Users,
     title: 'Müşteri Yönetimi',
-    desc: 'Müşteri geçmişi, notlar ve sadakat takibi tek panelde.',
+    desc: 'Müşteri geçmişi, notlar ve istatistikler tek panelde.',
   },
   {
     icon: BarChart3,

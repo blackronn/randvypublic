@@ -77,7 +77,6 @@ model User {
   manualLinks        ManualCustomer[]
   checkouts          Checkout[]
   favorites          CustomerFavorite[]
-  loyaltyAccounts    CustomerLoyalty[]
 
   @@map("users")
 }
@@ -152,10 +151,6 @@ model Business {
   reviewCount  Int      @default(0) @map("review_count")
   autoConfirmAppointments Boolean @default(false) @map("auto_confirm_appointments")
 
-  // Sadakat puanı sistemi
-  loyaltyEnabled  Boolean @default(false) @map("loyalty_enabled")
-  loyaltyEarnRate Int     @default(10)    @map("loyalty_earn_rate") // 100₺ harcamada kazanılan puan (varsayılan 10)
-
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
@@ -175,8 +170,6 @@ model Business {
   checkouts     Checkout[]
   favorites     CustomerFavorite[]
   timeOffs      TimeOff[]
-  loyaltyAccounts CustomerLoyalty[]
-  loyaltyTransactions LoyaltyTransaction[]
 
   @@index([categoryId])
   @@index([isActive, isVerified])
@@ -356,7 +349,6 @@ model Appointment {
   service  Service  @relation(fields: [serviceId], references: [id])
   review   Review?
   checkout Checkout?
-  loyaltyTransactions LoyaltyTransaction[]
 
   @@index([startTime])
   @@index([businessId])
@@ -535,7 +527,6 @@ model ManualCustomer {
   business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
   linkedUser User?    @relation(fields: [linkedUserId], references: [id], onDelete: SetNull)
   checkouts  Checkout[]
-  loyaltyAccounts CustomerLoyalty[]
 
   @@index([businessId])
   @@index([linkedUserId])
@@ -603,63 +594,4 @@ model TimeOff {
   @@index([businessId, startDate, endDate])
   @@index([staffId])
   @@map("time_offs")
-}
-
-// ---------------------------------------------------------------------------
-// Sadakat Puanı Sistemi
-// ---------------------------------------------------------------------------
-
-/**
- * Bir müşterinin bir işletmede topladığı puan bakiyesi.
- * userId VEYA manualCustomerId set olur — ikisi birden ASLA değil.
- * Aynı (businessId, userId/manualCustomerId) için tek kayıt.
- */
-model CustomerLoyalty {
-  id                String   @id @default(uuid()) @db.Uuid
-  businessId        String   @map("business_id") @db.Uuid
-  userId            String?  @map("user_id") @db.Uuid
-  manualCustomerId  String?  @map("manual_customer_id") @db.Uuid
-  totalPoints       Int      @default(0) @map("total_points")
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
-
-  business       Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  user           User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  manualCustomer ManualCustomer?  @relation(fields: [manualCustomerId], references: [id], onDelete: Cascade)
-  transactions   LoyaltyTransaction[]
-
-  @@unique([businessId, userId])
-  @@unique([businessId, manualCustomerId])
-  @@index([businessId])
-  @@map("customer_loyalty")
-}
-
-enum LoyaltySource {
-  APPOINTMENT       // randevu tamamlama
-  MANUAL_ADD        // işletme manuel ekledi
-  MANUAL_REDEEM     // işletme manuel düştü
-  ADJUSTMENT        // düzeltme
-}
-
-/**
- * Puan kazanç/düşüş geçmişi — şeffaflık için.
- * Positive = kazandı, negative = harcadı/düşüldü.
- */
-model LoyaltyTransaction {
-  id            String        @id @default(uuid()) @db.Uuid
-  loyaltyId     String        @map("loyalty_id") @db.Uuid
-  businessId    String        @map("business_id") @db.Uuid
-  points        Int           // pozitif veya negatif
-  source        LoyaltySource
-  appointmentId String?       @map("appointment_id") @db.Uuid
-  note          String?
-  createdAt     DateTime      @default(now()) @map("created_at")
-
-  loyalty     CustomerLoyalty @relation(fields: [loyaltyId], references: [id], onDelete: Cascade)
-  business    Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  appointment Appointment?    @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-
-  @@index([loyaltyId, createdAt])
-  @@index([businessId, createdAt])
-  @@map("loyalty_transactions")
 }
