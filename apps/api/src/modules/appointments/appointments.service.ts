@@ -18,6 +18,11 @@ import {
   notifyAppointmentConfirmed,
 } from '../../utils/notify.helpers.js';
 import {
+  appointmentConfirmedSMS,
+  appointmentRequestedSMS,
+  sendSMS,
+} from '../../utils/sms.service.js';
+import {
   getLocalDayOfWeek,
   getLocalMinutesFromDate,
   parseTimeToMinutes,
@@ -265,6 +270,23 @@ export class AppointmentsService {
       data: { appointmentId: appointment.id },
     });
 
+    // SMS: hem auto-confirmed hem pending → müşterinin telefonuna onay/talep SMS'i
+    setImmediate(() => {
+      void (async () => {
+        const phone = appointment.customer?.phone;
+        if (!phone) return;
+        const dateStr = startTime.toLocaleDateString('tr-TR');
+        const timeStr = startTime.toLocaleTimeString('tr-TR', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        const message = wasAutoConfirmed
+          ? appointmentConfirmedSMS(business.name, dateStr, timeStr, service.name)
+          : appointmentRequestedSMS(business.name, dateStr, timeStr, service.name);
+        await sendSMS(phone, message);
+      })();
+    });
+
     return { appointment: formatAppointment(appointment as Appointment & Record<string, unknown>) };
   }
 
@@ -401,6 +423,22 @@ export class AppointmentsService {
         : 'Yeni misafir randevu isteği',
       body: `${fullName} (${phone}) — ${service.name} (${startTime.toLocaleString('tr-TR')})`,
       data: { appointmentId: appointment.id, businessId: business.id },
+    });
+
+    // SMS: misafir randevularda telefon ZORUNLU → her zaman gönder
+    setImmediate(() => {
+      void (async () => {
+        const dateStr = startTime.toLocaleDateString('tr-TR');
+        const timeStr = startTime.toLocaleTimeString('tr-TR', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        const message =
+          appointment.status === AppointmentStatus.CONFIRMED
+            ? appointmentConfirmedSMS(business.name, dateStr, timeStr, service.name)
+            : appointmentRequestedSMS(business.name, dateStr, timeStr, service.name);
+        await sendSMS(phone, message);
+      })();
     });
 
     return {

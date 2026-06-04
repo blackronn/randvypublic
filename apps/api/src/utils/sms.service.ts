@@ -46,12 +46,26 @@ function createSmsProvider(): SmsProvider {
 
 const provider = createSmsProvider();
 
+/** Otomatik onaylanan veya owner/staff tarafindan onaylanan randevu. */
 export function appointmentConfirmedSMS(
   businessName: string,
   date: string,
   time: string,
+  serviceName?: string,
 ): string {
-  return `Appointly: ${businessName} randevunuz onaylandi. ${date} ${time}. Iptal icin uygulamayi kullanin.`;
+  const svc = serviceName ? ` (${serviceName})` : '';
+  return `Appointly: ${businessName} randevunuz onaylandi.${svc} Tarih: ${date} ${time}. Iptal icin uygulamayi kullanin.`;
+}
+
+/** Manuel onay bekleyen yeni randevu — auto-confirm KAPALI isletmeler icin. */
+export function appointmentRequestedSMS(
+  businessName: string,
+  date: string,
+  time: string,
+  serviceName?: string,
+): string {
+  const svc = serviceName ? ` (${serviceName})` : '';
+  return `Appointly: ${businessName} icin randevu talebiniz alindi.${svc} Tarih: ${date} ${time}. Isletme onayindan sonra kesinlesecek.`;
 }
 
 export function appointmentReminderSMS(
