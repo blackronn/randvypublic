@@ -19,7 +19,7 @@ export default function HomePage() {
               <span className="inline-flex items-center px-3 py-1 mb-6 text-xs font-semibold tracking-wide bg-white/15 rounded-full border border-white/20">
                 Türkiye'nin yeni nesil randevu platformu
               </span>
-              <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-bold leading-[1.1] tracking-tight mb-5">
+              <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-extrabold leading-[1.1] tracking-tight mb-5">
                 Saniyeler içinde<br />
                 <span className="text-primary-100">randevu al.</span>
               </h1>
@@ -107,7 +107,7 @@ export default function HomePage() {
       <section className="max-w-container mx-auto px-4 sm:px-6 py-16">
         <div className="flex items-baseline justify-between mb-8">
           <div>
-            <h2 className="text-2xl sm:text-3xl font-bold">Kategoriye göre keşfet</h2>
+            <h2 className="text-2xl sm:text-3xl font-extrabold">Kategoriye göre keşfet</h2>
             <p className="text-ink-dim mt-1 text-sm">İhtiyacın olan her şey tek bir yerde.</p>
           </div>
           <Link
@@ -138,7 +138,7 @@ export default function HomePage() {
       {/* How it works */}
       <section className="bg-surface-low py-20">
         <div className="max-w-container mx-auto px-4 sm:px-6">
-          <h2 className="text-2xl sm:text-3xl font-bold mb-14">Nasıl çalışır?</h2>
+          <h2 className="text-2xl sm:text-3xl font-extrabold mb-14">Nasıl çalışır?</h2>
           <div className="grid sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border-soft">
             {STEPS.map((s, i) => (
               <div
@@ -162,7 +162,7 @@ export default function HomePage() {
           <div className="px-8 sm:px-12 py-10 sm:py-12 lg:grid lg:grid-cols-2 lg:gap-16 lg:items-center">
             {/* Left */}
             <div className="text-white">
-              <h2 className="text-2xl sm:text-3xl font-bold mb-3">
+              <h2 className="text-2xl sm:text-3xl font-extrabold mb-3">
                 İşletmen mi var? Büyüt.
               </h2>
               <p className="text-white/75 mb-8 leading-relaxed max-w-md">

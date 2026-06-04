@@ -13,7 +13,7 @@ const icon = L.divIcon({
   className: 'custom-marker',
   html: `<div style="
     width:36px;height:36px;border-radius:18px;
-    background:#00535b;color:white;
+    background:#0c8a5c;color:white;
     display:flex;align-items:center;justify-content:center;
     box-shadow:0 4px 12px rgba(0,0,0,0.25);
     border:3px solid white;

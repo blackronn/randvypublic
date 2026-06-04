@@ -32,12 +32,25 @@ export function Header() {
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-border-soft backdrop-blur supports-[backdrop-filter]:bg-white/90">
       <div className="max-w-container mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        {/* Logo */}
-        <Link href="/" className="flex items-center gap-2 font-bold text-xl text-primary shrink-0">
-          <span className="w-8 h-8 rounded-lg bg-primary text-white grid place-items-center text-sm">
-            A
+        {/* Logo — check-mark + randvy wordmark (design) */}
+        <Link href="/" className="flex items-center gap-2.5 shrink-0">
+          <span className="w-9 h-9 rounded-[10px] bg-primary grid place-items-center shadow-sm">
+            <svg
+              viewBox="0 0 100 100"
+              className="w-[58%] h-[58%]"
+              fill="none"
+              stroke="white"
+              strokeWidth={13}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M16 54 L40 78 L84 22" />
+            </svg>
           </span>
-          <span className="hidden sm:inline">Randvy</span>
+          <span className="font-extrabold text-xl tracking-tight leading-none">
+            <span className="text-ink">rand</span>
+            <span className="text-primary">vy</span>
+          </span>
         </Link>
 
         {/* Quick search (desktop) */}
