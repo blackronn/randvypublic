@@ -35,11 +35,13 @@ export default function StaffPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [credModal, setCredModal] = useState<{ email: string; tempPassword: string } | null>(null);
 
+  // /staff/manage → owner için tüm staff (isOwner flag + isActive + workHours dahil)
+  // /staff → public, sadece active staff. Yönetim sayfası /manage'i kullanır.
   const { data, isLoading } = useQuery({
-    queryKey: ['staff', business?.id],
+    queryKey: ['staff-manage', business?.id],
     queryFn: () =>
       api
-        .get<{ data: BusinessStaff[] }>(`/api/businesses/${business!.id}/staff`)
+        .get<{ data: BusinessStaff[] }>(`/api/businesses/${business!.id}/staff/manage`)
         .then(unwrap),
     enabled: !!business,
   });
@@ -158,7 +160,20 @@ export default function StaffPage() {
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {(data ?? []).map((s) => (
-            <div key={s.id} className="bg-white rounded-xl border border-border-soft p-4 text-center">
+            <div
+              key={s.id}
+              className={cn(
+                'rounded-xl border p-4 text-center relative',
+                s.isOwner
+                  ? 'bg-amber-50/40 border-amber-200 ring-1 ring-amber-100'
+                  : 'bg-white border-border-soft',
+              )}
+            >
+              {s.isOwner && (
+                <span className="absolute top-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-200 text-[10px] font-bold text-amber-800 tracking-wider">
+                  ★ SAHİP
+                </span>
+              )}
               <Avatar src={s.avatarUrl} name={`${s.firstName} ${s.lastName}`} size={72} className="mx-auto" />
               <p className="font-semibold mt-3">{s.firstName} {s.lastName}</p>
               {s.bio && <p className="text-xs text-ink-dim mt-1 line-clamp-2">{s.bio}</p>}
@@ -166,12 +181,16 @@ export default function StaffPage() {
                 <Button variant="outline" size="sm" className="flex-1" onClick={() => openEdit(s)}>
                   <Pencil size={12} /> Düzenle
                 </Button>
-                <button
-                  onClick={() => setDeleteId(s.id)}
-                  className="p-2 rounded-lg border border-border-soft hover:bg-red-50 hover:border-red-200 text-ink-dim hover:text-danger"
-                >
-                  <Trash2 size={14} />
-                </button>
+                {/* Owner kendi staff kaydını silemez — UI'da da gizle */}
+                {!s.isOwner && (
+                  <button
+                    onClick={() => setDeleteId(s.id)}
+                    className="p-2 rounded-lg border border-border-soft hover:bg-red-50 hover:border-red-200 text-ink-dim hover:text-danger"
+                    title="Sil"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
               </div>
             </div>
           ))}

@@ -128,6 +128,7 @@ export interface PanelStaff {
   bio?: string | null;
   isActive: boolean;
   isAvailable?: boolean;
+  isOwner?: boolean;
   color?: string | null;
   services: { id: string; name: string }[];
   workHours?: StaffWorkHour[];

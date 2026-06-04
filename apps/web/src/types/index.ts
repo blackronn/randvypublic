@@ -58,6 +58,11 @@ export interface BusinessStaff {
   lastName: string;
   bio?: string | null;
   avatarUrl?: string | null;
+  /** İşletme sahibinin kendi staff kaydı mı? (sadece /staff/manage endpoint'inden gelir) */
+  isOwner?: boolean;
+  isActive?: boolean;
+  isAvailable?: boolean;
+  color?: string | null;
   services?: { id: string; name: string }[];
 }
 

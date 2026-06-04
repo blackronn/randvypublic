@@ -139,6 +139,13 @@ export class StaffService {
     }
 
     await assertBusinessOwnerOrAdmin(businessId, userId, role);
+
+    // Owner kim? Owner'a ait staff kaydı varsa en üste alacağız.
+    const business = await prisma.business.findUnique({
+      where: { id: businessId },
+      select: { ownerId: true },
+    });
+
     const staff = await prisma.staff.findMany({
       where: { businessId },
       include: {
@@ -161,7 +168,7 @@ export class StaffService {
       orderBy: { firstName: 'asc' },
     });
 
-    return staff.map((member) => ({
+    const items = staff.map((member) => ({
       id: member.id,
       firstName: member.firstName,
       lastName: member.lastName,
@@ -170,12 +177,20 @@ export class StaffService {
       color: member.color,
       isActive: member.isActive,
       isAvailable: member.isAvailable,
+      isOwner: !!business && member.userId === business.ownerId,
       workHours: member.workHours,
       services: member.staffServices.map((ss) => ({
         ...ss.service!,
         price: decimalToNumber(ss.service!.price),
       })),
     }));
+
+    // Owner'ı en üste taşı, geri kalan alfabetik (zaten sıralı geliyor)
+    return items.sort((a, b) => {
+      if (a.isOwner && !b.isOwner) return -1;
+      if (!a.isOwner && b.isOwner) return 1;
+      return 0;
+    });
   }
 
   private async validateServiceIds(businessId: string, serviceIds: string[]) {
@@ -346,6 +361,20 @@ export class StaffService {
     });
     if (!existing) {
       throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    // Owner kendi staff kaydını silemez — pasifleştirilirse işletme
+    // sahibi takvimden de kalkar, bu çok büyük bir hata olurdu.
+    const business = await prisma.business.findUnique({
+      where: { id: businessId },
+      select: { ownerId: true },
+    });
+    if (business && existing.userId === business.ownerId) {
+      throw new AppError(
+        'İşletme sahibinin personel kaydı silinemez',
+        400,
+        ErrorCodes.BAD_REQUEST,
+      );
     }
 
     const futureAppointments = await prisma.appointment.findMany({

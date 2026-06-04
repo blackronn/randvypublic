@@ -207,11 +207,17 @@ export default function BusinessStaffScreen() {
                   )}
                 </TouchableOpacity>
                 <View style={{ flex: 1, marginLeft: spacing[3] }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <View style={[styles.colorDot, { backgroundColor: item.color ?? colors.primary }]} />
                     <Text style={styles.name}>
                       {item.firstName} {item.lastName}
                     </Text>
+                    {item.isOwner && (
+                      <View style={styles.ownerBadge}>
+                        <Feather name="star" size={9} color="#92400e" />
+                        <Text style={styles.ownerBadgeText}>SAHİP</Text>
+                      </View>
+                    )}
                   </View>
                   <Text style={styles.meta}>
                     {item.services.length} hizmet
@@ -310,6 +316,25 @@ const styles = StyleSheet.create({
   label: { fontSize: fontSize.sm, fontWeight: fontWeight.medium as any, color: colors.textPrimary, marginVertical: spacing[2] },
   subLabel: { fontSize: fontSize.sm, color: colors.textSecondary, marginBottom: spacing[3] },
   colorDot: { width: 10, height: 10, borderRadius: 5 },
+
+  // Sahip (owner) rozeti — "SAHİP" yazısı + yıldız ikonu
+  ownerBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    backgroundColor: '#fef3c7',
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#fde68a',
+  },
+  ownerBadgeText: {
+    fontSize: 9,
+    fontWeight: '700' as any,
+    color: '#92400e',
+    letterSpacing: 0.5,
+  },
   colorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: spacing[3] },
   colorSwatch: {
     width: 24,
