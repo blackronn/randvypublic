@@ -22,7 +22,19 @@ interface ReportData {
   summary: Summary;
   dailyRevenue: { date: string; revenue: number; count: number }[];
   byService: { serviceId: string; name: string; revenue: number; count: number; pct: number }[];
-  byStaff: { staffId: string; name: string; revenue: number; count: number; color: string | null }[];
+  byStaff: {
+    staffId: string;
+    name: string;
+    revenue: number;
+    count: number;
+    color: string | null;
+    uniqueCustomers?: number;
+    repeatCustomers?: number;
+    repeatRate?: number;
+    avgTicket?: number;
+    avgRating?: number | null;
+    reviewCount?: number;
+  }[];
   from: string;
   to: string;
 }
@@ -132,10 +144,11 @@ export default function ReportsPage() {
             </Section>
           )}
 
-          {/* Personele göre */}
+          {/* Personele göre — bar grafik + karşılaştırma tablosu */}
           {data.byStaff.length > 0 && (
-            <Section title="Personele Göre">
-              <div className="space-y-3">
+            <Section title="Personel Performans Karşılaştırma">
+              {/* Bar chart */}
+              <div className="space-y-3 mb-5">
                 {data.byStaff.map((s) => {
                   const max = Math.max(...data.byStaff.map((x) => x.revenue), 1);
                   const pct = Math.max(Math.round((s.revenue / max) * 100), 2);
@@ -151,6 +164,67 @@ export default function ReportsPage() {
                   );
                 })}
               </div>
+
+              {/* Sıralama tablosu */}
+              <div className="overflow-x-auto -mx-5 sm:mx-0 px-5 sm:px-0">
+                <table className="w-full text-sm border-collapse min-w-[640px]">
+                  <thead>
+                    <tr className="text-xs text-ink-dim border-b border-border-soft">
+                      <th className="text-left py-2 pr-3 font-medium">#</th>
+                      <th className="text-left py-2 pr-3 font-medium">Personel</th>
+                      <th className="text-right py-2 px-3 font-medium">Ciro</th>
+                      <th className="text-right py-2 px-3 font-medium">Randevu</th>
+                      <th className="text-right py-2 px-3 font-medium">Müşteri</th>
+                      <th className="text-right py-2 px-3 font-medium">Tekrar %</th>
+                      <th className="text-right py-2 px-3 font-medium">Ort. Sepet</th>
+                      <th className="text-right py-2 pl-3 font-medium">Puan</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.byStaff.map((s, i) => (
+                      <tr key={s.staffId} className="border-b border-border-soft last:border-0 hover:bg-surface-low/40">
+                        <td className="py-3 pr-3 text-ink-dim font-medium">{i + 1}</td>
+                        <td className="py-3 pr-3">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="h-7 w-7 rounded-full grid place-items-center text-white text-[11px] font-semibold shrink-0"
+                              style={{ backgroundColor: s.color ?? '#6b7280' }}
+                            >
+                              {s.name.split(' ').map((n) => n[0]).slice(0, 2).join('')}
+                            </span>
+                            <span className="font-medium">{s.name}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-right font-semibold">{formatPrice(s.revenue)}</td>
+                        <td className="py-3 px-3 text-right">{s.count}</td>
+                        <td className="py-3 px-3 text-right">{s.uniqueCustomers ?? 0}</td>
+                        <td className="py-3 px-3 text-right">
+                          <span className={(s.repeatRate ?? 0) >= 30 ? 'text-success font-medium' : 'text-ink-mid'}>
+                            %{s.repeatRate ?? 0}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-right text-ink-mid">{formatPrice(s.avgTicket ?? 0)}</td>
+                        <td className="py-3 pl-3 text-right">
+                          {s.avgRating ? (
+                            <span className="inline-flex items-center gap-1">
+                              <span className="text-amber-500">★</span>
+                              <span className="font-medium">{s.avgRating}</span>
+                              <span className="text-xs text-ink-dim">({s.reviewCount})</span>
+                            </span>
+                          ) : (
+                            <span className="text-ink-dim text-xs">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <p className="text-xs text-ink-dim mt-3">
+                <span className="font-medium">Tekrar %</span> = bu dönemde 2+ randevu alan müşterilerin oranı.
+                <span className="font-medium ml-2">Ort. Sepet</span> = randevu başına ciro.
+              </p>
             </Section>
           )}
 

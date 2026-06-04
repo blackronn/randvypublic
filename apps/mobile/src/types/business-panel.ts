@@ -80,7 +80,19 @@ export interface ReportData {
   summary: ReportSummary;
   dailyRevenue: { date: string; revenue: number; count: number }[];
   byService: { serviceId: string; name: string; revenue: number; count: number; pct: number }[];
-  byStaff: { staffId: string; name: string; revenue: number; count: number; color: string | null }[];
+  byStaff: {
+    staffId: string;
+    name: string;
+    revenue: number;
+    count: number;
+    color: string | null;
+    uniqueCustomers?: number;
+    repeatCustomers?: number;
+    repeatRate?: number;
+    avgTicket?: number;
+    avgRating?: number | null;
+    reviewCount?: number;
+  }[];
   from: string;
   to: string;
 }

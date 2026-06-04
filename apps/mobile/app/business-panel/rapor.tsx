@@ -198,10 +198,12 @@ export default function RaporScreen() {
             </View>
           )}
 
-          {/* ── By staff ── */}
+          {/* ── By staff (karşılaştırma) ── */}
           {report.byStaff.length > 0 && (
             <View style={st.section}>
-              <Text style={st.sectionTitle}>Personele Göre</Text>
+              <Text style={st.sectionTitle}>Personel Karşılaştırma</Text>
+
+              {/* Bar chart */}
               {report.byStaff.map((s) => (
                 <BarRow
                   key={s.staffId}
@@ -212,6 +214,47 @@ export default function RaporScreen() {
                   color={s.color}
                 />
               ))}
+
+              {/* Detay kartları — her personel için müşteri/tekrar/puan */}
+              <View style={{ marginTop: spacing[4], gap: spacing[2] }}>
+                {report.byStaff.map((s, i) => (
+                  <View key={`detail-${s.staffId}`} style={st.staffDetailCard}>
+                    <View style={st.staffDetailHeader}>
+                      <Text style={st.staffRank}>#{i + 1}</Text>
+                      <View
+                        style={[
+                          st.staffAvatar,
+                          { backgroundColor: s.color ?? '#6b7280' },
+                        ]}
+                      >
+                        <Text style={st.staffAvatarText}>
+                          {s.name.split(' ').map((n) => n[0]).slice(0, 2).join('')}
+                        </Text>
+                      </View>
+                      <Text style={st.staffName} numberOfLines={1}>{s.name}</Text>
+                      {s.avgRating != null && (
+                        <View style={st.ratingBadge}>
+                          <Text style={st.ratingStar}>★</Text>
+                          <Text style={st.ratingText}>{s.avgRating}</Text>
+                        </View>
+                      )}
+                    </View>
+                    <View style={st.staffDetailGrid}>
+                      <MetricCell label="Müşteri" value={String(s.uniqueCustomers ?? 0)} />
+                      <MetricCell
+                        label="Tekrar"
+                        value={`%${s.repeatRate ?? 0}`}
+                        color={(s.repeatRate ?? 0) >= 30 ? '#10b981' : undefined}
+                      />
+                      <MetricCell label="Ort. Sepet" value={`₺${s.avgTicket ?? 0}`} />
+                    </View>
+                  </View>
+                ))}
+              </View>
+
+              <Text style={st.metricHint}>
+                <Text style={{ fontWeight: '600' }}>Tekrar %</Text> = bu dönemde 2+ randevu alan müşterilerin oranı
+              </Text>
             </View>
           )}
 
@@ -225,6 +268,16 @@ export default function RaporScreen() {
 
       <View style={{ height: 80 }} />
     </ScrollView>
+    </View>
+  );
+}
+
+// ─── MetricCell ────────────────────────────────────────────────────────────────
+function MetricCell({ label, value, color }: { label: string; value: string; color?: string }) {
+  return (
+    <View style={st.metricCell}>
+      <Text style={[st.metricValue, color ? { color } : null]}>{value}</Text>
+      <Text style={st.metricLabel}>{label}</Text>
     </View>
   );
 }
@@ -340,4 +393,57 @@ const st = StyleSheet.create({
 
   empty: { alignItems: 'center', paddingVertical: spacing[8] },
   emptyText: { fontSize: fontSize.sm, color: colors.textTertiary },
+
+  // ── Staff karşılaştırma ─────────────────────────────────────────────────────
+  staffDetailCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    padding: spacing[3],
+    borderWidth: 1,
+    borderColor: colors.border + '33',
+  },
+  staffDetailHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+    marginBottom: spacing[2],
+  },
+  staffRank: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.bold as any,
+    color: colors.textTertiary,
+    width: 24,
+  },
+  staffAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  staffAvatarText: { fontSize: 10, fontWeight: fontWeight.bold as any, color: colors.white },
+  staffName: { flex: 1, fontSize: fontSize.sm, fontWeight: fontWeight.semibold as any, color: colors.textPrimary },
+  ratingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    backgroundColor: '#fef3c7',
+    borderRadius: 8,
+  },
+  ratingStar: { fontSize: 12, color: '#f59e0b' },
+  ratingText: { fontSize: 11, fontWeight: fontWeight.semibold as any, color: '#92400e' },
+  staffDetailGrid: { flexDirection: 'row', gap: spacing[2] },
+  metricCell: {
+    flex: 1,
+    backgroundColor: colors.white,
+    paddingVertical: spacing[2],
+    paddingHorizontal: spacing[2],
+    borderRadius: radius.sm,
+    alignItems: 'center',
+  },
+  metricValue: { fontSize: fontSize.sm, fontWeight: fontWeight.bold as any, color: colors.textPrimary },
+  metricLabel: { fontSize: 10, color: colors.textTertiary, marginTop: 1 },
+  metricHint: { fontSize: 10, color: colors.textTertiary, marginTop: spacing[2], fontStyle: 'italic' },
 });

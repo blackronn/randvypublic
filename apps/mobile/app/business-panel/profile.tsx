@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { QRShareSheet } from '@/components/business/QRShareSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
@@ -87,6 +88,7 @@ export default function BusinessProfileScreen() {
   const { business, businessId, isOwner } = useOwnedBusiness();
   const [uploadingCover, setUploadingCover] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [shareSheetOpen, setShareSheetOpen] = useState(false);
 
   const { data: galleryImages, refetch: refetchImages } = useApiQuery<BusinessImage[]>(
     ['business-images', businessId],
@@ -194,10 +196,15 @@ export default function BusinessProfileScreen() {
     ]);
   };
 
-  const handleShare = async () => {
-    try {
-      await Share.share({ message: `Appointly'de ${business?.name ?? 'işletmemi'} takip et!` });
-    } catch {}
+  // Eski basit Share kalıyor — fallback olarak Native share için Modal kapalıyken
+  // Asıl paylaşım QRShareSheet üzerinden, QR + link + sosyal medya kısayollarıyla.
+  const handleShare = () => {
+    if (!business?.slug) {
+      // QR yok → eski davranış
+      void Share.share({ message: `Appointly'de ${business?.name ?? 'işletmemi'} takip et!` }).catch(() => {});
+      return;
+    }
+    setShareSheetOpen(true);
   };
 
   const handleLogout = () => {
@@ -365,6 +372,16 @@ export default function BusinessProfileScreen() {
           <Feather name="settings" size={17} color={colors.white} />
           <Text style={s.fabText}>Ayarlar</Text>
         </TouchableOpacity>
+      )}
+
+      {/* ── QR & Paylaş Sheet ── */}
+      {business?.slug && (
+        <QRShareSheet
+          visible={shareSheetOpen}
+          onClose={() => setShareSheetOpen(false)}
+          slug={business.slug}
+          name={business.name}
+        />
       )}
     </View>
   );

@@ -719,8 +719,18 @@ export class BusinessesService {
       }))
       .sort((a, b) => b.revenue - a.revenue);
 
-    // By staff
-    const staffMap = new Map<string, { name: string; revenue: number; count: number; color: string | null }>();
+    // By staff — gelişmiş: müşteri sayısı, tekrar oranı, ortalama puan
+    const staffMap = new Map<
+      string,
+      {
+        name: string;
+        revenue: number;
+        count: number;
+        color: string | null;
+        customerIds: Set<string>;
+        customerCounts: Map<string, number>;
+      }
+    >();
     for (const a of appointments) {
       const sid = a.staff.id;
       if (!staffMap.has(sid)) {
@@ -729,20 +739,57 @@ export class BusinessesService {
           revenue: 0,
           count: 0,
           color: a.staff.color ?? null,
+          customerIds: new Set<string>(),
+          customerCounts: new Map<string, number>(),
         });
       }
       const entry = staffMap.get(sid)!;
       entry.revenue += decimalToNumber(a.totalPrice as { toNumber(): number });
       entry.count += 1;
+      if (a.customerId) {
+        entry.customerIds.add(a.customerId);
+        entry.customerCounts.set(a.customerId, (entry.customerCounts.get(a.customerId) ?? 0) + 1);
+      }
     }
+
+    // Personel başına ortalama puan — review → appointment.staffId üzerinden
+    const reviewsWithStaff = await prisma.review.findMany({
+      where: {
+        businessId,
+        appointment: { staffId: { in: Array.from(staffMap.keys()) } },
+      },
+      select: { rating: true, appointment: { select: { staffId: true } } },
+    });
+    const ratingByStaff = new Map<string, { sum: number; count: number }>();
+    for (const r of reviewsWithStaff) {
+      const sid = r.appointment.staffId;
+      if (!ratingByStaff.has(sid)) ratingByStaff.set(sid, { sum: 0, count: 0 });
+      const e = ratingByStaff.get(sid)!;
+      e.sum += r.rating;
+      e.count += 1;
+    }
+
     const byStaff = Array.from(staffMap.entries())
-      .map(([staffId, { name, revenue, count, color }]) => ({
-        staffId,
-        name,
-        revenue: Math.round(revenue),
-        count,
-        color,
-      }))
+      .map(([staffId, { name, revenue, count, color, customerIds, customerCounts }]) => {
+        const uniqueCustomers = customerIds.size;
+        const repeatCustomers = Array.from(customerCounts.values()).filter((c) => c > 1).length;
+        const repeatRate = uniqueCustomers > 0 ? Math.round((repeatCustomers / uniqueCustomers) * 100) : 0;
+        const avgTicket = count > 0 ? Math.round(revenue / count) : 0;
+        const rating = ratingByStaff.get(staffId);
+        return {
+          staffId,
+          name,
+          revenue: Math.round(revenue),
+          count,
+          color,
+          uniqueCustomers,
+          repeatCustomers,
+          repeatRate,
+          avgTicket,
+          avgRating: rating && rating.count > 0 ? Number((rating.sum / rating.count).toFixed(2)) : null,
+          reviewCount: rating?.count ?? 0,
+        };
+      })
       .sort((a, b) => b.revenue - a.revenue);
 
     return {

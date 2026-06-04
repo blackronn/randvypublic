@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
+import { QRShareCard } from '@/components/business/QRShareCard';
 
 interface Form {
   name: string;
@@ -47,8 +48,13 @@ export default function BusinessProfilePage() {
   };
 
   return (
-    <div className="p-6 sm:p-8 max-w-3xl">
+    <div className="p-6 sm:p-8 max-w-3xl space-y-6">
       <PanelHeader title="İşletme Bilgileri" subtitle="İşletme adı, adres ve iletişim bilgilerini düzenle" />
+
+      {/* QR & Online Randevu Linki */}
+      {business?.slug && (
+        <QRShareCard slug={business.slug} name={business.name} />
+      )}
 
       <form onSubmit={handleSubmit(onSubmit)} className="bg-white rounded-xl border border-border-soft p-6 space-y-4">
         <Input label="İşletme Adı" {...register('name')} />
