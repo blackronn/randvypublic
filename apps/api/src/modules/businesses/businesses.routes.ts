@@ -312,6 +312,85 @@ businessesRouter.use('/:businessId/checkouts', checkoutRouter);
 businessesRouter.use('/:businessId/customers', customersRouter);
 businessesRouter.use('/:businessId/time-off', timeOffRouter);
 
+// ─── Sadakat Puanı ───────────────────────────────────────────────────────────
+import { loyaltyService } from './loyalty.service.js';
+
+// Ayarları oku
+businessesRouter.get(
+  '/:businessId/loyalty/settings',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const result = await loyaltyService.getSettings(
+      req.params.businessId as string,
+      req.user!.userId,
+      req.user!.role,
+    );
+    sendSuccess(res, result);
+  }),
+);
+
+// Ayarları güncelle (sadece owner)
+businessesRouter.patch(
+  '/:businessId/loyalty/settings',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  body('enabled').optional().isBoolean(),
+  body('earnRate').optional().isInt({ min: 0, max: 100 }),
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const result = await loyaltyService.updateSettings(
+      req.params.businessId as string,
+      req.user!.userId,
+      req.user!.role,
+      { enabled: req.body.enabled, earnRate: req.body.earnRate },
+    );
+    sendSuccess(res, result, 200, 'Ayarlar güncellendi');
+  }),
+);
+
+// Bir müşterinin puanını oku (?customerId= veya ?manualCustomerId=)
+businessesRouter.get(
+  '/:businessId/loyalty/customer',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const customerId = req.query.customerId as string | undefined;
+    const manualCustomerId = req.query.manualCustomerId as string | undefined;
+    const result = await loyaltyService.getCustomerLoyalty(
+      req.params.businessId,
+      { userId: customerId, manualCustomerId },
+      req.user!.userId,
+      req.user!.role,
+    );
+    sendSuccess(res, result);
+  }),
+);
+
+// Manuel puan ekle/düş (owner)
+businessesRouter.post(
+  '/:businessId/loyalty/adjust',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  body('points').isInt(),
+  body('customerId').optional().isUUID(),
+  body('manualCustomerId').optional().isUUID(),
+  body('note').optional().isString(),
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const result = await loyaltyService.manualAdjust(
+      req.params.businessId as string,
+      req.user!.userId,
+      req.user!.role,
+      {
+        customerId: req.body.customerId,
+        manualCustomerId: req.body.manualCustomerId,
+        points: req.body.points,
+        note: req.body.note,
+      },
+    );
+    sendSuccess(res, result, 200, 'Puan güncellendi');
+  }),
+);
+
 // ─── Slug route EN SONA — diğer /:param route'larını gölgelemesin ─────────────
 businessesRouter.get(
   '/:slug',
