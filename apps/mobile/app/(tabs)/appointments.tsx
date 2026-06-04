@@ -1,425 +1,313 @@
+/**
+ * Randevularım — Randvy Mobil tasarımına göre.
+ * Büyük başlık, Yaklaşan/Geçmiş segmentli sekmeler, tasarımdaki randevu kartları
+ * (yarın rozeti + Yeniden Planla / Detaylar alt aksiyonları).
+ */
 import React, { useState, useCallback } from 'react';
 import {
   StyleSheet,
   Text,
   View,
+  Image,
   FlatList,
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
-import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
+import { LinearGradient } from 'expo-linear-gradient';
+import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { useApiQuery } from '@/hooks/useApi';
-import { ScreenShell } from '@/components/ScreenShell';
-import { Badge, EmptyState, Avatar, Button } from '@/components/ui';
-import { formatAppointmentDate } from '@/utils/date';
-
-interface Service {
-  id: string;
-  name: string;
-  durationMinutes: number;
-  price: number;
-  currency: string;
-}
-
-interface Staff {
-  id: string;
-  firstName: string;
-  lastName: string;
-  avatarUrl?: string | null;
-}
-
-interface Business {
-  id: string;
-  name: string;
-  slug: string;
-  avatarUrl?: string | null;
-  phone?: string | null;
-}
 
 interface Appointment {
   id: string;
-  customerId: string;
-  businessId: string;
-  staffId: string;
-  serviceId: string;
   startTime: string;
   endTime: string;
   status: 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'NO_SHOW' | 'CANCELLED_BY_CUSTOMER' | 'CANCELLED_BY_BUSINESS';
-  notes?: string;
-  cancellationReason?: string;
   totalPrice: number;
   currency: string;
-  createdAt: string;
-  updatedAt: string;
-  service: Service;
-  staff: Staff;
-  business: Business;
+  service: { id: string; name: string; durationMinutes: number };
+  staff: { id: string; firstName: string; lastName: string };
+  business: { id: string; name: string; slug: string; avatarUrl?: string | null; coverUrl?: string | null };
 }
 
-type TabType = 'upcoming' | 'past' | 'cancelled';
+type TabType = 'upcoming' | 'past';
+
+const TINTS: [string, string][] = [
+  ['#0c8a5c', '#0a6b49'], ['#1fb877', '#0c8a5c'], ['#14a06a', '#0a6b49'],
+  ['#6e9683', '#46544e'], ['#0a6b49', '#15211d'],
+];
+function seedOf(id: string): number {
+  let s = 0; for (let i = 0; i < id.length; i++) s = (s + id.charCodeAt(i)) % TINTS.length; return s;
+}
+
+function isTomorrow(iso: string): boolean {
+  const d = new Date(iso);
+  const t = new Date();
+  t.setDate(t.getDate() + 1);
+  return d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth() && d.getDate() === t.getDate();
+}
+function fmtTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+}
+function fmtDate(iso: string): string {
+  const days = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+  const months = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+  const d = new Date(iso);
+  return `${days[d.getDay()]}, ${d.getDate()} ${months[d.getMonth()]}`;
+}
+
+const STATUS_LABEL: Record<Appointment['status'], { t: string; c: string; bg: string } | null> = {
+  PENDING: { t: 'Onay bekliyor', c: colors.warning, bg: '#fff7ed' },
+  CONFIRMED: null,
+  COMPLETED: { t: 'Tamamlandı', c: colors.primary, bg: colors.accentLight },
+  NO_SHOW: { t: 'Katılmadı', c: colors.error, bg: '#fef2f2' },
+  CANCELLED_BY_CUSTOMER: { t: 'İptal edildi', c: colors.error, bg: '#fef2f2' },
+  CANCELLED_BY_BUSINESS: { t: 'İşletme iptal etti', c: colors.error, bg: '#fef2f2' },
+};
 
 export default function AppointmentsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<TabType>('upcoming');
 
-  const {
-    data: appointmentsData,
-    isLoading,
-    refetch,
-  } = useApiQuery<{ items: Appointment[] }>(['my-appointments'], '/api/appointments/my?limit=100');
+  const { data, isLoading, refetch } = useApiQuery<{ items: Appointment[] }>(
+    ['my-appointments'],
+    '/api/appointments/my?limit=100',
+  );
 
   const [refreshing, setRefreshing] = useState(false);
-
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await refetch();
     setRefreshing(false);
   }, [refetch]);
 
-  const appointments = appointmentsData?.items || [];
-
-  // Filter appointments client-side for immediate responsive tab transitions
-  // upcoming → en yakın önce, diğerleri → en yeni önce
+  const appointments = data?.items ?? [];
   const now = Date.now();
-  const upcomingAppointments = appointments
-    .filter(
-      (ap) =>
-        (ap.status === 'PENDING' || ap.status === 'CONFIRMED') &&
-        new Date(ap.startTime).getTime() >= now,
-    )
+
+  const upcoming = appointments
+    .filter((a) => (a.status === 'PENDING' || a.status === 'CONFIRMED') && new Date(a.startTime).getTime() >= now)
     .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
 
-  const pastAppointments = appointments
+  // Geçmiş = tamamlanan + katılmayan + iptal + süresi geçmiş bekleyen
+  const past = appointments
     .filter(
-      (ap) =>
-        ap.status === 'COMPLETED' ||
-        ap.status === 'NO_SHOW' ||
-        ((ap.status === 'PENDING' || ap.status === 'CONFIRMED') &&
-          new Date(ap.startTime).getTime() < now),
+      (a) =>
+        a.status === 'COMPLETED' ||
+        a.status === 'NO_SHOW' ||
+        a.status === 'CANCELLED_BY_CUSTOMER' ||
+        a.status === 'CANCELLED_BY_BUSINESS' ||
+        ((a.status === 'PENDING' || a.status === 'CONFIRMED') && new Date(a.startTime).getTime() < now),
     )
     .sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime());
 
-  const cancelledAppointments = appointments
-    .filter((ap) => ap.status === 'CANCELLED_BY_CUSTOMER' || ap.status === 'CANCELLED_BY_BUSINESS')
-    .sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime());
+  const list = activeTab === 'upcoming' ? upcoming : past;
 
-  const getFilteredData = () => {
-    switch (activeTab) {
-      case 'upcoming':
-        return upcomingAppointments;
-      case 'past':
-        return pastAppointments;
-      case 'cancelled':
-        return cancelledAppointments;
-      default:
-        return [];
-    }
-  };
+  const renderCard = ({ item }: { item: Appointment }) => {
+    const [g1, g2] = TINTS[seedOf(item.business.id)];
+    const soon = activeTab === 'upcoming' && isTomorrow(item.startTime);
+    const status = STATUS_LABEL[item.status];
+    const isCancelled = item.status.startsWith('CANCELLED') || item.status === 'NO_SHOW';
 
-  const getStatusBadge = (status: Appointment['status']) => {
-    switch (status) {
-      case 'PENDING':
-        return <Badge label="Bekliyor" variant="warning" />;
-      case 'CONFIRMED':
-        return <Badge label="Onaylandı" variant="primary" />;
-      case 'COMPLETED':
-        return <Badge label="Tamamlandı" variant="success" />;
-      case 'NO_SHOW':
-        return <Badge label="Katılmadı" variant="error" />;
-      case 'CANCELLED_BY_CUSTOMER':
-        return <Badge label="İptal (Müşteri)" variant="error" />;
-      case 'CANCELLED_BY_BUSINESS':
-        return <Badge label="İptal (İşletme)" variant="error" />;
-      default:
-        return <Badge label={status} variant="neutral" />;
-    }
-  };
-
-  const renderAppointmentCard = ({ item }: { item: Appointment }) => {
     return (
       <TouchableOpacity
         activeOpacity={0.9}
-        onPress={() => router.push(`/appointment/${item.id}`)}
         style={styles.card}
+        onPress={() => router.push(`/appointment/${item.id}` as any)}
       >
-        {/* Header Row */}
-        <View style={styles.cardHeader}>
-          <Avatar
-            source={item.business.avatarUrl || undefined}
-            firstName={item.business.name}
-            size="md"
-          />
-          <View style={styles.headerTextContainer}>
-            <Text style={styles.businessName} numberOfLines={1}>
-              {item.business.name}
-            </Text>
-            <Text style={styles.serviceName} numberOfLines={1}>
-              {item.service?.name ?? 'Hizmet'}
-              {item.service?.durationMinutes ? ` · ${item.service.durationMinutes} dk` : ''}
-            </Text>
+        {soon && (
+          <View style={styles.soonStrip}>
+            <Feather name="clock" size={13} color={colors.primary} />
+            <Text style={styles.soonText}>Yarın · {fmtTime(item.startTime)}</Text>
           </View>
-          <Text style={styles.priceText}>
-            {item.totalPrice} {item.currency === 'TRY' ? 'TL' : item.currency}
-          </Text>
-        </View>
-
-        {/* Divider */}
-        <View style={styles.divider} />
-
-        {/* Details Row */}
-        <View style={styles.detailsRow}>
-          <View style={styles.detailItem}>
-            <Feather name="calendar" size={14} color={colors.textSecondary} style={styles.detailIcon} />
-            <Text style={styles.detailText}>
-              {formatAppointmentDate(item.startTime)}
-            </Text>
+        )}
+        {!soon && status && (
+          <View style={[styles.soonStrip, { backgroundColor: status.bg }]}>
+            <Text style={[styles.soonText, { color: status.c }]}>{status.t}</Text>
           </View>
+        )}
 
-          <View style={styles.detailItem}>
-            <Feather name="user" size={14} color={colors.textSecondary} style={styles.detailIcon} />
-            <Text style={styles.detailText} numberOfLines={1}>
-              {item.staff ? `${item.staff.firstName} ${item.staff.lastName}` : '—'}
-            </Text>
+        <View style={styles.cardBody}>
+          {item.business.coverUrl ? (
+            <Image source={{ uri: item.business.coverUrl }} style={styles.thumb} />
+          ) : (
+            <LinearGradient colors={[g1, g2]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.thumb}>
+              <Text style={styles.thumbInitial}>{item.business.name.charAt(0)}</Text>
+            </LinearGradient>
+          )}
+          <View style={styles.cardInfo}>
+            <Text style={styles.svcName} numberOfLines={1}>{item.service?.name ?? 'Hizmet'}</Text>
+            <Text style={styles.bizName} numberOfLines={1}>{item.business.name}</Text>
+            <View style={styles.dateRow}>
+              <Feather name="calendar" size={13} color={colors.primary} />
+              <Text style={styles.dateText}>{fmtDate(item.startTime)} · {fmtTime(item.startTime)}</Text>
+            </View>
           </View>
         </View>
 
-        {/* Action Row */}
-        <View style={styles.actionRow}>
-          {getStatusBadge(item.status)}
-          
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => router.push(`/appointment/${item.id}`)}
-            style={styles.detailsBtn}
-          >
-            <Text style={styles.detailsBtnText}>Detaylar</Text>
-            <Feather name="chevron-right" size={14} color={colors.primary} />
-          </TouchableOpacity>
+        <View style={styles.cardFooter}>
+          {activeTab === 'upcoming' && !isCancelled ? (
+            <>
+              <TouchableOpacity
+                style={styles.footerBtn}
+                onPress={() => router.push(`/appointment/${item.id}` as any)}
+              >
+                <Text style={styles.footerBtnMuted}>Yeniden Planla</Text>
+              </TouchableOpacity>
+              <View style={styles.footerDivider} />
+              <TouchableOpacity
+                style={styles.footerBtn}
+                onPress={() => router.push(`/appointment/${item.id}` as any)}
+              >
+                <Text style={styles.footerBtnPrimary}>Detaylar</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <TouchableOpacity
+              style={[styles.footerBtn, { flex: 1 }]}
+              onPress={() => router.push(`/appointment/${item.id}` as any)}
+            >
+              <Text style={styles.footerBtnPrimary}>Detaylar</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </TouchableOpacity>
     );
   };
 
-  const renderEmptyState = () => {
-    let icon = <Feather name="calendar" size={48} color={colors.primary} />;
-    let title = 'Henüz randevu yok';
-    let description = 'İşletme seçerek ilk randevunuzu oluşturun.';
-
-    if (activeTab === 'past') {
-      icon = <Feather name="clock" size={48} color={colors.textSecondary} />;
-      title = 'Geçmiş randevu yok';
-      description = 'Tamamlanmış randevularınız burada listelenecektir.';
-    } else if (activeTab === 'cancelled') {
-      icon = <Feather name="slash" size={48} color={colors.textSecondary} />;
-      title = 'İptal edilen randevu yok';
-      description = 'İptal edilmiş randevularınız burada listelenecektir.';
-    }
-
-    return (
-      <View style={styles.emptyContainer}>
-        <EmptyState
-          icon={icon}
-          title={title}
-          description={description}
-          action={
-            activeTab === 'upcoming' ? (
-              <Button
-                title="Keşfetmeye Başla"
-                size="sm"
-                onPress={() => router.push('/(tabs)')}
-              />
-            ) : undefined
-          }
-        />
-      </View>
-    );
-  };
-
   return (
-    <ScreenShell title="Randevularım" subtitle="Randevu durumlarınızı takip edin">
-      {/* Premium Tab Bar */}
-      <View style={styles.tabContainer}>
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => setActiveTab('upcoming')}
-          style={[styles.tabButton, activeTab === 'upcoming' && styles.tabButtonActive]}
-        >
-          <Text style={[styles.tabLabel, activeTab === 'upcoming' && styles.tabLabelActive]}>
-            Yaklaşan ({upcomingAppointments.length})
-          </Text>
-        </TouchableOpacity>
+    <View style={[styles.container, { paddingTop: insets.top + 6 }]}>
+      <Text style={styles.h1}>Randevularım</Text>
 
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => setActiveTab('past')}
-          style={[styles.tabButton, activeTab === 'past' && styles.tabButtonActive]}
-        >
-          <Text style={[styles.tabLabel, activeTab === 'past' && styles.tabLabelActive]}>
-            Geçmiş ({pastAppointments.length})
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => setActiveTab('cancelled')}
-          style={[styles.tabButton, activeTab === 'cancelled' && styles.tabButtonActive]}
-        >
-          <Text style={[styles.tabLabel, activeTab === 'cancelled' && styles.tabLabelActive]}>
-            İptal ({cancelledAppointments.length})
-          </Text>
-        </TouchableOpacity>
+      {/* Segmentli sekme */}
+      <View style={styles.segment}>
+        {(['upcoming', 'past'] as const).map((tab) => (
+          <TouchableOpacity
+            key={tab}
+            style={[styles.segItem, activeTab === tab && styles.segItemOn]}
+            onPress={() => setActiveTab(tab)}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.segText, activeTab === tab && styles.segTextOn]}>
+              {tab === 'upcoming' ? `Yaklaşan${upcoming.length ? ` (${upcoming.length})` : ''}` : 'Geçmiş'}
+            </Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
-      {/* List content */}
       {isLoading && !refreshing ? (
-        <View style={styles.loaderContainer}>
+        <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.loaderText}>Randevular yükleniyor...</Text>
         </View>
       ) : (
         <FlatList
-          data={getFilteredData()}
-          keyExtractor={(item) => item.id}
-          renderItem={renderAppointmentCard}
+          data={list}
+          keyExtractor={(i) => i.id}
+          renderItem={renderCard}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
-          ListEmptyComponent={renderEmptyState}
           refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              colors={[colors.primary]}
-              tintColor={colors.primary}
-            />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} tintColor={colors.primary} />
+          }
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <View style={styles.emptyIcon}>
+                <Feather name={activeTab === 'upcoming' ? 'calendar' : 'clock'} size={30} color={colors.textTertiary} />
+              </View>
+              <Text style={styles.emptyTitle}>
+                {activeTab === 'upcoming' ? 'Yaklaşan randevun yok' : 'Geçmiş randevu yok'}
+              </Text>
+              <Text style={styles.emptyDesc}>
+                {activeTab === 'upcoming'
+                  ? 'Bir işletme seçip ilk randevunu oluştur.'
+                  : 'Tamamlanan randevuların burada listelenir.'}
+              </Text>
+              {activeTab === 'upcoming' && (
+                <TouchableOpacity style={styles.emptyBtn} onPress={() => router.push('/(tabs)')}>
+                  <Text style={styles.emptyBtnText}>Keşfetmeye Başla</Text>
+                </TouchableOpacity>
+              )}
+            </View>
           }
         />
       )}
-    </ScreenShell>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  tabContainer: {
-    flexDirection: 'row',
-    backgroundColor: colors.surface,
-    padding: spacing[1],
-    borderRadius: radius.md,
-    marginBottom: spacing[4],
-  },
-  tabButton: {
-    flex: 1,
-    paddingVertical: spacing[2],
-    alignItems: 'center',
-    borderRadius: radius.sm,
-  },
-  tabButtonActive: {
-    backgroundColor: colors.white,
-    ...shadow.sm,
-  },
-  tabLabel: {
-    fontSize: fontSize.sm,
-    fontWeight: fontWeight.medium,
-    color: colors.textSecondary,
-  },
-  tabLabelActive: {
-    color: colors.primary,
-    fontWeight: fontWeight.semibold,
-  },
-  listContent: {
-    paddingBottom: spacing[6],
-    flexGrow: 1,
-  },
-  loaderContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: spacing[2],
-  },
-  loaderText: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingTop: spacing[10],
-  },
-  card: {
-    backgroundColor: colors.white,
-    borderRadius: radius.lg,
-    padding: spacing[4],
-    marginBottom: spacing[3],
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...shadow.sm,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing[3],
-  },
-  headerTextContainer: {
-    flex: 1,
-    gap: 2,
-  },
-  businessName: {
-    fontSize: fontSize.md,
-    fontWeight: fontWeight.semibold,
+  container: { flex: 1, backgroundColor: colors.white },
+  h1: {
+    fontSize: 26,
+    fontWeight: fontWeight.extrabold,
+    letterSpacing: -0.7,
     color: colors.textPrimary,
+    paddingHorizontal: spacing[5],
+    marginTop: 4,
+    marginBottom: 16,
   },
-  serviceName: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-  },
-  priceText: {
-    fontSize: fontSize.md,
-    fontWeight: fontWeight.bold,
-    color: colors.primary,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.border,
-    marginVertical: spacing[3],
-  },
-  detailsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: spacing[3],
-  },
-  detailItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
-  detailIcon: {
-    marginRight: spacing[1],
-  },
-  detailText: {
-    fontSize: fontSize.sm,
-    color: colors.textPrimary,
-    fontWeight: fontWeight.medium,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingTop: spacing[3],
-  },
-  detailsBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  detailsBtnText: {
-    fontSize: fontSize.sm,
-    fontWeight: fontWeight.semibold,
-    color: colors.primary,
-  },
-});
 
+  segment: {
+    flexDirection: 'row',
+    marginHorizontal: spacing[5],
+    backgroundColor: colors.surface,
+    borderRadius: 12,
+    padding: 4,
+    gap: 6,
+    marginBottom: 4,
+  },
+  segItem: { flex: 1, height: 38, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  segItemOn: {
+    backgroundColor: colors.white,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  segText: { fontSize: 13.5, fontWeight: fontWeight.bold, color: colors.textTertiary },
+  segTextOn: { color: colors.textPrimary },
+
+  listContent: { padding: spacing[5], gap: 14 },
+
+  card: { borderRadius: 20, borderWidth: 1, borderColor: colors.border, overflow: 'hidden', backgroundColor: colors.white },
+  soonStrip: {
+    backgroundColor: colors.accentLight,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  soonText: { fontSize: 12, fontWeight: fontWeight.bold, color: colors.primaryContainer },
+
+  cardBody: { padding: 16, flexDirection: 'row', gap: 12, alignItems: 'center' },
+  thumb: { width: 56, height: 56, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  thumbInitial: { color: 'rgba(255,255,255,0.92)', fontWeight: fontWeight.bold, fontSize: 18 },
+  cardInfo: { flex: 1, minWidth: 0 },
+  svcName: { fontWeight: fontWeight.bold, fontSize: 15, color: colors.textPrimary, marginBottom: 3 },
+  bizName: { fontSize: 12.5, color: colors.textTertiary, marginBottom: 6 },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  dateText: { fontSize: 12.5, fontWeight: fontWeight.semibold, color: colors.textSecondary },
+
+  cardFooter: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: colors.border },
+  footerBtn: { flex: 1, height: 44, alignItems: 'center', justifyContent: 'center' },
+  footerDivider: { width: 1, backgroundColor: colors.border },
+  footerBtnMuted: { fontSize: 13.5, fontWeight: fontWeight.bold, color: colors.textSecondary },
+  footerBtnPrimary: { fontSize: 13.5, fontWeight: fontWeight.bold, color: colors.primary },
+
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+
+  empty: { alignItems: 'center', paddingTop: 60, paddingHorizontal: spacing[6] },
+  emptyIcon: {
+    width: 72, height: 72, borderRadius: 36, backgroundColor: colors.surface,
+    alignItems: 'center', justifyContent: 'center', marginBottom: 16,
+  },
+  emptyTitle: { fontSize: 18, fontWeight: fontWeight.bold, color: colors.textPrimary, marginBottom: 6 },
+  emptyDesc: { fontSize: fontSize.sm, color: colors.textTertiary, textAlign: 'center', lineHeight: 20, marginBottom: 20 },
+  emptyBtn: { height: 44, paddingHorizontal: 22, borderRadius: 14, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  emptyBtnText: { color: colors.white, fontWeight: fontWeight.bold, fontSize: 14 },
+});
