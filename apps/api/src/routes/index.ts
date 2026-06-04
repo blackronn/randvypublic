@@ -15,6 +15,7 @@ import { placesRouter } from '../modules/places/places.routes.js';
 import { subscriptionsRouter } from '../modules/subscriptions/subscriptions.routes.js';
 import { webhookRouter } from '../modules/subscriptions/webhook.routes.js';
 import { subscriptionReturnRouter } from '../modules/businesses/subscription-return.routes.js';
+import { favoritesRouter } from '../modules/businesses/favorites.routes.js';
 
 export const router = Router();
 
@@ -48,4 +49,5 @@ router.use('/api/places', placesRouter);
 router.use('/api/subscriptions', subscriptionsRouter);
 router.use('/api/webhooks/stripe', webhookRouter);
 router.use('/api/subscription-return', subscriptionReturnRouter);
+router.use('/api/favorites', favoritesRouter);
 
