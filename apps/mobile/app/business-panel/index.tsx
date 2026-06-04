@@ -35,6 +35,8 @@ import Swipeable from 'react-native-gesture-handler/Swipeable';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 
+import { LinearGradient } from 'expo-linear-gradient';
+import { StatusBar } from 'expo-status-bar';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
@@ -392,8 +394,10 @@ export default function BugunScreen() {
 
   return (
     <SwipeNavigator current="index">
+    {/* Koyu yeşil başlıkta açık renk status bar */}
+    <StatusBar style="light" />
     <ScrollView
-      style={[s.container, { paddingTop: insets.top }]}
+      style={s.container}
       contentContainerStyle={s.content}
       showsVerticalScrollIndicator={false}
       refreshControl={
@@ -405,19 +409,40 @@ export default function BugunScreen() {
         />
       }
     >
-      {/* ── Header ─────────────────────────────────────────────────────────── */}
-      <View style={s.header}>
-        <View>
-          <Text style={s.greet}>{greet} 👋</Text>
-          <Text style={s.dateLabel}>{dateLabel}</Text>
-          {business?.name ? (
-            <Text style={s.bizName}>{business.name}</Text>
-          ) : null}
+      {/* ── Koyu yeşil "pro" başlık bandı (tasarım) ──────────────────────── */}
+      <LinearGradient
+        colors={['#0a6b49', '#083a2a']}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0.4, y: 1 }}
+        style={[s.proHeader, { paddingTop: insets.top + 16 }]}
+      >
+        <View style={s.proTopRow}>
+          <View style={s.proBrand}>
+            <View style={s.proMark}>
+              <Feather name="check" size={15} color={colors.primary} />
+            </View>
+            <Text style={s.proWord}>randvy</Text>
+            <View style={s.proBadge}>
+              <Text style={s.proBadgeText}>İŞLETME</Text>
+            </View>
+          </View>
+          <TouchableOpacity
+            onPress={() => router.push('/business-panel/appointments?status=PENDING')}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Feather name="bell" size={22} color="#fff" />
+            {(stats?.pendingCount ?? 0) > 0 && <View style={s.proBellDot} />}
+          </TouchableOpacity>
         </View>
-      </View>
+        <Text style={s.proDate}>{dateLabel}</Text>
+        <Text style={s.proGreet}>
+          {greet}
+          {business?.name ? `, ${business.name}` : ''}
+        </Text>
+      </LinearGradient>
 
-      {/* ── 4 Stat Kartı (2x2 tıklanabilir grid) ──────────────────────────── */}
-      <View style={s.statsGrid}>
+      {/* ── 4 Stat Kartı (header'a binen 2x2 grid) ─────────────────────── */}
+      <View style={[s.statsGrid, s.statsOverlap]}>
         <AnimatedStat
           label="Bugün"
           value={stats?.todayAppointments ?? 0}
@@ -620,17 +645,29 @@ const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   content: { paddingBottom: spacing[6] },
 
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
+  // ── Koyu yeşil pro başlık ──
+  proHeader: {
     paddingHorizontal: spacing[5],
-    paddingTop: spacing[4],
-    paddingBottom: spacing[2],
+    paddingBottom: 52,
   },
-  greet: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
-  dateLabel: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: 2, textTransform: 'capitalize' },
-  bizName: { fontSize: fontSize.xs, color: colors.primary, fontWeight: fontWeight.medium, marginTop: 4 },
+  proTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  proBrand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  proMark: {
+    width: 28, height: 28, borderRadius: 8, backgroundColor: '#fff',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  proWord: { fontSize: 16, fontWeight: fontWeight.extrabold, color: '#fff', letterSpacing: -0.6 },
+  proBadge: {
+    paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  proBadgeText: { fontSize: 10, fontWeight: fontWeight.bold, color: '#fff', letterSpacing: 0.6 },
+  proBellDot: {
+    position: 'absolute', top: -2, right: -2, width: 8, height: 8, borderRadius: 4,
+    backgroundColor: '#1fb877', borderWidth: 2, borderColor: '#0a6b49',
+  },
+  proDate: { marginTop: 22, fontSize: 13, color: 'rgba(255,255,255,0.7)', fontWeight: fontWeight.semibold, textTransform: 'capitalize' },
+  proGreet: { marginTop: 2, fontSize: 25, fontWeight: fontWeight.extrabold, color: '#fff', letterSpacing: -0.7 },
 
   statsGrid: {
     flexDirection: 'row',
@@ -640,6 +677,8 @@ const s = StyleSheet.create({
     marginTop: spacing[3],
     justifyContent: 'space-between',
   },
+  // Stat kartları header'a binsin
+  statsOverlap: { marginTop: -36 },
 
   section: { marginTop: spacing[6], paddingHorizontal: spacing[5] },
   sectionHeader: { marginBottom: spacing[3] },
