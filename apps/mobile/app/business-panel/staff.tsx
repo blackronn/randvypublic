@@ -264,7 +264,14 @@ export default function BusinessStaffScreen() {
         }}
       />
 
-      <AppBottomSheet ref={sheetRef} title="Personel Ekle" snapPoints={['80%']}>
+      <AppBottomSheet
+        ref={sheetRef}
+        title="Personel Ekle"
+        snapPoints={['85%']}
+        footer={
+          <Button title="Kaydet" onPress={handleSave} loading={saving} fullWidth />
+        }
+      >
         <Input label="Ad" value={firstName} onChangeText={setFirstName} />
         <Input label="Soyad" value={lastName} onChangeText={setLastName} />
         <Input label="Bio" value={bio} onChangeText={setBio} multiline />
@@ -279,14 +286,21 @@ export default function BusinessStaffScreen() {
             style={{ marginBottom: spacing[2] }}
           />
         ))}
-        <Button title="Kaydet" onPress={handleSave} loading={saving} fullWidth style={{ marginTop: spacing[4] }} />
       </AppBottomSheet>
 
       {/* ── Hizmet Düzenleme Sheet ── */}
       <AppBottomSheet
         ref={editServicesSheetRef}
         title={editingStaff ? `${editingStaff.firstName} — Hizmetler` : 'Hizmetler'}
-        snapPoints={['70%']}
+        snapPoints={['85%']}
+        footer={
+          <Button
+            title="Kaydet"
+            onPress={handleSaveServices}
+            loading={saving}
+            fullWidth
+          />
+        }
       >
         <Text style={styles.subLabel}>Hangi hizmetleri sunuyor?</Text>
         {(services ?? []).filter((s) => s.isActive).map((s) => (
@@ -299,7 +313,6 @@ export default function BusinessStaffScreen() {
             style={{ marginBottom: spacing[2] }}
           />
         ))}
-        <Button title="Kaydet" onPress={handleSaveServices} loading={saving} fullWidth style={{ marginTop: spacing[4] }} />
       </AppBottomSheet>
     </View>
   );

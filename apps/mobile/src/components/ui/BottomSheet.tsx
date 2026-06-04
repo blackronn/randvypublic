@@ -1,9 +1,11 @@
 import { forwardRef, useCallback, useMemo, type ReactNode } from 'react';
-import { Keyboard, StyleSheet, Text, TouchableWithoutFeedback, View } from 'react-native';
+import { Keyboard, Platform, StyleSheet, Text, TouchableWithoutFeedback, View } from 'react-native';
 import GorhomBottomSheet, {
   BottomSheetBackdrop,
+  BottomSheetFooter,
   BottomSheetScrollView,
   type BottomSheetBackdropProps,
+  type BottomSheetFooterProps,
   type BottomSheetProps as GorhomProps,
 } from '@gorhom/bottom-sheet';
 import { colors, fontSize, fontWeight, spacing } from '@/constants/theme';
@@ -11,6 +13,11 @@ import { colors, fontSize, fontWeight, spacing } from '@/constants/theme';
 export interface AppBottomSheetProps extends Omit<GorhomProps, 'children'> {
   title?: string;
   children: ReactNode;
+  /**
+   * Sheet'in en altında sabit kalan içerik (örn: Kaydet butonu).
+   * Scrollview'ın DIŞINDA render edilir — uzun listelerde bile her zaman görünür.
+   */
+  footer?: ReactNode;
   /** Klavye ile etkileşim modu — default: 'interactive' (sheet kayar) */
   keyboardBehavior?: 'extend' | 'fillParent' | 'interactive';
   /** Klavye dışarısına tıklayınca kapansın mı — default: true */
@@ -22,6 +29,7 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
     {
       title,
       children,
+      footer,
       keyboardBehavior = 'interactive',
       keyboardBlurBehavior = 'restore',
       ...props
@@ -37,12 +45,25 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
       [],
     );
 
+    const renderFooter = useCallback(
+      (footerProps: BottomSheetFooterProps) => {
+        if (!footer) return null;
+        return (
+          <BottomSheetFooter {...footerProps} bottomInset={Platform.OS === 'ios' ? 20 : 8}>
+            <View style={styles.footer}>{footer}</View>
+          </BottomSheetFooter>
+        );
+      },
+      [footer],
+    );
+
     return (
       <GorhomBottomSheet
         ref={ref}
         index={-1}
         enablePanDownToClose
         backdropComponent={renderBackdrop}
+        footerComponent={footer ? renderFooter : undefined}
         handleIndicatorStyle={styles.indicator}
         backgroundStyle={styles.background}
         snapPoints={snapPoints}
@@ -56,14 +77,18 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
         <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
           <View style={{ flex: 1 }}>
             <BottomSheetScrollView
-              contentContainerStyle={styles.content}
+              contentContainerStyle={[
+                styles.content,
+                // Footer varsa altta nefes alacak boşluk bırak (footer üstüne bindirme)
+                footer ? { paddingBottom: 96 } : null,
+              ]}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
               {title ? <Text style={styles.title}>{title}</Text> : null}
               {children}
-              {/* Alt boşluk: klavye açıkken son input ile buton arasında nefes */}
-              <View style={{ height: 40 }} />
+              {/* Alt boşluk: footer yoksa klavye açıkken son input ile buton arasında nefes */}
+              {!footer && <View style={{ height: 40 }} />}
             </BottomSheetScrollView>
           </View>
         </TouchableWithoutFeedback>
@@ -80,5 +105,23 @@ const styles = StyleSheet.create({
     fontSize: fontSize.lg,
     fontWeight: fontWeight.semibold,
     color: colors.textPrimary,
+  },
+  footer: {
+    paddingHorizontal: spacing[4],
+    paddingTop: spacing[3],
+    paddingBottom: spacing[3],
+    backgroundColor: colors.background,
+    borderTopWidth: 1,
+    borderTopColor: colors.border + '40',
+    // iOS'ta hafif gölge → footer'ın yukarıdan ayrı durduğu hissi
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: -2 },
+        shadowOpacity: 0.04,
+        shadowRadius: 4,
+      },
+      android: { elevation: 8 },
+    }),
   },
 });
