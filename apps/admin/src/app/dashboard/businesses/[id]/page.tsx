@@ -408,7 +408,12 @@ export default function BusinessDetailPage() {
     address?: { street: string; city: string };
     services: Array<{ name: string; durationMinutes: number; price: number }>;
     staff: Array<{ firstName: string; lastName: string }>;
-    appointments: Array<{ startTime: string; status: string; customer: { firstName: string } }>;
+    appointments: Array<{
+      startTime: string;
+      status: string;
+      walkInName?: string | null;
+      customer: { firstName: string; lastName?: string | null } | null;
+    }>;
     reviews: Array<{ rating: number; comment?: string }>;
   };
 
@@ -461,11 +466,19 @@ export default function BusinessDetailPage() {
         <section className="rounded-xl border bg-white p-5">
           <h2 className="font-semibold">Son Randevular</h2>
           <ul className="mt-2 space-y-1 text-sm">
-            {b.appointments.map((a, i) => (
-              <li key={i}>
-                {a.customer.firstName} — {new Date(a.startTime).toLocaleString('tr-TR')} — {a.status}
-              </li>
-            ))}
+            {b.appointments.map((a, i) => {
+              const name =
+                a.customer?.firstName
+                  ? `${a.customer.firstName}${a.customer.lastName ? ' ' + a.customer.lastName : ''}`
+                  : a.walkInName?.trim()
+                  ? a.walkInName
+                  : 'Kapıdan Müşteri';
+              return (
+                <li key={i}>
+                  {name} — {new Date(a.startTime).toLocaleString('tr-TR')} — {a.status}
+                </li>
+              );
+            })}
           </ul>
         </section>
       </div>
