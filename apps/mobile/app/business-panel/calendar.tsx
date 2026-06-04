@@ -29,6 +29,7 @@ import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useAuthStore } from '@/stores/auth.store';
 import { api } from '@/services/api';
 import { Badge, Button, Input, LoadingSpinner } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
@@ -258,6 +259,7 @@ export default function BusinessCalendarScreen() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const { businessId, business } = useOwnedBusiness();
+  const currentUserId = useAuthStore((s) => s.user?.id);
   const insets = useSafeAreaInsets();
 
   const manualSheetRef = useRef<GorhomBottomSheet>(null);
@@ -341,15 +343,41 @@ export default function BusinessCalendarScreen() {
     setRefreshing(false);
   };
 
-  // ── Google Takvim'e Aktar ──────────────────────────────────────────────────
+  // ── Google Takvim'e Aktar (SADECE KENDİ randevuları) ──────────────────────
   // Cihaz takvimine ekler. Cihaz Google hesabıyla sync ediliyorsa
   // (Android: gmail / iOS: Google hesabı eklenmiş) → Google Calendar'a da
   // otomatik akar. Tüm bu işi expo-calendar ve OS native sync arkaplanda yapar.
+  //
+  // Owner takvimde tüm dükkânı görür ama Google'a aktarma SADECE kendi staff
+  // profili üstüne atanmış randevuları aktarır. Diğer staff'in randevuları
+  // owner'ın kişisel Google Takvim'ine düşmesin.
   const handleGoogleSync = async () => {
     if (syncing) return;
-    const appts = appointments?.items ?? [];
-    if (appts.length === 0) {
+    const allAppts = appointments?.items ?? [];
+    if (allAppts.length === 0) {
       Alert.alert('Aktarılacak randevu yok', 'Önce takvimde randevu olması gerek.');
+      return;
+    }
+
+    // Kullanıcının kendi staff profili — staffList'ten userId eşleşeni bul
+    const myStaff = (staffList ?? []).find((s) => s.userId === currentUserId);
+
+    if (!myStaff) {
+      Alert.alert(
+        'Personel Profili Yok',
+        'Sizin için bir personel profili tanımlı değil, bu yüzden aktarılacak kişisel randevunuz yok. Önce kendinizi personel olarak ekleyin.',
+      );
+      return;
+    }
+
+    // Sadece kendi randevuları
+    const myAppts = allAppts.filter((a) => a.staff.id === myStaff.id);
+
+    if (myAppts.length === 0) {
+      Alert.alert(
+        'Kendi randevunuz yok',
+        `Bu görünümdeki ${allAppts.length} randevu başka personele atanmış. Kendinize atanmış randevu yok.`,
+      );
       return;
     }
 
@@ -365,13 +393,13 @@ export default function BusinessCalendarScreen() {
       }
 
       const result = await exportAppointmentsToCalendar(
-        appts,
+        myAppts,
         business?.name ?? 'Appointly',
       );
 
       Alert.alert(
         '✓ Google Takvim',
-        `${result.exported} randevu eklendi${result.skipped > 0 ? `, ${result.skipped} zaten vardı` : ''}.\n\n` +
+        `${result.exported} kendi randevunuz eklendi${result.skipped > 0 ? `, ${result.skipped} zaten vardı` : ''}.\n\n` +
           `Cihazınız Google hesabınızla senkronlanıyorsa, Google Takvim'de otomatik gözükecek.`,
       );
     } catch (e: any) {
