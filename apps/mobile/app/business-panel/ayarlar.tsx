@@ -179,7 +179,7 @@ export default function AyarlarScreen() {
           ))}
         </View>
 
-        <Text style={s.version}>Appointly v0.1.0</Text>
+        <Text style={s.version}>Randvy v0.1.0</Text>
       </ScrollView>
     </View>
   );

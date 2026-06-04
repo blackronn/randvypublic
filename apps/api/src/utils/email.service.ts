@@ -46,7 +46,7 @@ export async function sendEmail(options: SendEmailOptions): Promise<void> {
   console.log('[email] Gönderiliyor:', { to: options.to, subject: options.subject });
   try {
     const transport = await getTransporter();
-    const from = process.env.SMTP_FROM ?? 'Appointly <noreply@appointly.local>';
+    const from = process.env.SMTP_FROM ?? 'Randvy <noreply@randvy.local>';
 
     const info = await transport.sendMail({
       from,

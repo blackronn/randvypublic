@@ -35,7 +35,7 @@ export function Footer() {
         <div className="col-span-2 sm:col-span-1">
           <Link href="/" className="flex items-center gap-2 font-bold text-xl text-primary">
             <span className="w-8 h-8 rounded-lg bg-primary text-white grid place-items-center text-sm">A</span>
-            Appointly
+            Randvy
           </Link>
           <p className="mt-3 text-sm text-ink-dim">
             Türkiye'nin yeni nesil randevu platformu.
@@ -65,7 +65,7 @@ export function Footer() {
         ]} />
       </div>
       <div className="border-t border-border-soft py-5 text-center text-xs text-ink-dim">
-        © {new Date().getFullYear()} Appointly. Tüm hakları saklıdır.
+        © {new Date().getFullYear()} Randvy. Tüm hakları saklıdır.
       </div>
     </footer>
   );

@@ -181,7 +181,7 @@ export default function ProfileScreen() {
           icon: 'info',
           iconColor: '#64748b',
           label: 'Hakkında',
-          subtitle: 'Appointly v0.1.0',
+          subtitle: 'Randvy v0.1.0',
           onPress: () => router.push('/profile-about' as any),
         },
         {
@@ -246,7 +246,7 @@ export default function ProfileScreen() {
           </View>
         ))}
 
-        <Text style={s.versionText}>Appointly v0.1.0</Text>
+        <Text style={s.versionText}>Randvy v0.1.0</Text>
         <View style={{ height: 60 }} />
       </ScrollView>
     </ScreenShell>

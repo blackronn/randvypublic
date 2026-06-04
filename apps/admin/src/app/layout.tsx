@@ -3,7 +3,7 @@ import './globals.css';
 import { QueryProvider } from '@/components/providers/QueryProvider';
 
 export const metadata: Metadata = {
-  title: 'Appointly Admin',
+  title: 'Randvy Admin',
   description: 'Randevu marketplace yönetim paneli',
 };
 

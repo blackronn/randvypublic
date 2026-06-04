@@ -1,5 +1,5 @@
 /**
- * "Bugün" Ekranı — Appointly Business Panel
+ * "Bugün" Ekranı — Randvy Business Panel
  *
  * Özellikler:
  *  • Animasyonlu stat kartları (count-up)

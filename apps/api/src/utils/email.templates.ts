@@ -22,7 +22,7 @@ function layout(title: string, content: string): string {
       <h1>${title}</h1>
       ${content}
     </div>
-    <p class="footer">© Appointly — Randevu marketplace</p>
+    <p class="footer">© Randvy — Randevu marketplace</p>
   </div>
 </body>
 </html>`;
@@ -30,9 +30,9 @@ function layout(title: string, content: string): string {
 
 export function welcomeEmail(firstName: string, verificationLink: string): { subject: string; html: string } {
   return {
-    subject: "Appointly'ye Hoş Geldiniz!",
+    subject: "Randvy'ye Hoş Geldiniz!",
     html: layout(
-      "Appointly'ye Hoş Geldiniz!",
+      "Randvy'ye Hoş Geldiniz!",
       `<p>Merhaba <strong>${firstName}</strong>,</p>
        <p>Hesabınızı aktifleştirmek için e-posta adresinizi doğrulayın.</p>
        <a href="${verificationLink}" class="btn">E-postamı Doğrula</a>
@@ -142,7 +142,7 @@ export function buildIcsEvent(params: {
 
   return `BEGIN:VCALENDAR
 VERSION:2.0
-PRODID:-//Appointly//TR
+PRODID:-//Randvy//TR
 BEGIN:VEVENT
 UID:${params.uid}
 DTSTAMP:${format(new Date())}

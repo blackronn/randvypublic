@@ -15,8 +15,8 @@ const hanken = Hanken_Grotesk({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: 'Appointly — Online Randevu Platformu',
-    template: '%s | Appointly',
+    default: 'Randvy — Online Randevu Platformu',
+    template: '%s | Randvy',
   },
   description:
     'Saç, güzellik, sağlık ve daha fazlasında online randevu al. Türkiye genelinde binlerce işletme arasından seçim yap.',
@@ -24,7 +24,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: 'website',
     locale: 'tr_TR',
-    siteName: 'Appointly',
+    siteName: 'Randvy',
   },
 };
 

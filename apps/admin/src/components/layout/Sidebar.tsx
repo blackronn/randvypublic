@@ -68,7 +68,7 @@ export function Sidebar() {
       {/* ── Desktop sidebar (md ve üzeri) ── */}
       <aside className="hidden md:flex w-56 shrink-0 flex-col bg-sidebar text-white min-h-screen">
         <div className="border-b border-white/10 px-5 py-6">
-          <p className="text-lg font-bold">Appointly</p>
+          <p className="text-lg font-bold">Randvy</p>
           <p className="text-xs text-white/60">{roleLabel}</p>
         </div>
         <nav className="flex-1 space-y-1 p-3">

@@ -54,7 +54,7 @@ export function appointmentConfirmedSMS(
   serviceName?: string,
 ): string {
   const svc = serviceName ? ` (${serviceName})` : '';
-  return `Appointly: ${businessName} randevunuz onaylandi.${svc} Tarih: ${date} ${time}. Iptal icin uygulamayi kullanin.`;
+  return `Randvy: ${businessName} randevunuz onaylandi.${svc} Tarih: ${date} ${time}. Iptal icin uygulamayi kullanin.`;
 }
 
 /** Manuel onay bekleyen yeni randevu — auto-confirm KAPALI isletmeler icin. */
@@ -65,7 +65,7 @@ export function appointmentRequestedSMS(
   serviceName?: string,
 ): string {
   const svc = serviceName ? ` (${serviceName})` : '';
-  return `Appointly: ${businessName} icin randevu talebiniz alindi.${svc} Tarih: ${date} ${time}. Isletme onayindan sonra kesinlesecek.`;
+  return `Randvy: ${businessName} icin randevu talebiniz alindi.${svc} Tarih: ${date} ${time}. Isletme onayindan sonra kesinlesecek.`;
 }
 
 export function appointmentReminderSMS(
@@ -73,11 +73,11 @@ export function appointmentReminderSMS(
   date: string,
   time: string,
 ): string {
-  return `Appointly hatirlatma: Yarin ${businessName} randevunuz var. ${date} ${time}`;
+  return `Randvy hatirlatma: Yarin ${businessName} randevunuz var. ${date} ${time}`;
 }
 
 export function appointmentCancelledSMS(businessName: string): string {
-  return `Appointly: ${businessName} randevunuz iptal edildi.`;
+  return `Randvy: ${businessName} randevunuz iptal edildi.`;
 }
 
 export async function sendSMS(to: string, message: string): Promise<void> {

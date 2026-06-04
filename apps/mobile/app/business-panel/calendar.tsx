@@ -394,7 +394,7 @@ export default function BusinessCalendarScreen() {
 
       const result = await exportAppointmentsToCalendar(
         myAppts,
-        business?.name ?? 'Appointly',
+        business?.name ?? 'Randvy',
       );
 
       Alert.alert(

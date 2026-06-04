@@ -7,10 +7,10 @@ import * as Calendar from 'expo-calendar';
 import { Platform } from 'react-native';
 import type { PanelAppointment } from '@/types/business-panel';
 
-const CALENDAR_NAME = 'Appointly';
+const CALENDAR_NAME = 'Randvy';
 const CALENDAR_COLOR = '#6C47FF';
 
-/** Cihazda "Appointly" adlı takvimi bul veya oluştur. */
+/** Cihazda "Randvy" adlı takvimi bul veya oluştur. */
 async function getOrCreateAppointlyCalendar(): Promise<string> {
   const allCalendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
 
@@ -47,7 +47,7 @@ async function getOrCreateAppointlyCalendar(): Promise<string> {
     color: CALENDAR_COLOR,
     entityType: Calendar.EntityTypes.EVENT,
     accessLevel: Calendar.CalendarAccessLevel.OWNER,
-    ownerAccount: 'Appointly',
+    ownerAccount: 'Randvy',
     name: CALENDAR_NAME,
   });
 }

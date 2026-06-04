@@ -113,7 +113,7 @@ export default function RegisterScreen() {
           />
         }
       >
-        <AuthScreenHeader title="Hesap Oluştur" subtitle="Appointly'ye katıl" />
+        <AuthScreenHeader title="Hesap Oluştur" subtitle="Randvy'ye katıl" />
         {apiError ? <Text style={styles.apiError}>{apiError}</Text> : null}
 
         <View style={styles.form}>

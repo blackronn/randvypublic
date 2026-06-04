@@ -90,7 +90,7 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
       <aside className="hidden lg:flex flex-col w-64 bg-white border-r border-border-soft sticky top-0 h-screen">
         <Link href="/business-panel" className="flex items-center gap-2 font-bold text-xl text-primary px-5 h-16 border-b border-border-soft">
           <span className="w-8 h-8 rounded-lg bg-primary text-white grid place-items-center text-sm">A</span>
-          Appointly
+          Randvy
         </Link>
 
         <div className="flex-1 overflow-y-auto p-3 space-y-5">

@@ -55,7 +55,7 @@ export default function LoginPage() {
         onSubmit={handleSubmit}
         className="w-full max-w-md rounded-2xl bg-white p-8 shadow-lg border border-slate-100"
       >
-        <h1 className="text-2xl font-bold text-slate-900">Appointly Girişi</h1>
+        <h1 className="text-2xl font-bold text-slate-900">Randvy Girişi</h1>
         <p className="mt-1 text-sm text-slate-500">İşletme sahibi, personel veya platform yöneticisi</p>
 
         <label className="mt-6 block text-sm font-medium text-slate-700">E-posta</label>

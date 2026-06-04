@@ -201,7 +201,7 @@ export default function BusinessProfileScreen() {
   const handleShare = () => {
     if (!business?.slug) {
       // QR yok → eski davranış
-      void Share.share({ message: `Appointly'de ${business?.name ?? 'işletmemi'} takip et!` }).catch(() => {});
+      void Share.share({ message: `Randvy'de ${business?.name ?? 'işletmemi'} takip et!` }).catch(() => {});
       return;
     }
     setShareSheetOpen(true);
@@ -359,7 +359,7 @@ export default function BusinessProfileScreen() {
           </TouchableOpacity>
         </View>
 
-        <Text style={s.version}>Appointly v0.1.0</Text>
+        <Text style={s.version}>Randvy v0.1.0</Text>
       </ScrollView>
 
       {/* ── Floating Settings Button ── */}

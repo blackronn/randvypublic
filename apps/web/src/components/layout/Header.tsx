@@ -37,7 +37,7 @@ export function Header() {
           <span className="w-8 h-8 rounded-lg bg-primary text-white grid place-items-center text-sm">
             A
           </span>
-          <span className="hidden sm:inline">Appointly</span>
+          <span className="hidden sm:inline">Randvy</span>
         </Link>
 
         {/* Quick search (desktop) */}

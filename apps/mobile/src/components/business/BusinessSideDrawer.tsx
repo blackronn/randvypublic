@@ -167,7 +167,7 @@ export function BusinessSideDrawer({
             <View style={styles.brandIcon}>
               <Feather name="calendar" size={18} color={colors.white} />
             </View>
-            <Text style={styles.brandName}>Appointly</Text>
+            <Text style={styles.brandName}>Randvy</Text>
           </View>
 
           {/* Business name */}
