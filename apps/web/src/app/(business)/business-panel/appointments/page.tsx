@@ -55,13 +55,20 @@ export default function AllAppointmentsPage() {
   const qc = useQueryClient();
   const [filter, setFilter] = useState<Filter>('ALL');
 
+  // mine=true → owner/staff sadece kendi randevularını liste olarak görür.
   const { data, isLoading } = useQuery({
-    queryKey: ['business-appointments-list', business?.id, filter],
+    queryKey: ['business-appointments-list', business?.id, filter, 'mine'],
     queryFn: () =>
       api
         .get<{ data: { items: Appointment[] } | Appointment[] }>(
           `/api/businesses/${business!.id}/appointments`,
-          { params: { limit: 100, ...(filter === 'CANCELLED' ? {} : filter !== 'ALL' ? { status: filter } : {}) } },
+          {
+            params: {
+              limit: 100,
+              mine: 'true',
+              ...(filter === 'CANCELLED' ? {} : filter !== 'ALL' ? { status: filter } : {}),
+            },
+          },
         )
         .then((r) => {
           const d = unwrap(r) as any;

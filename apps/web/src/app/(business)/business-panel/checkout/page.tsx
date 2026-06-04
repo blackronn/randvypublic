@@ -89,12 +89,13 @@ function CheckoutList() {
 
   const { from, to } = useMemo(() => periodRange(period), [period]);
 
+  // mine=true → owner/staff sadece kendi checkout'larını görür
   const { data, isLoading } = useQuery({
-    queryKey: ['checkouts', business?.id, period],
+    queryKey: ['checkouts', business?.id, period, 'mine'],
     queryFn: () =>
       api
         .get<{ data: CheckoutResponse }>(`/api/businesses/${business!.id}/checkouts`, {
-          params: period === 'all' ? undefined : { from, to },
+          params: period === 'all' ? { mine: 'true' } : { from, to, mine: 'true' },
         })
         .then(unwrap),
     enabled: !!business,

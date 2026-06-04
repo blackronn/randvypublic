@@ -73,10 +73,12 @@ export class BusinessesController {
   });
 
   getStats = asyncHandler(async (req: Request, res: Response) => {
+    const mine = req.query.mine === 'true' || req.query.mine === '1';
     const stats = await businessesService.getDashboardStats(
       req.params.id,
       req.user!.userId,
       req.user!.role,
+      { mine },
     );
     sendSuccess(res, stats);
   });

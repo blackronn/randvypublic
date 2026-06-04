@@ -94,10 +94,13 @@ export default function CheckoutScreen() {
       default: return { from: '', to: '' };
     }
   })();
-  const qs = period !== 'all' ? `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : '';
+  // mine=true → owner/staff sadece kendi yaptığı ödemeleri görür.
+  // STAFF backend tarafında zorla filtrelenir; owner için bu flag gerekli.
+  const baseQs = period !== 'all' ? `from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&` : '';
+  const qs = `?${baseQs}mine=true`;
 
   const { data, isLoading } = useApiQuery<{ checkouts: CheckoutItem[]; summary: Summary }>(
-    ['biz-checkouts', businessId, period],
+    ['biz-checkouts', businessId, period, 'mine'],
     `/api/businesses/${businessId}/checkouts${qs}`,
     { enabled: !!businessId && mode === 'list' },
   );

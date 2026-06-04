@@ -16,9 +16,10 @@ interface Stats {
 export default function TodayPage() {
   const { data: business } = useOwnedBusiness();
 
+  // mine=true → owner/staff sadece kendi randevu istatistiklerini görür.
   const { data: stats, isLoading } = useQuery({
-    queryKey: ['business-stats', business?.id],
-    queryFn: () => api.get<{ data: Stats }>(`/api/businesses/${business!.id}/stats`).then(unwrap),
+    queryKey: ['business-stats', business?.id, 'mine'],
+    queryFn: () => api.get<{ data: Stats }>(`/api/businesses/${business!.id}/stats?mine=true`).then(unwrap),
     enabled: !!business,
   });
 
@@ -95,12 +96,13 @@ function StatCard({
 
 function UpcomingAppointments({ businessId }: { businessId?: string }) {
   const today = new Date().toISOString().slice(0, 10);
+  // mine=true → "Yaklaşan Randevular" kişisel queue, başka staff'in randevuları gözükmesin.
   const { data, isLoading } = useQuery({
-    queryKey: ['business-calendar', businessId, today],
+    queryKey: ['business-calendar', businessId, today, 'mine'],
     queryFn: () =>
       api
         .get<{ data: any }>(`/api/businesses/${businessId}/appointments`, {
-          params: { date: today },
+          params: { date: today, mine: 'true' },
         })
         .then(unwrap)
         .catch(() => []),

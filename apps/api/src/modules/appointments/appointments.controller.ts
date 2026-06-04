@@ -84,6 +84,7 @@ export class AppointmentsController {
         status: req.query.status as AppointmentStatus | undefined,
         page: req.query.page !== undefined ? Number(req.query.page) : undefined,
         limit: req.query.limit !== undefined ? Number(req.query.limit) : undefined,
+        mine: req.query.mine === 'true' || req.query.mine === '1',
       },
     );
     sendSuccess(res, result);

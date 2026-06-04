@@ -809,7 +809,12 @@ export class BusinessesService {
     };
   }
 
-  async getDashboardStats(businessId: string, userId: string, role: string) {
+  async getDashboardStats(
+    businessId: string,
+    userId: string,
+    role: string,
+    options?: { mine?: boolean },
+  ) {
     await assertBusinessMember(businessId, userId, role);
 
     const now = new Date();
@@ -822,27 +827,54 @@ export class BusinessesService {
 
     const completedStatuses = [AppointmentStatus.COMPLETED, AppointmentStatus.CONFIRMED];
 
+    // ── Kişisel filtre (mine veya STAFF rolü) ─────────────────────────────────
+    let staffFilter: { staffId?: string } = {};
+    const business = await prisma.business.findUnique({
+      where: { id: businessId },
+      select: { avgRating: true, reviewCount: true },
+    });
+
+    if (role === 'STAFF' || (role === 'BUSINESS_OWNER' && options?.mine)) {
+      const ownStaff = await prisma.staff.findFirst({
+        where: { businessId, userId, isActive: true },
+      });
+      if (!ownStaff) {
+        // STAFF profili yok veya owner staff değil → kişisel queue boş
+        return {
+          todayAppointments: 0,
+          pendingCount: 0,
+          weekRevenue: 0,
+          monthRevenue: 0,
+          monthRevenueTrendPercent: 0,
+          avgRating: business?.avgRating ?? 0,
+          reviewCount: business?.reviewCount ?? 0,
+        };
+      }
+      staffFilter = { staffId: ownStaff.id };
+    }
+
     const [
       todayConfirmed,
       pendingCount,
       weekRevenue,
       monthRevenue,
       lastMonthRevenue,
-      business,
     ] = await Promise.all([
       prisma.appointment.count({
         where: {
           businessId,
+          ...staffFilter,
           status: AppointmentStatus.CONFIRMED,
           startTime: { gte: todayStart, lte: todayEnd },
         },
       }),
       prisma.appointment.count({
-        where: { businessId, status: AppointmentStatus.PENDING },
+        where: { businessId, ...staffFilter, status: AppointmentStatus.PENDING },
       }),
       prisma.appointment.aggregate({
         where: {
           businessId,
+          ...staffFilter,
           status: { in: completedStatuses },
           startTime: { gte: weekStart, lte: todayEnd },
         },
@@ -851,6 +883,7 @@ export class BusinessesService {
       prisma.appointment.aggregate({
         where: {
           businessId,
+          ...staffFilter,
           status: AppointmentStatus.COMPLETED,
           startTime: { gte: monthStart },
         },
@@ -859,14 +892,11 @@ export class BusinessesService {
       prisma.appointment.aggregate({
         where: {
           businessId,
+          ...staffFilter,
           status: AppointmentStatus.COMPLETED,
           startTime: { gte: lastMonthStart, lte: lastMonthEnd },
         },
         _sum: { totalPrice: true },
-      }),
-      prisma.business.findUnique({
-        where: { id: businessId },
-        select: { avgRating: true, reviewCount: true },
       }),
     ]);
 

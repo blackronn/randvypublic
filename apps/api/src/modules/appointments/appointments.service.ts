@@ -832,11 +832,18 @@ export class AppointmentsService {
       status?: AppointmentStatus;
       page?: number;
       limit?: number;
+      /**
+       * true ise SADECE giriş yapan kullanıcıya atanmış randevular döner.
+       * - STAFF: zaten kendi randevularıyla sınırlı (mine yok-saysın aynı sonuç)
+       * - OWNER: kendi staff profili varsa onun randevuları; yoksa boş liste
+       * Today/Bugün ekranı ve onay queue için kullanılır (kişisel görünüm).
+       */
+      mine?: boolean;
     },
   ) {
     await assertBusinessMember(businessId, userId, role);
 
-    // STAFF can only see their own appointments
+    // STAFF her zaman sadece kendi randevularını görür
     let effectiveStaffId = query.staffId;
     if (role === 'STAFF') {
       const staffProfile = await prisma.staff.findFirst({
@@ -844,6 +851,18 @@ export class AppointmentsService {
       });
       if (!staffProfile) return { items: [], total: 0, page: 1, limit: 50, hasNext: false };
       effectiveStaffId = staffProfile.id;
+    }
+
+    // OWNER + mine=true → sadece owner'ın kendi staff profilinin randevuları
+    if (role === 'BUSINESS_OWNER' && query.mine) {
+      const ownerStaff = await prisma.staff.findFirst({
+        where: { businessId, userId, isActive: true },
+      });
+      if (!ownerStaff) {
+        // Owner staff değil → kişisel queue boş
+        return { items: [], total: 0, page: 1, limit: query.limit ?? 200, hasNext: false };
+      }
+      effectiveStaffId = ownerStaff.id;
     }
 
     const page = query.page ?? 1;

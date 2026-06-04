@@ -258,21 +258,23 @@ export default function BugunScreen() {
   const today = format(new Date(), 'yyyy-MM-dd');
 
   // ── Veriler ────────────────────────────────────────────────────────────────
+  // mine=true → Owner ve Staff sadece kendi staff profili atanmış randevuları görür.
+  // Bu ekran kişisel queue olduğundan başka staff'in randevuları gözükmesin.
   const { data: stats, isLoading: statsLoading, refetch: rStats } = useApiQuery<DashboardStats>(
-    ['biz-stats', businessId],
-    `/api/businesses/${businessId}/stats`,
+    ['biz-stats', businessId, 'mine'],
+    `/api/businesses/${businessId}/stats?mine=true`,
     { enabled: !!businessId },
   );
 
   const { data: todayData, isLoading: todayLoading, refetch: rToday } = useApiQuery<{ items: PanelAppointment[] }>(
-    ['biz-today', businessId, today],
-    `/api/businesses/${businessId}/appointments?date=${today}&limit=50`,
+    ['biz-today', businessId, today, 'mine'],
+    `/api/businesses/${businessId}/appointments?date=${today}&limit=50&mine=true`,
     { enabled: !!businessId, refetchInterval: 2 * 60_000 }, // 2 dk'da bir otomatik yenile
   );
 
   const { data: pendingData, refetch: rPending } = useApiQuery<{ items: PanelAppointment[] }>(
-    ['biz-pending', businessId],
-    `/api/businesses/${businessId}/appointments?status=PENDING&limit=10`,
+    ['biz-pending', businessId, 'mine'],
+    `/api/businesses/${businessId}/appointments?status=PENDING&limit=10&mine=true`,
     { enabled: !!businessId },
   );
 

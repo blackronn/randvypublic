@@ -28,11 +28,30 @@ checkoutRouter.get(
     const q = req.query as Record<string, string | undefined>;
     const from = q.from;
     const to   = q.to;
-    const staffId       = q.staffId;
+    let   staffId       = q.staffId;
     const paymentMethod = q.paymentMethod;
+    const mine = q.mine === 'true' || q.mine === '1';
     const page  = parseInt(q.page  ?? '1');
     const limit = parseInt(q.limit ?? '20');
     const skip  = (page - 1) * limit;
+
+    // ── Kişisel görünüm ──────────────────────────────────────────────────────
+    // - STAFF: her zaman sadece kendi checkout'larını görür (staffId param'ı override edilir)
+    // - OWNER + mine=true: kendi staff profili
+    if (req.user!.role === 'STAFF' || (req.user!.role === 'BUSINESS_OWNER' && mine)) {
+      const ownStaff = await prisma.staff.findFirst({
+        where: { businessId, userId: req.user!.userId, isActive: true },
+      });
+      if (!ownStaff) {
+        sendSuccess(res, {
+          total: 0,
+          checkouts: [],
+          summary: { totalRevenue: 0, totalTips: 0, totalSubtotal: 0, totalDiscount: 0, count: 0 },
+        });
+        return;
+      }
+      staffId = ownStaff.id;
+    }
 
     const where = {
       businessId,

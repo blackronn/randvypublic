@@ -51,13 +51,14 @@ export default function BusinessAppointmentsScreen() {
     }
   }, [params.status]);
 
+  // mine=true → owner/staff sadece kendi randevularını görür (kişisel queue).
   const queryUrl =
     statusFilter === 'ALL'
-      ? `/api/businesses/${businessId}/appointments?limit=50`
-      : `/api/businesses/${businessId}/appointments?status=${statusFilter}&limit=50`;
+      ? `/api/businesses/${businessId}/appointments?limit=50&mine=true`
+      : `/api/businesses/${businessId}/appointments?status=${statusFilter}&limit=50&mine=true`;
 
   const { data, isLoading, refetch, isRefetching } = useApiQuery<{ items: PanelAppointment[] }>(
-    ['business-appointments', businessId, statusFilter],
+    ['business-appointments', businessId, statusFilter, 'mine'],
     queryUrl,
     { enabled: !!businessId },
   );
