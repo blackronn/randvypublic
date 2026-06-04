@@ -63,7 +63,7 @@ socialLinksRouter.put(
       select: { ownerId: true },
     });
     if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
-    if (business.ownerId !== req.user!.id) throw new AppError('Yetkisiz', 403, ErrorCodes.FORBIDDEN);
+    if (business.ownerId !== req.user!.userId) throw new AppError('Yetkisiz', 403, ErrorCodes.FORBIDDEN);
 
     // Delete all existing, then create new ones
     await prisma.$transaction([
