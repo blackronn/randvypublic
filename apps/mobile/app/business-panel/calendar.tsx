@@ -755,13 +755,16 @@ export default function BusinessCalendarScreen() {
         </ScrollView>
       )}
 
-      {/* ── FAB ── */}
+      {/* ── Extended FAB: "Yeni Randevu" ── */}
       <TouchableOpacity
         style={styles.fab}
         onPress={() => openManualSheet()}
         activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel="Yeni randevu ekle"
       >
-        <Feather name="plus" size={24} color={colors.white} />
+        <Feather name="plus" size={20} color={colors.white} />
+        <Text style={styles.fabLabel}>Yeni Randevu</Text>
       </TouchableOpacity>
 
       {/* ── Manual Appointment Sheet ── */}
@@ -1369,21 +1372,29 @@ const styles = StyleSheet.create({
     marginTop: spacing[1],
   },
 
-  // FAB
+  // Extended FAB (pill biçimli, ikon + yazı)
   fab: {
     position: 'absolute',
     right: spacing[5],
     bottom: spacing[6],
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    height: 52,
+    paddingHorizontal: 20,
+    borderRadius: 26,
     backgroundColor: colors.primary,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
     ...Platform.select({
       ios: { shadowColor: colors.primary, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.35, shadowRadius: 8 },
       android: { elevation: 6 },
     }),
+  },
+  fabLabel: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold as any,
+    color: colors.white,
+    letterSpacing: 0.2,
   },
 
   // ── Sheets ──

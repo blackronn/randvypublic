@@ -2,10 +2,30 @@
 import { useMemo, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Plus, Search } from '@/components/icons';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Search,
+  X,
+} from '@/components/icons';
+import {
+  addDays,
+  addMonths,
+  eachDayOfInterval,
+  endOfMonth,
+  format,
+  isSameDay,
+  isSameMonth,
+  isToday,
+  startOfMonth,
+  startOfWeek,
+  endOfWeek,
+  subMonths,
+} from 'date-fns';
+import { tr } from 'date-fns/locale';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
-import { PanelHeader } from '@/components/business/PanelHeader';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -67,7 +87,73 @@ const EMPTY_FORM: ManualForm = {
   notes: '',
 };
 
-const HOURS = Array.from({ length: 16 }, (_, i) => i + 7); // 07:00 - 22:00
+// Saat aralığı 07:00 - 22:00 (16 saat)
+const HOURS = Array.from({ length: 16 }, (_, i) => i + 7);
+
+// ──────────────────────────────────────────────────────────────────────────────
+// FILTER STATE
+// ──────────────────────────────────────────────────────────────────────────────
+type PaymentFilter = 'PAID' | 'UNPAID';
+type StatusFilter = 'CONFIRMED' | 'PENDING' | 'NO_SHOW' | 'COMPLETED' | 'CANCELLED';
+
+interface FilterState {
+  payments: Set<PaymentFilter>;
+  statuses: Set<StatusFilter>;
+  staffIds: Set<string>;
+}
+
+const EMPTY_FILTER: FilterState = {
+  payments: new Set(),
+  statuses: new Set(),
+  staffIds: new Set(),
+};
+
+function cloneFilter(f: FilterState): FilterState {
+  return {
+    payments: new Set(f.payments),
+    statuses: new Set(f.statuses),
+    staffIds: new Set(f.staffIds),
+  };
+}
+
+function isFilterEmpty(f: FilterState): boolean {
+  return f.payments.size === 0 && f.statuses.size === 0 && f.staffIds.size === 0;
+}
+
+/** Bir randevu mevcut filtreyle eşleşiyor mu? Boşsa hepsi eşleşir. */
+function matchesFilter(a: CalendarAppointment, f: FilterState): boolean {
+  if (isFilterEmpty(f)) return true;
+
+  // Status filter — birden çok seçilebilir
+  if (f.statuses.size > 0) {
+    const s = a.status as string;
+    const cancelled = CANCELLED_STATUSES.includes(s);
+    const matchStatus =
+      (f.statuses.has('CONFIRMED') && s === 'CONFIRMED') ||
+      (f.statuses.has('PENDING') && s === 'PENDING') ||
+      (f.statuses.has('NO_SHOW') && s === 'NO_SHOW') ||
+      (f.statuses.has('COMPLETED') && s === 'COMPLETED') ||
+      (f.statuses.has('CANCELLED') && cancelled);
+    if (!matchStatus) return false;
+  }
+
+  // Staff filter
+  if (f.staffIds.size > 0) {
+    if (!a.staff?.id || !f.staffIds.has(a.staff.id)) return false;
+  }
+
+  // TODO: payment status — backend tarafı bağlanınca aktifleştirilecek
+  // Şimdilik kullanılan: COMPLETED + isManual = PAID (kabaca)
+  if (f.payments.size > 0) {
+    const isPaid = a.status === 'COMPLETED';
+    if (f.payments.has('PAID') && !isPaid) return false;
+    if (f.payments.has('UNPAID') && isPaid) return false;
+  }
+
+  return true;
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
 
 export default function CalendarPage() {
   const router = useRouter();
@@ -84,8 +170,16 @@ export default function CalendarPage() {
   const [detailAppt, setDetailAppt] = useState<CalendarAppointment | null>(null);
   const [acting, setActing] = useState(false);
 
+  // Yan panel filtre + mini takvim state
+  const [monthCursor, setMonthCursor] = useState<Date>(() => startOfMonth(new Date()));
+  const [filterState, setFilterState] = useState<FilterState>(EMPTY_FILTER);
+  const [appliedFilter, setAppliedFilter] = useState<FilterState>(EMPTY_FILTER);
+  const [highlightOpen, setHighlightOpen] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
   const dateStr = useMemo(() => date.toISOString().slice(0, 10), [date]);
 
+  // ── Ana veri ───────────────────────────────────────────────────────────────
   const { data, isLoading } = useQuery({
     queryKey: ['calendar', business?.id, dateStr],
     queryFn: () =>
@@ -101,6 +195,7 @@ export default function CalendarPage() {
     enabled: !!business,
   });
 
+  // Manual modal verileri
   const { data: services } = useQuery({
     queryKey: ['business-services-list', business?.id],
     queryFn: () =>
@@ -111,6 +206,7 @@ export default function CalendarPage() {
     enabled: !!business && modalOpen,
   });
 
+  // Personel listesi — hem manual modal hem filtre için her zaman çek
   const { data: staffList } = useQuery({
     queryKey: ['business-staff-panel', business?.id],
     queryFn: () =>
@@ -118,7 +214,7 @@ export default function CalendarPage() {
         const d = unwrap(r) as any;
         return (Array.isArray(d) ? d : d?.items ?? []) as any[];
       }),
-    enabled: !!business && modalOpen,
+    enabled: !!business,
   });
 
   const { data: customers } = useQuery({
@@ -196,34 +292,293 @@ export default function CalendarPage() {
     }
   };
 
-  const shift = (days: number) => {
-    const d = new Date(date);
-    d.setDate(d.getDate() + days);
-    setDate(d);
+  const shift = (days: number) => setDate((d) => addDays(d, days));
+
+  // Mini takvim günleri
+  const calendarGrid = useMemo(() => {
+    const start = startOfWeek(startOfMonth(monthCursor), { weekStartsOn: 0 });
+    const end = endOfWeek(endOfMonth(monthCursor), { weekStartsOn: 0 });
+    return eachDayOfInterval({ start, end });
+  }, [monthCursor]);
+
+  // Çalışma saatleri (varsa) — diagonal stripes için
+  const todayWorking = useMemo(() => {
+    const wh = (business as any)?.workingHours as
+      | { dayOfWeek: number; openTime: string; closeTime: string; isClosed: boolean }[]
+      | undefined;
+    if (!wh) return null;
+    const dow = date.getDay(); // 0=Pazar, 6=Cumartesi (Prisma da aynı format)
+    const today = wh.find((h) => h.dayOfWeek === dow);
+    if (!today || today.isClosed) return null;
+    const open = parseInt(today.openTime.split(':')[0], 10);
+    const close = parseInt(today.closeTime.split(':')[0], 10);
+    return { open, close };
+  }, [business, date]);
+
+  const isHourInWorkingTime = (h: number): boolean => {
+    if (!todayWorking) return true;
+    return h >= todayWorking.open && h < todayWorking.close;
   };
 
-  return (
-    <div className="p-6 sm:p-8">
-      <PanelHeader
-        title="Takvim"
-        subtitle={date.toLocaleDateString('tr-TR', {
-          weekday: 'long',
-          day: '2-digit',
-          month: 'long',
-          year: 'numeric',
-        })}
-        right={
-          <Button size="sm" onClick={() => openModal()}>
-            <Plus size={14} /> Manuel Randevu
-          </Button>
-        }
-      />
+  // Filtre işlemleri
+  const toggleStatus = (s: StatusFilter) =>
+    setFilterState((f) => {
+      const next = cloneFilter(f);
+      if (next.statuses.has(s)) next.statuses.delete(s);
+      else next.statuses.add(s);
+      return next;
+    });
 
-      <div className="flex items-center justify-between mb-4">
+  const togglePayment = (p: PaymentFilter) =>
+    setFilterState((f) => {
+      const next = cloneFilter(f);
+      if (next.payments.has(p)) next.payments.delete(p);
+      else next.payments.add(p);
+      return next;
+    });
+
+  const toggleStaff = (id: string) =>
+    setFilterState((f) => {
+      const next = cloneFilter(f);
+      if (next.staffIds.has(id)) next.staffIds.delete(id);
+      else next.staffIds.add(id);
+      return next;
+    });
+
+  const clearFilter = () => {
+    setFilterState(EMPTY_FILTER);
+    setAppliedFilter(EMPTY_FILTER);
+  };
+
+  const applyFilter = () => {
+    setAppliedFilter(cloneFilter(filterState));
+    setMobileSidebarOpen(false);
+  };
+
+  const activeFilterCount =
+    appliedFilter.payments.size + appliedFilter.statuses.size + appliedFilter.staffIds.size;
+
+  // ── Render Sidebar ─────────────────────────────────────────────────────────
+  const renderSidebar = () => (
+    <aside className="w-[280px] shrink-0 bg-white border border-border-soft rounded-2xl p-4 space-y-5 self-start">
+      {/* Mini Calendar */}
+      <div>
+        <div className="flex items-center justify-between mb-2">
+          <h3 className="text-sm font-semibold capitalize">
+            {format(monthCursor, 'LLLL yyyy', { locale: tr })}
+          </h3>
+          <div className="flex gap-1">
+            <button
+              onClick={() => setMonthCursor(subMonths(monthCursor, 1))}
+              className="h-7 w-7 rounded grid place-items-center hover:bg-surface-low"
+              aria-label="Önceki ay"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <button
+              onClick={() => setMonthCursor(addMonths(monthCursor, 1))}
+              className="h-7 w-7 rounded grid place-items-center hover:bg-surface-low"
+              aria-label="Sonraki ay"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+        </div>
+        <div className="grid grid-cols-7 text-[10px] text-ink-dim mb-1">
+          {['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'].map((d) => (
+            <div key={d} className="text-center py-1 uppercase tracking-wider">{d}</div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-0.5">
+          {calendarGrid.map((d) => {
+            const isSel = isSameDay(d, date);
+            const inMonth = isSameMonth(d, monthCursor);
+            const today = isToday(d);
+            return (
+              <button
+                key={d.toISOString()}
+                onClick={() => setDate(d)}
+                className={cn(
+                  'h-8 w-full text-xs rounded grid place-items-center transition-colors',
+                  !inMonth && 'text-ink-dim/40',
+                  inMonth && !isSel && !today && 'hover:bg-surface-low',
+                  today && !isSel && 'text-primary font-semibold',
+                  isSel && 'bg-primary text-white font-semibold',
+                )}
+              >
+                {format(d, 'd')}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Jump By Week */}
+      <div>
+        <h4 className="text-xs font-semibold text-ink-mid mb-2">Jump By Week</h4>
+        <div className="grid grid-cols-6 gap-1">
+          {[-6, -5, -4, -3, -2, -1].map((w) => (
+            <button
+              key={`back-${w}`}
+              onClick={() => setDate((d) => addDays(d, w * 7))}
+              className="h-8 text-xs rounded border border-border-soft hover:bg-surface-low text-ink-mid"
+              title={`${Math.abs(w)} hafta geri`}
+            >
+              {w}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-6 gap-1 mt-1">
+          {[1, 2, 3, 4, 5, 6].map((w) => (
+            <button
+              key={`fwd-${w}`}
+              onClick={() => setDate((d) => addDays(d, w * 7))}
+              className="h-8 text-xs rounded border border-border-soft hover:bg-surface-low text-ink-mid"
+              title={`${w} hafta ileri`}
+            >
+              +{w}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Highlight Filtreleri */}
+      <div className="border-t border-border-soft pt-4">
+        <button
+          onClick={() => setHighlightOpen((o) => !o)}
+          className="w-full flex items-center justify-between text-sm font-semibold mb-3"
+        >
+          <span>Highlight</span>
+          <ChevronRight
+            size={14}
+            className={cn('transition-transform', highlightOpen && 'rotate-90')}
+          />
+        </button>
+
+        {highlightOpen && (
+          <div className="space-y-4">
+            {/* Payments */}
+            <FilterGroup label="Ödeme">
+              <FilterCheck
+                color="#10b981"
+                icon="₺"
+                label="Ödendi"
+                checked={filterState.payments.has('PAID')}
+                onChange={() => togglePayment('PAID')}
+              />
+              <FilterCheck
+                color="#6b7280"
+                icon="₺"
+                label="Ödenmedi"
+                checked={filterState.payments.has('UNPAID')}
+                onChange={() => togglePayment('UNPAID')}
+              />
+            </FilterGroup>
+
+            {/* Statuses */}
+            <FilterGroup label="Randevu Durumu">
+              <FilterCheck
+                color="#10b981"
+                icon="✓"
+                label="Onaylı"
+                checked={filterState.statuses.has('CONFIRMED')}
+                onChange={() => toggleStatus('CONFIRMED')}
+              />
+              <FilterCheck
+                color="#f59e0b"
+                icon="?"
+                label="Onay Bekliyor"
+                checked={filterState.statuses.has('PENDING')}
+                onChange={() => toggleStatus('PENDING')}
+              />
+              <FilterCheck
+                color="#3b82f6"
+                icon="★"
+                label="Tamamlandı"
+                checked={filterState.statuses.has('COMPLETED')}
+                onChange={() => toggleStatus('COMPLETED')}
+              />
+              <FilterCheck
+                color="#ef4444"
+                icon="✗"
+                label="Gelmedi"
+                checked={filterState.statuses.has('NO_SHOW')}
+                onChange={() => toggleStatus('NO_SHOW')}
+              />
+              <FilterCheck
+                color="#6b7280"
+                icon="✕"
+                label="İptal"
+                checked={filterState.statuses.has('CANCELLED')}
+                onChange={() => toggleStatus('CANCELLED')}
+              />
+            </FilterGroup>
+
+            {/* Staff */}
+            {staffList && staffList.length > 0 && (
+              <FilterGroup label="Personel">
+                {staffList.map((s: any) => (
+                  <FilterCheck
+                    key={s.id}
+                    color={s.color ?? '#6b7280'}
+                    label={`${s.firstName} ${s.lastName}`}
+                    initials={`${s.firstName?.[0] ?? ''}${s.lastName?.[0] ?? ''}`}
+                    checked={filterState.staffIds.has(s.id)}
+                    onChange={() => toggleStaff(s.id)}
+                  />
+                ))}
+              </FilterGroup>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Aksiyonlar */}
+      <div className="grid grid-cols-2 gap-2 pt-3 border-t border-border-soft">
+        <button
+          onClick={clearFilter}
+          className="h-10 rounded-lg border border-border-soft text-sm font-semibold hover:bg-surface-low"
+        >
+          TEMİZLE
+        </button>
+        <button
+          onClick={applyFilter}
+          className="h-10 rounded-lg bg-ink text-white text-sm font-semibold hover:bg-ink/90"
+        >
+          UYGULA
+        </button>
+      </div>
+    </aside>
+  );
+
+  // ── Render ─────────────────────────────────────────────────────────────────
+  return (
+    <div className="p-4 sm:p-6 lg:p-8">
+      {/* Üst bar */}
+      <div className="flex items-center justify-between gap-3 mb-5 flex-wrap">
+        <div>
+          <h1 className="text-2xl font-bold">Takvim</h1>
+          <p className="text-sm text-ink-dim mt-0.5 capitalize">
+            {format(date, 'EEEE, d MMMM yyyy', { locale: tr })}
+          </p>
+        </div>
         <div className="flex items-center gap-2">
+          {/* Mobil sidebar toggle */}
+          <button
+            onClick={() => setMobileSidebarOpen(true)}
+            className="lg:hidden h-9 px-3 rounded-lg border border-border-soft text-sm font-medium hover:bg-surface-low relative"
+          >
+            Filtre
+            {activeFilterCount > 0 && (
+              <span className="absolute -top-1 -right-1 h-5 min-w-[20px] px-1 rounded-full bg-primary text-white text-[10px] font-bold grid place-items-center">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
           <button
             onClick={() => shift(-1)}
-            className="p-2 rounded-lg hover:bg-surface-low border border-border-soft"
+            className="h-9 w-9 rounded-lg hover:bg-surface-low border border-border-soft grid place-items-center"
+            aria-label="Önceki gün"
           >
             <ChevronLeft size={16} />
           </button>
@@ -235,88 +590,179 @@ export default function CalendarPage() {
           </button>
           <button
             onClick={() => shift(1)}
-            className="p-2 rounded-lg hover:bg-surface-low border border-border-soft"
+            className="h-9 w-9 rounded-lg hover:bg-surface-low border border-border-soft grid place-items-center"
+            aria-label="Sonraki gün"
           >
             <ChevronRight size={16} />
           </button>
         </div>
-        <span className="text-sm text-ink-dim">{(data ?? []).length} randevu</span>
       </div>
 
-      <div className="bg-white rounded-xl border border-border-soft overflow-hidden">
-        {isLoading ? (
-          <div className="p-6 space-y-2">
-            {[...Array(8)].map((_, i) => (
-              <Skeleton key={i} className="h-12" />
-            ))}
-          </div>
-        ) : (
-          <div>
-            {HOURS.map((h) => {
-              const slots = (data ?? []).filter(
-                (a) => new Date(a.startTime).getHours() === h,
-              );
-              const timeStr = `${h.toString().padStart(2, '0')}:00`;
-              return (
-                <div
-                  key={h}
-                  className="flex border-b border-border-soft last:border-0 group"
+      {/* Aktif filtre çipleri */}
+      {activeFilterCount > 0 && (
+        <div className="flex items-center gap-2 mb-3 flex-wrap">
+          <span className="text-xs text-ink-dim">Aktif filtre:</span>
+          {Array.from(appliedFilter.statuses).map((s) => (
+            <FilterChip
+              key={`status-${s}`}
+              label={
+                s === 'CONFIRMED' ? 'Onaylı'
+                : s === 'PENDING' ? 'Bekleyen'
+                : s === 'COMPLETED' ? 'Tamamlandı'
+                : s === 'NO_SHOW' ? 'Gelmedi'
+                : 'İptal'
+              }
+            />
+          ))}
+          {Array.from(appliedFilter.staffIds).map((id) => {
+            const st = staffList?.find((s: any) => s.id === id);
+            if (!st) return null;
+            return <FilterChip key={`staff-${id}`} label={`${st.firstName} ${st.lastName}`} />;
+          })}
+          {Array.from(appliedFilter.payments).map((p) => (
+            <FilterChip key={`pay-${p}`} label={p === 'PAID' ? 'Ödendi' : 'Ödenmedi'} />
+          ))}
+          <button onClick={clearFilter} className="text-xs text-primary hover:underline">
+            Tümünü temizle
+          </button>
+        </div>
+      )}
+
+      <div className="flex gap-5">
+        {/* Sol sidebar (desktop) */}
+        <div className="hidden lg:block">{renderSidebar()}</div>
+
+        {/* Mobil sidebar overlay */}
+        {mobileSidebarOpen && (
+          <div className="lg:hidden fixed inset-0 z-50 bg-black/40" onClick={() => setMobileSidebarOpen(false)}>
+            <div
+              className="absolute left-0 top-0 bottom-0 w-[300px] bg-surface p-4 overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between mb-3">
+                <span className="font-semibold">Filtre &amp; Takvim</span>
+                <button
+                  onClick={() => setMobileSidebarOpen(false)}
+                  className="h-8 w-8 rounded grid place-items-center hover:bg-surface-low"
                 >
-                  <div className="w-16 shrink-0 p-2 text-xs text-ink-dim border-r border-border-soft pt-3">
-                    {timeStr}
-                  </div>
-                  <div
-                    className="flex-1 p-2 min-h-[60px] cursor-pointer hover:bg-surface-low/40 transition-colors relative"
-                    onClick={() => openModal(timeStr)}
-                    title={`${timeStr} için randevu ekle`}
-                  >
-                    {slots.map((a) => {
-                      const isCancelled = CANCELLED_STATUSES.includes(a.status);
-                      return (
-                        <div
-                          key={a.id}
-                          className={cn(
-                            'mb-1 p-2 rounded-md text-xs border-l-4 cursor-pointer hover:shadow-soft transition-shadow',
-                            isCancelled
-                              ? 'border-danger bg-red-50 line-through opacity-60'
-                              : a.status === 'CONFIRMED'
-                                ? 'border-success bg-emerald-50'
-                                : a.status === 'COMPLETED'
-                                  ? 'border-ink-dim bg-surface-low'
-                                  : 'border-primary bg-primary-100/40',
-                          )}
-                          onClick={(e) => { e.stopPropagation(); setDetailAppt(a); }}
-                        >
-                          <div className="flex justify-between gap-2">
-                            <span className="font-medium">
-                              {new Date(a.startTime).toLocaleTimeString('tr-TR', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}{' '}
-                              · {apptCustomerName(a)}
-                            </span>
-                            <span className="text-ink-dim">{formatPrice(a.totalPrice)}</span>
-                          </div>
-                          <div className="text-ink-dim mt-0.5">
-                            {a.service?.name} · {a.staff?.firstName}
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {slots.length === 0 && (
-                      <div className="absolute inset-0 flex items-center px-3 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                        <span className="text-xs text-ink-dim flex items-center gap-1">
-                          <Plus size={11} /> Randevu ekle
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                  <X size={18} />
+                </button>
+              </div>
+              {renderSidebar()}
+            </div>
           </div>
         )}
+
+        {/* Ana grid */}
+        <div className="flex-1 min-w-0">
+          <div className="bg-white rounded-2xl border border-border-soft overflow-hidden">
+            <div className="px-5 py-3 border-b border-border-soft flex items-center justify-between bg-surface-low/30">
+              <span className="text-xs text-ink-dim">
+                {(data ?? []).length} randevu
+                {appliedFilter && !isFilterEmpty(appliedFilter) && (
+                  <> · {(data ?? []).filter((a) => matchesFilter(a, appliedFilter)).length} vurgulu</>
+                )}
+              </span>
+            </div>
+
+            {isLoading ? (
+              <div className="p-6 space-y-2">
+                {[...Array(8)].map((_, i) => <Skeleton key={i} className="h-14" />)}
+              </div>
+            ) : (
+              <div>
+                {HOURS.map((h) => {
+                  const slots = (data ?? []).filter((a) => new Date(a.startTime).getHours() === h);
+                  const timeStr = `${h.toString().padStart(2, '0')}:00`;
+                  const inWorkHours = isHourInWorkingTime(h);
+
+                  return (
+                    <div
+                      key={h}
+                      className="flex border-b border-border-soft last:border-0 group"
+                    >
+                      <div className="w-14 sm:w-16 shrink-0 p-2 text-xs text-ink-dim border-r border-border-soft pt-3">
+                        {timeStr}
+                      </div>
+                      <div
+                        className={cn(
+                          'flex-1 p-2 min-h-[64px] cursor-pointer hover:bg-surface-low/40 transition-colors relative',
+                          !inWorkHours && 'pointer-events-none',
+                        )}
+                        onClick={() => inWorkHours && openModal(timeStr)}
+                        title={inWorkHours ? `${timeStr} için randevu ekle` : 'Çalışma saatleri dışında'}
+                        style={
+                          !inWorkHours
+                            ? {
+                                backgroundImage:
+                                  'repeating-linear-gradient(135deg, rgba(0,0,0,0.025) 0 6px, transparent 6px 14px)',
+                              }
+                            : undefined
+                        }
+                      >
+                        {slots.map((a) => {
+                          const isCancelled = CANCELLED_STATUSES.includes(a.status);
+                          const highlighted = matchesFilter(a, appliedFilter);
+                          const dimmed = !isFilterEmpty(appliedFilter) && !highlighted;
+
+                          return (
+                            <div
+                              key={a.id}
+                              className={cn(
+                                'mb-1 p-2 rounded-lg text-xs border-l-4 cursor-pointer hover:shadow-soft transition-all',
+                                isCancelled
+                                  ? 'border-danger bg-red-50 line-through opacity-60'
+                                  : a.status === 'CONFIRMED'
+                                    ? 'border-success bg-emerald-50'
+                                    : a.status === 'COMPLETED'
+                                      ? 'border-ink-dim bg-surface-low'
+                                      : a.status === 'NO_SHOW'
+                                        ? 'border-danger bg-red-50'
+                                        : 'border-warning bg-amber-50',
+                                dimmed && 'opacity-30 grayscale',
+                              )}
+                              onClick={(e) => { e.stopPropagation(); setDetailAppt(a); }}
+                            >
+                              <div className="flex justify-between gap-2">
+                                <span className="font-medium">
+                                  {new Date(a.startTime).toLocaleTimeString('tr-TR', {
+                                    hour: '2-digit', minute: '2-digit',
+                                  })}{' '}
+                                  · {apptCustomerName(a)}
+                                </span>
+                                <span className="text-ink-dim">{formatPrice(a.totalPrice)}</span>
+                              </div>
+                              <div className="text-ink-dim mt-0.5">
+                                {a.service?.name} · {a.staff?.firstName}
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {slots.length === 0 && inWorkHours && (
+                          <div className="absolute inset-0 flex items-center px-3 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+                            <span className="text-xs text-ink-dim flex items-center gap-1">
+                              <Plus size={11} /> Randevu ekle
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
+
+      {/* FAB — Yeni Randevu */}
+      <button
+        onClick={() => openModal()}
+        className="fixed bottom-6 right-6 h-14 px-6 rounded-full bg-primary text-white font-semibold shadow-xl hover:bg-primary/90 transition-colors flex items-center gap-2 z-30"
+      >
+        <Plus size={18} />
+        <span className="hidden sm:inline">Yeni Randevu</span>
+      </button>
 
       {/* Randevu Detay Modal */}
       <Modal
@@ -424,7 +870,7 @@ export default function CalendarPage() {
       </Modal>
 
       {/* Manuel Randevu Modal */}
-      <Modal open={modalOpen} onClose={closeModal} title="Manuel Randevu" size="sm">
+      <Modal open={modalOpen} onClose={closeModal} title="Yeni Randevu" size="sm">
         <div className="space-y-4">
           {/* Tarih + Saat */}
           <div className="grid grid-cols-2 gap-3">
@@ -455,10 +901,7 @@ export default function CalendarPage() {
               {(['walkin', 'registered'] as const).map((t) => (
                 <button
                   key={t}
-                  onClick={() => {
-                    set('type', t);
-                    setCustomerSearch('');
-                  }}
+                  onClick={() => { set('type', t); setCustomerSearch(''); }}
                   className={cn(
                     'flex-1 h-9 rounded-lg text-sm font-medium border transition-colors',
                     form.type === t
@@ -585,5 +1028,57 @@ export default function CalendarPage() {
         </div>
       </Modal>
     </div>
+  );
+}
+
+// ─── Yardımcı bileşenler ──────────────────────────────────────────────────────
+function FilterGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <p className="text-[10px] uppercase tracking-wider text-ink-dim font-semibold mb-2">{label}</p>
+      <div className="space-y-1.5">{children}</div>
+    </div>
+  );
+}
+
+function FilterCheck({
+  color,
+  icon,
+  initials,
+  label,
+  checked,
+  onChange,
+}: {
+  color: string;
+  icon?: string;
+  initials?: string;
+  label: string;
+  checked: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <label className="flex items-center gap-2 cursor-pointer text-sm py-1 hover:bg-surface-low rounded px-1 -mx-1">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={onChange}
+        className="h-4 w-4 rounded border-border-soft text-primary focus:ring-primary/30"
+      />
+      <span
+        className="h-5 w-5 rounded-full grid place-items-center text-[10px] font-bold text-white shrink-0"
+        style={{ backgroundColor: color }}
+      >
+        {initials ?? icon ?? ''}
+      </span>
+      <span className="truncate">{label}</span>
+    </label>
+  );
+}
+
+function FilterChip({ label }: { label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-50 text-primary text-xs font-medium border border-primary/20">
+      {label}
+    </span>
   );
 }

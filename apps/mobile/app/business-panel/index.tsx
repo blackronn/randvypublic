@@ -295,8 +295,17 @@ export default function BugunScreen() {
     (ap) => isPast(new Date(ap.endTime)) && !isOngoing(ap)
   );
 
-  // ── Bugünün kazancı (sadece onaylı ve tamamlananlar) ─────────────────────
+  // ── Bugünün kazancı: SADECE tamamlanan randevular sayılır ─────────────────
+  // (CONFIRMED henüz para alınmamış demek; COMPLETED = işlem bitti, para alındı)
   const todayRevenue = useMemo(() =>
+    todayAppts
+      .filter((a) => a.status === 'COMPLETED')
+      .reduce((sum, a) => sum + a.totalPrice, 0),
+    [todayAppts]
+  );
+
+  // Yaklaşan/potansiyel ciro (CONFIRMED + COMPLETED) — ayrı gösterilebilir
+  const expectedRevenue = useMemo(() =>
     todayAppts
       .filter((a) => a.status === 'CONFIRMED' || a.status === 'COMPLETED')
       .reduce((sum, a) => sum + a.totalPrice, 0),
@@ -422,14 +431,29 @@ export default function BugunScreen() {
           badge={stats?.pendingCount}
           onPress={() => router.push('/business-panel/appointments?status=PENDING')}
         />
-        <AnimatedStat
-          label="Kazanılan"
-          value={todayRevenue}
-          unit="₺"
-          icon="trending-up"
-          accent="#10b981"
+        {/* Kazanılan — sadece COMPLETED; altta "+ ₺X bekliyor" varsa gösterilir */}
+        <TouchableOpacity
+          style={[stat.card, { borderTopColor: '#10b981' }]}
           onPress={() => router.push('/business-panel/checkout')}
-        />
+          activeOpacity={0.75}
+        >
+          <View style={stat.iconRow}>
+            <View style={[stat.iconCircle, { backgroundColor: '#10b98118' }]}>
+              <Feather name="trending-up" size={14} color="#10b981" />
+            </View>
+            <Feather
+              name="chevron-right"
+              size={14}
+              color={colors.textTertiary}
+              style={{ marginLeft: 'auto' }}
+            />
+          </View>
+          <Text style={stat.value}>₺{todayRevenue}</Text>
+          <Text style={stat.label}>Kazanılan</Text>
+          {expectedRevenue - todayRevenue > 0 && (
+            <Text style={stat.subhint}>+₺{expectedRevenue - todayRevenue} bekliyor</Text>
+          )}
+        </TouchableOpacity>
         {/* Sıradaki — canlı geri sayım, takvime tıklat */}
         <TouchableOpacity
           style={[stat.card, { borderTopColor: '#8b5cf6' }]}
@@ -664,6 +688,7 @@ const stat = StyleSheet.create({
   badgeText: { fontSize: 10, fontWeight: fontWeight.bold, color: '#fff' },
   value: { fontSize: 22, fontWeight: fontWeight.bold, color: colors.textPrimary, lineHeight: 26 },
   label: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 4 },
+  subhint: { fontSize: 10, color: colors.warning, fontWeight: fontWeight.medium, marginTop: 2 },
 });
 
 const now = StyleSheet.create({
