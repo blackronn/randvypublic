@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useMemo, useState, type ReactNode } from 'react';
-import { Keyboard, Platform, StyleSheet, Text, TouchableWithoutFeedback, View, type LayoutChangeEvent } from 'react-native';
+import { Platform, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import GorhomBottomSheet, {
   BottomSheetBackdrop,
   BottomSheetFooter,
@@ -87,26 +87,24 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
         android_keyboardInputMode="adjustResize"
         {...props}
       >
-        {/* Sheet boş alana tıklayınca klavye kapansın */}
-        <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
-          <View style={{ flex: 1 }}>
-            <BottomSheetScrollView
-              contentContainerStyle={[
-                styles.content,
-                // Footer varsa altta MUTLAKA o yükseklik kadar boşluk + 16px nefes
-                // Footer ölçülene kadar fallback 140 (görsel hata yerine güvenli üstten kesim)
-                footer ? { paddingBottom: (footerHeight || 140) + 16 } : null,
-              ]}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              {title ? <Text style={styles.title}>{title}</Text> : null}
-              {children}
-              {/* Alt boşluk: footer yoksa klavye açıkken son input ile buton arasında nefes */}
-              {!footer && <View style={{ height: 40 }} />}
-            </BottomSheetScrollView>
-          </View>
-        </TouchableWithoutFeedback>
+        <BottomSheetScrollView
+          contentContainerStyle={[
+            styles.content,
+            // Footer varsa altta MUTLAKA o yükseklik kadar boşluk + 16px nefes
+            // Footer ölçülene kadar fallback 140 (görsel hata yerine güvenli üstten kesim)
+            footer ? { paddingBottom: (footerHeight || 140) + 16 } : null,
+          ]}
+          // Buton ve checkbox'ları tıkladığında klavye kapanmasın
+          keyboardShouldPersistTaps="always"
+          // Kullanıcı LİSTEYİ SÜRÜKLEYİNCE klavyeyi kapat — buton tıklamasında değil
+          keyboardDismissMode="on-drag"
+          showsVerticalScrollIndicator={false}
+        >
+          {title ? <Text style={styles.title}>{title}</Text> : null}
+          {children}
+          {/* Alt boşluk: footer yoksa klavye açıkken son input ile buton arasında nefes */}
+          {!footer && <View style={{ height: 40 }} />}
+        </BottomSheetScrollView>
       </GorhomBottomSheet>
     );
   },

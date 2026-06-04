@@ -267,7 +267,7 @@ export default function BusinessStaffScreen() {
       <AppBottomSheet
         ref={sheetRef}
         title="Personel Ekle"
-        snapPoints={['85%']}
+        snapPoints={['90%']}
         footer={
           <Button title="Kaydet" onPress={handleSave} loading={saving} fullWidth />
         }
@@ -292,7 +292,7 @@ export default function BusinessStaffScreen() {
       <AppBottomSheet
         ref={editServicesSheetRef}
         title={editingStaff ? `${editingStaff.firstName} — Hizmetler` : 'Hizmetler'}
-        snapPoints={['85%']}
+        snapPoints={['90%']}
         footer={
           <Button
             title="Kaydet"
