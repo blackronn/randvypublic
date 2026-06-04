@@ -87,7 +87,7 @@ export default function ProfileScreen() {
       items: [
         {
           icon: 'calendar',
-          iconColor: '#00535b',
+          iconColor: colors.primary,
           label: 'Randevularım',
           subtitle: 'Yaklaşan ve geçmiş randevular',
           onPress: () => router.push('/(tabs)/appointments'),
@@ -116,7 +116,7 @@ export default function ProfileScreen() {
             items: [
               {
                 icon: 'briefcase' as const,
-                iconColor: '#6C47FF',
+                iconColor: colors.primary,
                 label: isBusinessOwner ? 'İşletme Panelim' : 'Çalıştığım İşletme',
                 subtitle: isBusinessOwner
                   ? 'Randevular, müşteriler, raporlar'

@@ -24,19 +24,19 @@ const SLIDES = [
     icon: 'calendar' as const,
     title: 'Randevunu Kolayca Al',
     description: 'Favori kuaför ve güzellik merkezlerinden dakikalar içinde randevu oluştur.',
-    gradient: ['#6C47FF', '#9B7BFF'] as const,
+    gradient: ['#0c8a5c', '#0a6b49'] as const,
   },
   {
     icon: 'map-pin' as const,
     title: 'Yakınındaki İşletmeleri Keşfet',
     description: 'Haritada veya listede arama yap, puanları incele, sana en yakın olanı seç.',
-    gradient: ['#5B8DEF', '#6C47FF'] as const,
+    gradient: ['#1fb877', '#0c8a5c'] as const,
   },
   {
     icon: 'clock' as const,
     title: 'Zaman Kazandır, Hayatı Yaşa',
     description: 'Hatırlatmalar ve anlık bildirimlerle randevularını asla kaçırma.',
-    gradient: ['#FF6B6B', '#6C47FF'] as const,
+    gradient: ['#14a06a', '#0a6b49'] as const,
   },
 ];
 

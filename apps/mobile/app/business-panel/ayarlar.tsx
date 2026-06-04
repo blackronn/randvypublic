@@ -29,7 +29,7 @@ interface SettingItem {
 const SETTINGS: SettingItem[] = [
   {
     icon: 'scissors',
-    iconBg: '#6C47FF',
+    iconBg: '#0c8a5c',
     title: 'Hizmetler Kurulumu',
     subtitle: 'Hizmet ekle, düzenle ve kategorilere ayır',
     href: '/business-panel/services',

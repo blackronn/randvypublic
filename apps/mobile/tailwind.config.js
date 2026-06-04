@@ -6,14 +6,14 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        primary: '#6C47FF',
-        'primary-light': '#EDE9FF',
-        secondary: '#FF6B6B',
-        surface: '#F8F8FC',
-        border: '#EEEEF5',
-        'text-primary': '#1A1A2E',
-        'text-secondary': '#6B6B8A',
-        'text-tertiary': '#B0B0C8',
+        primary: '#0c8a5c',
+        'primary-light': '#e8f6ef',
+        secondary: '#46544e',
+        surface: '#f4f7f5',
+        border: '#e7ece9',
+        'text-primary': '#15211d',
+        'text-secondary': '#46544e',
+        'text-tertiary': '#717f79',
       },
     },
   },

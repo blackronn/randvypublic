@@ -51,7 +51,7 @@ export default function ForgotPasswordScreen() {
       <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.sentWrap}>
           <LinearGradient
-            colors={['#6C47FF', '#9B7BFF']}
+            colors={['#0c8a5c', '#0a6b49']}
             style={styles.sentGradient}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}

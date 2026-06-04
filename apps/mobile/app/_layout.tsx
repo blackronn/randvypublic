@@ -5,15 +5,20 @@ import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
 import {
-  Inter_400Regular,
-  Inter_500Medium,
-  Inter_600SemiBold,
-  Inter_700Bold,
-} from '@expo-google-fonts/inter';
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+} from '@expo-google-fonts/plus-jakarta-sans';
 import { AppProviders } from '@/providers/AppProviders';
 import { LoadingSpinner } from '@/components/ui';
 import { useAuthStore } from '@/stores/auth.store';
 import { colors } from '@/constants/theme';
+import { applyGlobalFont } from '@/constants/global-font';
+
+// Plus Jakarta Sans'i tüm <Text>/<TextInput>'lere uygula (ilk render'dan önce).
+applyGlobalFont();
 import { getGuestAuthRedirect, isGuestAllowedSegments } from '@/lib/navigation-auth';
 import Toast from 'react-native-toast-message';
 
@@ -66,10 +71,11 @@ function AuthGate({ children }: { children: React.ReactNode }) {
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
-    Inter_700Bold,
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
   });
 
   useEffect(() => {

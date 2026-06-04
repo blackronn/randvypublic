@@ -1,85 +1,86 @@
 import { Platform, type TextStyle, type ViewStyle } from 'react-native';
 
-// Elysian Booking System - Design System Colors
+// Randvy Design System — Emerald green brand (#0c8a5c) + warm neutrals.
+// Token names preserved so every screen rebrands via the theme automatically.
 export const colors = {
-  // Primary Colors (Teal)
-  primary: '#00535b',
-  primaryContainer: '#006d77',
-  primaryLight: '#9ff0fb',
-  primaryDim: '#82d3de',
+  // Primary Colors (Emerald)
+  primary: '#0c8a5c',
+  primaryContainer: '#0a6b49',
+  primaryLight: '#c6e9d6',
+  primaryDim: '#9be8c6',
   onPrimary: '#ffffff',
-  onPrimaryContainer: '#9becf7',
-  inversePrimary: '#82d3de',
-  surfaceTint: '#006972',
-  
-  // Secondary Colors (Coral/Brown)
-  secondary: '#725950',
-  secondaryContainer: '#fddbd0',
+  onPrimaryContainer: '#e8f6ef',
+  inversePrimary: '#9be8c6',
+  surfaceTint: '#0a6b49',
+
+  // Secondary Colors (sage support)
+  secondary: '#46544e',
+  secondaryContainer: '#c6e9d6',
   onSecondary: '#ffffff',
-  onSecondaryContainer: '#785f56',
-  
-  // Tertiary Colors (Teal variant)
-  tertiary: '#01544f',
-  tertiaryContainer: '#286d67',
+  onSecondaryContainer: '#0a6b49',
+
+  // Tertiary Colors (deep emerald variant)
+  tertiary: '#0a6b49',
+  tertiaryContainer: '#1fb877',
   onTertiary: '#ffffff',
-  onTertiaryContainer: '#a9ece4',
-  
-  // Accent (using secondary coral for highlights)
-  accent: '#fddbd0',
-  accentLight: '#fddbd0',
-  
-  // Surface Colors
-  surface: '#fbf8ff',
-  surfaceDim: '#d7d8f4',
-  surfaceBright: '#fbf8ff',
+  onTertiaryContainer: '#e8f6ef',
+
+  // Accent (emerald highlight — chips, active states)
+  accent: '#0c8a5c',
+  accentLight: '#e8f6ef',
+
+  // Surface Colors (warm neutral greens)
+  surface: '#f4f7f5',
+  surfaceDim: '#e7ece9',
+  surfaceBright: '#ffffff',
   surfaceContainerLowest: '#ffffff',
-  surfaceContainerLow: '#f4f2ff',
-  surfaceContainer: '#edecff',
-  surfaceContainerHigh: '#e6e6ff',
-  surfaceContainerHighest: '#e0e0fc',
-  surfaceVariant: '#e0e0fc',
-  
-  // Background
-  background: '#fbf8ff',
-  onBackground: '#181a2e',
-  
-  // Text Colors
-  textPrimary: '#181a2e',
-  textSecondary: '#3e494a',
-  textTertiary: '#6f797a',
-  onSurface: '#181a2e',
-  onSurfaceVariant: '#3e494a',
-  textOnDark: '#f1efff',
-  textOnDarkMuted: 'rgba(241, 239, 255, 0.75)',
-  
+  surfaceContainerLow: '#f4f7f5',
+  surfaceContainer: '#eef3f0',
+  surfaceContainerHigh: '#e7ece9',
+  surfaceContainerHighest: '#dfe7e2',
+  surfaceVariant: '#e7ece9',
+
+  // Background (clean white per design)
+  background: '#ffffff',
+  onBackground: '#15211d',
+
+  // Text Colors (warm ink)
+  textPrimary: '#15211d',
+  textSecondary: '#46544e',
+  textTertiary: '#717f79',
+  onSurface: '#15211d',
+  onSurfaceVariant: '#46544e',
+  textOnDark: '#ffffff',
+  textOnDarkMuted: 'rgba(255, 255, 255, 0.75)',
+
   // Inverse Colors
-  inverseSurface: '#2d2f44',
-  inverseOnSurface: '#f1efff',
-  
+  inverseSurface: '#15211d',
+  inverseOnSurface: '#ffffff',
+
   // Borders & Outlines
-  border: '#bec8ca',
-  outline: '#6f797a',
-  outlineVariant: '#bec8ca',
-  
-  // Hero/Dark sections
-  heroDark: '#181a2e',
-  heroDarkMid: '#2d2f44',
-  
+  border: '#e7ece9',
+  outline: '#717f79',
+  outlineVariant: '#e7ece9',
+
+  // Hero/Dark sections → emerald band (search header, hero)
+  heroDark: '#0c8a5c',
+  heroDarkMid: '#0a6b49',
+
   // Status Colors
-  success: '#2d6a4f',
+  success: '#0a6b49',
   warning: '#F59E0B',
   error: '#ba1a1a',
   errorContainer: '#ffdad6',
   onError: '#ffffff',
   onErrorContainer: '#93000a',
-  
+
   // Special Colors
-  star: '#FFB800',
+  star: '#f5a623',
   white: '#ffffff',
   black: '#000000',
-  overlay: 'rgba(24, 26, 46, 0.45)',
-  ratingOverlay: 'rgba(24, 26, 46, 0.72)',
-  softAmbientShadow: 'rgba(0, 109, 119, 0.08)',
+  overlay: 'rgba(21, 33, 29, 0.45)',
+  ratingOverlay: 'rgba(21, 33, 29, 0.72)',
+  softAmbientShadow: 'rgba(12, 138, 92, 0.08)',
 } as const;
 
 // Typography based on Hanken Grotesk specifications
@@ -99,6 +100,7 @@ export const fontWeight = {
   medium: '500' as TextStyle['fontWeight'],
   semibold: '600' as TextStyle['fontWeight'],
   bold: '700' as TextStyle['fontWeight'],
+  extrabold: '800' as TextStyle['fontWeight'],
 };
 
 export const lineHeight = {

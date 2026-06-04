@@ -168,7 +168,7 @@ export default function MenuScreen() {
           {
             title: 'İşletme Yönetimi',
             items: [
-              { icon: 'scissors', iconBg: '#6C47FF', label: 'Hizmetler Kurulumu', subtitle: 'Hizmet ekle, düzenle ve kategorilere ayır', href: '/business-panel/services' },
+              { icon: 'scissors', iconBg: '#0c8a5c', label: 'Hizmetler Kurulumu', subtitle: 'Hizmet ekle, düzenle ve kategorilere ayır', href: '/business-panel/services' },
               { icon: 'clock', iconBg: '#10b981', label: 'Çalışma Saatleri', subtitle: 'Açılış saatlerini ve tatil günlerini ayarla', href: '/business-panel/settings' },
               { icon: 'users', iconBg: '#f59e0b', label: 'Personel Yönetimi', subtitle: 'Personel ekle, düzenle ve izinleri yönet', href: '/business-panel/staff' },
               { icon: 'umbrella', iconBg: '#ef4444', label: 'İzinler & Tatiller', subtitle: 'Tatil günlerini işaretle, randevu alınmasını engelle', href: '/business-panel/time-off' },
@@ -189,7 +189,7 @@ export default function MenuScreen() {
           {
             title: 'Personel',
             items: [
-              { icon: 'user', iconBg: '#6C47FF', label: 'Profilim', subtitle: 'Bio, hizmetler ve çalışma saatlerini düzenle', href: '/business-panel/my-profile' },
+              { icon: 'user', iconBg: '#0c8a5c', label: 'Profilim', subtitle: 'Bio, hizmetler ve çalışma saatlerini düzenle', href: '/business-panel/my-profile' },
             ] as MenuItem[],
           },
         ]

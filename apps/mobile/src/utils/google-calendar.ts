@@ -8,7 +8,7 @@ import { Platform } from 'react-native';
 import type { PanelAppointment } from '@/types/business-panel';
 
 const CALENDAR_NAME = 'Randvy';
-const CALENDAR_COLOR = '#6C47FF';
+const CALENDAR_COLOR = '#0c8a5c';
 
 /** Cihazda "Randvy" adlı takvimi bul veya oluştur. */
 async function getOrCreateAppointlyCalendar(): Promise<string> {

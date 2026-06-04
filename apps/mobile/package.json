@@ -17,6 +17,7 @@
   "dependencies": {
     "@appointly/shared": "workspace:*",
     "@expo-google-fonts/inter": "^0.3.0",
+    "@expo-google-fonts/plus-jakarta-sans": "^0.4.2",
     "@expo/metro-runtime": "~6.1.2",
     "@expo/ngrok": "^4.0.1",
     "@expo/vector-icons": "^15.1.1",

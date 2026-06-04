@@ -29,7 +29,7 @@ const PLATFORMS: { key: Platform_; label: string; icon: keyof typeof Feather.gly
   { key: 'FACEBOOK',  label: 'Facebook',  icon: 'facebook',  color: '#1877f2', placeholder: 'facebook.com/sayfaniz' },
   { key: 'TWITTER',   label: 'X / Twitter', icon: 'twitter', color: '#1da1f2', placeholder: '@kullaniciad' },
   { key: 'YOUTUBE',   label: 'YouTube',   icon: 'youtube',   color: '#ff0000', placeholder: '@kanalad veya tam URL' },
-  { key: 'WEBSITE',   label: 'Website',   icon: 'globe',     color: '#6C47FF', placeholder: 'https://sirketiniz.com' },
+  { key: 'WEBSITE',   label: 'Website',   icon: 'globe',     color: '#0c8a5c', placeholder: 'https://sirketiniz.com' },
 ];
 
 export default function SocialMediaScreen() {

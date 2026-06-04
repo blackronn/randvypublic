@@ -382,8 +382,8 @@ export default function MyProfileScreen() {
         {/* Hizmetlerim */}
         <Card padding="md" style={s.cardGap}>
           <View style={s.sectionHeader}>
-            <View style={[s.iconBox, { backgroundColor: '#6C47FF18' }]}>
-              <Feather name="scissors" size={18} color="#6C47FF" />
+            <View style={[s.iconBox, { backgroundColor: '#0c8a5c18' }]}>
+              <Feather name="scissors" size={18} color="#0c8a5c" />
             </View>
             <Text style={[s.rowTitle, { marginLeft: spacing[3] }]}>Hizmetlerim</Text>
           </View>
