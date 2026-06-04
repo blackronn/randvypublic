@@ -10,6 +10,7 @@ export class BusinessesController {
     const result = await businessesService.list({
       category: req.query.category as string | undefined,
       city: req.query.city as string | undefined,
+      district: req.query.district as string | undefined,
       search: req.query.search as string | undefined,
       lat: Number.isFinite(lat) ? lat : undefined,
       lng: Number.isFinite(lng) ? lng : undefined,

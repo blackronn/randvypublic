@@ -3,6 +3,7 @@ import { body, param, query } from 'express-validator';
 export const listBusinessesValidator = [
   query('category').optional().isString().trim(),
   query('city').optional().isString().trim(),
+  query('district').optional().isString().trim(),
   query('search').optional().isString().trim(),
   query('lat').optional().isFloat({ min: -90, max: 90 }),
   query('lng').optional().isFloat({ min: -180, max: 180 }),

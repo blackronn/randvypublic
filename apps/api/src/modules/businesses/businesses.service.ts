@@ -8,6 +8,7 @@ import { generateUniqueSlug, isUuid } from '../../utils/slug.js';
 export interface ListBusinessesQuery {
   category?: string;
   city?: string;
+  district?: string;
   search?: string;
   lat?: number;
   lng?: number;
@@ -89,13 +90,16 @@ export class BusinessesService {
         ...(query.category && {
           category: { slug: query.category },
         }),
-        ...(query.city && {
-          address: { city: { contains: query.city, mode: 'insensitive' } },
+        ...((query.city || query.district) && {
+          address: {
+            ...(query.city && { city: { contains: query.city, mode: 'insensitive' } }),
+            ...(query.district && { district: { contains: query.district, mode: 'insensitive' } }),
+          },
         }),
       },
       include: {
         category: { select: { id: true, name: true, slug: true } },
-        address: { select: { city: true, latitude: true, longitude: true } },
+        address: { select: { city: true, district: true, latitude: true, longitude: true } },
         images: { orderBy: { sortOrder: 'asc' }, take: 1 },
       },
     });
@@ -175,7 +179,12 @@ export class BusinessesService {
       coverUrl: b.coverUrl ?? b.images?.[0]?.url ?? null,
       category: b.category,
       address: b.address
-        ? { city: b.address.city, latitude: b.address.latitude, longitude: b.address.longitude }
+        ? {
+            city: b.address.city,
+            district: b.address.district,
+            latitude: b.address.latitude,
+            longitude: b.address.longitude,
+          }
         : null,
       avgRating: b.avgRating,
       reviewCount: b.reviewCount,

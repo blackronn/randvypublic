@@ -5,6 +5,7 @@ import type { BusinessListItem, BusinessDetail, BusinessReview, TimeSlot, Servic
 export interface ListParams {
   category?: string;
   city?: string;
+  district?: string;
   search?: string;
   lat?: number;
   lng?: number;

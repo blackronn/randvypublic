@@ -1,7 +1,8 @@
 'use client';
-import { Suspense, useState, useMemo } from 'react';
+import { Suspense, useState, useMemo, useEffect, useRef } from 'react';
 import nextDynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import {
   Search,
   MapPin,
@@ -12,12 +13,20 @@ import {
   Smile,
   Star,
   X,
+  ChevronDown,
 } from '@/components/icons';
 import { useBusinesses } from '@/hooks/useBusinesses';
 import { useServiceCategories } from '@/hooks/useBusinesses';
 import { BusinessCard } from '@/components/business/BusinessCard';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { api, unwrap } from '@/lib/api';
 import { cn } from '@/lib/utils';
+
+interface LocationData {
+  city: string;
+  districts: string[];
+  count: number;
+}
 
 const BusinessMap = nextDynamic(
   () => import('@/components/business/BusinessMap').then((m) => m.BusinessMap),
@@ -48,18 +57,30 @@ function SearchInner() {
   const [view, setView] = useState<'list' | 'map' | 'split'>('list');
   const [search, setSearch] = useState(params.get('search') ?? '');
   const [city, setCity] = useState(params.get('city') ?? '');
+  const [district, setDistrict] = useState(params.get('district') ?? '');
   const [categorySlug, setCategorySlug] = useState(params.get('category') ?? '');
   const [sortBy, setSortBy] = useState<'rating' | 'reviews' | 'name'>('rating');
+  const [locationOpen, setLocationOpen] = useState(false);
+
+  // Tüm şehirler + ilçeleri (autocomplete için)
+  const { data: locationsData } = useQuery({
+    queryKey: ['locations'],
+    queryFn: () =>
+      api.get<{ data: { locations: LocationData[] } }>('/api/businesses/locations').then(unwrap),
+    staleTime: 1000 * 60 * 10, // 10 dk cache
+  });
+  const allLocations = locationsData?.locations ?? [];
 
   const { data: categories } = useServiceCategories();
   const queryParams = useMemo(
     () => ({
       search: search || undefined,
       city: city || undefined,
+      district: district || undefined,
       category: categorySlug || undefined,
       limit: 30,
     }),
-    [search, city, categorySlug],
+    [search, city, district, categorySlug],
   );
 
   const { data, isLoading } = useBusinesses(queryParams);
@@ -75,12 +96,25 @@ function SearchInner() {
     return [...list].sort((a, b) => (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0));
   }, [data, sortBy]);
 
-  const hasActiveFilters = !!(search || city || categorySlug);
+  const hasActiveFilters = !!(search || city || district || categorySlug);
 
   const clearFilters = () => {
     setSearch('');
     setCity('');
+    setDistrict('');
     setCategorySlug('');
+  };
+
+  // Şehir değişince ilçe sıfırlanır
+  const selectCity = (newCity: string) => {
+    setCity(newCity);
+    setDistrict('');
+    setLocationOpen(false);
+  };
+
+  const selectDistrict = (newDistrict: string) => {
+    setDistrict(newDistrict);
+    setLocationOpen(false);
   };
 
   return (
@@ -121,17 +155,50 @@ function SearchInner() {
               )}
             </div>
             <div className="hidden sm:block w-px bg-border-soft" />
-            <div className="flex-1 sm:flex-none sm:w-56 flex items-center gap-3 px-4 min-w-0">
-              <MapPin size={18} className="text-ink-dim shrink-0" />
-              <input
-                type="text"
-                placeholder="Şehir"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                className="flex-1 h-12 outline-none text-base bg-transparent min-w-0"
-              />
+
+            {/* Konum picker — şehir + ilçe popover'ı */}
+            <div className="relative flex-1 sm:flex-none sm:w-64">
+              <button
+                onClick={() => setLocationOpen(!locationOpen)}
+                className="w-full h-12 flex items-center gap-3 px-4 text-left hover:bg-surface-low/50 rounded-xl transition-colors"
+              >
+                <MapPin size={18} className="text-ink-dim shrink-0" />
+                <span className={cn('flex-1 truncate', !city && 'text-ink-dim')}>
+                  {city && district ? `${district}, ${city}` : city || 'Şehir, ilçe seç'}
+                </span>
+                {(city || district) && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCity('');
+                      setDistrict('');
+                    }}
+                    className="text-ink-dim hover:text-ink p-1 -m-1"
+                    aria-label="Konumu temizle"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+                <ChevronDown
+                  size={14}
+                  className={cn('text-ink-dim transition-transform', locationOpen && 'rotate-180')}
+                />
+              </button>
+
+              {locationOpen && (
+                <LocationPopover
+                  locations={allLocations}
+                  selectedCity={city}
+                  selectedDistrict={district}
+                  onSelectCity={selectCity}
+                  onSelectDistrict={selectDistrict}
+                  onClose={() => setLocationOpen(false)}
+                />
+              )}
             </div>
+
             <button
+              onClick={() => setLocationOpen(false)}
               className="h-12 px-6 rounded-xl bg-primary text-white font-semibold hover:bg-primary/90 transition-colors text-sm sm:text-base whitespace-nowrap"
             >
               Ara
@@ -257,6 +324,143 @@ function SearchInner() {
 }
 
 // ─── Yardımcı bileşenler ───────────────────────────────────────────────────────
+
+function LocationPopover({
+  locations,
+  selectedCity,
+  selectedDistrict,
+  onSelectCity,
+  onSelectDistrict,
+  onClose,
+}: {
+  locations: LocationData[];
+  selectedCity: string;
+  selectedDistrict: string;
+  onSelectCity: (city: string) => void;
+  onSelectDistrict: (district: string) => void;
+  onClose: () => void;
+}) {
+  const [tab, setTab] = useState<'cities' | 'districts'>(selectedCity ? 'districts' : 'cities');
+  const [filter, setFilter] = useState('');
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Dış tıklamada kapat
+  useEffect(() => {
+    const onDoc = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, [onClose]);
+
+  const cityData = locations.find((l) => l.city === selectedCity);
+  const districts = cityData?.districts ?? [];
+
+  const filteredCities = filter
+    ? locations.filter((l) => l.city.toLowerCase().includes(filter.toLowerCase()))
+    : locations;
+
+  const filteredDistricts = filter
+    ? districts.filter((d) => d.toLowerCase().includes(filter.toLowerCase()))
+    : districts;
+
+  return (
+    <div
+      ref={ref}
+      className="absolute z-50 mt-2 left-0 right-0 sm:right-auto sm:w-80 bg-white rounded-2xl shadow-2xl border border-border-soft overflow-hidden"
+    >
+      {/* Tab header — şehir varsa ilçe sekmesi de aktif */}
+      <div className="flex border-b border-border-soft">
+        <button
+          onClick={() => setTab('cities')}
+          className={cn(
+            'flex-1 h-11 text-sm font-medium transition-colors',
+            tab === 'cities' ? 'text-primary border-b-2 border-primary' : 'text-ink-dim',
+          )}
+        >
+          Şehir
+        </button>
+        <button
+          onClick={() => setTab('districts')}
+          disabled={!selectedCity}
+          className={cn(
+            'flex-1 h-11 text-sm font-medium transition-colors',
+            tab === 'districts' ? 'text-primary border-b-2 border-primary' : 'text-ink-dim',
+            !selectedCity && 'opacity-40 cursor-not-allowed',
+          )}
+        >
+          İlçe {selectedCity && `(${districts.length})`}
+        </button>
+      </div>
+
+      {/* Arama input */}
+      <div className="p-2 border-b border-border-soft">
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-dim pointer-events-none" />
+          <input
+            type="text"
+            placeholder={tab === 'cities' ? 'Şehir ara...' : 'İlçe ara...'}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            autoFocus
+            className="w-full h-9 pl-8 pr-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary"
+          />
+        </div>
+      </div>
+
+      {/* Liste */}
+      <div className="max-h-72 overflow-y-auto">
+        {tab === 'cities' ? (
+          filteredCities.length === 0 ? (
+            <p className="text-center py-6 text-sm text-ink-dim">Şehir bulunamadı</p>
+          ) : (
+            filteredCities.map((l) => (
+              <button
+                key={l.city}
+                onClick={() => onSelectCity(l.city)}
+                className={cn(
+                  'w-full text-left px-4 py-2.5 text-sm hover:bg-surface-low flex items-center justify-between transition-colors',
+                  selectedCity === l.city && 'bg-primary-50 text-primary font-medium',
+                )}
+              >
+                <span>{l.city}</span>
+                <span className="text-xs text-ink-dim">{l.count} işletme</span>
+              </button>
+            ))
+          )
+        ) : !selectedCity ? (
+          <p className="text-center py-6 text-sm text-ink-dim">Önce şehir seç</p>
+        ) : filteredDistricts.length === 0 ? (
+          <p className="text-center py-6 text-sm text-ink-dim">İlçe bulunamadı</p>
+        ) : (
+          <>
+            <button
+              onClick={() => onSelectDistrict('')}
+              className={cn(
+                'w-full text-left px-4 py-2.5 text-sm hover:bg-surface-low font-medium transition-colors border-b border-border-soft',
+                !selectedDistrict && 'bg-primary-50 text-primary',
+              )}
+            >
+              Tüm ilçeler ({districts.length})
+            </button>
+            {filteredDistricts.map((d) => (
+              <button
+                key={d}
+                onClick={() => onSelectDistrict(d)}
+                className={cn(
+                  'w-full text-left px-4 py-2.5 text-sm hover:bg-surface-low transition-colors',
+                  selectedDistrict === d && 'bg-primary-50 text-primary font-medium',
+                )}
+              >
+                {d}
+              </button>
+            ))}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function CategoryPill({
   label,

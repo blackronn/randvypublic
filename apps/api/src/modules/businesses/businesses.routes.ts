@@ -48,6 +48,49 @@ businessesRouter.get(
   businessesController.list,
 );
 
+// ─── Konum autocomplete: şehirler ve ilçeler ─────────────────────────────────
+// GET /api/businesses/locations — tüm şehir + ilçe kombinasyonları
+// GET /api/businesses/locations?city=Istanbul — sadece Istanbul'un ilçeleri
+businessesRouter.get(
+  '/locations',
+  asyncHandler(async (req, res) => {
+    const cityFilter = (req.query.city as string | undefined)?.trim();
+
+    // Sadece aktif aboneliği olan işletmelerden — public veri ile uyumlu
+    const addresses = await prisma.businessAddress.findMany({
+      where: {
+        ...(cityFilter && { city: { contains: cityFilter, mode: 'insensitive' as const } }),
+        business: {
+          isActive: true,
+          subscription: {
+            status: { in: ['ACTIVE', 'CANCELLED'] },
+            endDate: { gt: new Date() },
+          },
+        },
+      },
+      select: { city: true, district: true },
+    });
+
+    // Şehirler + her şehrin distinct ilçeleri
+    const cityMap = new Map<string, Set<string>>();
+    for (const a of addresses) {
+      if (!a.city) continue;
+      if (!cityMap.has(a.city)) cityMap.set(a.city, new Set());
+      if (a.district) cityMap.get(a.city)!.add(a.district);
+    }
+
+    const locations = Array.from(cityMap.entries())
+      .map(([city, districtSet]) => ({
+        city,
+        districts: Array.from(districtSet).sort((a, b) => a.localeCompare(b, 'tr')),
+        count: addresses.filter((a) => a.city === city).length,
+      }))
+      .sort((a, b) => b.count - a.count); // popülerden başla
+
+    sendSuccess(res, { locations });
+  }),
+);
+
 businessesRouter.post(
   '/',
   authenticate,
