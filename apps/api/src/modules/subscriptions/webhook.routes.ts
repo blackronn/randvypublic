@@ -41,10 +41,22 @@ webhookRouter.post('/', async (req, res) => {
         });
         if (!sub) break;
 
+        // Idempotency: aynı invoice'tan 2 kez kayıt eklenmesin
+        const invoiceId = typeof invoice.id === 'string' ? invoice.id : null;
+        if (invoiceId) {
+          const dup = await prisma.payment.findFirst({
+            where: { subscriptionId: sub.id, stripePaymentId: invoiceId },
+          });
+          if (dup) {
+            console.log('[webhook] invoice tekrar:', invoiceId, '— atlandı');
+            break;
+          }
+        }
+
         await prisma.payment.create({
           data: {
             subscriptionId: sub.id,
-            stripePaymentId: invoice.payment_intent as string ?? null,
+            stripePaymentId: invoiceId ?? (invoice.payment_intent as string) ?? null,
             amount: (invoice.amount_paid ?? 0) / 100,
             currency: invoice.currency,
             method: PaymentMethod.CARD,
@@ -53,17 +65,36 @@ webhookRouter.post('/', async (req, res) => {
           },
         });
 
-        await prisma.subscription.update({
-          where: { id: sub.id },
-          data: { status: SubscriptionStatus.ACTIVE },
-        });
+        // KRITIK: endDate'i Stripe'ın yeni current_period_end'ine taşı.
+        // Her ay 500₺ çekilince, kullanıcının erişim tarihi bir ay uzar.
+        // Stripe'tan taze subscription verisi çekip kullanıyoruz.
+        try {
+          const stripeSubLive = await stripe.subscriptions.retrieve(stripeSubId);
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const newEndDate = new Date((stripeSubLive as any).current_period_end * 1000);
+
+          await prisma.subscription.update({
+            where: { id: sub.id },
+            data: {
+              status: SubscriptionStatus.ACTIVE,
+              endDate: newEndDate,
+            },
+          });
+        } catch (err) {
+          // Stripe okunamazsa sadece status update et
+          console.error('[webhook] Stripe sub retrieve hatası:', err);
+          await prisma.subscription.update({
+            where: { id: sub.id },
+            data: { status: SubscriptionStatus.ACTIVE },
+          });
+        }
 
         await prisma.business.update({
           where: { id: sub.businessId },
           data: { isActive: true },
         });
 
-        console.log('[webhook] Ödeme başarılı, abonelik aktif:', sub.businessId);
+        console.log('[webhook] Ödeme başarılı, abonelik aktif + endDate uzatıldı:', sub.businessId);
         break;
       }
 

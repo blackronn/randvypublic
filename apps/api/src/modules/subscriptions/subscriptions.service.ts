@@ -1,3 +1,42 @@
+/**
+ * ABONELIK BILLING SİSTEMİ — Davranış Özeti
+ * ═══════════════════════════════════════════════════════════════════════
+ *
+ * 2 SATIN ALMA MODELİ
+ *
+ *  1) ONE-TIME (peşin): "1500₺ × 3 ay" → tek seferde tüm para alınır
+ *     - endDate = today + 3 ay (sabit)
+ *     - İptal → endDate korunur, expire job o günde EXPIRED yapar
+ *     - Mevcut abonelikte kalan gün varsa: yeni N ay onun üstüne eklenir
+ *       (PAID DAYS KAYBOLMAZ)
+ *
+ *  2) RECURRING (aylık): "500₺ × 3 ay" → Stripe her ay çeker
+ *     - İlk endDate = stripe.current_period_end (≈ 1 ay)
+ *     - Her başarılı webhook ödemesi endDate'i bir ay uzatır
+ *     - Stripe cancel_at = +3 ay → 3. aydan sonra otomatik durur
+ *     - Manuel iptal → cancel_at_period_end=true, endDate sabit
+ *     - PAID DAYS KORUMA: var olan abonelikte kalan gün varsa, ilk endDate
+ *       max(existing.endDate, stripe.period_end) ile başlar
+ *
+ * STATUS MAKINESİ
+ *
+ *  ACTIVE   → kullanılabilir, recurring ise her ay çekilecek
+ *  CANCELLED → bir daha çekilmeyecek ama paid period sonuna kadar erişim
+ *  EXPIRED  → erişim kapalı, business.isActive=false
+ *
+ *  Geçişler:
+ *   - ACTIVE   + cancel()        → CANCELLED (endDate sabit)
+ *   - ACTIVE   + endDate < now   → EXPIRED  (expireOverdue job)
+ *   - CANCELLED + endDate < now  → EXPIRED  (expireOverdue job)
+ *   - CANCELLED + reactivate()   → ACTIVE   (endDate > now ise)
+ *
+ * KRİTİK KURAL — PAID DAYS KAYBOLMAZ
+ *
+ *  Hiçbir koşulda, kullanıcının parasını verdiği gün/hafta/ay silinmez.
+ *  Bu, hem one-time hem recurring hem cancel hem reactivate akışlarında
+ *  test edilmesi gereken aksiyom.
+ * ═══════════════════════════════════════════════════════════════════════
+ */
 import Stripe from 'stripe';
 import { prisma } from '@appointly/database';
 import { SubscriptionPlan, SubscriptionStatus, PaymentMethod, PaymentStatus } from '@prisma/client';
@@ -156,6 +195,23 @@ export class SubscriptionsService {
     return subscription;
   }
 
+  /**
+   * Recurring (aylık çekim) abonelik oluşturur.
+   *
+   * BILLING DAVRANIŞI (kritik):
+   *   - Müşteri "500₺ × 3 ay" derse → Stripe ona her ay 500₺ çeker, toplam 3 kez.
+   *   - DB endDate = SADECE şu an parası verilmiş döneme kadar (≈ 1 ay).
+   *     "3 ay aldı" diye endDate=today+3ay YAPMIYORUZ — çünkü sadece 1 ay
+   *     parası verdi. Day 45'te iptal ederse Day 60'a kadar erişim olur,
+   *     Day 90'a değil.
+   *   - Webhook her başarılı ödemede endDate'i bir ay daha uzatır.
+   *   - Stripe cancel_at field'i 3 ay sonra otomatik iptal eder.
+   *
+   * PAID DAYS KORUMA:
+   *   - Mevcut abonelikte hâlâ parası verilmiş gün varsa (endDate > now)
+   *     yeni recurring'in ilk endDate'i = max(existing.endDate, Stripe period_end)
+   *   - Böylece eski iptal edilmiş subscription'dan kalan günler kaybolmaz.
+   */
   async createRecurring(input: {
     businessId: string;
     priceId: string;
@@ -191,14 +247,38 @@ export class SubscriptionsService {
       invoice_settings: { default_payment_method: input.stripePaymentMethodId },
     });
 
-    // Kaç ay sonra iptal edilsin
-    const cancelAt = Math.floor(Date.now() / 1000) + input.months * 30 * 24 * 60 * 60;
+    const startDate = new Date();
+    const existing = business.subscription;
+
+    // PAID DAYS KORUMA için trial_end:
+    // Var olan abonelikte kalan günler varsa, Stripe'ın İLK ödemesini
+    // o tarihe ertele. Böylece kullanıcı eski paid period'ı kaybetmez ve
+    // billing cycle düzgün başlar.
+    //
+    // Örnek: 30 gün kalmış cancelled sub + yeni recurring →
+    //   - trial_end = Day 30 (Stripe o güne kadar çekmez)
+    //   - DB endDate = Day 30 (var olan paid period)
+    //   - Day 30'da Stripe ilk 500₺ çeker → webhook → endDate = Day 60
+    //   - ✅ Kullanıcı 30 gün uzatma değil, 30 ek paid gün kazanır
+    const hasPaidPeriodRemaining =
+      existing &&
+      existing.status !== SubscriptionStatus.EXPIRED &&
+      existing.endDate > startDate;
+
+    const trialEnd = hasPaidPeriodRemaining
+      ? Math.floor(existing!.endDate.getTime() / 1000)
+      : undefined;
+
+    // months ay BOYUNCA aktif olsun → trial sonrasında N ay
+    const cancelAtBase = trialEnd ?? Math.floor(Date.now() / 1000);
+    const cancelAt = cancelAtBase + input.months * 30 * 24 * 60 * 60;
 
     // Stripe Subscription oluştur
     const stripeSub = await stripe.subscriptions.create({
       customer: stripeCustomerId,
       items: [{ price: input.priceId }],
       cancel_at: cancelAt,
+      ...(trialEnd && { trial_end: trialEnd }),
       payment_settings: {
         payment_method_types: ['card'],
         save_default_payment_method: 'on_subscription',
@@ -209,11 +289,12 @@ export class SubscriptionsService {
     const latestInvoice = stripeSub.latest_invoice as Stripe.Invoice | null;
     const paymentIntent = latestInvoice?.payment_intent as Stripe.PaymentIntent | null;
 
-    const startDate = new Date();
-    const endDate = new Date();
-    endDate.setMonth(endDate.getMonth() + input.months);
-
     const monthlyPrice = (latestInvoice?.amount_due ?? 0) / 100;
+
+    // Stripe'tan gerçek "bir sonraki ödeme tarihi". Trial varsa current_period_end
+    // = trial_end (yani existing.endDate). Trial yoksa ≈ today + 30 gün.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const baseEndDate = new Date((stripeSub as any).current_period_end * 1000);
 
     if (business.subscription) {
       await prisma.subscription.update({
@@ -221,12 +302,14 @@ export class SubscriptionsService {
         data: {
           plan: SubscriptionPlan.CUSTOM,
           status: SubscriptionStatus.ACTIVE,
-          startDate,
-          endDate,
+          // Orijinal startDate korunur (eski aboneliği uzatıyoruz gibi)
+          startDate: existing && existing.endDate > startDate ? existing.startDate : startDate,
+          endDate: baseEndDate,
           price: monthlyPrice,
           isRecurring: true,
           stripeSubscriptionId: stripeSub.id,
           stripeCustomerId,
+          cancelledAt: null,
         },
       });
     } else {
@@ -236,7 +319,7 @@ export class SubscriptionsService {
           plan: SubscriptionPlan.CUSTOM,
           status: SubscriptionStatus.ACTIVE,
           startDate,
-          endDate,
+          endDate: baseEndDate,
           price: monthlyPrice,
           isRecurring: true,
           stripeSubscriptionId: stripeSub.id,
@@ -261,10 +344,23 @@ export class SubscriptionsService {
     return { clientSecret: paymentIntent.client_secret };
   }
 
+  /**
+   * Süresi dolan abonelikleri EXPIRED'a çevirir + işletmeyi pasifleştirir.
+   *
+   * 2 senaryo:
+   *  1. ACTIVE + endDate < now → kullanıcı ödeme yapmadan süre doldu
+   *  2. CANCELLED + endDate < now → iptal ettikten sonra paid period bitti
+   *
+   * Her iki durumda da EXPIRED'a geçirir. CANCELLED unutulursa kullanıcı
+   * ücretsiz hizmet kullanmaya devam ederdi.
+   */
   async expireOverdue() {
     const now = new Date();
     const result = await prisma.subscription.updateMany({
-      where: { status: SubscriptionStatus.ACTIVE, endDate: { lt: now } },
+      where: {
+        status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.CANCELLED] },
+        endDate: { lt: now },
+      },
       data: { status: SubscriptionStatus.EXPIRED },
     });
     if (result.count > 0) {
@@ -279,6 +375,24 @@ export class SubscriptionsService {
     return result.count;
   }
 
+  /**
+   * Aboneliği iptal eder. endDate KESİNLİKLE DEĞİŞMEZ — ödenen günler korunur.
+   *
+   * 2 farklı davranış (recurring vs one-time):
+   *
+   * ONE-TIME (örn: 1500₺ × 3 ay peşin):
+   *   - Day 30'da iptal etse → endDate = Day 90 olarak kalır
+   *   - Day 30-90 boyunca tam erişim
+   *   - Day 90'da expireOverdue → EXPIRED + business pasif
+   *
+   * RECURRING (örn: 500₺ × 3 ay aylık):
+   *   - Day 45'te iptal → DB endDate = Day 60 (şu anki paid period sonu)
+   *   - Stripe cancel_at_period_end=true → bir daha çekmez
+   *   - Day 45-60 erişim devam
+   *   - Day 60'da expireOverdue → EXPIRED
+   *
+   * Stripe API hatası DB güncellemesini bloklamaz (kritik kullanıcı aksiyonu).
+   */
   async cancel(businessId: string) {
     const sub = await prisma.subscription.findUnique({ where: { businessId } });
     if (!sub) throw new AppError('Abonelik bulunamadı', 404, ErrorCodes.NOT_FOUND);
@@ -289,12 +403,14 @@ export class SubscriptionsService {
       throw new AppError('Abonelik süresi dolmuş', 400, ErrorCodes.BAD_REQUEST);
     }
 
-    // Stripe recurring varsa cancel_at_period_end
+    // Stripe recurring varsa cancel_at_period_end → bir daha çekme
     if (sub.isRecurring && sub.stripeSubscriptionId) {
       try {
         await stripe.subscriptions.update(sub.stripeSubscriptionId, { cancel_at_period_end: true });
-      } catch {
-        // Stripe hata verirse de DB'yi güncellemeye devam et
+      } catch (err) {
+        // Stripe hata verirse de DB'yi güncellemeye devam et — kullanıcı
+        // iptal isteği boşa düşmesin
+        console.error('[subscription.cancel] Stripe API hatası, DB ile devam:', err);
       }
     }
 
