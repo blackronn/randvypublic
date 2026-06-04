@@ -49,13 +49,23 @@ const SORT_LABELS: Record<'proximity' | 'rating' | 'reviews', string> = {
   proximity: 'En yakın',
 };
 
+interface LocationData {
+  city: string;
+  districts: string[];
+  count: number;
+}
+
 export default function SearchScreen() {
   const [searchText, setSearchText] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [filterCity, setFilterCity] = useState('');
+  const [filterDistrict, setFilterDistrict] = useState('');
   const [headerCity, setHeaderCity] = useState('');
   const [appliedCity, setAppliedCity] = useState('');
+  const [appliedDistrict, setAppliedDistrict] = useState('');
+  const [locationStep, setLocationStep] = useState<'cities' | 'districts'>('cities');
+  const [locationFilter, setLocationFilter] = useState('');
   const [selectedPillLabel, setSelectedPillLabel] = useState<string | undefined>();
   const [filterDate, setFilterDate] = useState<Date | null>(null);
   const [filterTime, setFilterTime] = useState('');
@@ -137,6 +147,7 @@ export default function SearchScreen() {
   let queryUrl = '/api/businesses?limit=50&';
   if (effectiveSearch) queryUrl += `search=${encodeURIComponent(effectiveSearch)}&`;
   if (appliedCity) queryUrl += `city=${encodeURIComponent(appliedCity)}&`;
+  if (appliedDistrict) queryUrl += `district=${encodeURIComponent(appliedDistrict)}&`;
   if (filterDate) queryUrl += `date=${format(filterDate, 'yyyy-MM-dd')}&`;
   if (filterTime) queryUrl += `time=${filterTime}&`;
   if (coords && sortBy === 'proximity') {
@@ -144,10 +155,19 @@ export default function SearchScreen() {
   }
 
   const { data: searchResultsData, isLoading: searchResultsLoading } = useApiQuery<{ items: Business[] }>(
-    ['search-results', effectiveSearch, appliedCity, filterDate, filterTime, coords, sortBy],
+    ['search-results', effectiveSearch, appliedCity, appliedDistrict, filterDate, filterTime, coords, sortBy],
     queryUrl,
     { enabled: showResults },
   );
+
+  // Tüm şehir + ilçeler (autocomplete için)
+  const { data: locationsData } = useApiQuery<{ locations: LocationData[] }>(
+    ['locations-all'],
+    '/api/businesses/locations',
+    { staleTime: 10 * 60 * 1000 },
+  );
+  const allLocations = locationsData?.locations ?? [];
+  const filterCityData = allLocations.find((l) => l.city === filterCity);
 
   let businesses = searchResultsData?.items || [];
 
@@ -158,7 +178,7 @@ export default function SearchScreen() {
   }
 
   const filtersActive =
-    Boolean(appliedCity) || sortBy !== 'rating' || Boolean(filterDate);
+    Boolean(appliedCity) || Boolean(appliedDistrict) || sortBy !== 'rating' || Boolean(filterDate);
 
   const cycleSort = () => {
     const order: Array<'rating' | 'reviews' | 'proximity'> = coords
@@ -180,20 +200,39 @@ export default function SearchScreen() {
 
   const handleApplyFilters = () => {
     setAppliedCity(filterCity);
+    setAppliedDistrict(filterDistrict);
     bottomSheetRef.current?.close();
   };
 
   const handleClearFilters = () => {
     setFilterCity('');
+    setFilterDistrict('');
     setHeaderCity('');
     setAppliedCity('');
+    setAppliedDistrict('');
     setSortBy('rating');
     setSelectedPillLabel(undefined);
     setFilterDate(null);
     setFilterTime('');
     setSearchText('');
+    setLocationStep('cities');
+    setLocationFilter('');
     bottomSheetRef.current?.close();
     whenSheetRef.current?.close();
+  };
+
+  // Şehir seçilince → ilçe ekranına geç, ilçe filtresini sıfırla
+  const handleSelectCity = (city: string) => {
+    setFilterCity(city);
+    setFilterDistrict('');
+    setLocationStep('districts');
+    setLocationFilter('');
+  };
+
+  const handleSelectDistrict = (district: string) => {
+    setFilterDistrict(district);
+    setLocationFilter('');
+    // Otomatik geri dönmüyoruz, kullanıcı manuel Uygula bassın
   };
 
   // Pill seçince label'ı search terimi olarak kullan; tekrar basınca toggle off
@@ -359,16 +398,108 @@ export default function SearchScreen() {
         )}
       </View>
 
-      {/* ── Filtrele sheet (şehir + sıralama) ── */}
-      <AppBottomSheet ref={bottomSheetRef} title="Filtrele" snapPoints={['50%']}>
+      {/* ── Filtrele sheet (konum + sıralama) ── */}
+      <AppBottomSheet
+        ref={bottomSheetRef}
+        title="Filtrele"
+        snapPoints={['85%']}
+        footer={
+          <View style={styles.filterActions}>
+            <Button title="Temizle" variant="outline" style={{ flex: 1 }} onPress={handleClearFilters} />
+            <Button title="Uygula" variant="primary" style={{ flex: 2 }} onPress={handleApplyFilters} />
+          </View>
+        }
+      >
         <View style={styles.filterForm}>
-          <Text style={styles.filterLabel}>Şehir</Text>
-          <Input
-            placeholder="Örn: İstanbul"
-            value={filterCity}
-            onChangeText={setFilterCity}
-          />
-          <Text style={styles.filterLabel}>Sıralama</Text>
+          {/* ── KONUM SEÇİMİ ── */}
+          <View style={styles.locationHeader}>
+            <Text style={styles.filterLabel}>Konum</Text>
+            {(filterCity || filterDistrict) && (
+              <TouchableOpacity onPress={() => { setFilterCity(''); setFilterDistrict(''); setLocationStep('cities'); }}>
+                <Text style={styles.clearLink}>Temizle</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Sekme: Şehir / İlçe — ilçe sadece şehir seçildiyse aktif */}
+          <View style={styles.locTabs}>
+            <TouchableOpacity
+              style={[styles.locTab, locationStep === 'cities' && styles.locTabActive]}
+              onPress={() => setLocationStep('cities')}
+            >
+              <Text style={[styles.locTabText, locationStep === 'cities' && styles.locTabTextActive]}>
+                Şehir {filterCity && `· ${filterCity}`}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.locTab, locationStep === 'districts' && styles.locTabActive, !filterCity && styles.locTabDisabled]}
+              onPress={() => filterCity && setLocationStep('districts')}
+              disabled={!filterCity}
+            >
+              <Text style={[styles.locTabText, locationStep === 'districts' && styles.locTabTextActive]}>
+                İlçe {filterDistrict ? `· ${filterDistrict}` : filterCityData ? `(${filterCityData.districts.length})` : ''}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Konum arama input */}
+          <View style={styles.locSearchWrap}>
+            <Feather name="search" size={14} color={colors.textTertiary} />
+            <Input
+              placeholder={locationStep === 'cities' ? 'Şehir ara...' : 'İlçe ara...'}
+              value={locationFilter}
+              onChangeText={setLocationFilter}
+              style={{ flex: 1, marginBottom: 0 }}
+            />
+          </View>
+
+          {/* Konum listesi — scrollable */}
+          <ScrollView style={styles.locList} nestedScrollEnabled>
+            {locationStep === 'cities' ? (
+              allLocations
+                .filter((l) => !locationFilter || l.city.toLowerCase().includes(locationFilter.toLowerCase()))
+                .map((l) => (
+                  <TouchableOpacity
+                    key={l.city}
+                    style={[styles.locRow, filterCity === l.city && styles.locRowActive]}
+                    onPress={() => handleSelectCity(l.city)}
+                  >
+                    <Text style={[styles.locRowText, filterCity === l.city && styles.locRowTextActive]}>
+                      {l.city}
+                    </Text>
+                    <Text style={styles.locRowCount}>{l.count}</Text>
+                  </TouchableOpacity>
+                ))
+            ) : !filterCity ? (
+              <Text style={styles.locEmpty}>Önce şehir seç</Text>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={[styles.locRow, !filterDistrict && styles.locRowActive]}
+                  onPress={() => handleSelectDistrict('')}
+                >
+                  <Text style={[styles.locRowText, !filterDistrict && styles.locRowTextActive, { fontWeight: '600' as any }]}>
+                    Tüm ilçeler
+                  </Text>
+                </TouchableOpacity>
+                {(filterCityData?.districts ?? [])
+                  .filter((d) => !locationFilter || d.toLowerCase().includes(locationFilter.toLowerCase()))
+                  .map((d) => (
+                    <TouchableOpacity
+                      key={d}
+                      style={[styles.locRow, filterDistrict === d && styles.locRowActive]}
+                      onPress={() => handleSelectDistrict(d)}
+                    >
+                      <Text style={[styles.locRowText, filterDistrict === d && styles.locRowTextActive]}>
+                        {d}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+              </>
+            )}
+          </ScrollView>
+
+          <Text style={[styles.filterLabel, { marginTop: spacing[4] }]}>Sıralama</Text>
           <View style={styles.sortRow}>
             {(
               coords
@@ -385,10 +516,6 @@ export default function SearchScreen() {
                 </Text>
               </TouchableOpacity>
             ))}
-          </View>
-          <View style={styles.filterActions}>
-            <Button title="Temizle" variant="outline" style={{ flex: 1 }} onPress={handleClearFilters} />
-            <Button title="Uygula" variant="primary" style={{ flex: 2 }} onPress={handleApplyFilters} />
           </View>
         </View>
       </AppBottomSheet>
@@ -631,7 +758,87 @@ const styles = StyleSheet.create({
   filterActions: {
     flexDirection: 'row',
     gap: spacing[2],
-    marginTop: spacing[4],
+  },
+
+  // ── Konum (city + district) picker ──
+  locationHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  clearLink: {
+    fontSize: fontSize.sm,
+    color: colors.primary,
+    fontWeight: fontWeight.medium as any,
+  },
+  locTabs: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    padding: 3,
+    gap: 2,
+  },
+  locTab: {
+    flex: 1,
+    paddingVertical: spacing[2],
+    borderRadius: radius.sm,
+    alignItems: 'center',
+  },
+  locTabActive: {
+    backgroundColor: colors.white,
+  },
+  locTabDisabled: {
+    opacity: 0.4,
+  },
+  locTabText: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+  },
+  locTabTextActive: {
+    color: colors.primary,
+    fontWeight: fontWeight.semibold as any,
+  },
+  locSearchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+    paddingHorizontal: spacing[2],
+  },
+  locList: {
+    maxHeight: 280,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border + '33',
+  },
+  locRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[3],
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border + '22',
+  },
+  locRowActive: {
+    backgroundColor: colors.primaryLight + '40',
+  },
+  locRowText: {
+    fontSize: fontSize.md,
+    color: colors.textPrimary,
+  },
+  locRowTextActive: {
+    color: colors.primary,
+    fontWeight: fontWeight.semibold as any,
+  },
+  locRowCount: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+  },
+  locEmpty: {
+    textAlign: 'center',
+    fontSize: fontSize.sm,
+    color: colors.textTertiary,
+    paddingVertical: spacing[6],
   },
   emptySubtitle: {
     fontSize: fontSize.sm,
