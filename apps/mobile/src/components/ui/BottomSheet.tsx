@@ -1,5 +1,5 @@
-import { forwardRef, useCallback, useMemo, type ReactNode } from 'react';
-import { Keyboard, Platform, StyleSheet, Text, TouchableWithoutFeedback, View } from 'react-native';
+import { forwardRef, useCallback, useMemo, useState, type ReactNode } from 'react';
+import { Keyboard, Platform, StyleSheet, Text, TouchableWithoutFeedback, View, type LayoutChangeEvent } from 'react-native';
 import GorhomBottomSheet, {
   BottomSheetBackdrop,
   BottomSheetFooter,
@@ -8,6 +8,7 @@ import GorhomBottomSheet, {
   type BottomSheetFooterProps,
   type BottomSheetProps as GorhomProps,
 } from '@gorhom/bottom-sheet';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fontSize, fontWeight, spacing } from '@/constants/theme';
 
 export interface AppBottomSheetProps extends Omit<GorhomProps, 'children'> {
@@ -37,6 +38,15 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
     ref,
   ) {
     const snapPoints = useMemo(() => props.snapPoints ?? ['50%', '85%'], [props.snapPoints]);
+    const insets = useSafeAreaInsets();
+
+    // Footer'ın gerçek yüksekliği ölçülür → scrollview o kadar paddingBottom alır
+    // Böylece son hizmet kartı footer'ın altında kalmaz.
+    const [footerHeight, setFooterHeight] = useState(0);
+    const onFooterLayout = useCallback((e: LayoutChangeEvent) => {
+      const h = e.nativeEvent.layout.height;
+      if (h !== footerHeight) setFooterHeight(h);
+    }, [footerHeight]);
 
     const renderBackdrop = useCallback(
       (backdropProps: BottomSheetBackdropProps) => (
@@ -49,12 +59,16 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
       (footerProps: BottomSheetFooterProps) => {
         if (!footer) return null;
         return (
-          <BottomSheetFooter {...footerProps} bottomInset={Platform.OS === 'ios' ? 20 : 8}>
-            <View style={styles.footer}>{footer}</View>
+          <BottomSheetFooter {...footerProps} bottomInset={0}>
+            <View style={styles.footer} onLayout={onFooterLayout}>
+              {footer}
+              {/* iOS home indicator alanı kadar boşluk → buton yarım kalmasın */}
+              <View style={{ height: insets.bottom }} />
+            </View>
           </BottomSheetFooter>
         );
       },
-      [footer],
+      [footer, insets.bottom, onFooterLayout],
     );
 
     return (
@@ -79,8 +93,9 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
             <BottomSheetScrollView
               contentContainerStyle={[
                 styles.content,
-                // Footer varsa altta nefes alacak boşluk bırak (footer üstüne bindirme)
-                footer ? { paddingBottom: 96 } : null,
+                // Footer varsa altta MUTLAKA o yükseklik kadar boşluk + 16px nefes
+                // Footer ölçülene kadar fallback 140 (görsel hata yerine güvenli üstten kesim)
+                footer ? { paddingBottom: (footerHeight || 140) + 16 } : null,
               ]}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
