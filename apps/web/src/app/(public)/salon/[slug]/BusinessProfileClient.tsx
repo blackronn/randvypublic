@@ -1,6 +1,6 @@
 'use client';
 import { useMemo, useState, useRef, useEffect } from 'react';
-import { MapPin, Phone, Mail, Share2, Heart, Clock, BadgeCheck } from '@/components/icons';
+import { MapPin, Phone, Mail, Share2, Heart, Clock, BadgeCheck, X, ChevronLeft, ChevronRight, ImageIcon } from '@/components/icons';
 import { useBusiness, useBusinessReviews } from '@/hooks/useBusinesses';
 import { resolveImageUrl } from '@/lib/resolve-url';
 import { Avatar } from '@/components/ui/Avatar';
@@ -15,7 +15,6 @@ import type { BusinessDetail } from '@/types';
 const SECTIONS = [
   { id: 'services',  label: 'Hizmetler' },
   { id: 'details',   label: 'Detaylar' },
-  { id: 'portfolio', label: 'Portfolyo' },
   { id: 'reviews',   label: 'Yorumlar' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
@@ -30,6 +29,16 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
 
   const cover = resolveImageUrl(business.coverUrl);
   const logo = resolveImageUrl(business.avatarUrl);
+  const photos = useMemo(() => {
+    const list: string[] = [];
+    if (cover) list.push(cover);
+    (business.images ?? []).forEach((g) => {
+      const u = resolveImageUrl(g.url);
+      if (u && !list.includes(u)) list.push(u);
+    });
+    return list;
+  }, [cover, business.images]);
+  const [lightbox, setLightbox] = useState<number | null>(null);
   const filteredServices = useMemo(() => {
     if (!serviceSearch) return business.services ?? [];
     const q = serviceSearch.toLowerCase();
@@ -41,7 +50,6 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
   const sectionRefs = {
     services:  useRef<HTMLDivElement>(null),
     details:   useRef<HTMLDivElement>(null),
-    portfolio: useRef<HTMLDivElement>(null),
     reviews:   useRef<HTMLDivElement>(null),
   };
 
@@ -64,6 +72,22 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
     return () => observers.forEach((o) => o.disconnect());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Lightbox: klavye navigasyonu + arka plan scroll kilidi
+  useEffect(() => {
+    if (lightbox === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightbox(null);
+      else if (e.key === 'ArrowRight') setLightbox((i) => (i === null ? i : (i + 1) % photos.length));
+      else if (e.key === 'ArrowLeft') setLightbox((i) => (i === null ? i : (i - 1 + photos.length) % photos.length));
+    };
+    window.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+    };
+  }, [lightbox, photos.length]);
 
   const scrollTo = (id: SectionId) => {
     const el = sectionRefs[id].current;
@@ -99,18 +123,60 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
 
   return (
     <div>
-      {/* Cover */}
-      <div className="relative h-56 sm:h-72 md:h-80 bg-surface-dim">
-        {cover && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={cover} alt={business.name} className="w-full h-full object-cover" />
+      <div className="max-w-container mx-auto px-4 sm:px-6 pt-4 sm:pt-6">
+        {/* FOTO GALERİ (hero) — Booksy tarzı, üstte öne çıkan */}
+        {photos.length > 0 ? (
+          <div className="mb-5 space-y-2">
+            <button
+              type="button"
+              onClick={() => setLightbox(0)}
+              className="relative block w-full h-60 sm:h-80 md:h-[26rem] rounded-2xl overflow-hidden bg-surface-dim group"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={photos[0]}
+                alt={business.name}
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+              />
+              {photos.length > 1 && (
+                <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 bg-white/90 backdrop-blur rounded-lg px-3 py-1.5 text-sm font-semibold text-ink shadow">
+                  <ImageIcon size={15} /> {photos.length} fotoğraf
+                </span>
+              )}
+            </button>
+            {photos.length > 1 && (
+              <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                {photos.slice(1, 7).map((p, i) => {
+                  const idx = i + 1;
+                  const showMore = i === 5 && photos.length > 7;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setLightbox(idx)}
+                      className="relative h-16 sm:h-20 rounded-lg overflow-hidden bg-surface-dim group"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={p} alt="" className="w-full h-full object-cover transition-opacity group-hover:opacity-90" />
+                      {showMore && (
+                        <span className="absolute inset-0 bg-black/55 grid place-items-center text-white text-sm font-semibold">
+                          +{photos.length - 7}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="mb-5 h-44 sm:h-56 rounded-2xl bg-gradient-to-br from-primary-100 via-surface-low to-surface-dim grid place-items-center text-ink-dim text-sm">
+            Henüz fotoğraf eklenmemiş
+          </div>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/10 to-transparent" />
-      </div>
 
-      <div className="max-w-container mx-auto px-4 sm:px-6">
         {/* Header card */}
-        <div className="relative -mt-12 sm:-mt-16 mb-6 bg-white rounded-2xl shadow-card p-5 sm:p-6 flex flex-col sm:flex-row gap-5 items-start">
+        <div className="relative mb-6 bg-white rounded-2xl shadow-card p-5 sm:p-6 flex flex-col sm:flex-row gap-5 items-start">
           <Avatar src={logo} name={business.name} size={88} className="border-4 border-white shadow-md" />
           <div className="flex-1 min-w-0">
             <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -280,27 +346,7 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
             </div>
           </section>
 
-          {/* PORTFOLYO */}
-          <section ref={sectionRefs.portfolio} id="portfolio" className="scroll-mt-32">
-            <SectionHeading title="Portfolyo" subtitle="İşlerimizden örnekler" />
-            {(business.images ?? []).length > 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                {business.images!.map((g) => (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    key={g.id}
-                    src={resolveImageUrl(g.url)}
-                    alt=""
-                    className="aspect-square object-cover rounded-xl border border-border-soft hover:opacity-90 transition-opacity"
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="bg-white rounded-2xl border border-border-soft text-center py-12 text-ink-dim">
-                Henüz portfolyo yok.
-              </div>
-            )}
-          </section>
+          {/* Portfolyo kaldırıldı — fotoğraflar artık sayfanın en üstünde galeri hero olarak gösteriliyor */}
 
           {/* YORUMLAR */}
           <section ref={sectionRefs.reviews} id="reviews" className="scroll-mt-32">
@@ -353,6 +399,55 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
           </section>
         </div>
       </div>
+
+      {/* LIGHTBOX — tüm fotoğrafları büyük göster */}
+      {lightbox !== null && photos[lightbox] && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/92 flex items-center justify-center"
+          onClick={() => setLightbox(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <button
+            type="button"
+            onClick={() => setLightbox(null)}
+            aria-label="Kapat"
+            className="absolute top-4 right-4 h-11 w-11 rounded-full bg-white/10 hover:bg-white/20 text-white grid place-items-center z-10"
+          >
+            <X size={22} />
+          </button>
+          <span className="absolute top-5 left-1/2 -translate-x-1/2 text-white/80 text-sm font-medium">
+            {lightbox + 1} / {photos.length}
+          </span>
+          {photos.length > 1 && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); setLightbox((i) => (i === null ? i : (i - 1 + photos.length) % photos.length)); }}
+              aria-label="Önceki"
+              className="absolute left-3 sm:left-6 h-12 w-12 rounded-full bg-white/10 hover:bg-white/20 text-white grid place-items-center"
+            >
+              <ChevronLeft size={26} />
+            </button>
+          )}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={photos[lightbox]}
+            alt=""
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[85vh] max-w-[92vw] object-contain rounded-lg"
+          />
+          {photos.length > 1 && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); setLightbox((i) => (i === null ? i : (i + 1) % photos.length)); }}
+              aria-label="Sonraki"
+              className="absolute right-3 sm:right-6 h-12 w-12 rounded-full bg-white/10 hover:bg-white/20 text-white grid place-items-center"
+            >
+              <ChevronRight size={26} />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
