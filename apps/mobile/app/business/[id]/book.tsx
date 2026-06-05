@@ -270,7 +270,13 @@ export default function BookAppointmentScreen() {
         ))}
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets
+      >
         {/* STEP 1: SERVICE & STAFF SELECTION */}
         {step === 1 && (
           <Animated.View entering={FadeIn} exiting={FadeOut} style={styles.stepContainer}>

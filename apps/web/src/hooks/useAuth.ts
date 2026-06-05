@@ -42,6 +42,15 @@ export function useVerifyEmail() {
   });
 }
 
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: (data: { currentPassword: string; newPassword: string }) =>
+      api
+        .post<{ data: { accessToken: string; refreshToken: string } }>('/api/auth/change-password', data)
+        .then(unwrap),
+  });
+}
+
 export function useForgotPassword() {
   return useMutation({
     mutationFn: (email: string) =>

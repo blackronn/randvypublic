@@ -342,6 +342,8 @@ function CheckoutForm({
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets
         contentContainerStyle={f.scroll}
       >
         {serviceName && (

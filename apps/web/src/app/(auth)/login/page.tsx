@@ -40,6 +40,11 @@ function LoginInner() {
     setApiError(null);
     try {
       const res = await login.mutateAsync(data);
+      // Geçici şifreyle giriş (personel ilk giriş) → zorunlu şifre değiştirme
+      if ((res.user as { mustChangePassword?: boolean }).mustChangePassword) {
+        router.push('/change-password');
+        return;
+      }
       // İşletme sahibiyse panel'e
       if (res.user.role === 'BUSINESS_OWNER' || res.user.role === 'STAFF') {
         router.push('/business-panel');
