@@ -157,9 +157,9 @@ export function Header() {
 
       {/* Mobile menu */}
       {menuOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 lg:hidden" onClick={() => setMenuOpen(false)}>
+        <div className="fixed inset-0 z-50 bg-black/50 lg:hidden" onClick={() => setMenuOpen(false)}>
           <div
-            className="absolute right-0 top-0 bottom-0 w-72 bg-white p-5 flex flex-col gap-2 animate-fade-in"
+            className="absolute right-0 top-0 bottom-0 w-72 max-w-[82%] bg-white shadow-2xl p-5 flex flex-col gap-1 overflow-y-auto animate-fade-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex justify-end">
@@ -180,10 +180,58 @@ export function Header() {
             <Link
               href="/search"
               onClick={() => setMenuOpen(false)}
-              className="mt-4 flex items-center gap-2 h-11 px-4 rounded-lg border border-border-soft text-sm text-ink-dim"
+              className="mt-2 flex items-center gap-2 h-11 px-4 rounded-lg border border-border-soft text-sm text-ink-dim"
             >
               <IcSearch size={16} /> İşletme ara
             </Link>
+
+            <div className="my-3 border-t border-border-soft" />
+
+            {mounted && user ? (
+              <>
+                {isBusinessUser && (
+                  <MenuLink href="/business-panel" icon={<IcBriefcase size={18} />} onClick={() => setMenuOpen(false)}>
+                    İşletme Paneli
+                  </MenuLink>
+                )}
+                <MenuLink href="/account/appointments" icon={<IcCalendar size={18} />} onClick={() => setMenuOpen(false)}>
+                  Randevularım
+                </MenuLink>
+                <MenuLink href="/account/favorites" icon={<IcHeart size={18} />} onClick={() => setMenuOpen(false)}>
+                  Favorilerim
+                </MenuLink>
+                <MenuLink href="/account/profile" icon={<IcUser size={18} />} onClick={() => setMenuOpen(false)}>
+                  Profilim
+                </MenuLink>
+                <button
+                  onClick={() => {
+                    logout();
+                    setMenuOpen(false);
+                    router.push('/');
+                  }}
+                  className="flex items-center gap-2 px-3 py-3 rounded-lg text-base font-medium text-danger hover:bg-red-50 text-left"
+                >
+                  <IcLogOut size={18} /> Çıkış Yap
+                </button>
+              </>
+            ) : (
+              <>
+                <Link
+                  href="/login"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center justify-center h-11 px-4 rounded-lg border border-border text-base font-medium hover:bg-surface-low"
+                >
+                  Giriş Yap
+                </Link>
+                <Link
+                  href="/register"
+                  onClick={() => setMenuOpen(false)}
+                  className="mt-1 flex items-center justify-center h-11 px-4 rounded-lg bg-primary text-white text-base font-medium hover:bg-primary-700"
+                >
+                  Kayıt Ol
+                </Link>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -195,15 +243,18 @@ function MenuLink({
   href,
   icon,
   children,
+  onClick,
 }: {
   href: string;
   icon: React.ReactNode;
   children: React.ReactNode;
+  onClick?: () => void;
 }) {
   return (
     <Link
       href={href}
-      className="flex items-center gap-2 px-3 py-2 text-sm text-ink-mid hover:text-ink hover:bg-surface-low rounded-md"
+      onClick={onClick}
+      className="flex items-center gap-2 px-3 py-2.5 text-[15px] text-ink-mid hover:text-ink hover:bg-surface-low rounded-md"
     >
       {icon} {children}
     </Link>
