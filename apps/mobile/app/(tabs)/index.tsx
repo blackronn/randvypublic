@@ -53,9 +53,9 @@ const catImg = (id: string) =>
   `https://images.unsplash.com/photo-${id}?w=400&q=80&auto=format&fit=crop`;
 const CATEGORY_TILES: { label: string; img: string; slug: string }[] = [
   { label: 'Kuaför', slug: 'kuafor', img: catImg('1560066984-138dadb4c035') },
-  { label: 'Güzellik', slug: 'guzellik-merkezi', img: catImg('1487412947147-5cebf100ffc2') },
-  { label: 'Masaj', slug: 'masaj-spa', img: catImg('1540555700478-4be289fbecef') },
-  { label: 'Tırnak', slug: 'tirnak-bakimi', img: catImg('1604654894610-df63bc536371') },
+  { label: 'Güzellik Merkezi', slug: 'guzellik-merkezi', img: catImg('1487412947147-5cebf100ffc2') },
+  { label: 'Masaj & Spa', slug: 'masaj-spa', img: catImg('1540555700478-4be289fbecef') },
+  { label: 'Tırnak Bakımı', slug: 'tirnak-bakimi', img: catImg('1604654894610-df63bc536371') },
   { label: 'Berber', slug: 'erkek-berberi', img: catImg('1599351431202-1e0f0137899a') },
 ];
 
@@ -218,7 +218,7 @@ export default function ExploreScreen() {
                   <Image source={{ uri: c.img }} style={styles.catImg} resizeMode="cover" />
                   {on && <View style={styles.catTileSel} />}
                 </View>
-                <Text style={[styles.catLabel, on && { color: colors.primary }]}>{c.label}</Text>
+                <Text style={[styles.catLabel, on && { color: colors.primary }]} numberOfLines={2}>{c.label}</Text>
               </TouchableOpacity>
             );
           })}
@@ -380,7 +380,7 @@ const styles = StyleSheet.create({
     borderColor: colors.primary,
     backgroundColor: 'rgba(12,138,92,0.18)',
   },
-  catLabel: { fontSize: 12, fontWeight: fontWeight.semibold, color: colors.textSecondary },
+  catLabel: { fontSize: 11.5, fontWeight: fontWeight.semibold, color: colors.textSecondary, textAlign: 'center', lineHeight: 14, width: '100%' },
 
   sectionHead: {
     flexDirection: 'row',

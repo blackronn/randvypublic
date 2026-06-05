@@ -2,9 +2,12 @@ import { useState } from 'react';
 import {
   Alert,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -61,6 +64,7 @@ export default function MusterilerScreen() {
   const qc = useQueryClient();
   const [query, setQuery] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
+  const [selected, setSelected] = useState<Customer | null>(null);
 
   const { data, isLoading } = useApiQuery<CustomersResp>(
     ['biz-manual-customers', businessId, query],
@@ -136,7 +140,7 @@ export default function MusterilerScreen() {
         renderItem={({ item }) => {
           const color = avatarColor(item.id);
           return (
-            <TouchableOpacity activeOpacity={0.75} style={s.card}>
+            <TouchableOpacity activeOpacity={0.75} style={s.card} onPress={() => setSelected(item)}>
               <View style={[s.avatar, { backgroundColor: color + '22' }]}>
                 <Text style={[s.avatarText, { color }]}>{initials(item)}</Text>
               </View>
@@ -177,6 +181,9 @@ export default function MusterilerScreen() {
         onClose={() => setModalOpen(false)}
         onCreated={refresh}
       />
+
+      {/* ── Müşteri Detay Modal ── */}
+      <CustomerDetailModal customer={selected} onClose={() => setSelected(null)} />
     </View>
     </SwipeNavigator>
   );
@@ -239,7 +246,7 @@ function AddCustomerModal({ visible, businessId, onClose, onCreated }: AddProps)
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={m.overlay}
       >
-        <TouchableOpacity style={m.backdrop} activeOpacity={1} onPress={onClose} />
+        <TouchableOpacity style={m.backdrop} activeOpacity={1} onPress={() => { Keyboard.dismiss(); onClose(); }} />
         <View style={m.sheet}>
           <View style={m.handleBar} />
           <View style={m.headerRow}>
@@ -249,30 +256,32 @@ function AddCustomerModal({ visible, businessId, onClose, onCreated }: AddProps)
             </TouchableOpacity>
           </View>
 
-          <Field label="Ad *" value={firstName} onChangeText={setFirstName} placeholder="Adı" autoCapitalize="words" />
-          <Field label="Soyad" value={lastName} onChangeText={setLastName} placeholder="Soyadı" autoCapitalize="words" />
-          <Field
-            label="Telefon"
-            value={phone}
-            onChangeText={setPhone}
-            placeholder="+90 5XX XXX XX XX"
-            keyboardType="phone-pad"
-          />
-          <Field
-            label="E-posta"
-            value={email}
-            onChangeText={setEmail}
-            placeholder="ornek@mail.com"
-            keyboardType="email-address"
-            autoCapitalize="none"
-          />
-          <Field
-            label="Not"
-            value={notes}
-            onChangeText={setNotes}
-            placeholder="Ekstra bilgi (isteğe bağlı)"
-            multiline
-          />
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <Field label="Ad *" value={firstName} onChangeText={setFirstName} placeholder="Adı" autoCapitalize="words" />
+            <Field label="Soyad" value={lastName} onChangeText={setLastName} placeholder="Soyadı" autoCapitalize="words" />
+            <Field
+              label="Telefon"
+              value={phone}
+              onChangeText={setPhone}
+              placeholder="+90 5XX XXX XX XX"
+              keyboardType="phone-pad"
+            />
+            <Field
+              label="E-posta"
+              value={email}
+              onChangeText={setEmail}
+              placeholder="ornek@mail.com"
+              keyboardType="email-address"
+              autoCapitalize="none"
+            />
+            <Field
+              label="Not"
+              value={notes}
+              onChangeText={setNotes}
+              placeholder="Ekstra bilgi (isteğe bağlı)"
+              multiline
+            />
+          </ScrollView>
 
           <View style={m.actions}>
             <TouchableOpacity style={[m.btn, m.btnGhost]} onPress={onClose} disabled={submitting}>
@@ -323,7 +332,138 @@ function Field({
   );
 }
 
+// ─── Müşteri Detay Modal ─────────────────────────────────────────────────────
+function CustomerDetailModal({ customer, onClose }: { customer: Customer | null; onClose: () => void }) {
+  if (!customer) return null;
+  const color = avatarColor(customer.id);
+  const cleanPhone = customer.phone?.replace(/[^\d+]/g, '') ?? '';
+  const call = () => {
+    if (!cleanPhone) {
+      Alert.alert('Telefon yok', 'Bu müşterinin kayıtlı telefon numarası yok.');
+      return;
+    }
+    void Linking.openURL(`tel:${cleanPhone}`);
+  };
+  const sms = () => {
+    if (cleanPhone) void Linking.openURL(`sms:${cleanPhone}`);
+  };
+
+  return (
+    <Modal visible={!!customer} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={m.overlay}>
+        <TouchableOpacity style={m.backdrop} activeOpacity={1} onPress={onClose} />
+        <View style={m.sheet}>
+          <View style={m.handleBar} />
+          <View style={d.head}>
+            <View style={[s.avatar, { width: 58, height: 58, borderRadius: 29, backgroundColor: color + '22' }]}>
+              <Text style={[s.avatarText, { color, fontSize: 22 }]}>{initials(customer)}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={d.name}>{customer.firstName} {customer.lastName ?? ''}</Text>
+              {customer.totalAppointments ? (
+                <Text style={d.metaSmall}>
+                  {customer.totalAppointments} randevu · ₺{(customer.totalSpent ?? 0).toLocaleString('tr-TR')}
+                </Text>
+              ) : null}
+            </View>
+            <TouchableOpacity onPress={onClose} style={m.closeBtn}>
+              <Feather name="x" size={20} color={colors.textTertiary} />
+            </TouchableOpacity>
+          </View>
+
+          {/* Telefon — tıkla → ara */}
+          {customer.phone ? (
+            <TouchableOpacity style={d.row} activeOpacity={0.7} onPress={call}>
+              <View style={[d.rowIcon, { backgroundColor: colors.primary + '15' }]}>
+                <Feather name="phone" size={18} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={d.rowLabel}>Telefon</Text>
+                <Text style={d.rowValue}>{customer.phone}</Text>
+              </View>
+              <Feather name="phone-call" size={18} color={colors.primary} />
+            </TouchableOpacity>
+          ) : (
+            <View style={d.row}>
+              <View style={[d.rowIcon, { backgroundColor: colors.border + '40' }]}>
+                <Feather name="phone-off" size={18} color={colors.textTertiary} />
+              </View>
+              <Text style={[d.rowValue, { color: colors.textTertiary }]}>Telefon kayıtlı değil</Text>
+            </View>
+          )}
+
+          {/* E-posta */}
+          {customer.email ? (
+            <TouchableOpacity
+              style={d.row}
+              activeOpacity={0.7}
+              onPress={() => void Linking.openURL(`mailto:${customer.email}`)}
+            >
+              <View style={[d.rowIcon, { backgroundColor: colors.secondary + '15' }]}>
+                <Feather name="mail" size={18} color={colors.secondary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={d.rowLabel}>E-posta</Text>
+                <Text style={d.rowValue}>{customer.email}</Text>
+              </View>
+            </TouchableOpacity>
+          ) : null}
+
+          {/* Son randevu */}
+          {customer.lastAppointmentAt ? (
+            <View style={d.row}>
+              <View style={[d.rowIcon, { backgroundColor: colors.border + '40' }]}>
+                <Feather name="clock" size={18} color={colors.textSecondary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={d.rowLabel}>Son randevu</Text>
+                <Text style={d.rowValue}>
+                  {format(new Date(customer.lastAppointmentAt), 'd MMMM yyyy', { locale: tr })}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          {/* Aksiyonlar */}
+          <View style={m.actions}>
+            <TouchableOpacity
+              style={[m.btn, m.btnGhost, d.btnRow, !cleanPhone && { opacity: 0.5 }]}
+              onPress={sms}
+              disabled={!cleanPhone}
+            >
+              <Feather name="message-circle" size={16} color={colors.textSecondary} />
+              <Text style={m.btnGhostText}>SMS</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[m.btn, m.btnPrimary, d.btnRow, !cleanPhone && { opacity: 0.5 }]}
+              onPress={call}
+              disabled={!cleanPhone}
+            >
+              <Feather name="phone" size={16} color={colors.white} />
+              <Text style={m.btnPrimaryText}>Ara</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 // ─── Styles ────────────────────────────────────────────────────────────────
+const d = StyleSheet.create({
+  head: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], marginBottom: spacing[3] },
+  name: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  metaSmall: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 3 },
+  row: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[3],
+    paddingVertical: spacing[3], borderTopWidth: 1, borderTopColor: colors.border + '30',
+  },
+  rowIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  rowLabel: { fontSize: fontSize.xs, color: colors.textTertiary },
+  rowValue: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: fontWeight.medium, marginTop: 1 },
+  btnRow: { flexDirection: 'row', gap: 6 },
+});
+
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   header: {
