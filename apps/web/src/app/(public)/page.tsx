@@ -1,10 +1,11 @@
 'use client';
 import Link from 'next/link';
 import {
-  Search, MapPin, Calendar, Star, Sparkles, Scissors, Heart, Smile,
+  Search, MapPin, Calendar, Star, Heart,
   ChevronRight, Users, BarChart3, Smartphone,
 } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
+import { categoryImage } from '@/lib/category-images';
 
 export default function HomePage() {
   return (
@@ -117,17 +118,21 @@ export default function HomePage() {
             Tümünü gör <ChevronRight size={14} />
           </Link>
         </div>
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
           {CATEGORIES.map((cat) => (
             <Link
               key={cat.slug}
               href={`/search?category=${cat.slug}`}
-              className="group flex flex-col items-center gap-2.5 p-4 sm:p-5 rounded-2xl bg-white border border-border-soft hover:border-primary/30 hover:shadow-card transition-all"
+              className="group relative block aspect-[4/5] rounded-2xl overflow-hidden border border-border-soft hover:shadow-lift transition-all"
             >
-              <div className="w-12 h-12 rounded-2xl bg-primary-50 text-primary grid place-items-center group-hover:bg-primary group-hover:text-white transition-colors">
-                <cat.icon size={22} />
-              </div>
-              <span className="text-xs font-semibold text-ink-mid group-hover:text-ink transition-colors text-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={categoryImage(cat.slug)}
+                alt={cat.label}
+                className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
+              <span className="absolute bottom-3 inset-x-3 text-white font-bold text-sm sm:text-base leading-tight drop-shadow-sm">
                 {cat.label}
               </span>
             </Link>
@@ -205,12 +210,11 @@ export default function HomePage() {
 }
 
 const CATEGORIES = [
-  { icon: Scissors, label: 'Kuaför', slug: 'kuafor' },
-  { icon: Sparkles, label: 'Güzellik', slug: 'guzellik' },
-  { icon: Heart, label: 'Masaj', slug: 'masaj' },
-  { icon: Smile, label: 'Diş', slug: 'dis' },
-  { icon: Star, label: 'Tırnak', slug: 'tirnak' },
-  { icon: Calendar, label: 'Spa', slug: 'spa' },
+  { label: 'Kuaför', slug: 'kuafor' },
+  { label: 'Güzellik Merkezi', slug: 'guzellik-merkezi' },
+  { label: 'Masaj & Spa', slug: 'masaj-spa' },
+  { label: 'Tırnak Bakımı', slug: 'tirnak-bakimi' },
+  { label: 'Erkek Berberi', slug: 'erkek-berberi' },
 ];
 
 const STEPS = [

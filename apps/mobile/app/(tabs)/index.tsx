@@ -48,12 +48,15 @@ interface BusinessListResponse {
   total: number;
 }
 
-// Tasarımdaki 4 kategori karesi — gerçek kategori slug'larına bağlı.
-const CATEGORY_TILES: { label: string; icon: keyof typeof Feather.glyphMap; slug: string }[] = [
-  { label: 'Kuaför', icon: 'scissors', slug: 'kuafor' },
-  { label: 'Güzellik', icon: 'star', slug: 'guzellik-merkezi' },
-  { label: 'Masaj', icon: 'heart', slug: 'masaj-spa' },
-  { label: 'Tırnak', icon: 'droplet', slug: 'tirnak-bakimi' },
+// Kategori kareleri — gerçek kategori slug'larına + ücretsiz Unsplash görsellerine bağlı.
+const catImg = (id: string) =>
+  `https://images.unsplash.com/photo-${id}?w=400&q=80&auto=format&fit=crop`;
+const CATEGORY_TILES: { label: string; img: string; slug: string }[] = [
+  { label: 'Kuaför', slug: 'kuafor', img: catImg('1560066984-138dadb4c035') },
+  { label: 'Güzellik', slug: 'guzellik-merkezi', img: catImg('1487412947147-5cebf100ffc2') },
+  { label: 'Masaj', slug: 'masaj-spa', img: catImg('1540555700478-4be289fbecef') },
+  { label: 'Tırnak', slug: 'tirnak-bakimi', img: catImg('1604654894610-df63bc536371') },
+  { label: 'Berber', slug: 'erkek-berberi', img: catImg('1599351431202-1e0f0137899a') },
 ];
 
 // Marka tonlu gradyan placeholder (kapak fotoğrafı yoksa).
@@ -211,8 +214,9 @@ export default function ExploreScreen() {
                 activeOpacity={0.8}
                 onPress={() => tapCategory(c.slug)}
               >
-                <View style={[styles.catTile, on && styles.catTileOn]}>
-                  <Feather name={c.icon} size={24} color={on ? colors.white : colors.primary} />
+                <View style={styles.catTile}>
+                  <Image source={{ uri: c.img }} style={styles.catImg} resizeMode="cover" />
+                  {on && <View style={styles.catTileSel} />}
                 </View>
                 <Text style={[styles.catLabel, on && { color: colors.primary }]}>{c.label}</Text>
               </TouchableOpacity>
@@ -362,10 +366,20 @@ const styles = StyleSheet.create({
     aspectRatio: 1,
     borderRadius: 18,
     backgroundColor: colors.accentLight,
-    alignItems: 'center',
-    justifyContent: 'center',
+    overflow: 'hidden',
   },
-  catTileOn: { backgroundColor: colors.primary },
+  catImg: { width: '100%', height: '100%' },
+  catTileSel: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 18,
+    borderWidth: 2.5,
+    borderColor: colors.primary,
+    backgroundColor: 'rgba(12,138,92,0.18)',
+  },
   catLabel: { fontSize: 12, fontWeight: fontWeight.semibold, color: colors.textSecondary },
 
   sectionHead: {

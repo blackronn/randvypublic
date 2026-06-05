@@ -1,15 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useServiceCategories } from '@/hooks/useBusinesses';
-
-// Slug → emoji (iconUrl gelene kadar görsel ipucu)
-const ICON: Record<string, string> = {
-  kuafor: '✂️',
-  'guzellik-merkezi': '💄',
-  'masaj-spa': '💆',
-  'tirnak-bakimi': '💅',
-  'erkek-berberi': '🧔',
-};
+import { categoryImage } from '@/lib/category-images';
 
 export default function CategoriesPage() {
   const { data: categories = [], isLoading } = useServiceCategories();
@@ -24,25 +16,38 @@ export default function CategoriesPage() {
       {isLoading ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
           {[...Array(8)].map((_, i) => (
-            <div key={i} className="h-32 rounded-2xl bg-surface-low animate-pulse" />
+            <div key={i} className="h-36 rounded-2xl bg-surface-low animate-pulse" />
           ))}
         </div>
       ) : categories.length === 0 ? (
         <p className="text-center text-ink-dim py-16">Henüz kategori yok.</p>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-          {categories.map((c: { id?: string; name: string; slug?: string }) => (
-            <Link
-              key={c.id ?? c.slug ?? c.name}
-              href={`/search?category=${encodeURIComponent(c.slug ?? c.name)}`}
-              className="group flex flex-col items-center justify-center gap-3 h-32 rounded-2xl border border-border-soft bg-white hover:border-primary/40 hover:shadow-lift transition-all"
-            >
-              <span className="text-4xl">{ICON[c.slug ?? ''] ?? '⭐'}</span>
-              <span className="font-semibold text-ink group-hover:text-primary text-center px-2">
-                {c.name}
-              </span>
-            </Link>
-          ))}
+          {categories.map((c: { id?: string; name: string; slug?: string }) => {
+            const img = categoryImage(c.slug);
+            return (
+              <Link
+                key={c.id ?? c.slug ?? c.name}
+                href={`/search?category=${encodeURIComponent(c.slug ?? c.name)}`}
+                className="group relative h-36 rounded-2xl overflow-hidden border border-border-soft hover:shadow-lift transition-all"
+              >
+                {img ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={img}
+                    alt={c.name}
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                ) : (
+                  <div className="absolute inset-0 bg-primary-50 grid place-items-center text-4xl">⭐</div>
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
+                <span className="absolute bottom-3 inset-x-3 text-white font-bold text-center drop-shadow-sm">
+                  {c.name}
+                </span>
+              </Link>
+            );
+          })}
         </div>
       )}
     </div>
