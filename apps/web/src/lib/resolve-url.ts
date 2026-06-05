@@ -9,6 +9,9 @@ export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://randvy.com'
  */
 export function resolveImageUrl(url?: string | null): string | undefined {
   if (!url) return undefined;
+  // Ölü/eski localhost URL'leri (GCS öncesi yüklemeler) → placeholder göster,
+  // tarayıcıda "mixed content / connection refused" hatası verme.
+  if (url.includes('localhost') || url.includes('127.0.0.1')) return undefined;
   if (url.startsWith('http://') || url.startsWith('https://')) return url;
   if (url.startsWith('/')) return `${API_URL}${url}`;
   return url;
