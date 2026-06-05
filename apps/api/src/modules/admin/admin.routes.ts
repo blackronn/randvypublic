@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { body, param, query } from 'express-validator';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { adminController } from './admin.controller.js';
+import { asyncHandler, sendSuccess } from '../../utils/errors.js';
+import { subscriptionsService } from '../subscriptions/subscriptions.service.js';
 
 export const adminRouter = Router();
 
@@ -135,4 +137,32 @@ adminRouter.delete(
   param('id').isUUID(),
   validateRequest,
   adminController.deleteCategory,
+);
+
+// ─── Abonelik plan fiyatları (admin düzenler) ─────────────────────────────────
+adminRouter.get(
+  '/subscription-plans',
+  asyncHandler(async (_req, res) => {
+    const plans = await subscriptionsService.getAllPlanConfigs();
+    sendSuccess(res, plans);
+  }),
+);
+
+adminRouter.put(
+  '/subscription-plans/:key',
+  [
+    param('key').isIn(['MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL']),
+    body('amountKurus').optional().isInt({ min: 0 }).withMessage('Fiyat (kuruş) 0 veya üzeri tam sayı olmalı'),
+    body('label').optional().trim().notEmpty(),
+    body('isActive').optional().isBoolean(),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const updated = await subscriptionsService.updatePlanConfig(req.params.key as string, {
+      amountKurus: req.body.amountKurus,
+      label: req.body.label,
+      isActive: req.body.isActive,
+    });
+    sendSuccess(res, updated, 200, 'Plan güncellendi');
+  }),
 );

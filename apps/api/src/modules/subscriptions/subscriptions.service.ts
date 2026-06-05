@@ -478,6 +478,35 @@ export class SubscriptionsService {
       },
     });
   }
+  // ─── Plan config (admin'den düzenlenebilir fiyatlar) ──────────────────────
+  /** Aktif planlar — checkout/plans için (web'in gördüğü). */
+  async getPlanConfigs() {
+    const plans = await prisma.subscriptionPlanConfig.findMany({
+      where: { isActive: true },
+      orderBy: { sortOrder: 'asc' },
+    });
+    return plans.map((p) => ({ key: p.key, label: p.label, months: p.months, amountKurus: p.amountKurus }));
+  }
+
+  /** Tek plan (key ile) — aktif değilse null. */
+  async getPlanConfig(key: string) {
+    const p = await prisma.subscriptionPlanConfig.findUnique({ where: { key } });
+    if (!p || !p.isActive) return null;
+    return { key: p.key, label: p.label, months: p.months, amountKurus: p.amountKurus };
+  }
+
+  /** Admin: tüm planlar (pasifler dahil). */
+  async getAllPlanConfigs() {
+    return prisma.subscriptionPlanConfig.findMany({ orderBy: { sortOrder: 'asc' } });
+  }
+
+  /** Admin: plan fiyatı/ayarı güncelle. */
+  async updatePlanConfig(
+    key: string,
+    data: { label?: string; months?: number; amountKurus?: number; isActive?: boolean; sortOrder?: number },
+  ) {
+    return prisma.subscriptionPlanConfig.update({ where: { key }, data });
+  }
 }
 
 export const subscriptionsService = new SubscriptionsService();

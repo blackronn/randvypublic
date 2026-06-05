@@ -12,6 +12,7 @@ import {
   UserCog,
   Scissors,
   Settings,
+  CreditCard,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { clearToken } from '@/lib/auth';
@@ -24,6 +25,7 @@ const adminLinks = [
   { href: '/dashboard/users', label: 'Kullanıcılar', icon: Users },
   { href: '/dashboard/appointments', label: 'Randevular', icon: Calendar },
   { href: '/dashboard/categories', label: 'Kategoriler', icon: Tags },
+  { href: '/dashboard/subscription-plans', label: 'Abonelik Planları', icon: CreditCard },
 ];
 
 const businessOwnerLinks = [

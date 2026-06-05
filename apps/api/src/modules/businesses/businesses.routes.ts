@@ -184,7 +184,8 @@ businessesRouter.get(
   [param('id').isUUID()],
   validateRequest,
   asyncHandler(async (_req, res) => {
-    sendSuccess(res, { plans: SUBSCRIPTION_PLANS, provider: 'stripe' });
+    const plans = await subscriptionsService.getPlanConfigs();
+    sendSuccess(res, { plans, provider: 'stripe' });
   }),
 );
 
@@ -233,7 +234,7 @@ businessesRouter.post(
     const businessId = req.params.id as string;
     const { plan, successUrl, cancelUrl } = req.body as { plan: string; successUrl: string; cancelUrl: string };
 
-    const planDef = SUBSCRIPTION_PLANS.find((p) => p.key === plan);
+    const planDef = await subscriptionsService.getPlanConfig(plan);
     if (!planDef) throw new AppError('Geçersiz plan', 400, ErrorCodes.BAD_REQUEST);
 
     const business = await prisma.business.findUnique({
@@ -309,7 +310,7 @@ businessesRouter.post(
       throw new AppError('Ödeme tamamlanmadı', 400, ErrorCodes.BAD_REQUEST);
     }
 
-    const planDef = SUBSCRIPTION_PLANS.find((p) => p.key === plan);
+    const planDef = await subscriptionsService.getPlanConfig(plan);
     if (!planDef) throw new AppError('Geçersiz plan', 400, ErrorCodes.BAD_REQUEST);
 
     // Çapraz doğrulama: Stripe'tan dönen tutar bizim plan tutarımızla eşleşmeli

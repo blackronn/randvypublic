@@ -494,6 +494,21 @@ model Payment {
   @@map("payments")
 }
 
+/// Abonelik plan fiyatları — admin panelinden düzenlenebilir (kodda sabit değil).
+model SubscriptionPlanConfig {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique // MONTHLY, QUARTERLY, BIANNUAL, ANNUAL
+  label       String
+  months      Int
+  amountKurus Int      @map("amount_kurus") // fiyat (kuruş)
+  isActive    Boolean  @default(true) @map("is_active")
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("subscription_plan_configs")
+}
+
 // ---------------------------------------------------------------------------
 // Social Links, Manual Customers, Checkouts, Favorites, Time Off
 // ---------------------------------------------------------------------------
