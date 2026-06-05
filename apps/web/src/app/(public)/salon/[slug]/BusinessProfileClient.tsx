@@ -283,9 +283,9 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
           {/* PORTFOLYO */}
           <section ref={sectionRefs.portfolio} id="portfolio" className="scroll-mt-32">
             <SectionHeading title="Portfolyo" subtitle="İşlerimizden örnekler" />
-            {(business.galleryImages ?? []).length > 0 ? (
+            {(business.images ?? []).length > 0 ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                {business.galleryImages!.map((g) => (
+                {business.images!.map((g) => (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     key={g.id}

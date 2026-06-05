@@ -260,7 +260,7 @@ export class BusinessesService {
       email: business.email,
       website: business.website,
       avatarUrl: business.avatarUrl,
-      coverUrl: business.coverUrl,
+      coverUrl: business.coverUrl ?? business.images?.[0]?.url ?? null,
       isVerified: business.isVerified,
       avgRating: business.avgRating,
       reviewCount: business.reviewCount,

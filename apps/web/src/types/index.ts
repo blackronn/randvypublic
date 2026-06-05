@@ -78,7 +78,7 @@ export interface BusinessDetail extends BusinessListItem {
   phone?: string | null;
   email?: string | null;
   workingHours?: Array<{ dayOfWeek: number; openTime: string; closeTime: string; isClosed: boolean }>;
-  galleryImages?: Array<{ id: string; url: string }>;
+  images?: Array<{ id: string; url: string; sortOrder?: number }>;
   services?: BusinessService[];
   staff?: BusinessStaff[];
   socialMedia?: Record<string, string | null>;
