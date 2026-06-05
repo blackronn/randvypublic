@@ -30,6 +30,8 @@ RUN pnpm --filter @appointly/database run db:generate \
 # Runtime ayarları (install/build'den SONRA — yoksa devDep'ler atlanır)
 ENV NODE_ENV=production
 ENV PORT=8080
+# Kanonik saat dilimi: tüm randevu saatleri İstanbul (UTC+3) wall-clock olarak yorumlanır
+ENV TZ=Europe/Istanbul
 EXPOSE 8080
 
 # API'yi tsx ile çalıştır (cwd = /app/apps/api)

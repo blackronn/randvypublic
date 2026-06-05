@@ -183,10 +183,10 @@ export default function BookAppointmentScreen() {
     const finalStaffId = activeStaffId;
     if (!finalStaffId) return;
 
-    // Combine date & slot time to construct ISO string
-    // date: YYYY-MM-DD, startTime: HH:MM -> "YYYY-MM-DDT(HH:MM):00" local time
-    const startTimeLocal = `${selectedDate}T${selectedSlot.startTime}:00`;
-    const startTimeIso = new Date(startTimeLocal).toISOString();
+    // Seçilen slot İstanbul duvar saatidir (UTC+3, DST yok). Cihazın saat
+    // diliminden BAĞIMSIZ olarak doğru UTC instant'ına çevir — aksi halde
+    // farklı TZ'deki cihazlar aynı slotu farklı saate kaydeder.
+    const startTimeIso = new Date(`${selectedDate}T${selectedSlot.startTime}:00+03:00`).toISOString();
 
     try {
       const res = await createAppointmentMutation.mutateAsync({
