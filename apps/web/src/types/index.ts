@@ -98,7 +98,7 @@ export interface Appointment {
   status: 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW';
   totalPrice: number;
   notes?: string | null;
-  business: { id: string; slug: string; name: string; coverImageUrl?: string | null };
+  business: { id: string; slug: string; name: string; coverUrl?: string | null };
   staff: { id: string; firstName: string; lastName: string };
   services: Array<{ id: string; name: string; price: number; durationMinutes: number }>;
 }
