@@ -43,8 +43,7 @@ import { SubscriptionPlan, SubscriptionStatus, PaymentMethod, PaymentStatus } fr
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 type _StripeInvoice = Stripe.Invoice;
 import { AppError, ErrorCodes } from '../../utils/errors.js';
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY ?? '');
+import { getStripe } from '../../lib/payment/stripe.client.js';
 
 const PLAN_MONTHS: Record<SubscriptionPlan, number> = {
   MONTHLY: 1,
@@ -128,7 +127,7 @@ export class SubscriptionsService {
 
     if (input.method === PaymentMethod.CARD && input.stripePaymentIntentId) {
       // PaymentIntent yolu — retrieve ile doğrula
-      const paymentIntent = await stripe.paymentIntents.retrieve(input.stripePaymentIntentId);
+      const paymentIntent = await getStripe().paymentIntents.retrieve(input.stripePaymentIntentId);
       if (paymentIntent.status !== 'succeeded') {
         throw new AppError('Ödeme doğrulanamadı', 400, ErrorCodes.BAD_REQUEST);
       }
@@ -227,6 +226,8 @@ export class SubscriptionsService {
     });
 
     if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    const stripe = getStripe();
 
     // Stripe Customer oluştur veya mevcut olanı kullan
     let stripeCustomerId = business.subscription?.stripeCustomerId;
@@ -336,6 +337,7 @@ export class SubscriptionsService {
   }
 
   async createPaymentIntent(amount: number) {
+    const stripe = getStripe();
     const paymentIntent = await stripe.paymentIntents.create({
       amount: Math.round(amount * 100),
       currency: 'try',
@@ -406,7 +408,7 @@ export class SubscriptionsService {
     // Stripe recurring varsa cancel_at_period_end → bir daha çekme
     if (sub.isRecurring && sub.stripeSubscriptionId) {
       try {
-        await stripe.subscriptions.update(sub.stripeSubscriptionId, { cancel_at_period_end: true });
+        await getStripe().subscriptions.update(sub.stripeSubscriptionId, { cancel_at_period_end: true });
       } catch (err) {
         // Stripe hata verirse de DB'yi güncellemeye devam et — kullanıcı
         // iptal isteği boşa düşmesin
@@ -439,7 +441,7 @@ export class SubscriptionsService {
     // Stripe recurring iptalinin geri alınması
     if (sub.stripeSubscriptionId) {
       try {
-        await stripe.subscriptions.update(sub.stripeSubscriptionId, { cancel_at_period_end: false });
+        await getStripe().subscriptions.update(sub.stripeSubscriptionId, { cancel_at_period_end: false });
       } catch {
         // sessiz
       }

@@ -1,4 +1,5 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+export const API_URL =
+  process.env.NEXT_PUBLIC_API_URL ?? 'https://randvy-api-84999502891.europe-west10.run.app';
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3001';
 
 /**

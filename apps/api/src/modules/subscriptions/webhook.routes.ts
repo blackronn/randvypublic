@@ -1,11 +1,10 @@
 import { Router } from 'express';
-import Stripe from 'stripe';
+import type Stripe from 'stripe';
 import { prisma } from '@appointly/database';
 import { SubscriptionStatus, PaymentMethod, PaymentStatus } from '@prisma/client';
+import { getStripe } from '../../lib/payment/stripe.client.js';
 
 export const webhookRouter = Router();
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY ?? '');
 
 webhookRouter.post('/', async (req, res) => {
   const sig = req.headers['stripe-signature'];
@@ -18,7 +17,7 @@ webhookRouter.post('/', async (req, res) => {
 
   let event: Stripe.Event;
   try {
-    event = stripe.webhooks.constructEvent(req.body as Buffer, sig, secret);
+    event = getStripe().webhooks.constructEvent(req.body as Buffer, sig, secret);
   } catch (err) {
     console.error('[webhook] İmza doğrulaması başarısız:', err);
     res.status(400).json({ error: 'Geçersiz imza' });
@@ -69,7 +68,7 @@ webhookRouter.post('/', async (req, res) => {
         // Her ay 500₺ çekilince, kullanıcının erişim tarihi bir ay uzar.
         // Stripe'tan taze subscription verisi çekip kullanıyoruz.
         try {
-          const stripeSubLive = await stripe.subscriptions.retrieve(stripeSubId);
+          const stripeSubLive = await getStripe().subscriptions.retrieve(stripeSubId);
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const newEndDate = new Date((stripeSubLive as any).current_period_end * 1000);
 

@@ -1,11 +1,10 @@
-import Stripe from 'stripe';
+import { getStripe } from './stripe.client.js';
 import type { CheckoutParams, CheckoutResult, PaymentProvider, VerifyResult } from './payment.provider.js';
 
 export class StripePaymentProvider implements PaymentProvider {
-  private stripe: Stripe;
-
-  constructor() {
-    this.stripe = new Stripe(process.env.STRIPE_SECRET_KEY ?? '');
+  /** Paylaşılan lazy Stripe client — key yoksa ilk kullanımda 503 fırlatır. */
+  private get stripe() {
+    return getStripe();
   }
 
   async createCheckout(params: CheckoutParams): Promise<CheckoutResult> {
@@ -114,7 +113,8 @@ export class StripePaymentProvider implements PaymentProvider {
    * Subscription iptal (hemen)
    */
   async cancelSubscriptionImmediate(subscriptionId: string): Promise<void> {
-    await this.stripe.subscriptions.del(subscriptionId);
+    // stripe v22: `subscriptions.del` kaldırıldı; hemen iptal için `cancel`.
+    await this.stripe.subscriptions.cancel(subscriptionId);
   }
 
   /**

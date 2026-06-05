@@ -7,6 +7,9 @@ const nextConfig = {
   // başarılı. Bunlar production build'i durdurmasın (ayrıca temizlenebilir).
   eslint: { ignoreDuringBuilds: true },
   typescript: { ignoreBuildErrors: true },
+  // Next 14'ün dahili lucide-react barrel optimizer'ı bozuk olduğu için
+  // optimizePackageImports'tan lucide-react'i çıkar (boş liste = default'lar geçerli ama
+  // bizim kullandığımız icon'lar için bu yetmiyor → per-file fallback gerekiyor)
   experimental: {
     optimizePackageImports: ['date-fns'],
   },

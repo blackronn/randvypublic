@@ -1,10 +1,9 @@
 import jwt from 'jsonwebtoken';
-import { redis } from '../lib/redis.js';
+import { prisma } from '@appointly/database';
 
 const JWT_SECRET = process.env.JWT_SECRET ?? 'development-secret-change-me';
 const ACCESS_EXPIRES_IN = process.env.JWT_ACCESS_EXPIRES_IN ?? '15m';
 const REFRESH_EXPIRES_IN = process.env.JWT_REFRESH_EXPIRES_IN ?? '7d';
-const REFRESH_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 export interface JwtPayload {
   userId: string;
@@ -15,10 +14,6 @@ export interface JwtPayload {
 export interface TokenPair {
   accessToken: string;
   refreshToken: string;
-}
-
-function refreshTokenKey(userId: string): string {
-  return `refresh_token:${userId}`;
 }
 
 export function generateTokens(userId: string, email: string, role: string): Promise<TokenPair> {
@@ -38,8 +33,13 @@ export function generateTokens(userId: string, email: string, role: string): Pro
   }));
 }
 
+// Refresh token kullanıcı başına Cloud SQL'de saklanır (eski Redis yerine).
+// Yeni giriş eski token'ı geçersiz kılar = tek oturum yenileme semantiği korunur.
 async function storeRefreshToken(userId: string, token: string): Promise<void> {
-  await redis.set(refreshTokenKey(userId), token, 'EX', REFRESH_TTL_SECONDS);
+  await prisma.user.update({
+    where: { id: userId },
+    data: { refreshToken: token },
+  });
 }
 
 export function verifyAccessToken(token: string): JwtPayload {
@@ -49,9 +49,12 @@ export function verifyAccessToken(token: string): JwtPayload {
 
 export async function verifyRefreshToken(token: string): Promise<JwtPayload> {
   const decoded = jwt.verify(token, JWT_SECRET) as JwtPayload;
-  const stored = await redis.get(refreshTokenKey(decoded.userId));
+  const user = await prisma.user.findUnique({
+    where: { id: decoded.userId },
+    select: { refreshToken: true },
+  });
 
-  if (!stored || stored !== token) {
+  if (!user?.refreshToken || user.refreshToken !== token) {
     throw new Error('INVALID_REFRESH_TOKEN');
   }
 
@@ -59,5 +62,8 @@ export async function verifyRefreshToken(token: string): Promise<JwtPayload> {
 }
 
 export async function revokeRefreshToken(userId: string): Promise<void> {
-  await redis.del(refreshTokenKey(userId));
+  await prisma.user.update({
+    where: { id: userId },
+    data: { refreshToken: null },
+  });
 }

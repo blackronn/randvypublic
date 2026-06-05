@@ -62,3 +62,6 @@ apps/api/uploads/
 !packages/**/*.jpeg
 !packages/**/*.jpg
 !packages/**/*.png
+
+# Cloud Run deploy env (secret içerir — asla commit etme)
+cloudrun.env.yaml

@@ -1,0 +1,28 @@
+# Cloud Build'e (gcloud run deploy --source .) yüklenirken hariç tutulanlar.
+# NOT: Dockerfile burada OLMAMALI — Cloud Build ona ihtiyaç duyar.
+
+# Bağımlılıklar — imaj içinde linux için yeniden kurulur
+**/node_modules
+
+# Build çıktıları / cache
+**/dist
+**/.next
+**/.expo
+**/.turbo
+**/build
+
+# Git
+.git
+.gitignore
+
+# Sırlar — env Cloud Run'a --env-vars-file ile ayrı verilir, yüklenmez
+**/.env
+**/.env.*
+cloudrun.env.yaml
+
+# Mobil ağır varlıklar (API imajı için gereksiz)
+apps/mobile/assets
+
+# Çeşitli
+**/*.log
+**/.DS_Store

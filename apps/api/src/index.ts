@@ -3,13 +3,10 @@ import { createApp } from './app.js';
 import { startReminderJob } from './jobs/reminder.job.js';
 import { startSubscriptionJob } from './jobs/subscription.job.js';
 import { startAppointmentExpireJob } from './jobs/appointment-expire.job.js';
-import { ensureRedisConnected } from './lib/redis.js';
 
 const PORT = Number(process.env.PORT) || 4000;
 
 async function bootstrap() {
-  await ensureRedisConnected();
-
   const app = createApp();
   startReminderJob();
   startSubscriptionJob();

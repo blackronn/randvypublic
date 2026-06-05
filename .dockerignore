@@ -1,0 +1,26 @@
+# Bağımlılıklar — imaj içinde linux için yeniden kurulur (Windows binary'leri kopyalanmaz!)
+**/node_modules
+
+# Build çıktıları / cache — imaj içinde yeniden üretilir
+**/dist
+**/.next
+**/.expo
+**/.turbo
+**/build
+
+# Git
+.git
+.gitignore
+
+# Sırlar — Cloud Run env olarak verilir, imaja gömülmez
+**/.env
+**/.env.*
+
+# Mobil ağır varlıklar (API imajı için gereksiz)
+apps/mobile/assets
+
+# Çeşitli
+**/*.log
+**/.DS_Store
+Dockerfile
+.dockerignore
