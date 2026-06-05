@@ -218,8 +218,11 @@ export default function RegisterBusinessPage() {
         role:      'BUSINESS_OWNER',
       });
 
-      // 2. İşletme verisini sakla — doğrulama + otomatik giriş sonrası oluşturulacak
-      sessionStorage.setItem(
+      // 2. İşletme verisini sakla (localStorage = sekme değişse/yenilense de korunur).
+      //    Doğrulama + otomatik giriş sonrası oluşturulacak.
+      //    lat/long API'de ZORUNLU; Places seçilmediyse İstanbul merkezine düş
+      //    (kullanıcı panelden gerçek konumu düzeltebilir).
+      localStorage.setItem(
         'pendingBusiness',
         JSON.stringify({
           name:        searchInput.trim(),
@@ -229,10 +232,10 @@ export default function RegisterBusinessPage() {
           googlePlaceId: placeId || undefined,
           address: {
             street:    address.street || searchInput.trim(),
-            city:      address.city   || 'Türkiye',
+            city:      address.city   || 'İstanbul',
             district:  address.district || undefined,
-            latitude:  address.latitude,
-            longitude: address.longitude,
+            latitude:  address.latitude ?? 41.0082,
+            longitude: address.longitude ?? 28.9784,
           },
         }),
       );

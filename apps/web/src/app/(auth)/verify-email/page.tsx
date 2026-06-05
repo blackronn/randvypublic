@@ -25,14 +25,21 @@ function VerifyEmailInner() {
       const next = params.get('next');
       if (next === 'business') {
         // İşletme kaydı: bekleyen işletmeyi şimdi (giriş yapılmış halde) oluştur
-        const pending = sessionStorage.getItem('pendingBusiness');
+        const pending = localStorage.getItem('pendingBusiness');
         if (pending) {
           try {
             await api.post('/api/businesses', JSON.parse(pending));
-          } catch {
-            /* oluşturulamazsa panelden tekrar denenebilir */
+            localStorage.removeItem('pendingBusiness');
+          } catch (err: any) {
+            // Sessizce yutma — hatayı göster, veriyi koru
+            setApiError(
+              'Hesabın doğrulandı ✓ ama işletme oluşturulamadı: ' +
+                (err?.response?.data?.message ?? err?.message ?? 'bilinmeyen hata') +
+                '. Panele yönlendiriliyorsun.',
+            );
+            setTimeout(() => router.push('/business-panel'), 2800);
+            return;
           }
-          sessionStorage.removeItem('pendingBusiness');
         }
         setDone(true);
         setTimeout(() => router.push('/business-panel'), 1400);
