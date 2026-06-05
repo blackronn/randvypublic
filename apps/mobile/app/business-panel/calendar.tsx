@@ -359,8 +359,10 @@ export default function BusinessCalendarScreen() {
       return;
     }
 
-    // Kullanıcının kendi staff profili — staffList'ten userId eşleşeni bul
-    const myStaff = (staffList ?? []).find((s) => s.userId === currentUserId);
+    // Kullanıcının kendi staff profili — userId eşleşeni; bulunmazsa (eski API userId döndürmüyorsa) owner kaydına düş
+    const list = staffList ?? [];
+    const myStaff =
+      list.find((s) => s.userId === currentUserId) ?? list.find((s) => s.isOwner);
 
     if (!myStaff) {
       Alert.alert(

@@ -156,7 +156,7 @@ export default function ProfileScreen() {
           icon: 'lock',
           iconColor: '#8b5cf6',
           label: 'Şifre Değiştir',
-          onPress: () => router.push('/profile-password' as any),
+          onPress: () => router.push('/change-password' as any),
         },
         {
           icon: 'bell',

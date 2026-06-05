@@ -14,6 +14,8 @@ import { OtpInput } from '@/components/auth/OtpInput';
 import { Button } from '@/components/ui';
 import { authService } from '@/services/auth.service';
 import { api } from '@/services/api';
+import { useAuth } from '@/hooks/useAuth';
+import Toast from 'react-native-toast-message';
 import { usePendingBusiness } from '@/stores/pending-business.store';
 import { getApiError } from '@/utils/api-error';
 import { colors, fontSize, spacing } from '@/constants/theme';
@@ -37,6 +39,7 @@ export default function VerifyEmailScreen() {
   }, [countdown]);
 
   const { data: pendingBiz, clearPending } = usePendingBusiness();
+  const { login } = useAuth();
 
   const handleVerify = async () => {
     if (otp.length !== 6) {
@@ -46,37 +49,42 @@ export default function VerifyEmailScreen() {
     setError(null);
     setIsSubmitting(true);
     try {
-      // 1. Email verify
-      await authService.verifyEmail(otp);
+      const auth = await authService.verifyEmail(otp);
 
-      // 2. Pending business varsa → otomatik login + işletme oluştur
-      if (pendingBiz) {
-        try {
-          // Email + şifre ile otomatik login
-          // authService.verifyEmail backend'de auto-login token döndürmüyorsa kullanıcıyı
-          // login ekranına yönlendir, oradan giriş yaptıktan sonra işletme oluşur.
-          // Ama eğer email zaten doğrulandıysa direkt /api/businesses POST eden yere atalım.
-          // Burada en güvenlisi: pending data'yı koruyup login'e gönder; login sonrası
-          // BusinessOwner ise pending business'i oluştur.
-          // Şu an pending'i koruyoruz, login'e atıyoruz.
-          router.replace({
-            pathname: '/(auth)/login',
-            params: { verified: '1', email: email ?? '', createBusiness: '1' },
-          });
-        } catch {
-          // Hata olursa da login'e at
-          router.replace({
-            pathname: '/(auth)/login',
-            params: { verified: '1', email: email ?? '' },
-          });
+      // Backend auto-login token döndürüyorsa → doğrudan giriş yap (tekrar login yok)
+      if (auth?.accessToken && auth?.user) {
+        await login({ user: auth.user, accessToken: auth.accessToken, refreshToken: auth.refreshToken });
+
+        // İşletme kaydı bekliyorsa otomatik oluştur
+        if (pendingBiz) {
+          try {
+            await api.post('/api/businesses', pendingBiz);
+            clearPending();
+            Toast.show({
+              type: 'success',
+              text1: 'İşletmen oluşturuldu! 🎉',
+              text2: '30 gün ücretsiz deneme başladı',
+            });
+            router.replace('/business-panel');
+          } catch (bizErr) {
+            Toast.show({
+              type: 'error',
+              text1: 'İşletme oluşturulamadı',
+              text2: getApiError(bizErr).message,
+            });
+            router.replace('/(tabs)');
+          }
+          return;
         }
+
+        router.replace('/(tabs)');
         return;
       }
 
-      // 3. Normal customer akışı
+      // Fallback (eski backend, token yok): login ekranına yönlendir
       router.replace({
         pathname: '/(auth)/login',
-        params: { verified: '1' },
+        params: { verified: '1', email: email ?? '', ...(pendingBiz ? { createBusiness: '1' } : {}) },
       });
     } catch (err) {
       setError(getApiError(err).message);

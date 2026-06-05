@@ -39,9 +39,23 @@ export const authService = {
   },
 
   async verifyEmail(token: string) {
-    const { data } = await api.post<ApiSuccessResponse<AuthUser>>('/api/auth/verify-email', {
+    // Backend doğrulama sonrası auto-login için { user, accessToken, refreshToken } döner.
+    const { data } = await api.post<ApiSuccessResponse<AuthTokensResponse>>('/api/auth/verify-email', {
       token,
     });
+    return data.data;
+  },
+
+  async changePassword(currentPassword: string, newPassword: string) {
+    const { data } = await api.post<ApiSuccessResponse<{ accessToken: string; refreshToken: string }>>(
+      '/api/auth/change-password',
+      { currentPassword, newPassword },
+    );
+    return data.data;
+  },
+
+  async updateMe(payload: { firstName?: string; lastName?: string; phone?: string | null; avatarUrl?: string | null }) {
+    const { data } = await api.put<ApiSuccessResponse<AuthUser>>('/api/auth/me', payload);
     return data.data;
   },
 

@@ -69,6 +69,12 @@ export default function LoginScreen() {
       const result = await authService.login(data);
       await login(result);
 
+      // Geçici şifreyle giriş → zorunlu yeni şifre belirleme (personel ilk giriş)
+      if (result.user?.mustChangePassword) {
+        router.replace({ pathname: '/change-password', params: { forced: '1' } });
+        return;
+      }
+
       // Pending business varsa: işletmeyi otomatik oluştur
       if (pendingBiz) {
         try {

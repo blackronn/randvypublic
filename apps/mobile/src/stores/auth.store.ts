@@ -16,6 +16,7 @@ export interface AuthUser {
   avatarUrl?: string | null;
   role: UserRole;
   isVerified?: boolean;
+  mustChangePassword?: boolean;
 }
 
 interface AuthState {
