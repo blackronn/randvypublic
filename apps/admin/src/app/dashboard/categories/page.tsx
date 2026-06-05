@@ -18,6 +18,9 @@ interface Category {
 export default function CategoriesPage() {
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const { data: categories, isLoading, refetch } = useQuery({
     queryKey: ['admin-categories'],
@@ -34,6 +37,24 @@ export default function CategoriesPage() {
     setName('');
     setSlug('');
     void refetch();
+  };
+
+  const startEdit = (id: string, currentName: string) => {
+    setEditId(id);
+    setEditName(currentName);
+  };
+
+  const handleUpdate = async (id: string) => {
+    if (!editName.trim()) return;
+    setSaving(true);
+    try {
+      await api.put(`/api/admin/categories/${id}`, { name: editName.trim() });
+      setEditId(null);
+      setEditName('');
+      void refetch();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleDelete = async (id: string, businessCount: number) => {
@@ -74,20 +95,57 @@ export default function CategoriesPage() {
         <div className="space-y-4">
           {categories?.map((cat) => (
             <div key={cat.id} className="rounded-xl border bg-white p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-semibold">{cat.name}</p>
-                  <p className="text-xs text-slate-500">
-                    /{cat.slug} · {cat._count.businesses} işletme · sıra {cat.sortOrder}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleDelete(cat.id, cat._count.businesses)}
-                  className="text-sm text-red-600"
-                >
-                  Sil
-                </button>
+              <div className="flex items-center justify-between gap-3">
+                {editId === cat.id ? (
+                  <>
+                    <input
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      autoFocus
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void handleUpdate(cat.id);
+                        if (e.key === 'Escape') setEditId(null);
+                      }}
+                      className="flex-1 rounded-lg border px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleUpdate(cat.id)}
+                      disabled={saving}
+                      className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+                    >
+                      {saving ? 'Kaydediliyor…' : 'Kaydet'}
+                    </button>
+                    <button type="button" onClick={() => setEditId(null)} className="text-sm text-slate-500">
+                      İptal
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <p className="font-semibold">{cat.name}</p>
+                      <p className="text-xs text-slate-500">
+                        /{cat.slug} · {cat._count.businesses} işletme · sıra {cat.sortOrder}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => startEdit(cat.id, cat.name)}
+                        className="text-sm font-medium text-primary"
+                      >
+                        Düzenle
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(cat.id, cat._count.businesses)}
+                        className="text-sm text-red-600"
+                      >
+                        Sil
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
               {cat.children.length > 0 && (
                 <ul className="mt-3 ml-4 space-y-1 text-sm text-slate-600">

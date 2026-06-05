@@ -214,7 +214,7 @@ const CATEGORIES = [
   { label: 'Güzellik Merkezi', slug: 'guzellik-merkezi' },
   { label: 'Masaj & Spa', slug: 'masaj-spa' },
   { label: 'Tırnak Bakımı', slug: 'tirnak-bakimi' },
-  { label: 'Erkek Berberi', slug: 'erkek-berberi' },
+  { label: 'Berber', slug: 'erkek-berberi' },
 ];
 
 const STEPS = [
