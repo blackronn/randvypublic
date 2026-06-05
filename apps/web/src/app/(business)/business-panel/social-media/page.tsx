@@ -1,6 +1,6 @@
 'use client';
-import { useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { Globe } from '@/components/icons';
 // Lucide-react'in Instagram/Facebook/Twitter ikonları Next 14 barrel optimizer ile bozuluyor.
@@ -27,21 +27,46 @@ import { Button } from '@/components/ui/Button';
 
 interface Form { instagram: string; facebook: string; twitter: string; tiktok: string; website: string }
 
+// API platform enum'u ↔ form alanı eşlemesi (API { links:[{platform,url}] } bekliyor)
+const PLATFORM_TO_FIELD: Record<string, keyof Form> = {
+  INSTAGRAM: 'instagram', TIKTOK: 'tiktok', FACEBOOK: 'facebook', TWITTER: 'twitter', WEBSITE: 'website',
+};
+const FIELD_TO_PLATFORM: [keyof Form, string][] = [
+  ['instagram', 'INSTAGRAM'], ['tiktok', 'TIKTOK'], ['facebook', 'FACEBOOK'], ['twitter', 'TWITTER'], ['website', 'WEBSITE'],
+];
+
 export default function SocialMediaPage() {
   const { data: business } = useOwnedBusiness();
+  const qc = useQueryClient();
+  const [saved, setSaved] = useState(false);
   const { register, reset, handleSubmit, formState: { isSubmitting } } = useForm<Form>();
 
   const { data } = useQuery({
     queryKey: ['social-links', business?.id],
-    queryFn: () => api.get<{ data: any }>(`/api/businesses/${business!.id}/social-links`).then(unwrap),
+    queryFn: () =>
+      api.get<{ data: { platform: string; url: string }[] }>(`/api/businesses/${business!.id}/social-links`).then(unwrap),
     enabled: !!business,
   });
 
-  useEffect(() => { if (data) reset(data); }, [data, reset]);
+  useEffect(() => {
+    if (!Array.isArray(data)) return;
+    const flat: Form = { instagram: '', facebook: '', twitter: '', tiktok: '', website: '' };
+    for (const l of data) {
+      const field = PLATFORM_TO_FIELD[l.platform];
+      if (field) flat[field] = l.url;
+    }
+    reset(flat);
+  }, [data, reset]);
 
   const onSubmit = async (form: Form) => {
     if (!business) return;
-    await api.put(`/api/businesses/${business.id}/social-links`, form);
+    const links = FIELD_TO_PLATFORM
+      .map(([field, platform]) => ({ platform, url: (form[field] ?? '').trim() }))
+      .filter((l) => l.url);
+    await api.put(`/api/businesses/${business.id}/social-links`, { links });
+    await qc.invalidateQueries({ queryKey: ['social-links', business.id] });
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2500);
   };
 
   return (
@@ -54,7 +79,8 @@ export default function SocialMediaPage() {
         <Input label="Facebook" icon={<Facebook width={16} height={16} />} {...register('facebook')} />
         <Input label="Twitter / X" icon={<Twitter width={16} height={16} />} {...register('twitter')} />
         <Input label="Web Site" icon={<Globe size={16} />} {...register('website')} />
-        <div className="flex justify-end">
+        <div className="flex items-center justify-end gap-3">
+          {saved && <span className="text-sm font-medium text-success">Kaydedildi ✓</span>}
           <Button type="submit" loading={isSubmitting}>Kaydet</Button>
         </div>
       </form>

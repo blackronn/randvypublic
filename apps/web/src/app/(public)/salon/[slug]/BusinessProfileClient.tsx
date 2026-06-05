@@ -1,6 +1,6 @@
 'use client';
 import { useMemo, useState, useRef, useEffect } from 'react';
-import { MapPin, Phone, Mail, Share2, Heart, Clock, BadgeCheck, X, ChevronLeft, ChevronRight, Image as ImageIcon } from '@/components/icons';
+import { MapPin, Phone, Mail, Share2, Heart, Clock, BadgeCheck, X, ChevronLeft, ChevronRight, Globe, Image as ImageIcon } from '@/components/icons';
 import { useBusiness, useBusinessReviews } from '@/hooks/useBusinesses';
 import { resolveImageUrl } from '@/lib/resolve-url';
 import { Avatar } from '@/components/ui/Avatar';
@@ -20,6 +20,10 @@ const SECTIONS = [
 type SectionId = (typeof SECTIONS)[number]['id'];
 
 const DAYS = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+
+const PLATFORM_LABEL: Record<string, string> = {
+  INSTAGRAM: 'Instagram', FACEBOOK: 'Facebook', TWITTER: 'X', TIKTOK: 'TikTok', YOUTUBE: 'YouTube', WEBSITE: 'Web Sitesi',
+};
 
 export default function BusinessProfileClient({ initial }: { initial: BusinessDetail }) {
   const { data: business = initial } = useBusiness(initial.slug);
@@ -224,6 +228,23 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
               )}
               <Badge variant="success">Online Randevu Açık</Badge>
             </div>
+
+            {(business.socialLinks ?? []).length > 0 && (
+              <div className="flex flex-wrap gap-2 mt-3">
+                {business.socialLinks!.map((sl) => (
+                  <a
+                    key={sl.platform}
+                    href={sl.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-border-soft text-xs font-medium text-ink-mid hover:border-primary/40 hover:text-primary transition-colors"
+                  >
+                    <Globe size={13} />
+                    {PLATFORM_LABEL[sl.platform] ?? sl.platform}
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

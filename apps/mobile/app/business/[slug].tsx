@@ -43,6 +43,7 @@ interface BusinessDetail {
   phone: string;
   email?: string | null;
   website?: string | null;
+  socialLinks?: { platform: string; url: string }[];
   avatarUrl?: string | null;
   coverUrl?: string | null;
   isVerified: boolean;
@@ -343,6 +344,16 @@ function DetailsTab({ business }: { business: BusinessDetail }) {
             <Text style={[dt.val, { color: colors.primary }]}>{business.website}</Text>
           </TouchableOpacity>
         )}
+        {(business.socialLinks ?? []).map((sl) => {
+          const icon = ({ INSTAGRAM: 'instagram', FACEBOOK: 'facebook', TWITTER: 'twitter', YOUTUBE: 'youtube', TIKTOK: 'music', WEBSITE: 'globe' } as Record<string, keyof typeof Feather.glyphMap>)[sl.platform] ?? 'link';
+          const label = ({ INSTAGRAM: 'Instagram', FACEBOOK: 'Facebook', TWITTER: 'X', YOUTUBE: 'YouTube', TIKTOK: 'TikTok', WEBSITE: 'Web Sitesi' } as Record<string, string>)[sl.platform] ?? sl.platform;
+          return (
+            <TouchableOpacity key={sl.platform} style={dt.row} onPress={() => handleLink(sl.url)} activeOpacity={0.7}>
+              <View style={dt.icon}><Feather name={icon} size={16} color={colors.primary} /></View>
+              <Text style={[dt.val, { color: colors.primary }]}>{label}</Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
       {/* Hours */}
