@@ -72,7 +72,7 @@ export function useServiceCategories() {
   return useQuery({
     queryKey: ['service-categories'],
     queryFn: () =>
-      api.get<{ data: ServiceCategory[] }>('/api/service-categories').then(unwrap),
+      api.get<{ data: ServiceCategory[] }>('/api/categories').then(unwrap),
     staleTime: 30 * 60_000,
   });
 }
