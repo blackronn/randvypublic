@@ -64,6 +64,20 @@ export const resetPasswordValidator = [
     .withMessage('Yeni şifre en az bir rakam içermelidir'),
 ];
 
+export const changePasswordValidator = [
+  body('currentPassword').isString().notEmpty().withMessage('Mevcut şifre zorunludur'),
+  body('newPassword')
+    .isString()
+    .isLength({ min: 8 })
+    .withMessage('Yeni şifre en az 8 karakter olmalıdır')
+    .matches(/[A-Z]/)
+    .withMessage('Yeni şifre en az bir büyük harf içermelidir')
+    .matches(/[a-z]/)
+    .withMessage('Yeni şifre en az bir küçük harf içermelidir')
+    .matches(/\d/)
+    .withMessage('Yeni şifre en az bir rakam içermelidir'),
+];
+
 export const updateMeValidator = [
   body('firstName').optional().trim().notEmpty().isLength({ max: 100 }),
   body('lastName').optional().trim().notEmpty().isLength({ max: 100 }),

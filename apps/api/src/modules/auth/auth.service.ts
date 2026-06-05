@@ -22,6 +22,7 @@ const publicUserSelect = {
   role: true,
   isVerified: true,
   isActive: true,
+  mustChangePassword: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -169,12 +170,32 @@ export class AuthService {
         role: user.role,
         isVerified: user.isVerified,
         isActive: user.isActive,
+        mustChangePassword: user.mustChangePassword,
         createdAt: user.createdAt,
         updatedAt: user.updatedAt,
       },
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
     };
+  }
+
+  /** Giriş yapmış kullanıcı: mevcut şifre + yeni şifre. Başarıda taze token döner (oturum düşmez). */
+  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new AppError('Kullanıcı bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+    const valid = await comparePassword(currentPassword, user.passwordHash);
+    if (!valid) {
+      throw new AppError('Mevcut şifreniz hatalı', 400, ErrorCodes.VALIDATION_ERROR);
+    }
+    const passwordHash = await hashPassword(newPassword);
+    await prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash, mustChangePassword: false },
+    });
+    // Taze token üret — eski refresh otomatik değişir, mevcut oturum geçerli kalır.
+    return generateTokens(user.id, user.email, user.role);
   }
 
   async refreshToken(refreshToken: string) {

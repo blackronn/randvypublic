@@ -123,6 +123,7 @@ export class StaffService {
       if (!me) return [];
       return [{
         id: me.id,
+        userId: me.userId,
         firstName: me.firstName,
         lastName: me.lastName,
         avatarUrl: me.avatarUrl,
@@ -170,6 +171,7 @@ export class StaffService {
 
     const items = staff.map((member) => ({
       id: member.id,
+      userId: member.userId,
       firstName: member.firstName,
       lastName: member.lastName,
       avatarUrl: member.avatarUrl,
@@ -238,6 +240,7 @@ export class StaffService {
             role: 'STAFF',
             isVerified: true,
             isActive: true,
+            mustChangePassword: true,
           },
         });
         createdUserId = newUser.id;

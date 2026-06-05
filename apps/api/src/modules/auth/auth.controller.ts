@@ -100,6 +100,21 @@ export class AuthController {
   });
 
   /**
+   * POST /api/auth/change-password  (authenticate gerekli)
+   * Body: { currentPassword, newPassword }
+   * Başarı (200): { success:true, data:{ accessToken, refreshToken }, message:"Şifre başarıyla güncellendi" }
+   * Hata (400): { success:false, error:"VALIDATION_ERROR", message:"Mevcut şifreniz hatalı" }
+   */
+  changePassword = asyncHandler(async (req: Request, res: Response) => {
+    const tokens = await authService.changePassword(
+      req.user!.userId,
+      req.body.currentPassword,
+      req.body.newPassword,
+    );
+    sendSuccess(res, tokens, 200, 'Şifre başarıyla güncellendi');
+  });
+
+  /**
    * GET /api/auth/me
    * Header: Authorization: Bearer <accessToken>
    * Başarı (200):

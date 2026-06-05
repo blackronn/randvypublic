@@ -212,6 +212,7 @@ export class BusinessesService {
         address: true,
         hours: { orderBy: { dayOfWeek: 'asc' } },
         images: { orderBy: { sortOrder: 'asc' } },
+        socialLinks: { orderBy: { platform: 'asc' } },
         services: {
           where: { isActive: true },
           orderBy: { name: 'asc' },
@@ -294,6 +295,7 @@ export class BusinessesService {
         url: img.url,
         sortOrder: img.sortOrder,
       })),
+      socialLinks: business.socialLinks.map((l) => ({ platform: l.platform, url: l.url })),
     };
   }
 

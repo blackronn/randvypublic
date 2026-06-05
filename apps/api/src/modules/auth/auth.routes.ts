@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authenticate, validateRequest } from './auth.middleware.js';
 import { authController } from './auth.controller.js';
 import {
+  changePasswordValidator,
   forgotPasswordValidator,
   loginValidator,
   refreshTokenValidator,
@@ -57,6 +58,14 @@ authRouter.post(
   resetPasswordValidator,
   validateRequest,
   authController.resetPassword,
+);
+
+authRouter.post(
+  '/change-password',
+  authenticate,
+  changePasswordValidator,
+  validateRequest,
+  authController.changePassword,
 );
 
 authRouter.get('/me', authenticate, authController.getMe);
