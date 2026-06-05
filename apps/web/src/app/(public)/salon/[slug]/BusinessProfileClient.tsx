@@ -1,6 +1,6 @@
 'use client';
 import { useMemo, useState, useRef, useEffect } from 'react';
-import { MapPin, Phone, Mail, Share2, Heart, Clock, BadgeCheck, X, ChevronLeft, ChevronRight, ImageIcon } from '@/components/icons';
+import { MapPin, Phone, Mail, Share2, Heart, Clock, BadgeCheck, X, ChevronLeft, ChevronRight, Image as ImageIcon } from '@/components/icons';
 import { useBusiness, useBusinessReviews } from '@/hooks/useBusinesses';
 import { resolveImageUrl } from '@/lib/resolve-url';
 import { Avatar } from '@/components/ui/Avatar';
