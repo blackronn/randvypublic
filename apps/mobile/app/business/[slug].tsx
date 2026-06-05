@@ -338,7 +338,7 @@ function DetailsTab({ business }: { business: BusinessDetail }) {
             <Text style={dt.val}>{business.email}</Text>
           </TouchableOpacity>
         )}
-        {business.website && (
+        {business.website && !(business.socialLinks ?? []).some((sl) => sl.platform === 'WEBSITE') && (
           <TouchableOpacity style={dt.row} onPress={() => handleLink(business.website!)} activeOpacity={0.7}>
             <View style={dt.icon}><Feather name="globe" size={16} color={colors.primary} /></View>
             <Text style={[dt.val, { color: colors.primary }]}>{business.website}</Text>

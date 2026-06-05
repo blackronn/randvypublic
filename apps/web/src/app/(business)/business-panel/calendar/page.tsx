@@ -271,7 +271,7 @@ export default function CalendarPage() {
       return;
     }
 
-    const startTime = new Date(`${dateStr}T${form.time}:00`).toISOString();
+    const startTime = new Date(`${dateStr}T${form.time}:00+03:00`).toISOString();
 
     try {
       setSubmitting(true);

@@ -4,6 +4,9 @@ import { startReminderJob } from './jobs/reminder.job.js';
 import { startSubscriptionJob } from './jobs/subscription.job.js';
 import { startAppointmentExpireJob } from './jobs/appointment-expire.job.js';
 
+// Kanonik saat dilimi — Docker dışı (dev/diğer host) çalışmada da İstanbul wall-clock tutarlılığı.
+process.env.TZ = process.env.TZ || 'Europe/Istanbul';
+
 const PORT = Number(process.env.PORT) || 4000;
 
 async function bootstrap() {

@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { useChangePassword } from '@/hooks/useAuth';
 import { useAuthStore } from '@/stores/auth.store';
+import { setToken, setRefreshToken } from '@/lib/auth-storage';
 
 export default function ChangePasswordPage() {
   const router = useRouter();
@@ -30,6 +31,9 @@ export default function ChangePasswordPage() {
     }
     try {
       const tokens = await changePassword.mutateAsync({ currentPassword: current, newPassword: next });
+      // Taze token'ları her durumda persist et (user null/hidrasyon gecikse bile oturum düşmesin)
+      setToken(tokens.accessToken);
+      setRefreshToken(tokens.refreshToken);
       if (user) {
         setAuth({
           user: { ...user, mustChangePassword: false } as typeof user,

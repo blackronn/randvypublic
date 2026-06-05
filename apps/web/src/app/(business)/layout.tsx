@@ -78,6 +78,7 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
   useEffect(() => {
     if (!isHydrated) return;
     if (!user) router.push(`/login?redirect=${pathname}`);
+    else if (user.mustChangePassword) router.replace('/change-password');
     else if (user.role !== 'BUSINESS_OWNER' && user.role !== 'STAFF') router.push('/');
   }, [isHydrated, user, router, pathname]);
 

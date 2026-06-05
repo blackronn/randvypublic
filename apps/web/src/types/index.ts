@@ -8,6 +8,7 @@ export interface User {
   phone?: string | null;
   avatarUrl?: string | null;
   role: Role;
+  mustChangePassword?: boolean;
 }
 
 export interface Address {

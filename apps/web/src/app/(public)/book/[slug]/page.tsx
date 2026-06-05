@@ -331,7 +331,8 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
         <h4 className="text-xs uppercase font-semibold text-ink-dim mb-2 tracking-wide">{label}</h4>
         <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2">
           {items.map((s) => {
-            const isoStart = `${date}T${s.startTime}:00`;
+            // İstanbul duvar saatini (UTC+3, DST yok) sunucu-TZ'sinden bağımsız doğru UTC instant'ına çevir
+            const isoStart = new Date(`${date}T${s.startTime}:00+03:00`).toISOString();
             const isSelected = selectedTime === isoStart;
             return (
               <button

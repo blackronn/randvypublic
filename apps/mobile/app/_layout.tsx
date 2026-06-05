@@ -32,6 +32,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   const isHydrated = useAuthStore((s) => s.isHydrated);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const role = useAuthStore((s) => s.user?.role);
+  const mustChangePassword = useAuthStore((s) => s.user?.mustChangePassword);
   const hydrate = useAuthStore((s) => s.hydrate);
 
   useEffect(() => {
@@ -40,6 +41,13 @@ function AuthGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isHydrated) return;
+
+    // Geçici şifreyle giren personel: hangi ekranda olursa olsun zorunlu şifre ekranına
+    // (login replace yarışı / swipe-back ile atlatılamasın diye tek-nokta guard).
+    if (isAuthenticated && mustChangePassword && segments[0] !== 'change-password') {
+      router.replace({ pathname: '/change-password', params: { forced: '1' } });
+      return;
+    }
 
     const inAuthGroup = segments[0] === '(auth)';
     const inBusinessPanel = segments[0] === 'business-panel';
@@ -60,7 +68,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
         router.replace('/(tabs)');
       }
     }
-  }, [isAuthenticated, isHydrated, segments, router, role]);
+  }, [isAuthenticated, isHydrated, segments, router, role, mustChangePassword]);
 
   if (!isHydrated) {
     return <LoadingSpinner fullScreen message="Yükleniyor..." />;
