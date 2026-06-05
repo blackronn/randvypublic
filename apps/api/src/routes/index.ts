@@ -37,6 +37,19 @@ router.get(
   })
 );
 
+// Public abonelik planları (web fiyatlandırma sayfası için) — admin'den düzenlenen DB değerleri.
+router.get(
+  '/api/subscription-plans',
+  asyncHandler(async (_req, res) => {
+    const plans = await prisma.subscriptionPlanConfig.findMany({
+      where: { isActive: true },
+      orderBy: { sortOrder: 'asc' },
+      select: { key: true, label: true, months: true, amountKurus: true },
+    });
+    sendSuccess(res, { plans });
+  })
+);
+
 router.use('/api/auth', authRouter);
 router.use('/api/appointments', appointmentsRouter);
 router.use('/api/reviews', reviewsRouter);

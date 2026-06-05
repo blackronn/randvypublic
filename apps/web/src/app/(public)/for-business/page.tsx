@@ -1,10 +1,55 @@
 'use client';
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import { Check, Calendar, Users, BarChart3, CreditCard, Smartphone, Sparkles } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
+import { API_URL } from '@/lib/resolve-url';
+
+interface Plan {
+  key: string;
+  label: string;
+  months: number;
+  amountKurus: number;
+}
+
+// API gelmezse gösterilecek varsayılan (admin DB ile aynı başlangıç değerleri).
+const FALLBACK_PLANS: Plan[] = [
+  { key: 'MONTHLY', label: 'Aylık', months: 1, amountKurus: 49900 },
+  { key: 'QUARTERLY', label: '3 Aylık', months: 3, amountKurus: 129900 },
+  { key: 'BIANNUAL', label: '6 Aylık', months: 6, amountKurus: 239900 },
+  { key: 'ANNUAL', label: 'Yıllık', months: 12, amountKurus: 399900 },
+];
+
+function periodLabel(months: number): string {
+  if (months === 1) return 'ay';
+  if (months === 12) return 'yıl';
+  return `${months} ay`;
+}
+
+function formatPrice(kurus: number): string {
+  return (kurus / 100).toLocaleString('tr-TR');
+}
 
 export default function ForBusinessPage() {
+  const [plans, setPlans] = useState<Plan[]>(FALLBACK_PLANS);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_URL}/api/subscription-plans`)
+      .then((r) => r.json())
+      .then((d) => {
+        const list: Plan[] | undefined = d?.data?.plans ?? d?.plans;
+        if (active && Array.isArray(list) && list.length > 0) setPlans(list);
+      })
+      .catch(() => {
+        /* sessizce fallback'te kal */
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <>
       {/* Hero */}
@@ -111,50 +156,53 @@ export default function ForBusinessPage() {
           <h2 className="text-2xl sm:text-3xl font-bold mb-2">Basit fiyatlandırma</h2>
           <p className="text-ink-dim mb-12 text-sm">İhtiyacına göre seç. İstediğin zaman iptal et.</p>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 max-w-5xl">
-            {PLANS.map((p) => (
-              <div
-                key={p.label}
-                className={cn(
-                  'rounded-2xl p-6 flex flex-col',
-                  p.featured
-                    ? 'bg-primary text-white shadow-lift'
-                    : 'bg-white border border-border-soft'
-                )}
-              >
-                {p.featured && (
-                  <span className="text-[10px] font-semibold uppercase tracking-widest text-primary-100 mb-3">
-                    En Popüler
-                  </span>
-                )}
-                <h3 className={cn('font-semibold mb-3', !p.featured && !p.featured && 'mt-[22px]')}>
-                  {p.label}
-                </h3>
-                <p className="text-3xl font-bold tracking-tight">₺{p.price}</p>
-                <p className={cn('text-xs mb-5 mt-0.5', p.featured ? 'text-white/70' : 'text-ink-dim')}>
-                  / {p.period}
-                </p>
-                <ul className="space-y-2.5 text-sm mb-6 flex-1">
-                  {PLAN_FEATURES.map((f) => (
-                    <li key={f} className="flex items-center gap-2">
-                      <Check
-                        size={14}
-                        className={p.featured ? 'text-primary-100 shrink-0' : 'text-success shrink-0'}
-                      />
-                      <span className={p.featured ? 'text-white/90' : 'text-ink-mid'}>{f}</span>
-                    </li>
-                  ))}
-                </ul>
-                <Link href="/register-business">
-                  <Button
-                    fullWidth
-                    variant={p.featured ? 'secondary' : 'outline'}
-                    className={p.featured ? '' : 'border-border-DEFAULT'}
-                  >
-                    Başla
-                  </Button>
-                </Link>
-              </div>
-            ))}
+            {plans.map((p) => {
+              const featured = p.months === 6;
+              return (
+                <div
+                  key={p.key}
+                  className={cn(
+                    'rounded-2xl p-6 flex flex-col',
+                    featured
+                      ? 'bg-primary text-white shadow-lift'
+                      : 'bg-white border border-border-soft'
+                  )}
+                >
+                  {featured && (
+                    <span className="text-[10px] font-semibold uppercase tracking-widest text-primary-100 mb-3">
+                      En Popüler
+                    </span>
+                  )}
+                  <h3 className={cn('font-semibold mb-3', !featured && 'mt-[22px]')}>
+                    {p.label}
+                  </h3>
+                  <p className="text-3xl font-bold tracking-tight">₺{formatPrice(p.amountKurus)}</p>
+                  <p className={cn('text-xs mb-5 mt-0.5', featured ? 'text-white/70' : 'text-ink-dim')}>
+                    / {periodLabel(p.months)}
+                  </p>
+                  <ul className="space-y-2.5 text-sm mb-6 flex-1">
+                    {PLAN_FEATURES.map((f) => (
+                      <li key={f} className="flex items-center gap-2">
+                        <Check
+                          size={14}
+                          className={featured ? 'text-primary-100 shrink-0' : 'text-success shrink-0'}
+                        />
+                        <span className={featured ? 'text-white/90' : 'text-ink-mid'}>{f}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <Link href="/register-business">
+                    <Button
+                      fullWidth
+                      variant={featured ? 'secondary' : 'outline'}
+                      className={featured ? '' : 'border-border-DEFAULT'}
+                    >
+                      Başla
+                    </Button>
+                  </Link>
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -199,13 +247,6 @@ const FEATURES = [
     title: 'Otomatik Hatırlatmalar',
     desc: 'SMS ve push bildirim ile no-show oranını düşür.',
   },
-];
-
-const PLANS = [
-  { label: 'Aylık', price: '499', period: 'ay', featured: false },
-  { label: '3 Aylık', price: '1.299', period: '3 ay', featured: false },
-  { label: '6 Aylık', price: '2.399', period: '6 ay', featured: true },
-  { label: 'Yıllık', price: '3.999', period: 'yıl', featured: false },
 ];
 
 const PLAN_FEATURES = [
