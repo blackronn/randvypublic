@@ -19,7 +19,7 @@ export function useLogin() {
 }
 
 export function useRegister() {
-  const setAuth = useAuthStore((s) => s.setAuth);
+  // Register token DÖNDÜRMEZ — önce e-posta doğrulama gerekir, bu yüzden setAuth yok.
   return useMutation({
     mutationFn: (data: {
       email: string;
@@ -28,9 +28,14 @@ export function useRegister() {
       lastName: string;
       phone?: string;
       role?: 'CUSTOMER' | 'BUSINESS_OWNER';
-    }) =>
-      api.post<{ data: AuthResponse }>('/api/auth/register', data).then(unwrap),
-    onSuccess: (data) => setAuth(data),
+    }) => api.post('/api/auth/register', data).then((r) => r.data),
+  });
+}
+
+export function useVerifyEmail() {
+  return useMutation({
+    mutationFn: (token: string) =>
+      api.post('/api/auth/verify-email', { token }).then((r) => r.data),
   });
 }
 

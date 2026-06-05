@@ -66,7 +66,7 @@ export default function RegisterPage() {
     setApiError(null);
     try {
       await reg.mutateAsync({ ...data, role: 'CUSTOMER' });
-      router.push('/');
+      router.push(`/verify-email?email=${encodeURIComponent(data.email)}`);
     } catch (e: any) {
       setApiError(e.response?.data?.message ?? e.response?.data?.error ?? 'Kayıt başarısız');
     }
