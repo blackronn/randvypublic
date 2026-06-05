@@ -209,35 +209,36 @@ export default function RegisterBusinessPage() {
     setApiError('');
     setSubmitting(true);
     try {
-      // 1. Register
-      const authRes = await api
-        .post<{ data: any }>('/api/auth/register', {
-          firstName: accountData.firstName,
-          lastName:  accountData.lastName,
-          email:     accountData.email,
-          password:  accountData.password,
-          role:      'BUSINESS_OWNER',
-        })
-        .then(unwrap);
-      setAuth(authRes);
-
-      // 2. Create business (token otomatik header'a ekleniyor)
-      await api.post('/api/businesses', {
-        name:        searchInput.trim(),
-        categoryId,
-        phone:       phone.replace(/\s/g, ''),
-        website:     website.trim() || undefined,
-        googlePlaceId: placeId || undefined,
-        address: {
-          street:    address.street || searchInput.trim(),
-          city:      address.city   || 'Türkiye',
-          district:  address.district || undefined,
-          latitude:  address.latitude,
-          longitude: address.longitude,
-        },
+      // 1. Hesabı oluştur (BUSINESS_OWNER). Token dönmez — önce e-posta doğrulama gerekir.
+      await api.post('/api/auth/register', {
+        firstName: accountData.firstName,
+        lastName:  accountData.lastName,
+        email:     accountData.email,
+        password:  accountData.password,
+        role:      'BUSINESS_OWNER',
       });
 
-      router.push('/business-panel');
+      // 2. İşletme verisini sakla — doğrulama + otomatik giriş sonrası oluşturulacak
+      sessionStorage.setItem(
+        'pendingBusiness',
+        JSON.stringify({
+          name:        searchInput.trim(),
+          categoryId,
+          phone:       phone.replace(/\s/g, ''),
+          website:     website.trim() || undefined,
+          googlePlaceId: placeId || undefined,
+          address: {
+            street:    address.street || searchInput.trim(),
+            city:      address.city   || 'Türkiye',
+            district:  address.district || undefined,
+            latitude:  address.latitude,
+            longitude: address.longitude,
+          },
+        }),
+      );
+
+      // 3. Doğrulama sayfasına yönlendir (kod gir → otomatik giriş → işletme oluşturulur)
+      router.push(`/verify-email?email=${encodeURIComponent(accountData.email)}&next=business`);
     } catch (e: any) {
       const msg = e.response?.data?.message ?? e.response?.data?.error ?? 'Kayıt başarısız';
       if (e.response?.status === 409) {

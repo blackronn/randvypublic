@@ -127,7 +127,9 @@ export class AuthService {
       select: publicUserSelect,
     });
 
-    return user;
+    // Doğrulama sonrası otomatik giriş için token üret
+    const tokens = await generateTokens(user.id, user.email, user.role);
+    return { user, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
   }
 
   async login(email: string, password: string) {

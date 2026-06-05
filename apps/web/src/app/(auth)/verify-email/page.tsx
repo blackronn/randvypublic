@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { useVerifyEmail } from '@/hooks/useAuth';
+import { api } from '@/lib/api';
 
 function VerifyEmailInner() {
   const router = useRouter();
@@ -20,9 +21,25 @@ function VerifyEmailInner() {
   async function submit(token: string) {
     setApiError(null);
     try {
-      await verify.mutateAsync(token);
-      setDone(true);
-      setTimeout(() => router.push('/login'), 1600);
+      await verify.mutateAsync(token); // doğrular + otomatik giriş (setAuth)
+      const next = params.get('next');
+      if (next === 'business') {
+        // İşletme kaydı: bekleyen işletmeyi şimdi (giriş yapılmış halde) oluştur
+        const pending = sessionStorage.getItem('pendingBusiness');
+        if (pending) {
+          try {
+            await api.post('/api/businesses', JSON.parse(pending));
+          } catch {
+            /* oluşturulamazsa panelden tekrar denenebilir */
+          }
+          sessionStorage.removeItem('pendingBusiness');
+        }
+        setDone(true);
+        setTimeout(() => router.push('/business-panel'), 1400);
+      } else {
+        setDone(true);
+        setTimeout(() => router.push('/'), 1400);
+      }
     } catch (e: any) {
       setApiError(e?.response?.data?.message ?? 'Doğrulama başarısız. Kodu kontrol et.');
     }
@@ -43,7 +60,7 @@ function VerifyEmailInner() {
           </svg>
         </div>
         <h1 className="text-2xl font-bold mb-2">E-posta doğrulandı! 🎉</h1>
-        <p className="text-ink-dim text-sm">Giriş sayfasına yönlendiriliyorsun…</p>
+        <p className="text-ink-dim text-sm">Giriş yapılıyor, yönlendiriliyorsun…</p>
       </div>
     );
   }

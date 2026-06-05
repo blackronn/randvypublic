@@ -33,9 +33,12 @@ export function useRegister() {
 }
 
 export function useVerifyEmail() {
+  // Doğrulama artık token döndürüyor → otomatik giriş yap (setAuth)
+  const setAuth = useAuthStore((s) => s.setAuth);
   return useMutation({
     mutationFn: (token: string) =>
-      api.post('/api/auth/verify-email', { token }).then((r) => r.data),
+      api.post<{ data: AuthResponse }>('/api/auth/verify-email', { token }).then(unwrap),
+    onSuccess: (data) => setAuth(data),
   });
 }
 
