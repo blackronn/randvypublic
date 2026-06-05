@@ -1,13 +1,13 @@
 import Link from 'next/link';
+import { RandvyLogo } from '@/components/brand/RandvyLogo';
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen grid lg:grid-cols-2">
       {/* Left: form */}
       <div className="flex flex-col p-6 sm:p-10">
-        <Link href="/" className="flex items-center gap-2 font-bold text-xl text-primary">
-          <span className="w-8 h-8 rounded-lg bg-primary text-white grid place-items-center text-sm">A</span>
-          Randvy
+        <Link href="/" className="inline-flex w-fit">
+          <RandvyLogo />
         </Link>
         <div className="flex-1 flex items-center justify-center py-10">
           <div className="w-full max-w-md">{children}</div>
