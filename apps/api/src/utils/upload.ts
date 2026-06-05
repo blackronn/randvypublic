@@ -2,7 +2,17 @@ import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
 import sharp from 'sharp';
+import { Storage } from '@google-cloud/storage';
 export type ImageUploadType = 'avatar' | 'cover' | 'gallery';
+
+// Cloud Storage (kalıcı). GCS_BUCKET set'liyse oraya yüklenir; değilse yerel disk (dev).
+const GCS_BUCKET = process.env.GCS_BUCKET;
+let _storage: Storage | null = null;
+function getBucket() {
+  if (!GCS_BUCKET) return null;
+  if (!_storage) _storage = new Storage();
+  return _storage.bucket(GCS_BUCKET);
+}
 
 const UPLOAD_DIR = path.resolve(process.cwd(), 'uploads');
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -37,7 +47,9 @@ export function getUploadsDirectory(): string {
 }
 
 /**
- * TODO: AWS S3 entegrasyonu — dosyayı S3'e yükle, public URL döndür.
+ * Görseli resize'lar (webp) ve KALICI depoya yazar:
+ *  - GCS_BUCKET varsa → Cloud Storage (public URL döner, kalıcı)
+ *  - yoksa → yerel disk (sadece geliştirme)
  */
 export async function processAndSaveImage(
   buffer: Buffer,
@@ -45,19 +57,30 @@ export async function processAndSaveImage(
   originalName: string,
 ): Promise<{ url: string; filename: string }> {
   const { width, height } = RESIZE_CONFIG[type];
-  const ext = '.webp';
-  const filename = `${type}-${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`;
-  const outputPath = path.join(UPLOAD_DIR, filename);
+  const filename = `${type}-${Date.now()}-${Math.random().toString(36).slice(2)}.webp`;
 
-  await sharp(buffer)
+  const webp = await sharp(buffer)
     .resize(width, height, { fit: 'cover', position: 'centre' })
     .webp({ quality: 85 })
-    .toFile(outputPath);
+    .toBuffer();
 
+  const bucket = getBucket();
+  if (bucket) {
+    const objectPath = `uploads/${filename}`;
+    await bucket.file(objectPath).save(webp, {
+      contentType: 'image/webp',
+      resumable: false,
+      metadata: { cacheControl: 'public, max-age=31536000' },
+    });
+    const url = `https://storage.googleapis.com/${GCS_BUCKET}/${objectPath}`;
+    console.log('[upload] GCS:', { type, originalName, url });
+    return { url, filename };
+  }
+
+  // Fallback: yerel disk (dev)
+  fs.writeFileSync(path.join(UPLOAD_DIR, filename), webp);
   const baseUrl = process.env.API_URL ?? 'http://localhost:4000';
   const url = `${baseUrl}/uploads/${filename}`;
-
-  console.log('[upload] Kaydedildi:', { type, originalName, url });
-
+  console.log('[upload] disk:', { type, originalName, url });
   return { url, filename };
 }
