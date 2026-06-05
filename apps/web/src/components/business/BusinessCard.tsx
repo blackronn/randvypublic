@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/Badge';
 import type { BusinessListItem } from '@/types';
 
 export function BusinessCard({ business }: { business: BusinessListItem }) {
-  const cover = resolveImageUrl(business.coverImageUrl);
+  const cover = resolveImageUrl(business.coverUrl);
   return (
     <Link
       href={`/salon/${business.slug}`}

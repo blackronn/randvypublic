@@ -25,8 +25,8 @@ export interface BusinessListItem {
   slug: string;
   name: string;
   description?: string | null;
-  coverImageUrl?: string | null;
-  logoUrl?: string | null;
+  coverUrl?: string | null;
+  avatarUrl?: string | null;
   ratingAvg?: number | null;
   reviewCount?: number | null;
   category?: { id: string; name: string; slug?: string } | null;

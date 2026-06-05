@@ -66,10 +66,10 @@ export function BusinessMap({ items }: { items: BusinessListItem[] }) {
           >
             <Popup>
               <div className="min-w-[200px]">
-                {b.coverImageUrl && (
+                {b.coverUrl && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={resolveImageUrl(b.coverImageUrl)}
+                    src={resolveImageUrl(b.coverUrl)}
                     alt={b.name}
                     className="w-full h-24 object-cover rounded-md mb-2"
                   />

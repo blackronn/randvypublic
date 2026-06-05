@@ -28,8 +28,8 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
   const [serviceSearch, setServiceSearch] = useState('');
   const [activeSection, setActiveSection] = useState<SectionId>('services');
 
-  const cover = resolveImageUrl(business.coverImageUrl);
-  const logo = resolveImageUrl(business.logoUrl);
+  const cover = resolveImageUrl(business.coverUrl);
+  const logo = resolveImageUrl(business.avatarUrl);
   const filteredServices = useMemo(() => {
     if (!serviceSearch) return business.services ?? [];
     const q = serviceSearch.toLowerCase();
