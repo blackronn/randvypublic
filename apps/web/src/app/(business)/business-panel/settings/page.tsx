@@ -20,6 +20,7 @@ export default function SettingsPage() {
   const { data: business } = useOwnedBusiness();
   const [hours, setHours] = useState<Hour[]>([]);
   const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['hours', business?.id],
@@ -31,7 +32,19 @@ export default function SettingsPage() {
   });
 
   useEffect(() => {
-    if (data) setHours(data);
+    if (data) {
+      // 7 günü garanti et — eksik/null günleri kapalı + geçerli saatle doldur
+      const filled: Hour[] = Array.from({ length: 7 }, (_, day) => {
+        const h = data.find((x) => x.dayOfWeek === day);
+        return {
+          dayOfWeek: day,
+          openTime: /^\d{2}:\d{2}$/.test(h?.openTime ?? '') ? (h!.openTime as string) : '09:00',
+          closeTime: /^\d{2}:\d{2}$/.test(h?.closeTime ?? '') ? (h!.closeTime as string) : '18:00',
+          isClosed: h?.isClosed ?? true,
+        };
+      });
+      setHours(filled);
+    }
   }, [data]);
 
   const update = (idx: number, patch: Partial<Hour>) => {
@@ -41,8 +54,19 @@ export default function SettingsPage() {
   const save = async () => {
     if (!business) return;
     setSaving(true);
+    setMsg(null);
     try {
-      await api.put(`/api/businesses/${business.id}/hours`, { hours });
+      // Kapalı günlerde bile geçerli HH:mm gönder (API her gün için zorunlu tutuyor)
+      const payload = hours.map((h) => ({
+        dayOfWeek: h.dayOfWeek,
+        isClosed: h.isClosed,
+        openTime: /^\d{2}:\d{2}$/.test(h.openTime) ? h.openTime : '09:00',
+        closeTime: /^\d{2}:\d{2}$/.test(h.closeTime) ? h.closeTime : '18:00',
+      }));
+      await api.put(`/api/businesses/${business.id}/hours`, { hours: payload });
+      setMsg({ ok: true, text: 'Çalışma saatleri kaydedildi ✓' });
+    } catch (e: any) {
+      setMsg({ ok: false, text: e?.response?.data?.message ?? 'Kaydedilemedi, tekrar deneyin.' });
     } finally {
       setSaving(false);
     }
@@ -87,7 +111,12 @@ export default function SettingsPage() {
               )}
             </div>
           ))}
-          <div className="p-4 flex justify-end">
+          <div className="p-4 flex items-center justify-end gap-3">
+            {msg && (
+              <span className={msg.ok ? 'text-sm font-medium text-success' : 'text-sm font-medium text-danger'}>
+                {msg.text}
+              </span>
+            )}
             <Button onClick={save} loading={saving}>Kaydet</Button>
           </div>
         </div>
