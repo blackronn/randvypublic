@@ -22,7 +22,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { LoadingSpinner } from '@/components/ui';
-import { SwipeNavigator } from '@/components/panel/SwipeNavigator';
 import { api } from '@/services/api';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 
@@ -80,7 +79,6 @@ export default function MusterilerScreen() {
   if (isLoading) return <LoadingSpinner fullScreen />;
 
   return (
-    <SwipeNavigator current="musteriler">
     <View style={[s.container, { paddingTop: insets.top }]}>
       {/* ── Header ── */}
       <View style={s.header}>
@@ -185,7 +183,6 @@ export default function MusterilerScreen() {
       {/* ── Müşteri Detay Modal ── */}
       <CustomerDetailModal customer={selected} onClose={() => setSelected(null)} />
     </View>
-    </SwipeNavigator>
   );
 }
 

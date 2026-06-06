@@ -131,7 +131,19 @@ export function BusinessSideDrawer({
 
   const navigate = (route: string) => {
     onClose();
-    setTimeout(() => router.push(route as any), 50);
+    setTimeout(() => {
+      // Takvim/Müşteriler/Bugün/Menü artık ayrı route değil — pager içinde sayfa.
+      // /business-panel/<tab> → /business-panel?tab=<tab> formatına çevir.
+      if (route === '/business-panel/calendar') {
+        router.push({ pathname: '/business-panel', params: { tab: 'calendar' } });
+      } else if (route === '/business-panel/musteriler') {
+        router.push({ pathname: '/business-panel', params: { tab: 'musteriler' } });
+      } else if (route === '/business-panel/menu') {
+        router.push({ pathname: '/business-panel', params: { tab: 'menu' } });
+      } else {
+        router.push(route as any);
+      }
+    }, 50);
   };
 
   const visiblePrimary = PRIMARY_ITEMS.filter(

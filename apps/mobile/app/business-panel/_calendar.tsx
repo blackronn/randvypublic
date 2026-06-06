@@ -33,7 +33,6 @@ import { useAuthStore } from '@/stores/auth.store';
 import { api } from '@/services/api';
 import { Badge, Button, Input, LoadingSpinner } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
-import { SwipeNavigator } from '@/components/panel/SwipeNavigator';
 import {
   exportAppointmentsToCalendar,
   requestCalendarPermission,
@@ -523,7 +522,6 @@ export default function BusinessCalendarScreen() {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <SwipeNavigator current="calendar">
     <View style={[styles.container, { paddingTop: insets.top }]}>
 
       {/* ── Top bar ── */}
@@ -1069,7 +1067,6 @@ export default function BusinessCalendarScreen() {
         })()}
       </AppBottomSheet>
     </View>
-    </SwipeNavigator>
   );
 }
 

@@ -1,24 +1,19 @@
-import {
-  Platform,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { Tabs } from 'expo-router';
+/**
+ * business-panel layout — Stack tabanlı.
+ *
+ * Ana ekran (/business-panel) PagerView'lı master sayfa (index.tsx).
+ * Diğer ekranlar (staff, services, settings, vs.) Stack route'u olarak push edilir.
+ */
+import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Stack } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fontSize, fontWeight } from '@/constants/theme';
 import { LoadingSpinner } from '@/components/ui';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { getApiBaseUrl } from '@/utils/api-config';
 
-// ─── Layout ───────────────────────────────────────────────────────────────────
 export default function BusinessPanelLayout() {
-  const insets = useSafeAreaInsets();
   const { canAccessPanel, isLoading, isError, refetch } = useOwnedBusiness();
-
-  const bottomPad = Math.max(insets.bottom, 8);
 
   if (isLoading) return <LoadingSpinner fullScreen message="Yükleniyor..." />;
 
@@ -44,92 +39,20 @@ export default function BusinessPanelLayout() {
     );
   }
 
+  // Ana panel (PagerView) header'sız + push edilen ekranlar slide_from_right
   return (
-    <View style={{ flex: 1 }}>
-      <Tabs
-        backBehavior="history"
-        screenOptions={{
-          headerShown: false,
-          // SwipeNavigator kendi geçiş animasyonunu yapıyor; Tabs 'shift' onunla
-          // çakışıp animasyon kesilmesine + leaked translateX'e (boş ekran) sebep oluyor.
-          animation: 'none',
-          tabBarActiveTintColor: colors.primary,
-          tabBarInactiveTintColor: colors.textTertiary,
-          tabBarStyle: [styles.tabBar, { height: 52 + bottomPad, paddingBottom: bottomPad }],
-          tabBarLabelStyle: styles.tabLabel,
-        }}
-      >
-        {/* 1 — Bugün */}
-        <Tabs.Screen
-          name="index"
-          options={{
-            title: 'Bugün',
-            tabBarIcon: ({ color }) => <Feather name="sun" size={22} color={color} />,
-          }}
-        />
-
-        {/* 2 — Takvim */}
-        <Tabs.Screen
-          name="calendar"
-          options={{
-            title: 'Takvim',
-            tabBarIcon: ({ color }) => <Feather name="calendar" size={22} color={color} />,
-          }}
-        />
-
-        {/* 3 — Müşteriler (yeni gizli) */}
-        <Tabs.Screen name="yeni" options={{ href: null }} />
-
-        {/* 4 — Müşteriler */}
-        <Tabs.Screen
-          name="musteriler"
-          options={{
-            title: 'Müşteriler',
-            tabBarIcon: ({ color }) => <Feather name="users" size={22} color={color} />,
-          }}
-        />
-
-        {/* 5 — Menü */}
-        <Tabs.Screen
-          name="menu"
-          options={{
-            title: 'Menü',
-            tabBarIcon: ({ color }) => <Feather name="menu" size={22} color={color} />,
-          }}
-        />
-
-        {/* Gizli (tab'da görünmez, link olarak erişilebilir) */}
-        <Tabs.Screen name="appointments"  options={{ href: null }} />
-        <Tabs.Screen name="staff"         options={{ href: null }} />
-        <Tabs.Screen name="services"      options={{ href: null }} />
-        <Tabs.Screen name="profile"       options={{ href: null }} />
-        <Tabs.Screen name="settings"      options={{ href: null }} />
-        <Tabs.Screen name="rapor"         options={{ href: null }} />
-        <Tabs.Screen name="ayarlar"       options={{ href: null }} />
-        <Tabs.Screen name="abonelik"      options={{ href: null }} />
-        <Tabs.Screen name="checkout"      options={{ href: null }} />
-        <Tabs.Screen name="my-profile"    options={{ href: null }} />
-        <Tabs.Screen name="social-media"  options={{ href: null }} />
-        <Tabs.Screen name="time-off"      options={{ href: null }} />
-      </Tabs>
-
-    </View>
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        animation: 'slide_from_right',
+        gestureEnabled: true,
+        contentStyle: { backgroundColor: colors.background },
+      }}
+    >
+      <Stack.Screen name="index" options={{ headerShown: false }} />
+    </Stack>
   );
 }
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-const styles = StyleSheet.create({
-  tabBar: {
-    backgroundColor: colors.white,
-    borderTopColor: colors.border + '44',
-    paddingTop: 8,
-    ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: -2 }, shadowOpacity: 0.06, shadowRadius: 8 },
-      android: { elevation: 8 },
-    }),
-  },
-  tabLabel: { fontSize: fontSize.xs, fontWeight: fontWeight.medium },
-});
 
 const err = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 },

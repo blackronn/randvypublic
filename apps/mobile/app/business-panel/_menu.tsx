@@ -10,7 +10,6 @@ import { useAuthStore } from '@/stores/auth.store';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { useApiQuery } from '@/hooks/useApi';
 import { api } from '@/services/api';
-import { SwipeNavigator } from '@/components/panel/SwipeNavigator';
 
 interface MenuItem {
   icon: keyof typeof Feather.glyphMap;
@@ -211,7 +210,6 @@ export default function MenuScreen() {
   ];
 
   return (
-    <SwipeNavigator current="menu">
     <ScrollView
       style={[s.container, { paddingTop: insets.top }]}
       contentContainerStyle={s.content}
@@ -264,7 +262,6 @@ export default function MenuScreen() {
 
       <View style={{ height: 80 }} />
     </ScrollView>
-    </SwipeNavigator>
   );
 }
 
