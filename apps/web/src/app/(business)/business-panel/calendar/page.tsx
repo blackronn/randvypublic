@@ -781,6 +781,7 @@ export default function CalendarPage() {
 
           const act = async (action: 'confirm' | 'complete' | 'cancel') => {
             if (!business || acting) return;
+            if (action === 'cancel' && !window.confirm('Bu randevuyu iptal etmek istediğinize emin misiniz? Randevu takvimden kaldırılacak.')) return;
             setActing(true);
             try {
               if (action === 'cancel') {

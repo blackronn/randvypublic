@@ -427,6 +427,8 @@ export default function BusinessCalendarScreen() {
   const apptsByStaff = useMemo(() => {
     const map: Record<string, PanelAppointment[]> = {};
     allAppointments.forEach((appt) => {
+      // İptal edilen randevular takvimde görünmesin — slot tekrar boşalır
+      if (appt.status.startsWith('CANCELLED')) return;
       const sid = appt.staff.id;
       if (!map[sid]) map[sid] = [];
       map[sid].push(appt);
@@ -532,24 +534,26 @@ export default function BusinessCalendarScreen() {
         >
           <Feather name="chevron-left" size={20} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.monthTitle}>{monthLabel}</Text>
+        <Text style={styles.monthTitle} numberOfLines={1}>{monthLabel}</Text>
         <TouchableOpacity
           style={styles.navArrow}
           onPress={() => setSelectedDate(addDays(selectedDate, 30))}
         >
           <Feather name="chevron-right" size={20} color={colors.textPrimary} />
         </TouchableOpacity>
-        {/* Google Takvim aktar */}
+        {/* Telefon takvimine ekle — etiketli, belirgin buton */}
         <TouchableOpacity
           style={styles.syncBtn}
           onPress={() => void handleGoogleSync()}
           disabled={syncing}
+          activeOpacity={0.8}
         >
           {syncing ? (
             <ActivityIndicator size="small" color={colors.primary} />
           ) : (
-            <Feather name="calendar" size={16} color={colors.primary} />
+            <Feather name="calendar" size={15} color={colors.primary} />
           )}
+          <Text style={styles.syncBtnText} numberOfLines={1}>Takvime Ekle</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.todayBtn}
@@ -1019,17 +1023,30 @@ export default function BusinessCalendarScreen() {
                   {appt.status !== 'COMPLETED' && (
                     <TouchableOpacity
                       style={[styles.actionBtn, styles.actionBtnOutline]}
-                      onPress={async () => {
-                        try {
-                          await api.put(`/api/appointments/${appt.id}/cancel`, {
-                            cancellationReason: 'İşletme iptali',
-                          });
-                          Toast.show({ type: 'info', text1: 'Randevu iptal edildi' });
-                          detailSheetRef.current?.close();
-                          void queryClient.invalidateQueries();
-                        } catch {
-                          Toast.show({ type: 'error', text1: 'İşlem başarısız' });
-                        }
+                      onPress={() => {
+                        Alert.alert(
+                          'Randevuyu iptal et',
+                          'Bu randevuyu iptal etmek istediğine emin misin? Randevu takvimden kaldırılacak.',
+                          [
+                            { text: 'Vazgeç', style: 'cancel' },
+                            {
+                              text: 'Randevuyu İptal Et',
+                              style: 'destructive',
+                              onPress: async () => {
+                                try {
+                                  await api.put(`/api/appointments/${appt.id}/cancel`, {
+                                    cancellationReason: 'İşletme iptali',
+                                  });
+                                  Toast.show({ type: 'info', text1: 'Randevu iptal edildi' });
+                                  detailSheetRef.current?.close();
+                                  void queryClient.invalidateQueries();
+                                } catch {
+                                  Toast.show({ type: 'error', text1: 'İşlem başarısız' });
+                                }
+                              },
+                            },
+                          ],
+                        );
                       }}
                     >
                       <Text style={[styles.actionBtnText, { color: colors.error }]}>İptal</Text>
@@ -1113,14 +1130,20 @@ const styles = StyleSheet.create({
     borderColor: colors.primary,
   },
   syncBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: spacing[3],
+    height: 34,
+    borderRadius: radius.full,
     backgroundColor: colors.primary + '12',
     borderWidth: 1,
     borderColor: colors.primary + '30',
+  },
+  syncBtnText: {
+    fontSize: fontSize.xs,
+    color: colors.primary,
+    fontWeight: fontWeight.semibold as any,
   },
   todayBtnText: {
     fontSize: fontSize.xs,

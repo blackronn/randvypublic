@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Alert,
   FlatList,
@@ -18,7 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { format } from 'date-fns';
 import { tr } from 'date-fns/locale';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { LoadingSpinner } from '@/components/ui';
@@ -62,13 +62,22 @@ export default function MusterilerScreen() {
   const { businessId } = useOwnedBusiness();
   const qc = useQueryClient();
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [selected, setSelected] = useState<Customer | null>(null);
 
+  // Aramayı debounce et — her harfte istek atma
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query), 300);
+    return () => clearTimeout(t);
+  }, [query]);
+
   const { data, isLoading } = useApiQuery<CustomersResp>(
-    ['biz-manual-customers', businessId, query],
-    `/api/businesses/${businessId}/customers${query.trim() ? `?search=${encodeURIComponent(query.trim())}` : ''}`,
-    { enabled: !!businessId },
+    ['biz-manual-customers', businessId, debouncedQuery],
+    `/api/businesses/${businessId}/customers${debouncedQuery.trim() ? `?search=${encodeURIComponent(debouncedQuery.trim())}` : ''}`,
+    // keepPreviousData: arama değişince ekranı (ve klavyeyi) söküp spinner GÖSTERME;
+    // önceki sonuçları koru, arka planda güncelle. (Klavyenin kapanma bug'ının kök çözümü.)
+    { enabled: !!businessId, placeholderData: keepPreviousData },
   );
 
   const customers = data?.customers ?? [];

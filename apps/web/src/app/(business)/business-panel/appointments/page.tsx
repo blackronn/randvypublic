@@ -102,6 +102,7 @@ export default function AllAppointmentsPage() {
 
   const act = async (id: string, action: 'confirm' | 'complete' | 'cancel') => {
     if (!business) return;
+    if (action === 'cancel' && !window.confirm('Bu randevuyu iptal etmek istediğinize emin misiniz?')) return;
     try {
       if (action === 'cancel') {
         await api.put(`/api/appointments/${id}/cancel`, { cancellationReason: 'İşletme iptali' });
