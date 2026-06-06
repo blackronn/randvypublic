@@ -3,6 +3,7 @@ import { Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 import { QueryProvider } from '@/components/providers/QueryProvider';
 import { AuthProvider } from '@/components/providers/AuthProvider';
+import { CookieNotice } from '@/components/layout/CookieNotice';
 import { SITE_URL } from '@/lib/resolve-url';
 
 const jakarta = Plus_Jakarta_Sans({
@@ -40,6 +41,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <QueryProvider>
           <AuthProvider>{children}</AuthProvider>
+          <CookieNotice />
         </QueryProvider>
       </body>
     </html>

@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { LEGAL_PAGES } from '@/lib/legal-info';
 
 // Inline SVG'ler — lucide-react'in Instagram/Facebook/Twitter ikonları Next 14
 // barrel optimizer ile bozuluyor (undefined dönüyor). Kalıcı çözüm: doğrudan SVG.
@@ -72,15 +73,19 @@ export function Footer() {
           { href: '/register-business', label: 'İşletme Kaydı' },
           { href: '/pricing', label: 'Fiyatlandırma' },
         ]} />
-        <FooterCol title="Destek" links={[
-          { href: '/help', label: 'Yardım Merkezi' },
-          { href: '/contact', label: 'İletişim' },
-          { href: '/legal/privacy', label: 'Gizlilik' },
-          { href: '/legal/terms', label: 'Kullanım Koşulları' },
-        ]} />
+        <FooterCol title="Yasal" links={[...LEGAL_PAGES]} />
       </div>
-      <div className="border-t border-border-soft py-5 text-center text-xs text-ink-dim">
-        © {new Date().getFullYear()} Randvy. Tüm hakları saklıdır.
+      <div className="border-t border-border-soft py-5">
+        <div className="max-w-container mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-ink-dim">
+          <p>© {new Date().getFullYear()} Randvy. Tüm hakları saklıdır.</p>
+          <nav className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+            {LEGAL_PAGES.map((p) => (
+              <Link key={p.href} href={p.href} className="hover:text-primary">
+                {p.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
       </div>
     </footer>
   );
