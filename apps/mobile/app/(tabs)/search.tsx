@@ -19,6 +19,8 @@ import { FlashList } from '@shopify/flash-list';
 import GorhomBottomSheet from '@gorhom/bottom-sheet';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { useApiQuery } from '@/hooks/useApi';
+import { SwipeNavigator } from '@/components/panel/SwipeNavigator';
+import { useUserTabSwipe } from '@/hooks/useUserTabSwipe';
 import { BusinessResultCard } from '@/components/business/BusinessResultCard';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
@@ -247,7 +249,10 @@ export default function SearchScreen() {
     { useNativeDriver: false }
   );
 
+  const swipe = useUserTabSwipe();
+
   return (
+    <SwipeNavigator current="search" tabs={swipe.tabs} routes={swipe.routes}>
     <View style={styles.container}>
       <SearchScreenHeader
         searchText={searchText}
@@ -586,6 +591,7 @@ export default function SearchScreen() {
         </View>
       </AppBottomSheet>
     </View>
+    </SwipeNavigator>
   );
 }
 

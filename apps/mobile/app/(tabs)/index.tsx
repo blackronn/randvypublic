@@ -25,6 +25,8 @@ import { useApiQuery } from '@/hooks/useApi';
 import { useUserLocation } from '@/hooks/useUserLocation';
 import { RandvyLogo } from '@/components/brand/RandvyLogo';
 import { getApiConnectionHint, resolveApiBaseUrl } from '@/utils/api-config';
+import { SwipeNavigator } from '@/components/panel/SwipeNavigator';
+import { useUserTabSwipe } from '@/hooks/useUserTabSwipe';
 
 interface Category {
   id: string;
@@ -176,7 +178,10 @@ export default function ExploreScreen() {
   const tapCategory = (slug: string) =>
     setSelectedCategory((cur) => (cur === slug ? 'all' : slug));
 
+  const swipe = useUserTabSwipe();
+
   return (
+    <SwipeNavigator current="index" tabs={swipe.tabs} routes={swipe.routes}>
     <View style={styles.container}>
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -303,6 +308,7 @@ export default function ExploreScreen() {
         </View>
       </ScrollView>
     </View>
+    </SwipeNavigator>
   );
 }
 
