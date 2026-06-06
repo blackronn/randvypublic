@@ -74,9 +74,12 @@ export const authService = {
     });
   },
 
-  /** TODO: Backend — POST /api/auth/resend-verification */
-  async resendVerification(_email: string) {
-    return { message: 'Doğrulama kodu e-postanıza yeniden gönderildi.' };
+  async resendVerification(email: string) {
+    const { data } = await api.post<ApiSuccessResponse<{ message: string }>>(
+      '/api/auth/resend-verification',
+      { email },
+    );
+    return data.data;
   },
 
   async getMe() {

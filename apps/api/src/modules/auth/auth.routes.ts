@@ -29,6 +29,13 @@ authRouter.post(
 );
 
 authRouter.post(
+  '/resend-verification',
+  forgotPasswordValidator, // sadece email validation
+  validateRequest,
+  authController.resendVerification,
+);
+
+authRouter.post(
   '/login',
   // TODO: prod'da loginRateLimiter tekrar eklenecek (Redis gerektiriyor, dev'de kaldırıldı)
   loginValidator,

@@ -133,6 +133,37 @@ export class AuthService {
     return { user, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
   }
 
+  /**
+   * E-posta doğrulama kodunu yeniden gönder.
+   * Güvenlik: e-posta kayıtlı olmasa veya zaten doğrulanmış olsa bile aynı
+   * generic mesajı döner (enumeration'a karşı). Sadece doğrulanmamış ve aktif
+   * kullanıcılar için gerçekten yeni kod üretir; eski kodlar invalidate edilir.
+   */
+  async resendVerification(email: string) {
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (user && !user.isVerified && user.isActive) {
+      const otp = generateOtp();
+      const expiresAt = new Date(Date.now() + EMAIL_VERIFICATION_HOURS * 60 * 60 * 1000);
+      await prisma.$transaction([
+        // Bekleyen tüm OTP'leri kullanıldı olarak işaretle (yeni kod tek geçerli olsun)
+        prisma.emailVerification.updateMany({
+          where: { userId: user.id, usedAt: null },
+          data: { usedAt: new Date() },
+        }),
+        prisma.emailVerification.create({
+          data: { userId: user.id, token: otp, expiresAt },
+        }),
+      ]);
+      const appUrl = process.env.APP_URL ?? 'http://localhost:4000';
+      const verificationLink = `${appUrl}/verify-email?token=${otp}`;
+      void notifyWelcomeEmail(user.email, user.firstName, verificationLink);
+    }
+    return {
+      message:
+        'Eğer e-posta adresiniz kayıtlı ve henüz doğrulanmadıysa yeni bir doğrulama kodu gönderdik.',
+    };
+  }
+
   async login(email: string, password: string) {
     const user = await prisma.user.findUnique({ where: { email } });
 
