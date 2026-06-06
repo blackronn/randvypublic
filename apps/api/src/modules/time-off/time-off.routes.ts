@@ -23,6 +23,9 @@ timeOffRouter.get(
     const { businessId } = req.params as { businessId: string };
     const { from, to, staffId } = req.query as { from?: string; to?: string; staffId?: string };
 
+    // Yetki: izin bilgisi gizlilik içerir (kim ne zaman müsait değil) — sadece sahibi/admin.
+    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+
     const where: any = { businessId };
     if (staffId) where.staffId = staffId;
     if (from || to) {

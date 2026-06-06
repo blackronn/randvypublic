@@ -60,6 +60,12 @@ export interface CreateSubscriptionInput {
   method: PaymentMethod;
   customMonths?: number;
   /**
+   * Caller (örn. checkout verify) DB'den okunan planın ay değerini geçirir.
+   * Geçilmezse PLAN_MONTHS hardcoded fallback kullanılır (admin DB'de değer
+   * değişmişse hardcoded yanıltıcı olur — bu yüzden caller MUTLAKA geçmeli).
+   */
+  months?: number;
+  /**
    * Stripe PaymentIntent ID — sadece intent ile çalışan akışlarda kullan.
    * Bu varsa create() bir kez daha Stripe'tan retrieve ile doğrular.
    */
@@ -95,7 +101,7 @@ export class SubscriptionsService {
     const months =
       input.plan === SubscriptionPlan.CUSTOM
         ? (input.customMonths ?? 1)
-        : PLAN_MONTHS[input.plan];
+        : (input.months ?? PLAN_MONTHS[input.plan]);
 
     const startDate = new Date();
 

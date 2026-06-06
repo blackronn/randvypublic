@@ -231,14 +231,13 @@ const styles = StyleSheet.create({
   dayRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing[4],
+    paddingHorizontal: spacing[3],
     paddingVertical: spacing[3],
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    gap: spacing[3],
-    flexWrap: 'wrap',
+    gap: spacing[2],
   },
-  dayLabelContainer: { width: 80 },
+  dayLabelContainer: { width: 64 },
   dayLabel: {
     fontSize: fontSize.sm,
     fontWeight: fontWeight.medium,
@@ -252,8 +251,8 @@ const styles = StyleSheet.create({
     gap: spacing[2],
     flex: 1,
   },
-  timeInputWrap: { width: 70 },
-  timeInput: { textAlign: 'center' },
+  timeInputWrap: { width: 92, minWidth: 80 },
+  timeInput: { textAlign: 'center', fontSize: fontSize.sm, paddingHorizontal: 0 },
   timeSep: {
     fontSize: fontSize.md,
     color: colors.textSecondary,

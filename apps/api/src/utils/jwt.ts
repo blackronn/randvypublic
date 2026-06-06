@@ -1,9 +1,22 @@
+import { createHash } from 'crypto';
 import jwt from 'jsonwebtoken';
 import { prisma } from '@appointly/database';
 
-const JWT_SECRET = process.env.JWT_SECRET ?? 'development-secret-change-me';
+// Güvenlik: JWT_SECRET şart. Yokken zayıf bir fallback kullanmak yerine boot'ta hata fırlat.
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 16) {
+  throw new Error(
+    'JWT_SECRET ortam değişkeni gerekli ve en az 16 karakter olmalı. Boot iptal edildi.',
+  );
+}
+const JWT_SECRET = process.env.JWT_SECRET;
 const ACCESS_EXPIRES_IN = process.env.JWT_ACCESS_EXPIRES_IN ?? '15m';
 const REFRESH_EXPIRES_IN = process.env.JWT_REFRESH_EXPIRES_IN ?? '7d';
+
+// Refresh token DB'de düz metin yerine SHA-256 hash olarak saklanır. DB sızıntısında
+// token'ların kullanılması engellenir (hash → token reversal pratikte mümkün değil).
+function hashRefresh(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
 
 export interface JwtPayload {
   userId: string;
@@ -38,7 +51,7 @@ export function generateTokens(userId: string, email: string, role: string): Pro
 async function storeRefreshToken(userId: string, token: string): Promise<void> {
   await prisma.user.update({
     where: { id: userId },
-    data: { refreshToken: token },
+    data: { refreshToken: hashRefresh(token) },
   });
 }
 
@@ -54,7 +67,7 @@ export async function verifyRefreshToken(token: string): Promise<JwtPayload> {
     select: { refreshToken: true },
   });
 
-  if (!user?.refreshToken || user.refreshToken !== token) {
+  if (!user?.refreshToken || user.refreshToken !== hashRefresh(token)) {
     throw new Error('INVALID_REFRESH_TOKEN');
   }
 

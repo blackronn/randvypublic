@@ -51,6 +51,8 @@ export function getUploadsDirectory(): string {
  *  - GCS_BUCKET varsa → Cloud Storage (public URL döner, kalıcı)
  *  - yoksa → yerel disk (sadece geliştirme)
  */
+const ALLOWED_SHARP_FORMATS = new Set(['jpeg', 'jpg', 'png', 'webp']);
+
 export async function processAndSaveImage(
   buffer: Buffer,
   type: ImageUploadType,
@@ -58,6 +60,13 @@ export async function processAndSaveImage(
 ): Promise<{ url: string; filename: string }> {
   const { width, height } = RESIZE_CONFIG[type];
   const filename = `${type}-${Date.now()}-${Math.random().toString(36).slice(2)}.webp`;
+
+  // Güvenlik: client-trust'lı mimetype yerine GERÇEK içeriği Sharp ile doğrula.
+  // sharp.metadata() image header'ı parse eder; format ALLOWED listede değilse reddet.
+  const meta = await sharp(buffer).metadata().catch(() => null);
+  if (!meta || !meta.format || !ALLOWED_SHARP_FORMATS.has(meta.format)) {
+    throw new Error('Geçersiz veya desteklenmeyen görsel formatı');
+  }
 
   const webp = await sharp(buffer)
     .resize(width, height, { fit: 'cover', position: 'centre' })

@@ -338,6 +338,7 @@ businessesRouter.post(
       businessId,
       plan: plan as any,
       price: planDef.amountKurus / 100,
+      months: planDef.months, // DB'den okunan ay — hardcoded değil (admin değiştirmişse uyumlu)
       method: 'CARD' as any,
       stripeSessionId: sessionId, // payment kaydı bu ID ile → idempotency anahtarı
     });

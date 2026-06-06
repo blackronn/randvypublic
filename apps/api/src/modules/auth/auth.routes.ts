@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate, validateRequest } from './auth.middleware.js';
 import { authController } from './auth.controller.js';
+import { loginRateLimiter, forgotPasswordRateLimiter } from './auth.rate-limit.js';
 import {
   changePasswordValidator,
   forgotPasswordValidator,
@@ -30,14 +31,15 @@ authRouter.post(
 
 authRouter.post(
   '/resend-verification',
-  forgotPasswordValidator, // sadece email validation
+  forgotPasswordRateLimiter, // email enumeration + spam koruması
+  forgotPasswordValidator,
   validateRequest,
   authController.resendVerification,
 );
 
 authRouter.post(
   '/login',
-  // TODO: prod'da loginRateLimiter tekrar eklenecek (Redis gerektiriyor, dev'de kaldırıldı)
+  loginRateLimiter, // brute-force koruması (IP başına 15dk/5)
   loginValidator,
   validateRequest,
   authController.login,
@@ -54,7 +56,7 @@ authRouter.post('/logout', authenticate, authController.logout);
 
 authRouter.post(
   '/forgot-password',
-  // TODO: prod'da forgotPasswordRateLimiter tekrar eklenecek (Redis gerektiriyor, dev'de kaldırıldı)
+  forgotPasswordRateLimiter, // email enumeration + spam koruması (saatte 3)
   forgotPasswordValidator,
   validateRequest,
   authController.forgotPassword,

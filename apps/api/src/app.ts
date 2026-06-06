@@ -12,7 +12,32 @@ export function createApp() {
   app.set('trust proxy', 1);
 
   app.use(helmet());
-  app.use(cors({ origin: true, credentials: true }));
+
+  // CORS allowlist: prod domain + Vercel preview + Expo + lokal dev. Diğer origin'ler reddedilir.
+  const ENV_ALLOWED = (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const DEFAULT_ALLOWED = [
+    'https://randvy.com',
+    'https://www.randvy.com',
+    'http://localhost:3000', // web dev
+    'http://localhost:3001', // admin dev
+    'http://localhost:19006', // expo web
+  ];
+  const ALLOWED = new Set([...DEFAULT_ALLOWED, ...ENV_ALLOWED]);
+  const VERCEL_PREVIEW = /^https:\/\/[a-z0-9-]+\.vercel\.app$/i;
+  app.use(
+    cors({
+      origin: (origin, cb) => {
+        // Origin yoksa (curl, mobil native fetch, server-side): izin ver
+        if (!origin) return cb(null, true);
+        if (ALLOWED.has(origin) || VERCEL_PREVIEW.test(origin)) return cb(null, true);
+        return cb(new Error(`CORS: ${origin} izinli değil`));
+      },
+      credentials: true,
+    }),
+  );
   app.use(morgan('dev'));
 
   // Stripe webhook raw body — JSON parser'dan önce olmalı

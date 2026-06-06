@@ -209,7 +209,9 @@ function SearchInner() {
 
       <div className="max-w-container mx-auto px-4 sm:px-6 py-6">
         {/* ── Kategori Çipleri ─────────────────────────────────────────────── */}
-        <div className="flex gap-2 mb-6 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
+        {/* relative+z-0: overflow-x-auto burada stacking context oluşturuyor; popover (z-50)
+            mobilde bunun ÜZERİNE binsin diye chip container'ı z-0'a indiriyoruz */}
+        <div className="relative z-0 flex gap-2 mb-6 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
           <CategoryPill
             label="Tümü"
             icon={Star}
@@ -367,7 +369,7 @@ function LocationPopover({
   return (
     <div
       ref={ref}
-      className="absolute z-50 mt-2 left-0 right-0 sm:right-auto sm:w-80 bg-white rounded-2xl shadow-2xl border border-border-soft overflow-hidden"
+      className="absolute z-[60] mt-2 left-0 right-0 sm:right-auto sm:w-80 bg-white rounded-2xl shadow-2xl border border-border-soft overflow-hidden"
     >
       {/* Tab header — şehir varsa ilçe sekmesi de aktif */}
       <div className="flex border-b border-border-soft">
