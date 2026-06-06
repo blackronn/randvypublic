@@ -159,7 +159,7 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
                       setHeroIdx((i) => (i - 1 + photos.length) % photos.length);
                     }}
                     aria-label="Önceki fotoğraf"
-                    className="absolute top-1/2 -translate-y-1/2 left-3 sm:left-4 h-10 w-10 sm:h-11 sm:w-11 rounded-full bg-white/95 hover:bg-white text-ink shadow-lg grid place-items-center transition-all opacity-0 group-hover:opacity-100 sm:opacity-100"
+                    className="absolute top-1/2 -translate-y-1/2 left-3 sm:left-4 h-10 w-10 sm:h-11 sm:w-11 rounded-full bg-white/95 hover:bg-white text-ink shadow-lg grid place-items-center transition-colors z-10"
                   >
                     <ChevronLeft size={22} />
                   </button>
@@ -170,7 +170,7 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
                       setHeroIdx((i) => (i + 1) % photos.length);
                     }}
                     aria-label="Sonraki fotoğraf"
-                    className="absolute top-1/2 -translate-y-1/2 right-3 sm:right-4 h-10 w-10 sm:h-11 sm:w-11 rounded-full bg-white/95 hover:bg-white text-ink shadow-lg grid place-items-center transition-all opacity-0 group-hover:opacity-100 sm:opacity-100"
+                    className="absolute top-1/2 -translate-y-1/2 right-3 sm:right-4 h-10 w-10 sm:h-11 sm:w-11 rounded-full bg-white/95 hover:bg-white text-ink shadow-lg grid place-items-center transition-colors z-10"
                   >
                     <ChevronRight size={22} />
                   </button>
