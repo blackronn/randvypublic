@@ -91,7 +91,7 @@ export default function MapScreen() {
             </Text>
           </View>
           <TouchableOpacity
-            onPress={() => router.push('/(tabs)/search' as any)}
+            onPress={() => router.push({ pathname: '/(tabs)', params: { tab: 'search' } })}
             style={s.searchBtn}
             hitSlop={12}
           >

@@ -20,8 +20,6 @@ import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { useApiQuery } from '@/hooks/useApi';
-import { SwipeNavigator } from '@/components/panel/SwipeNavigator';
-import { useUserTabSwipe } from '@/hooks/useUserTabSwipe';
 
 interface Appointment {
   id: string;
@@ -180,10 +178,7 @@ export default function AppointmentsScreen() {
     );
   };
 
-  const swipe = useUserTabSwipe();
-
   return (
-    <SwipeNavigator current="appointments" tabs={swipe.tabs} routes={swipe.routes}>
     <View style={[styles.container, { paddingTop: insets.top + 6 }]}>
       <Text style={styles.h1}>Randevularım</Text>
 
@@ -240,7 +235,6 @@ export default function AppointmentsScreen() {
         />
       )}
     </View>
-    </SwipeNavigator>
   );
 }
 

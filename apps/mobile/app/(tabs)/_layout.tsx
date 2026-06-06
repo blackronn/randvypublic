@@ -1,128 +1,199 @@
-import { Tabs, router } from 'expo-router';
+/**
+ * Custom Tabs Layout — react-native-pager-view tabanlı.
+ *
+ * Önceki yapıda her tab ayrı route + expo-router Tabs idi; swipe ile komşu
+ * ekranı GÖRMEK mümkün değildi (cache'lenmiş başka route'lar).
+ *
+ * Yeni yapı: tek bir parent layout, içinde PagerView ile 5 ekran HER ZAMAN
+ * render edilir (native UIPageViewController / ViewPager2). Parmakla yan
+ * tarafa kaydırınca komşu ekran GERÇEKTEN GÖRÜNÜR — Booksy/Instagram tarzı.
+ *
+ * - SwipeNavigator wrap'ları artık gerekmiyor (her tab dosyasından çıkarıldı).
+ * - URL navigation: TabRouterContext üzerinden `goTo(tab)` ile pager.setPage'e
+ *   bağlanır. router.push('/(tabs)') hâlâ index'i açar.
+ */
+import { useEffect, useRef, useState } from 'react';
+import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import PagerView from 'react-native-pager-view';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
-import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/stores/auth.store';
 import { colors, fontSize, fontWeight } from '@/constants/theme';
+import {
+  TabRouterContext,
+  USER_TAB_INDEX,
+  type UserTab,
+} from '@/hooks/useTabRouter';
 
-function TabIcon({
-  name,
-  color,
-  badge,
-}: {
-  name: keyof typeof Feather.glyphMap;
-  color: string;
-  badge?: number;
-}) {
-  return (
-    <View>
-      <Feather name={name} size={22} color={color} />
-      {badge && badge > 0 ? (
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>{badge > 9 ? '9+' : badge}</Text>
-        </View>
-      ) : null}
-    </View>
-  );
+// Tab dosyalarını component olarak import et (route değil — pager içine giriyor)
+import IndexScreen from './index';
+import SearchScreen from './search';
+import AppointmentsScreen from './appointments';
+import NotificationsScreen from './notifications';
+import ProfileScreen from './profile';
+
+interface TabDef {
+  key: UserTab;
+  label: string;
+  icon: keyof typeof Feather.glyphMap;
+  guestHidden?: boolean;
+  businessOnly?: boolean;
 }
+
+const ALL_TABS: TabDef[] = [
+  { key: 'index', label: 'Keşfet', icon: 'compass' },
+  { key: 'search', label: 'Ara', icon: 'search' },
+  { key: 'appointments', label: 'Randevular', icon: 'calendar', guestHidden: true },
+  { key: 'notifications', label: 'Bildirimler', icon: 'bell', guestHidden: true },
+  { key: 'profile', label: 'Profil', icon: 'user' },
+  { key: 'business-tab', label: 'İşletmem', icon: 'briefcase', businessOnly: true },
+];
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
+  const pagerRef = useRef<PagerView>(null);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const role = useAuthStore((s) => s.user?.role);
-  const isBusinessPanelUser = role === 'BUSINESS_OWNER' || role === 'STAFF';
-  const unread = useAuthStore((s) => s.unreadNotifications);
+  const isBusinessUser = role === 'BUSINESS_OWNER' || role === 'STAFF';
   const guestMode = !isAuthenticated;
+  const unread = useAuthStore((s) => s.unreadNotifications);
 
-  // Safe area aware tab bar: 52pt visible area + bottom inset (home indicator / gesture bar)
+  // Görünür tab seti (role-aware)
+  const visibleTabs = ALL_TABS.filter((t) => {
+    if (t.businessOnly && !isBusinessUser) return false;
+    if (t.guestHidden && guestMode) return false;
+    if (t.key === 'appointments' && isBusinessUser) return false; // business user kendi panelinde
+    if (t.key === 'profile' && isBusinessUser) return false; // business user kendi panelinde
+    return true;
+  });
+
+  // URL'den initial tab al (/(tabs)?tab=search)
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const initialTabKey = params.tab as UserTab | undefined;
+  const initialIndex = initialTabKey
+    ? visibleTabs.findIndex((t) => t.key === initialTabKey)
+    : 0;
+  const [currentIndex, setCurrentIndex] = useState(initialIndex >= 0 ? initialIndex : 0);
+  const currentTab = visibleTabs[currentIndex]?.key ?? 'index';
+
+  const goTo = (tab: UserTab) => {
+    // İşletme tab'ı → kendi paneline yönlendir (pager içinde değil)
+    if (tab === 'business-tab') {
+      router.push('/business-panel');
+      return;
+    }
+    const idx = visibleTabs.findIndex((t) => t.key === tab);
+    if (idx < 0) return;
+    pagerRef.current?.setPage(idx);
+    setCurrentIndex(idx);
+  };
+
+  // URL'den tab değiştiyse pager'ı senkron tut
+  useEffect(() => {
+    if (initialTabKey && initialIndex >= 0 && initialIndex !== currentIndex) {
+      pagerRef.current?.setPage(initialIndex);
+      setCurrentIndex(initialIndex);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTabKey]);
+
   const bottomPad = Math.max(insets.bottom, 8);
 
   return (
-    <Tabs
-      backBehavior="history"
-      screenOptions={{
-        headerShown: false,
-        // SwipeNavigator kendi geçiş animasyonunu yapıyor; Tabs 'shift' onunla
-        // çakışıp animasyon kesilmesine + leaked translateX'e (boş ekran) sebep oluyor.
-        animation: 'none',
-        tabBarActiveTintColor: colors.heroDark,
-        tabBarInactiveTintColor: colors.textTertiary,
-        tabBarStyle: [styles.tabBar, { height: 52 + bottomPad, paddingBottom: bottomPad }],
-        tabBarLabelStyle: styles.tabLabel,
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Keşfet',
-          tabBarIcon: ({ color }) => <TabIcon name="compass" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="search"
-        options={{
-          title: 'Ara',
-          tabBarIcon: ({ color }) => <TabIcon name="search" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="appointments"
-        options={{
-          title: 'Randevularım',
-          // İşletme sahibi/personel kendi business-panel'ini kullanır,
-          // bu sekme sadece müşterilere gösterilir.
-          href: guestMode || isBusinessPanelUser ? null : undefined,
-          tabBarIcon: ({ color }) => <TabIcon name="calendar" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="notifications"
-        options={{
-          title: 'Bildirimler',
-          href: guestMode ? null : undefined,
-          tabBarIcon: ({ color }) => <TabIcon name="bell" color={color} badge={unread} />,
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: guestMode ? 'Giriş' : 'Profil',
-          href: isBusinessPanelUser ? null : undefined,
-          tabBarIcon: ({ color }) => (
-            <TabIcon name={guestMode ? 'log-in' : 'user'} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="business-tab"
-        options={{
-          title: 'İşletmem',
-          href: isBusinessPanelUser ? undefined : null,
-          tabBarIcon: ({ color }) => <TabIcon name="briefcase" color={color} />,
-        }}
-        listeners={
-          isBusinessPanelUser
-            ? {
-                tabPress: (e) => {
-                  e.preventDefault();
-                  router.push('/business-panel');
-                },
-              }
-            : undefined
-        }
-      />
-    </Tabs>
+    <TabRouterContext.Provider value={{ goTo, current: currentTab }}>
+      <View style={styles.container}>
+        <PagerView
+          ref={pagerRef}
+          style={styles.pager}
+          initialPage={currentIndex}
+          onPageSelected={(e) => setCurrentIndex(e.nativeEvent.position)}
+          offscreenPageLimit={1}
+        >
+          {visibleTabs.map((t) => (
+            <View key={t.key} style={styles.page} collapsable={false}>
+              {t.key === 'index' && <IndexScreen />}
+              {t.key === 'search' && <SearchScreen />}
+              {t.key === 'appointments' && <AppointmentsScreen />}
+              {t.key === 'notifications' && <NotificationsScreen />}
+              {t.key === 'profile' && <ProfileScreen />}
+              {/* business-tab pager'da değil, goTo() üzerinde direkt yönlendirir */}
+            </View>
+          ))}
+        </PagerView>
+
+        {/* Custom bottom tab bar */}
+        <View style={[styles.tabBar, { height: 52 + bottomPad, paddingBottom: bottomPad }]}>
+          {ALL_TABS.filter((t) => {
+            if (t.businessOnly && !isBusinessUser) return false;
+            if (t.guestHidden && guestMode) return false;
+            if (t.key === 'appointments' && isBusinessUser) return false;
+            if (t.key === 'profile' && isBusinessUser) return false;
+            return true;
+          }).map((t) => {
+            const active = t.key === currentTab;
+            const showBadge = t.key === 'notifications' && unread > 0;
+            const label =
+              t.key === 'profile' && guestMode
+                ? 'Giriş'
+                : t.key === 'profile' && guestMode === false
+                  ? 'Profil'
+                  : t.label;
+            const iconName =
+              t.key === 'profile' && guestMode ? 'log-in' : t.icon;
+            return (
+              <TouchableOpacity
+                key={t.key}
+                activeOpacity={0.7}
+                style={styles.tabItem}
+                onPress={() => goTo(t.key)}
+              >
+                <View>
+                  <Feather
+                    name={iconName}
+                    size={22}
+                    color={active ? colors.heroDark : colors.textTertiary}
+                  />
+                  {showBadge && (
+                    <View style={styles.badge}>
+                      <Text style={styles.badgeText}>{unread > 9 ? '9+' : unread}</Text>
+                    </View>
+                  )}
+                </View>
+                <Text
+                  style={[
+                    styles.tabLabel,
+                    { color: active ? colors.heroDark : colors.textTertiary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+    </TabRouterContext.Provider>
   );
 }
 
 const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.background },
+  pager: { flex: 1 },
+  page: { flex: 1 },
   tabBar: {
+    flexDirection: 'row',
     backgroundColor: colors.background,
+    borderTopWidth: 1,
     borderTopColor: colors.border,
     paddingTop: 8,
-    // height ve paddingBottom dinamik olarak hesaplanır (useSafeAreaInsets)
-    // Sabit height tanımlanmıyor — home indicator / gesture bar için yer bırakır
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: -2 }, shadowOpacity: 0.04, shadowRadius: 6 },
+      android: { elevation: 8 },
+    }),
   },
+  tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
   tabLabel: { fontSize: fontSize.xs, fontWeight: fontWeight.medium },
   badge: {
     position: 'absolute',

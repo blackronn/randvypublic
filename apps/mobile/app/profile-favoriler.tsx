@@ -69,7 +69,7 @@ export default function FavorilerScreen() {
         <View style={s.empty}>
           <Feather name="heart" size={40} color={colors.textTertiary} />
           <Text style={s.emptyText}>Favori işletmeniz yok</Text>
-          <Button title="İşletme Keşfet" variant="primary" onPress={() => router.push('/(tabs)/search')} />
+          <Button title="İşletme Keşfet" variant="primary" onPress={() => router.push({ pathname: '/(tabs)', params: { tab: 'search' } })} />
         </View>
       ) : (
         <FlatList

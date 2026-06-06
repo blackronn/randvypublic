@@ -204,7 +204,7 @@ export default function BookAppointmentScreen() {
       setTimeout(() => {
         resetBooking();
         // Randevularım sayfasına yönlendir (detay sayfası hata veriyor)
-        router.replace('/(tabs)/appointments');
+        router.replace({ pathname: '/(tabs)', params: { tab: 'appointments' } });
       }, 3000);
     } catch {
       // handled by mutation handler
@@ -216,7 +216,7 @@ export default function BookAppointmentScreen() {
     if (createdAppointmentId) {
       router.replace(`/appointment/${createdAppointmentId}`);
     } else {
-      router.replace('/(tabs)/appointments');
+      router.replace({ pathname: '/(tabs)', params: { tab: 'appointments' } });
     }
   };
 

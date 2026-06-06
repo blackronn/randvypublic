@@ -5,8 +5,6 @@ import { ScreenShell } from '@/components/ScreenShell';
 import { Avatar, Button, Card } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
-import { SwipeNavigator } from '@/components/panel/SwipeNavigator';
-import { useUserTabSwipe } from '@/hooks/useUserTabSwipe';
 
 interface MenuItem {
   icon: keyof typeof Feather.glyphMap;
@@ -42,7 +40,6 @@ function MenuRow({ item }: { item: MenuItem }) {
 
 export default function ProfileScreen() {
   const { user, logout, isAuthenticated } = useAuth();
-  const swipe = useUserTabSwipe();
 
   const handleLogout = async () => {
     await logout();
@@ -51,7 +48,6 @@ export default function ProfileScreen() {
 
   if (!isAuthenticated || !user) {
     return (
-      <SwipeNavigator current="profile" tabs={swipe.tabs} routes={swipe.routes}>
       <ScreenShell title="Hesap">
         <Card padding="lg" style={s.guestCard}>
           <View style={s.guestIconWrap}>
@@ -78,7 +74,6 @@ export default function ProfileScreen() {
           />
         </Card>
       </ScreenShell>
-      </SwipeNavigator>
     );
   }
 
@@ -95,7 +90,7 @@ export default function ProfileScreen() {
           iconColor: colors.primary,
           label: 'Randevularım',
           subtitle: 'Yaklaşan ve geçmiş randevular',
-          onPress: () => router.push('/(tabs)/appointments'),
+          onPress: () => router.push({ pathname: '/(tabs)', params: { tab: 'appointments' } }),
         },
         {
           icon: 'heart',
@@ -201,7 +196,6 @@ export default function ProfileScreen() {
   ];
 
   return (
-    <SwipeNavigator current="profile" tabs={swipe.tabs} routes={swipe.routes}>
     <ScreenShell title="Profil">
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll}>
         {/* ── Kimlik kartı ── */}
@@ -256,7 +250,6 @@ export default function ProfileScreen() {
         <View style={{ height: 60 }} />
       </ScrollView>
     </ScreenShell>
-    </SwipeNavigator>
   );
 }
 
