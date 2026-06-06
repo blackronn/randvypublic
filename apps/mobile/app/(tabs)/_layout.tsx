@@ -77,6 +77,11 @@ export default function TabsLayout() {
   const [currentIndex, setCurrentIndex] = useState(initialIndex >= 0 ? initialIndex : 0);
   const currentTab = visibleTabs[currentIndex]?.key ?? 'index';
 
+  const syncUrl = (idx: number) => {
+    const tab = visibleTabs[idx]?.key;
+    if (tab) router.setParams({ tab });
+  };
+
   const goTo = (tab: UserTab) => {
     // İşletme tab'ı → kendi paneline yönlendir (pager içinde değil)
     if (tab === 'business-tab') {
@@ -87,6 +92,7 @@ export default function TabsLayout() {
     if (idx < 0) return;
     pagerRef.current?.setPage(idx);
     setCurrentIndex(idx);
+    syncUrl(idx);
   };
 
   // URL'den tab değiştiyse pager'ı senkron tut
@@ -107,7 +113,11 @@ export default function TabsLayout() {
           ref={pagerRef}
           style={styles.pager}
           initialPage={currentIndex}
-          onPageSelected={(e) => setCurrentIndex(e.nativeEvent.position)}
+          onPageSelected={(e) => {
+            const i = e.nativeEvent.position;
+            setCurrentIndex(i);
+            syncUrl(i);
+          }}
           offscreenPageLimit={1}
         >
           {visibleTabs.map((t) => (

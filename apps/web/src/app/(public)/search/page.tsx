@@ -367,9 +367,18 @@ function LocationPopover({
     : districts;
 
   return (
+    <>
+      {/* Mobilde tam-ekran modal backdrop'ı — alt katmandaki chip'lerin altında kalma sorunu son */}
+      <div
+        className="sm:hidden fixed inset-0 z-[90] bg-black/30"
+        onClick={() => {
+          /* dış tıklamayı kapsa — ref hook'u dış click handler'ı zaten yönetiyor */
+        }}
+        aria-hidden
+      />
     <div
       ref={ref}
-      className="absolute z-[60] mt-2 left-0 right-0 sm:right-auto sm:w-80 bg-white rounded-2xl shadow-2xl border border-border-soft overflow-hidden"
+      className="fixed sm:absolute z-[100] sm:z-[60] inset-x-4 top-16 sm:inset-auto sm:mt-2 sm:left-0 sm:right-auto sm:w-80 max-h-[75vh] sm:max-h-none overflow-hidden bg-white rounded-2xl shadow-2xl border border-border-soft flex flex-col"
     >
       {/* Tab header — şehir varsa ilçe sekmesi de aktif */}
       <div className="flex border-b border-border-soft">
@@ -461,6 +470,7 @@ function LocationPopover({
         )}
       </div>
     </div>
+    </>
   );
 }
 

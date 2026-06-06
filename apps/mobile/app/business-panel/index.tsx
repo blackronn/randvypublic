@@ -15,7 +15,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import PagerView from 'react-native-pager-view';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fontSize, fontWeight } from '@/constants/theme';
@@ -52,9 +52,16 @@ export default function BusinessPanelMaster() {
     : 0;
   const [currentIndex, setCurrentIndex] = useState(initialIndex >= 0 ? initialIndex : 0);
 
+  const syncUrl = (idx: number) => {
+    // Stack history'ye doğru URL kaydet — alt ekrandan swipe-back doğru tab'a döner
+    const tab = TABS[idx]?.key;
+    if (tab) router.setParams({ tab });
+  };
+
   const goTo = (i: number) => {
     pagerRef.current?.setPage(i);
     setCurrentIndex(i);
+    syncUrl(i);
   };
 
   // URL tab parametresi değiştiyse pager'ı senkron tut
@@ -74,7 +81,11 @@ export default function BusinessPanelMaster() {
         ref={pagerRef}
         style={styles.pager}
         initialPage={currentIndex}
-        onPageSelected={(e) => setCurrentIndex(e.nativeEvent.position)}
+        onPageSelected={(e) => {
+          const i = e.nativeEvent.position;
+          setCurrentIndex(i);
+          syncUrl(i);
+        }}
         offscreenPageLimit={1}
       >
         <View key="today" style={styles.page} collapsable={false}>
