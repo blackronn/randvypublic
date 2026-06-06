@@ -42,7 +42,9 @@ export default function TabsLayout() {
       backBehavior="history"
       screenOptions={{
         headerShown: false,
-        animation: 'shift',
+        // SwipeNavigator kendi geçiş animasyonunu yapıyor; Tabs 'shift' onunla
+        // çakışıp animasyon kesilmesine + leaked translateX'e (boş ekran) sebep oluyor.
+        animation: 'none',
         tabBarActiveTintColor: colors.heroDark,
         tabBarInactiveTintColor: colors.textTertiary,
         tabBarStyle: [styles.tabBar, { height: 52 + bottomPad, paddingBottom: bottomPad }],
