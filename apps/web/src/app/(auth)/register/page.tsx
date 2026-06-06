@@ -7,6 +7,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
+import { LegalConsent } from '@/components/auth/LegalConsent';
 import { useRegister } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
 
@@ -54,6 +55,8 @@ function PasswordStrength({ pw }: { pw: string }) {
 export default function RegisterPage() {
   const router = useRouter();
   const [apiError, setApiError] = useState<string | null>(null);
+  const [consent, setConsent] = useState(false);
+  const [consentError, setConsentError] = useState('');
   const reg = useRegister();
 
   const { register, handleSubmit, watch, formState: { errors } } = useForm<FormData>({
@@ -64,6 +67,10 @@ export default function RegisterPage() {
 
   const onSubmit = async (data: FormData) => {
     setApiError(null);
+    if (!consent) {
+      setConsentError('Devam etmek için yasal metinleri onaylamanız gerekir.');
+      return;
+    }
     try {
       await reg.mutateAsync({ ...data, role: 'CUSTOMER' });
       router.push(`/verify-email?email=${encodeURIComponent(data.email)}`);
@@ -95,6 +102,12 @@ export default function RegisterPage() {
             {apiError}
           </div>
         )}
+
+        <LegalConsent
+          checked={consent}
+          onChange={(v) => { setConsent(v); if (v) setConsentError(''); }}
+          error={consentError}
+        />
 
         <Button type="submit" loading={reg.isPending} fullWidth size="lg">
           Kayıt Ol

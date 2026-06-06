@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { Search, MapPin, ChevronDown, ChevronLeft } from '@/components/icons';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
+import { LegalConsent } from '@/components/auth/LegalConsent';
 import { api, unwrap } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { cn } from '@/lib/utils';
@@ -114,6 +115,7 @@ export default function RegisterBusinessPage() {
   const [address, setAddress] = useState<AddressState>({ street: '', city: '', district: '', latitude: 0, longitude: 0 });
   const [placeConfirmed, setPlaceConfirmed] = useState(false);
   const [bizErrors, setBizErrors] = useState<Record<string, string>>({});
+  const [consent, setConsent] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Step 1 form
@@ -194,6 +196,7 @@ export default function RegisterBusinessPage() {
     if (!categoryId) errs.category = 'Kategori seçin';
     if (!phone.replace(/\D/g, '') || phone.replace(/\D/g, '').length < 10)
       errs.phone = 'Geçerli telefon numarası girin (10 hane)';
+    if (!consent) errs.consent = 'Devam etmek için yasal metinleri onaylamanız gerekir.';
     setBizErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -442,6 +445,16 @@ export default function RegisterBusinessPage() {
               </p>
             </div>
           )}
+
+          <LegalConsent
+            business
+            checked={consent}
+            onChange={(v) => {
+              setConsent(v);
+              if (v) setBizErrors((prev) => { const rest = { ...prev }; delete rest.consent; return rest; });
+            }}
+            error={bizErrors.consent}
+          />
 
           <Button onClick={() => void handleStep2()} loading={submitting} fullWidth size="lg" className="mt-2">
             Kaydol
