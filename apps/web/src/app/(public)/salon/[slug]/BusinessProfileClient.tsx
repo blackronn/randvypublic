@@ -14,7 +14,6 @@ import type { BusinessDetail } from '@/types';
 
 const SECTIONS = [
   { id: 'services',  label: 'Hizmetler' },
-  { id: 'details',   label: 'Detaylar' },
   { id: 'reviews',   label: 'Yorumlar' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
@@ -43,6 +42,8 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
     return list;
   }, [cover, business.images]);
   const [lightbox, setLightbox] = useState<number | null>(null);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [hoursOpen, setHoursOpen] = useState(false);
   const filteredServices = useMemo(() => {
     if (!serviceSearch) return business.services ?? [];
     const q = serviceSearch.toLowerCase();
@@ -53,7 +54,6 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
 
   const sectionRefs = {
     services:  useRef<HTMLDivElement>(null),
-    details:   useRef<HTMLDivElement>(null),
     reviews:   useRef<HTMLDivElement>(null),
   };
 
@@ -217,38 +217,24 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
                 <span className="text-ink-dim">Henüz değerlendirme yok</span>
               )}
               {business.address?.city && (
-                <button
-                  onClick={() => scrollTo('details')}
-                  className="text-ink-mid flex items-center gap-1 hover:text-primary transition-colors"
-                >
+                <span className="text-ink-mid flex items-center gap-1">
                   <MapPin size={14} />
                   {business.address.district ? `${business.address.district}, ` : ''}
                   {business.address.city}
-                </button>
+                </span>
               )}
               <Badge variant="success">Online Randevu Açık</Badge>
             </div>
 
-            {(business.socialLinks ?? []).length > 0 && (
-              <div className="flex flex-wrap gap-2 mt-3">
-                {business.socialLinks!.map((sl) => (
-                  <a
-                    key={sl.platform}
-                    href={sl.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-border-soft text-xs font-medium text-ink-mid hover:border-primary/40 hover:text-primary transition-colors"
-                  >
-                    <Globe size={13} />
-                    {PLATFORM_LABEL[sl.platform] ?? sl.platform}
-                  </a>
-                ))}
-              </div>
-            )}
+            {/* Sosyal medya linkleri sidebar'a taşındı */}
           </div>
         </div>
 
-        {/* Sticky section nav */}
+        {/* 2-kolon layout: ana içerik (sol) + sticky sidebar (sağ) — Booksy tarzı */}
+        <div className="lg:grid lg:grid-cols-3 lg:gap-8 pb-12">
+        <div className="lg:col-span-2">
+
+        {/* Sticky section nav (sadece ana kolonun üstünde) */}
         <div className="sticky top-16 z-30 bg-surface -mx-4 sm:mx-0 px-4 sm:px-0 mb-6">
           <div className="flex gap-1 border-b border-border-soft overflow-x-auto no-scrollbar">
             {SECTIONS.map((s) => (
@@ -268,8 +254,8 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
           </div>
         </div>
 
-        {/* SECTIONS — stacked, single column */}
-        <div className="space-y-10 pb-12">
+        {/* SECTIONS — ana kolon */}
+        <div className="space-y-10">
           {/* HİZMETLER */}
           <section ref={sectionRefs.services} id="services" className="scroll-mt-32">
             <SectionHeading title="Hizmetler" subtitle="Bir hizmet seç, anında randevu al" />
@@ -282,92 +268,28 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
             <ServiceAccordion business={business} services={filteredServices} />
           </section>
 
-          {/* DETAYLAR */}
-          <section ref={sectionRefs.details} id="details" className="scroll-mt-32">
-            <SectionHeading title="Detaylar" subtitle="İşletme bilgileri, çalışma saatleri ve konum" />
+          {/* DETAYLAR section'ı sidebar'a parçalandı (Hakkında/Çalışma Saatleri/İletişim/Personel/Harita) */}
 
-            <div className="grid lg:grid-cols-2 gap-5">
-              {/* Sol kolon: Hakkında + Çalışma Saatleri */}
-              <div className="space-y-5">
-                <div className="bg-white rounded-2xl border border-border-soft p-5">
-                  <h3 className="font-semibold mb-3">Hakkında</h3>
-                  <p className="text-sm text-ink-mid leading-relaxed">
-                    {business.description ?? 'Açıklama bulunmuyor.'}
-                  </p>
-                </div>
-
-                <div className="bg-white rounded-2xl border border-border-soft p-5">
-                  <h3 className="font-semibold mb-3">İletişim</h3>
-                  <ul className="space-y-2 text-sm">
-                    {business.phone && (
-                      <li className="flex items-center gap-2">
-                        <Phone size={16} className="text-ink-dim" />
-                        <a href={`tel:${business.phone}`} className="hover:text-primary">{business.phone}</a>
-                      </li>
-                    )}
-                    {business.email && (
-                      <li className="flex items-center gap-2">
-                        <Mail size={16} className="text-ink-dim" />
-                        <a href={`mailto:${business.email}`} className="hover:text-primary break-all">{business.email}</a>
-                      </li>
-                    )}
-                    {!business.phone && !business.email && (
-                      <li className="text-ink-dim">İletişim bilgisi bulunmuyor.</li>
-                    )}
-                  </ul>
-                </div>
-
-                {(business.workingHours ?? []).length > 0 && (
-                  <div className="bg-white rounded-2xl border border-border-soft p-5">
-                    <h3 className="font-semibold mb-3 flex items-center gap-2">
-                      <Clock size={16} /> Çalışma Saatleri
-                    </h3>
-                    <ul className="text-sm space-y-1.5">
-                      {business.workingHours!.map((h) => (
-                        <li key={h.dayOfWeek} className="flex justify-between">
-                          <span className="text-ink-mid">{DAYS[h.dayOfWeek === 0 ? 6 : h.dayOfWeek - 1]}</span>
-                          <span className={cn(h.isClosed && 'text-ink-dim')}>
-                            {h.isClosed ? 'Kapalı' : `${h.openTime} - ${h.closeTime}`}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {(business.staff ?? []).length > 0 && (
-                  <div className="bg-white rounded-2xl border border-border-soft p-5">
-                    <h3 className="font-semibold mb-3">Personel</h3>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                      {business.staff!.map((s) => (
-                        <div
-                          key={s.id}
-                          className="flex flex-col items-center text-center p-3 rounded-lg bg-surface-low"
-                        >
-                          <Avatar src={s.avatarUrl} name={`${s.firstName} ${s.lastName}`} size={56} />
-                          <p className="font-medium text-sm mt-2">{s.firstName} {s.lastName}</p>
-                          {s.bio && <p className="text-xs text-ink-dim mt-1 line-clamp-2">{s.bio}</p>}
-                        </div>
-                      ))}
+          {/* PERSONEL — ana kolonda kalsın (Booksy gibi) */}
+          {(business.staff ?? []).length > 0 && (
+            <section className="scroll-mt-32">
+              <SectionHeading title="Personel" subtitle="Ekibimizi tanıyın" />
+              <div className="bg-white rounded-2xl border border-border-soft p-5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                  {business.staff!.map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex flex-col items-center text-center p-3 rounded-lg hover:bg-surface-low transition-colors"
+                    >
+                      <Avatar src={s.avatarUrl} name={`${s.firstName} ${s.lastName}`} size={64} />
+                      <p className="font-medium text-sm mt-2">{s.firstName}</p>
+                      {s.bio && <p className="text-xs text-ink-dim mt-1 line-clamp-2">{s.bio}</p>}
                     </div>
-                  </div>
-                )}
+                  ))}
+                </div>
               </div>
-
-              {/* Sağ kolon: Konum (sticky on desktop) */}
-              <div className="lg:sticky lg:top-32 lg:self-start">
-                <BusinessLocationMap
-                  name={business.name}
-                  fullAddress={fullAddress || 'Adres bilgisi mevcut değil'}
-                  phone={business.phone}
-                  lat={business.address?.latitude}
-                  lng={business.address?.longitude}
-                />
-              </div>
-            </div>
-          </section>
-
-          {/* Portfolyo kaldırıldı — fotoğraflar artık sayfanın en üstünde galeri hero olarak gösteriliyor */}
+            </section>
+          )}
 
           {/* YORUMLAR */}
           <section ref={sectionRefs.reviews} id="reviews" className="scroll-mt-32">
@@ -419,6 +341,150 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
             </div>
           </section>
         </div>
+        </div>{/* /lg:col-span-2 ana kolon */}
+
+        {/* SAĞ SIDEBAR — Booksy tarzı sticky kart serisi (mobilde alta düşer) */}
+        <aside className="lg:col-span-1 mt-8 lg:mt-0 space-y-4">
+          <div className="lg:sticky lg:top-24 space-y-4">
+
+            {/* Harita kartı */}
+            <div className="bg-white rounded-2xl border border-border-soft overflow-hidden">
+              <BusinessLocationMap
+                name={business.name}
+                fullAddress={fullAddress || 'Adres bilgisi mevcut değil'}
+                phone={business.phone}
+                lat={business.address?.latitude}
+                lng={business.address?.longitude}
+              />
+            </div>
+
+            {/* HAKKINDA */}
+            {business.description && (
+              <div className="bg-white rounded-2xl border border-border-soft p-5">
+                <h3 className="text-[11px] font-semibold tracking-widest text-ink-dim mb-3">
+                  HAKKINDA
+                </h3>
+                <p className={cn(
+                  'text-sm text-ink-mid leading-relaxed whitespace-pre-line',
+                  !aboutOpen && 'line-clamp-5'
+                )}>
+                  {business.description}
+                </p>
+                {business.description.length > 200 && (
+                  <button
+                    onClick={() => setAboutOpen((v) => !v)}
+                    className="mt-2 text-xs font-semibold text-primary hover:text-primary-700"
+                  >
+                    {aboutOpen ? 'Daha az göster' : 'Devamını oku'}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* ÇALIŞMA SAATLERİ */}
+            {(business.workingHours ?? []).length > 0 && (
+              <div className="bg-white rounded-2xl border border-border-soft p-5">
+                <h3 className="text-[11px] font-semibold tracking-widest text-ink-dim mb-3">
+                  ÇALIŞMA SAATLERİ
+                </h3>
+                {(() => {
+                  // Bugünün gün indexini bul (Pzt=0, Pzr=6 — DB: dayOfWeek 0=Pzr,1=Pzt...,6=Cmt)
+                  const jsDay = new Date().getDay();
+                  const today = business.workingHours!.find((h) => h.dayOfWeek === jsDay);
+                  return (
+                    <>
+                      {today && (
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="font-semibold text-ink">Bugün</span>
+                          <span className={cn(today.isClosed ? 'text-ink-dim' : 'text-ink')}>
+                            {today.isClosed ? 'Kapalı' : `${today.openTime} – ${today.closeTime}`}
+                          </span>
+                        </div>
+                      )}
+                      <button
+                        onClick={() => setHoursOpen((v) => !v)}
+                        className="mt-3 text-xs font-semibold text-primary hover:text-primary-700 flex items-center gap-1"
+                      >
+                        {hoursOpen ? 'Gizle' : 'Tüm haftayı göster'}
+                      </button>
+                      {hoursOpen && (
+                        <ul className="text-sm space-y-1.5 mt-3 pt-3 border-t border-border-soft">
+                          {business.workingHours!.map((h) => (
+                            <li key={h.dayOfWeek} className="flex justify-between">
+                              <span className="text-ink-mid">{DAYS[h.dayOfWeek === 0 ? 6 : h.dayOfWeek - 1]}</span>
+                              <span className={cn(h.isClosed && 'text-ink-dim')}>
+                                {h.isClosed ? 'Kapalı' : `${h.openTime} - ${h.closeTime}`}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+
+            {/* İLETİŞİM */}
+            {(business.phone || business.email) && (
+              <div className="bg-white rounded-2xl border border-border-soft p-5">
+                <h3 className="text-[11px] font-semibold tracking-widest text-ink-dim mb-3">
+                  İLETİŞİM
+                </h3>
+                <ul className="space-y-2.5 text-sm">
+                  {business.phone && (
+                    <li>
+                      <a
+                        href={`tel:${business.phone}`}
+                        className="flex items-center gap-2.5 text-ink hover:text-primary transition-colors"
+                      >
+                        <Phone size={16} className="text-ink-dim shrink-0" />
+                        <span>{business.phone}</span>
+                      </a>
+                    </li>
+                  )}
+                  {business.email && (
+                    <li>
+                      <a
+                        href={`mailto:${business.email}`}
+                        className="flex items-center gap-2.5 text-ink hover:text-primary transition-colors break-all"
+                      >
+                        <Mail size={16} className="text-ink-dim shrink-0" />
+                        <span>{business.email}</span>
+                      </a>
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )}
+
+            {/* SOSYAL MEDYA */}
+            {(business.socialLinks ?? []).length > 0 && (
+              <div className="bg-white rounded-2xl border border-border-soft p-5">
+                <h3 className="text-[11px] font-semibold tracking-widest text-ink-dim mb-3">
+                  SOSYAL MEDYA
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {business.socialLinks!.map((sl) => (
+                    <a
+                      key={sl.platform}
+                      href={sl.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-border-soft text-xs font-medium text-ink-mid hover:border-primary/40 hover:text-primary transition-colors"
+                    >
+                      <Globe size={13} />
+                      {PLATFORM_LABEL[sl.platform] ?? sl.platform}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+
+          </div>{/* /sticky inner wrapper */}
+        </aside>
+
+        </div>{/* /lg:grid 2-kolon wrapper */}
       </div>
 
       {/* LIGHTBOX — tüm fotoğrafları büyük göster */}
