@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
-import { StyleSheet, Text, View, FlatList, Switch, RefreshControl, TouchableOpacity, Alert } from 'react-native';
+import { Modal, Platform, Share, StyleSheet, Text, View, FlatList, Switch, RefreshControl, TouchableOpacity, Alert } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
@@ -30,10 +31,14 @@ export default function BusinessStaffScreen() {
   const editServicesSheetRef = useRef<GorhomBottomSheet>(null);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [bio, setBio] = useState('');
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [editingStaff, setEditingStaff] = useState<PanelStaff | null>(null);
+  // Yeni hesap oluşturulduğunda gösterilecek geçici şifre + email modali
+  const [credentials, setCredentials] = useState<{ email: string; tempPassword: string } | null>(null);
 
   const { data: staff, isLoading, refetch, isRefetching } = useApiQuery<PanelStaff[]>(
     ['business-staff-manage', businessId],
@@ -56,6 +61,8 @@ export default function BusinessStaffScreen() {
   const openCreate = () => {
     setFirstName('');
     setLastName('');
+    setEmail('');
+    setPhone('');
     setBio('');
     setSelectedServiceIds([]);
     sheetRef.current?.expand();
@@ -68,19 +75,51 @@ export default function BusinessStaffScreen() {
     }
     setSaving(true);
     try {
-      await api.post(`/api/businesses/${businessId}/staff`, {
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        bio: bio.trim() || undefined,
-        serviceIds: selectedServiceIds,
-      });
-      Toast.show({ type: 'success', text1: 'Personel eklendi' });
+      const res = await api.post<{ data: { tempPassword?: string; email?: string } }>(
+        `/api/businesses/${businessId}/staff`,
+        {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          email: email.trim() || undefined,
+          phone: phone.trim() || undefined,
+          bio: bio.trim() || undefined,
+          serviceIds: selectedServiceIds,
+        },
+      );
       sheetRef.current?.close();
       void queryClient.invalidateQueries();
-    } catch {
-      Toast.show({ type: 'error', text1: 'Kayıt başarısız' });
+      // Email girildiyse backend tempPassword döner — sahibine göster
+      const tempPwd = res.data?.data?.tempPassword;
+      const createdEmail = res.data?.data?.email;
+      if (tempPwd && createdEmail) {
+        setCredentials({ email: createdEmail, tempPassword: tempPwd });
+      } else {
+        Toast.show({ type: 'success', text1: 'Personel eklendi' });
+      }
+    } catch (e: any) {
+      const msg = e?.response?.data?.message ?? 'Kayıt başarısız';
+      Toast.show({ type: 'error', text1: msg });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const copyCredentials = async () => {
+    if (!credentials) return;
+    await Clipboard.setStringAsync(
+      `E-posta: ${credentials.email}\nGeçici Şifre: ${credentials.tempPassword}`,
+    );
+    Toast.show({ type: 'success', text1: 'Kopyalandı' });
+  };
+
+  const shareCredentials = async () => {
+    if (!credentials) return;
+    try {
+      await Share.share({
+        message: `Randvy giriş bilgilerin:\n\nE-posta: ${credentials.email}\nGeçici Şifre: ${credentials.tempPassword}\n\nİlk girişte yeni şifre belirlemen istenecek.`,
+      });
+    } catch {
+      /* paylaşım iptal */
     }
   };
 
@@ -274,7 +313,22 @@ export default function BusinessStaffScreen() {
       >
         <Input label="Ad" value={firstName} onChangeText={setFirstName} />
         <Input label="Soyad" value={lastName} onChangeText={setLastName} />
-        <Input label="Bio" value={bio} onChangeText={setBio} multiline />
+        <Input
+          label="E-posta (girersen hesap oluşturulur — ilk girişte yeni şifre belirleyecek)"
+          value={email}
+          onChangeText={setEmail}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          placeholder="personel@ornek.com"
+        />
+        <Input
+          label="Telefon (opsiyonel)"
+          value={phone}
+          onChangeText={setPhone}
+          keyboardType="phone-pad"
+          placeholder="+90 5XX XXX XX XX"
+        />
+        <Input label="Bio (opsiyonel)" value={bio} onChangeText={setBio} multiline />
         <Text style={styles.label}>Hizmetler</Text>
         {(services ?? []).filter((s) => s.isActive).map((s) => (
           <Button
@@ -314,9 +368,92 @@ export default function BusinessStaffScreen() {
           />
         ))}
       </AppBottomSheet>
+
+      {/* ── Yeni hesap geçici şifre modali ── */}
+      <Modal
+        visible={!!credentials}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCredentials(null)}
+      >
+        <View style={credStyles.overlay}>
+          <View style={credStyles.card}>
+            <View style={credStyles.iconBadge}>
+              <Feather name="check" size={28} color={colors.white} />
+            </View>
+            <Text style={credStyles.title}>Personel hesabı oluşturuldu</Text>
+            <Text style={credStyles.subtitle}>
+              Aşağıdaki bilgileri personele güvenli bir şekilde ilet. Bu ekran bir daha
+              gösterilmeyecek — ilk girişte yeni şifre belirlemesi istenecek.
+            </Text>
+
+            <View style={credStyles.field}>
+              <Text style={credStyles.fieldLabel}>E-POSTA</Text>
+              <Text style={credStyles.fieldValue} selectable>{credentials?.email}</Text>
+            </View>
+            <View style={credStyles.field}>
+              <Text style={credStyles.fieldLabel}>GEÇİCİ ŞİFRE</Text>
+              <Text style={[credStyles.fieldValue, credStyles.pwd]} selectable>
+                {credentials?.tempPassword}
+              </Text>
+            </View>
+
+            <View style={credStyles.actions}>
+              <TouchableOpacity style={[credStyles.btn, credStyles.btnGhost]} onPress={copyCredentials}>
+                <Feather name="copy" size={15} color={colors.textPrimary} />
+                <Text style={credStyles.btnGhostText}>Kopyala</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[credStyles.btn, credStyles.btnGhost]} onPress={shareCredentials}>
+                <Feather name="share-2" size={15} color={colors.textPrimary} />
+                <Text style={credStyles.btnGhostText}>Paylaş</Text>
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity style={[credStyles.btn, credStyles.btnPrimary]} onPress={() => setCredentials(null)}>
+              <Text style={credStyles.btnPrimaryText}>Bilgileri Sakladım, Kapat</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
+
+const credStyles = StyleSheet.create({
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', padding: spacing[4] },
+  card: {
+    backgroundColor: colors.white,
+    borderRadius: 24,
+    padding: spacing[5],
+    alignItems: 'center',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.2, shadowRadius: 24 },
+      android: { elevation: 12 },
+    }),
+  },
+  iconBadge: {
+    width: 56, height: 56, borderRadius: 28, backgroundColor: colors.primary,
+    alignItems: 'center', justifyContent: 'center', marginBottom: spacing[3],
+  },
+  title: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary, textAlign: 'center' },
+  subtitle: {
+    fontSize: fontSize.sm, color: colors.textSecondary, textAlign: 'center',
+    marginTop: spacing[2], marginBottom: spacing[4], lineHeight: 20,
+  },
+  field: {
+    width: '100%', backgroundColor: colors.background, borderRadius: radius.lg,
+    padding: spacing[3], marginBottom: spacing[2],
+    borderWidth: 1, borderColor: colors.border + '60',
+  },
+  fieldLabel: { fontSize: 10, fontWeight: fontWeight.bold, color: colors.textTertiary, letterSpacing: 1.5 },
+  fieldValue: { fontSize: fontSize.md, color: colors.textPrimary, marginTop: 4 },
+  pwd: { fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace' }), fontWeight: fontWeight.bold },
+  actions: { flexDirection: 'row', gap: spacing[2], width: '100%', marginTop: spacing[3] },
+  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 12, borderRadius: radius.lg, flex: 1 },
+  btnGhost: { backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border + '60' },
+  btnGhostText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  btnPrimary: { backgroundColor: colors.primary, marginTop: spacing[3], width: '100%' },
+  btnPrimaryText: { color: colors.white, fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
+});
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },

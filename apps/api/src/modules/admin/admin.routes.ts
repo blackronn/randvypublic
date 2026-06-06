@@ -4,12 +4,114 @@ import { authenticate, requireRole, validateRequest } from '../auth/auth.middlew
 import { adminController } from './admin.controller.js';
 import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { subscriptionsService } from '../subscriptions/subscriptions.service.js';
+import { prisma } from '@appointly/database';
 
 export const adminRouter = Router();
 
 adminRouter.use(authenticate, requireRole('ADMIN'));
 
 adminRouter.get('/dashboard', adminController.getDashboard);
+
+// ─── Gelir Raporu ────────────────────────────────────────────────────────────
+// GET /api/admin/revenue?from=2026-01-01&to=2026-12-31
+// Toplam, aylık kırılım, plan kırılımı, son ödemeler
+adminRouter.get(
+  '/revenue',
+  [
+    query('from').optional().matches(/^\d{4}-\d{2}-\d{2}$/),
+    query('to').optional().matches(/^\d{4}-\d{2}-\d{2}$/),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const now = new Date();
+    const defaultFrom = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+    const from = req.query.from ? new Date(`${req.query.from}T00:00:00`) : defaultFrom;
+    const to = req.query.to ? new Date(`${req.query.to}T23:59:59`) : now;
+
+    const payments = await prisma.payment.findMany({
+      where: { status: 'SUCCESS', createdAt: { gte: from, lte: to } },
+      include: {
+        subscription: {
+          select: { plan: true, business: { select: { name: true, slug: true } } },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const total = payments.reduce((s, p) => s + Number(p.amount), 0);
+
+    // Aylık kırılım (YYYY-MM)
+    const monthlyMap = new Map<string, number>();
+    for (const p of payments) {
+      const key = `${p.createdAt.getFullYear()}-${String(p.createdAt.getMonth() + 1).padStart(2, '0')}`;
+      monthlyMap.set(key, (monthlyMap.get(key) ?? 0) + Number(p.amount));
+    }
+    const monthly = Array.from(monthlyMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, amount]) => ({ month, amount }));
+
+    // Plan kırılımı
+    const planMap = new Map<string, { count: number; amount: number }>();
+    for (const p of payments) {
+      const plan = p.subscription?.plan ?? 'UNKNOWN';
+      const cur = planMap.get(plan) ?? { count: 0, amount: 0 };
+      cur.count += 1;
+      cur.amount += Number(p.amount);
+      planMap.set(plan, cur);
+    }
+    const byPlan = Array.from(planMap.entries()).map(([plan, v]) => ({ plan, ...v }));
+
+    // Son 20 ödeme
+    const recent = payments.slice(0, 20).map((p) => ({
+      id: p.id,
+      amount: Number(p.amount),
+      currency: p.currency,
+      method: p.method,
+      createdAt: p.createdAt,
+      business: p.subscription?.business ?? null,
+      plan: p.subscription?.plan ?? null,
+    }));
+
+    sendSuccess(res, {
+      range: { from, to },
+      total,
+      paymentCount: payments.length,
+      monthly,
+      byPlan,
+      recent,
+    });
+  }),
+);
+
+// ─── Şikayet (Abuse Report) İskeleti ─────────────────────────────────────────
+// Basit MVP: kullanıcı bir işletmeyi şikayet eder (yorum/spam/sahte/içerik vs).
+// İlk aşamada DB tablosu yok; in-memory bir array tutuyoruz. (DB modeli sonra eklenecek.)
+// NOT: Bu MVP iskelet; üretim için Prisma modeli ve kalıcı saklama gerekli.
+const abuseReports: Array<{
+  id: string;
+  createdAt: Date;
+  reporterUserId: string | null;
+  targetBusinessId: string;
+  reason: string;
+  details?: string;
+  status: 'open' | 'reviewing' | 'resolved' | 'dismissed';
+}> = [];
+
+adminRouter.get('/abuse-reports', asyncHandler(async (_req, res) => {
+  sendSuccess(res, abuseReports.slice().reverse());
+}));
+
+adminRouter.patch(
+  '/abuse-reports/:id',
+  [param('id').isUUID(), body('status').isIn(['open', 'reviewing', 'resolved', 'dismissed'])],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const r = abuseReports.find((x) => x.id === req.params.id);
+    if (!r) return sendSuccess(res, null, 404, 'Bulunamadı');
+    r.status = req.body.status;
+    sendSuccess(res, r);
+  }),
+);
 
 adminRouter.get(
   '/businesses',

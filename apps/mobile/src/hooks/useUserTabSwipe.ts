@@ -4,6 +4,7 @@
  * farklı tab seti görür.
  */
 import { useAuthStore } from '@/stores/auth.store';
+import type { Feather } from '@expo/vector-icons';
 
 const ROUTES: Record<string, string> = {
   index: '/(tabs)',
@@ -11,6 +12,22 @@ const ROUTES: Record<string, string> = {
   appointments: '/(tabs)/appointments',
   notifications: '/(tabs)/notifications',
   profile: '/(tabs)/profile',
+};
+
+// Swipe peek hint için sekme adı + ikon eşlemesi (parmakla sürüklerken yan ekranı tanıt)
+export const USER_TAB_HINTS: Record<string, { label: string; icon: keyof typeof Feather.glyphMap }> = {
+  index: { label: 'Keşfet', icon: 'compass' },
+  search: { label: 'Ara', icon: 'search' },
+  appointments: { label: 'Randevularım', icon: 'calendar' },
+  notifications: { label: 'Bildirimler', icon: 'bell' },
+  profile: { label: 'Profil', icon: 'user' },
+};
+
+export const PANEL_TAB_HINTS: Record<string, { label: string; icon: keyof typeof Feather.glyphMap }> = {
+  index: { label: 'Bugün', icon: 'sun' },
+  calendar: { label: 'Takvim', icon: 'calendar' },
+  musteriler: { label: 'Müşteriler', icon: 'users' },
+  menu: { label: 'Menü', icon: 'menu' },
 };
 
 export function useUserTabSwipe() {

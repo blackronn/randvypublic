@@ -24,6 +24,7 @@ const adminLinks = [
   { href: '/dashboard/businesses', label: 'İşletmeler', icon: Building2 },
   { href: '/dashboard/users', label: 'Kullanıcılar', icon: Users },
   { href: '/dashboard/appointments', label: 'Randevular', icon: Calendar },
+  { href: '/dashboard/revenue', label: 'Gelir Raporu', icon: CreditCard },
   { href: '/dashboard/categories', label: 'Kategoriler', icon: Tags },
   { href: '/dashboard/subscription-plans', label: 'Abonelik Planları', icon: CreditCard },
 ];

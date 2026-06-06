@@ -85,6 +85,12 @@ export default function DashboardPage() {
     void refetch();
   };
 
+  const reject = async (id: string, name: string) => {
+    if (!confirm(`${name} işletmesi reddedilsin mi? (Devre dışı bırakılır)`)) return;
+    await api.patch(`/api/admin/businesses/${id}`, { isVerified: false, isActive: false });
+    void refetch();
+  };
+
   if (isLoading) return <p className="text-slate-500">Yükleniyor...</p>;
   if (error || !data) return <p className="text-red-600">Dashboard verisi alınamadı</p>;
 
@@ -187,13 +193,22 @@ export default function DashboardPage() {
                 </td>
                 <td className="px-5 py-3 text-right space-x-2">
                   {!b.isVerified && (
-                    <button
-                      type="button"
-                      onClick={() => approve(b.id)}
-                      className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-white"
-                    >
-                      Onayla
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => approve(b.id)}
+                        className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-white"
+                      >
+                        Onayla
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => reject(b.id, b.name)}
+                        className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50"
+                      >
+                        Reddet
+                      </button>
+                    </>
                   )}
                 </td>
               </tr>
