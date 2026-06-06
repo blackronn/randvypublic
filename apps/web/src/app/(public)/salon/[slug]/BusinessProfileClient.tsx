@@ -44,6 +44,8 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
   const [lightbox, setLightbox] = useState<number | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [hoursOpen, setHoursOpen] = useState(false);
+  // Hero galeride aktif foto indexi — sol/sağ oklar ve thumbnail tıklamasıyla değişir
+  const [heroIdx, setHeroIdx] = useState(0);
   const filteredServices = useMemo(() => {
     if (!serviceSearch) return business.services ?? [];
     const q = serviceSearch.toLowerCase();
@@ -128,43 +130,96 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
   return (
     <div>
       <div className="max-w-container mx-auto px-4 sm:px-6 pt-4 sm:pt-6">
-        {/* FOTO GALERİ (hero) — Booksy tarzı, üstte öne çıkan */}
+        {/* FOTO GALERİ (hero) — büyük foto + sol/sağ ok + thumbnail şeridi */}
         {photos.length > 0 ? (
           <div className="mb-5 space-y-2">
-            <button
-              type="button"
-              onClick={() => setLightbox(0)}
-              className="relative block w-full h-60 sm:h-80 md:h-[26rem] rounded-2xl overflow-hidden bg-surface-dim group"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={photos[0]}
-                alt={business.name}
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
-              />
+            <div className="relative w-full h-60 sm:h-80 md:h-[26rem] rounded-2xl overflow-hidden bg-surface-dim group">
+              {/* Büyük foto — tıklanınca lightbox */}
+              <button
+                type="button"
+                onClick={() => setLightbox(heroIdx)}
+                className="block w-full h-full"
+                aria-label="Fotoğrafı büyüt"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={photos[heroIdx]}
+                  alt={business.name}
+                  className="w-full h-full object-cover transition-opacity duration-300"
+                />
+              </button>
+
+              {/* Sol/sağ ok düğmeleri (1'den çok foto varsa) */}
               {photos.length > 1 && (
-                <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 bg-white/90 backdrop-blur rounded-lg px-3 py-1.5 text-sm font-semibold text-ink shadow">
-                  <ImageIcon size={15} /> {photos.length} fotoğraf
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHeroIdx((i) => (i - 1 + photos.length) % photos.length);
+                    }}
+                    aria-label="Önceki fotoğraf"
+                    className="absolute top-1/2 -translate-y-1/2 left-3 sm:left-4 h-10 w-10 sm:h-11 sm:w-11 rounded-full bg-white/95 hover:bg-white text-ink shadow-lg grid place-items-center transition-all opacity-0 group-hover:opacity-100 sm:opacity-100"
+                  >
+                    <ChevronLeft size={22} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHeroIdx((i) => (i + 1) % photos.length);
+                    }}
+                    aria-label="Sonraki fotoğraf"
+                    className="absolute top-1/2 -translate-y-1/2 right-3 sm:right-4 h-10 w-10 sm:h-11 sm:w-11 rounded-full bg-white/95 hover:bg-white text-ink shadow-lg grid place-items-center transition-all opacity-0 group-hover:opacity-100 sm:opacity-100"
+                  >
+                    <ChevronRight size={22} />
+                  </button>
+                </>
+              )}
+
+              {/* Sayaç (örn: 3 / 8) */}
+              {photos.length > 1 && (
+                <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 bg-black/55 backdrop-blur text-white rounded-lg px-3 py-1 text-xs font-semibold">
+                  {heroIdx + 1} / {photos.length}
                 </span>
               )}
-            </button>
+
+              {/* "Tüm fotoğraflar" rozeti — lightbox'ı açar */}
+              {photos.length > 1 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLightbox(heroIdx);
+                  }}
+                  className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 bg-white/95 backdrop-blur rounded-lg px-3 py-1.5 text-sm font-semibold text-ink shadow hover:bg-white"
+                >
+                  <ImageIcon size={15} /> {photos.length} fotoğraf
+                </button>
+              )}
+            </div>
+
+            {/* Thumbnail şeridi — tıklayınca hero değişir, lightbox açılmaz */}
             {photos.length > 1 && (
               <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-                {photos.slice(1, 7).map((p, i) => {
-                  const idx = i + 1;
-                  const showMore = i === 5 && photos.length > 7;
+                {photos.slice(0, 6).map((p, i) => {
+                  const showMore = i === 5 && photos.length > 6;
+                  const active = i === heroIdx;
                   return (
                     <button
-                      key={idx}
+                      key={i}
                       type="button"
-                      onClick={() => setLightbox(idx)}
-                      className="relative h-16 sm:h-20 rounded-lg overflow-hidden bg-surface-dim group"
+                      onClick={() => (showMore ? setLightbox(heroIdx) : setHeroIdx(i))}
+                      className={cn(
+                        'relative h-16 sm:h-20 rounded-lg overflow-hidden bg-surface-dim group transition-all',
+                        active && 'ring-2 ring-primary ring-offset-2 ring-offset-surface'
+                      )}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={p} alt="" className="w-full h-full object-cover transition-opacity group-hover:opacity-90" />
                       {showMore && (
                         <span className="absolute inset-0 bg-black/55 grid place-items-center text-white text-sm font-semibold">
-                          +{photos.length - 7}
+                          +{photos.length - 6}
                         </span>
                       )}
                     </button>
