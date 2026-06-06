@@ -270,25 +270,12 @@ export default function BusinessProfileScreen() {
         {/* ── Ana Kart ── */}
         <View style={s.mainCard}>
 
-          {/* Avatar */}
-          <View style={s.avatarWrap}>
+          {/* Logo — yalnızca gerçek logo varsa göster (placeholder ev simgesi kaldırıldı) */}
+          {business?.avatarUrl && (
             <View style={s.avatarRing}>
-              {business?.avatarUrl ? (
-                <Image source={{ uri: business.avatarUrl }} style={s.avatarImg} />
-              ) : (
-                <View style={s.avatarFallback}>
-                  <Feather name="home" size={32} color={colors.textTertiary} />
-                </View>
-              )}
+              <Image source={{ uri: business.avatarUrl }} style={s.avatarImg} />
             </View>
-            {/* Rating badge */}
-            <View style={s.ratingBadge}>
-              <Feather name="star" size={11} color={colors.star} />
-              <Text style={s.ratingText}>
-                {business?.avgRating ? business.avgRating.toFixed(1) : 'n/a'}
-              </Text>
-            </View>
-          </View>
+          )}
 
           {/* İşletme adı */}
           <Text style={s.bizName}>{business?.name ?? '—'}</Text>
@@ -297,6 +284,17 @@ export default function BusinessProfileScreen() {
           {business?.category && (
             <Text style={s.category}>{business.category.name}</Text>
           )}
+
+          {/* Puan — ismin altında ayrı satır (artık yazıyla üst üste binmiyor) */}
+          {business?.avgRating ? (
+            <View style={s.ratingRow}>
+              <Feather name="star" size={13} color={colors.star} />
+              <Text style={s.ratingText}>{business.avgRating.toFixed(1)}</Text>
+              {business.reviewCount ? (
+                <Text style={s.ratingCount}>({business.reviewCount})</Text>
+              ) : null}
+            </View>
+          ) : null}
         </View>
 
         {/* ── Tamamlama kartı ── */}
@@ -428,7 +426,7 @@ const s = StyleSheet.create({
     marginTop: -32,
     borderRadius: radius.xl,
     alignItems: 'center',
-    paddingTop: 52,
+    paddingTop: 28,
     paddingBottom: spacing[4],
     paddingHorizontal: spacing[4],
     ...Platform.select({
@@ -436,39 +434,30 @@ const s = StyleSheet.create({
       android: { elevation: 4 },
     }),
   },
-  avatarWrap: { position: 'absolute', top: -48, alignItems: 'center' },
   avatarRing: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
+    width: 80,
+    height: 80,
+    borderRadius: 40,
     borderWidth: 4,
     borderColor: colors.white,
     overflow: 'hidden',
     backgroundColor: colors.surface,
+    marginTop: -44,
+    marginBottom: spacing[2],
     ...Platform.select({
       ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.12, shadowRadius: 8 },
       android: { elevation: 4 },
     }),
   },
   avatarImg: { width: '100%', height: '100%' },
-  avatarFallback: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
-  ratingBadge: {
+  ratingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    backgroundColor: colors.white,
-    borderRadius: radius.full,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    marginTop: 4,
-    borderWidth: 1,
-    borderColor: colors.border + '44',
-    ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 4 },
-      android: { elevation: 2 },
-    }),
+    gap: 4,
+    marginTop: spacing[2],
   },
-  ratingText: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  ratingText: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  ratingCount: { fontSize: fontSize.xs, color: colors.textTertiary },
   bizName: { fontSize: fontSize.xxl, fontWeight: fontWeight.bold, color: colors.textPrimary, textAlign: 'center' },
   category: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: 4 },
 

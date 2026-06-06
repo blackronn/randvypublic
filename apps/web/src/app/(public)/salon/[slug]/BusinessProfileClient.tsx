@@ -222,7 +222,10 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
         {/* ── KİMLİK KARTI ── */}
         <div className="relative mb-6 bg-white rounded-2xl shadow-card p-5 sm:p-6">
           <div className="flex flex-col sm:flex-row gap-4 sm:gap-5 items-start">
-            <Avatar src={logo} name={business.name} size={88} className="ring-4 ring-white shadow-card shrink-0" />
+            {/* Logo yalnızca gerçek görsel varsa — boş "B" placeholder'ı gösterme */}
+            {logo && (
+              <Avatar src={logo} name={business.name} size={88} className="ring-4 ring-white shadow-card shrink-0" />
+            )}
             <div className="flex-1 min-w-0 w-full">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">

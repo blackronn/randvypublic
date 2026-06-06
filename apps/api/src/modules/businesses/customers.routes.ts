@@ -4,6 +4,7 @@ import { prisma } from '@appointly/database';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 import { normalizePhone, linkManualToExistingUser, phoneVariants } from '../../utils/phone.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
 
 export const customersRouter = Router({ mergeParams: true });
 
@@ -21,6 +22,7 @@ customersRouter.get(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
     const search = (req.query.search as string | undefined)?.trim();
     const page  = parseInt((req.query.page  as string | undefined) ?? '1');
     const limit = parseInt((req.query.limit as string | undefined) ?? '50');
@@ -150,6 +152,7 @@ customersRouter.post(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
     const { firstName, lastName, phone, email, notes, tags } = req.body as {
       firstName: string; lastName?: string; phone?: string; email?: string;
       notes?: string; tags?: string[];
@@ -218,6 +221,7 @@ customersRouter.patch(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
     const customerId = req.params.customerId as string;
     const data = req.body as Record<string, unknown>;
 
@@ -251,6 +255,7 @@ customersRouter.delete(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
     const customerId = req.params.customerId as string;
     const customer = await prisma.manualCustomer.findFirst({
       where: { id: customerId, businessId },
@@ -275,6 +280,7 @@ customersRouter.get(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
     const customerId = req.params.customerId as string;
     const customer = await prisma.manualCustomer.findFirst({
       where: { id: customerId, businessId },
