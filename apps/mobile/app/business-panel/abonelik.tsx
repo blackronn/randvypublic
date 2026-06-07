@@ -119,6 +119,7 @@ export default function AbonelikScreen() {
   const { businessId } = useOwnedBusiness();
 
   const [selectedPlan, setSelectedPlan] = useState('QUARTERLY');
+  const [billingType, setBillingType]   = useState<'one_time' | 'recurring'>('one_time');
   const [paying, setPaying]             = useState(false);
   const [cancelling, setCancelling]     = useState(false);
   const [reactivating, setReactivating] = useState(false);
@@ -143,6 +144,7 @@ export default function AbonelikScreen() {
     { key: 'ANNUAL',    label: 'Yıllık',   months: 12, amountKurus: 399900 },
   ];
   const plans    = (plansData?.plans?.length ?? 0) > 0 ? plansData!.plans : FALLBACK_PLANS;
+  const monthlyKurus = plans.find((p) => p.key === 'MONTHLY')?.amountKurus ?? 49900;
   const daysLeft = sub ? differenceInDays(new Date(sub.endDate), new Date()) : 0;
   const isExpiring = sub?.status === 'ACTIVE' && daysLeft <= 7 && daysLeft >= 0;
   // Plan seçimi HER ZAMAN gösterilir:
@@ -197,9 +199,10 @@ export default function AbonelikScreen() {
   };
 
   const verifyAndActivate = async (sessionId: string) => {
+    const payPlan = billingType === 'recurring' ? 'MONTHLY' : selectedPlan;
     await api.post(`/api/businesses/${businessId}/subscription/verify`, {
       sessionId,
-      plan: selectedPlan,
+      plan: payPlan,
     });
     await qc.invalidateQueries({ queryKey: ['business-subscription', businessId] });
     Toast.show({ type: 'success', text1: '✓ Ödeme tamamlandı', text2: 'Aboneliğiniz aktifleştirildi' });
@@ -214,11 +217,13 @@ export default function AbonelikScreen() {
       const cancelUrl   = Linking.createURL('subscription/cancel');
 
       // 1. Backend'den checkout URL al
+      const payPlan = billingType === 'recurring' ? 'MONTHLY' : selectedPlan;
       const res = await api.post<{ data: { checkoutUrl: string; sessionId: string } }>(
         `/api/businesses/${businessId}/subscription/checkout`,
         {
-          plan: selectedPlan,
-          successUrl: `${successBase}?session_id={CHECKOUT_SESSION_ID}&plan=${selectedPlan}`,
+          plan: payPlan,
+          billingType,
+          successUrl: `${successBase}?session_id={CHECKOUT_SESSION_ID}&plan=${payPlan}`,
           cancelUrl,
         },
       );
@@ -430,6 +435,40 @@ export default function AbonelikScreen() {
                 </View>
               )}
 
+              {/* Ödeme tipi: tek seferlik (peşin) / aylık otomatik */}
+              <View style={s.billingToggle}>
+                <TouchableOpacity
+                  style={[s.billingTab, billingType === 'one_time' && s.billingTabActive]}
+                  onPress={() => setBillingType('one_time')}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[s.billingTabText, billingType === 'one_time' && s.billingTabTextActive]}>
+                    Tek Seferlik
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[s.billingTab, billingType === 'recurring' && s.billingTabActive]}
+                  onPress={() => setBillingType('recurring')}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[s.billingTabText, billingType === 'recurring' && s.billingTabTextActive]}>
+                    Aylık Otomatik
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {billingType === 'recurring' ? (
+                <View style={s.recurringCard}>
+                  <Text style={s.recurringCardTitle}>Aylık Otomatik Abonelik</Text>
+                  <Text style={s.recurringCardPrice}>
+                    {fmtTL(monthlyKurus)}<Text style={s.recurringCardPer}>/ay</Text>
+                  </Text>
+                  <Text style={s.recurringCardDesc}>
+                    Her ay otomatik çekilir. İstediğin zaman iptal edebilirsin; iptal edersen ödediğin dönem sonuna kadar erişimin devam eder.
+                  </Text>
+                </View>
+              ) : (
+              <>
               <PlanSelector plans={plans} selected={selectedPlan} onSelect={setSelectedPlan} />
 
               {/* Önizleme: ödedikten sonra ne olacak? */}
@@ -452,6 +491,8 @@ export default function AbonelikScreen() {
                   </View>
                 );
               })()}
+              </>
+              )}
 
               <TouchableOpacity
                 style={[s.payBtn, paying && s.payBtnDisabled]}
@@ -465,7 +506,9 @@ export default function AbonelikScreen() {
                   <>
                     <Feather name="credit-card" size={17} color="#fff" />
                     <Text style={s.payBtnText}>
-                      {fmtTL(plans.find((p) => p.key === selectedPlan)?.amountKurus ?? 0)} · Ödemeye Geç
+                      {billingType === 'recurring'
+                        ? `${fmtTL(monthlyKurus)}/ay · Başlat`
+                        : `${fmtTL(plans.find((p) => p.key === selectedPlan)?.amountKurus ?? 0)} · Ödemeye Geç`}
                     </Text>
                   </>
                 )}
@@ -551,6 +594,46 @@ const s = StyleSheet.create({
   planLabel: { fontSize: fontSize.lg, fontWeight: fontWeight.bold as any, color: colors.textPrimary },
   recurringBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
   recurringText: { fontSize: fontSize.xs, color: colors.primary },
+
+  // Tek seferlik / Aylık otomatik toggle
+  billingToggle: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: 4,
+    gap: 4,
+    marginBottom: spacing[4],
+  },
+  billingTab: {
+    flex: 1,
+    height: 40,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  billingTabActive: {
+    backgroundColor: colors.white,
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 3 },
+      android: { elevation: 1 },
+    }),
+  },
+  billingTabText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold as any, color: colors.textTertiary },
+  billingTabTextActive: { color: colors.primary },
+
+  // Recurring (aylık otomatik) kart
+  recurringCard: {
+    borderWidth: 2,
+    borderColor: colors.primary,
+    backgroundColor: colors.primary + '0d',
+    borderRadius: radius.lg,
+    padding: spacing[4],
+    marginBottom: spacing[4],
+  },
+  recurringCardTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold as any, color: colors.primary },
+  recurringCardPrice: { fontSize: 28, fontWeight: fontWeight.bold as any, color: colors.primary, marginTop: 4 },
+  recurringCardPer: { fontSize: fontSize.sm, fontWeight: fontWeight.medium as any, color: colors.textSecondary },
+  recurringCardDesc: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 8, lineHeight: 18 },
   statusBadge: { borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
   statusBadgeText: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold as any },
   expiryRow: { flexDirection: 'row', alignItems: 'center', paddingTop: spacing[2], borderTopWidth: 1, borderTopColor: colors.border + '33' },

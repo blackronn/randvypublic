@@ -74,6 +74,7 @@ export default function SubscriptionPage() {
   const router = useRouter();
 
   const [selectedPlan, setSelectedPlan] = useState<string>('QUARTERLY');
+  const [billingType, setBillingType] = useState<'one_time' | 'recurring'>('one_time');
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [reactivating, setReactivating] = useState(false);
@@ -152,13 +153,16 @@ export default function SubscriptionPage() {
 
   const handlePay = async () => {
     if (!business || paying) return;
+    // Recurring (aylık otomatik) her zaman AYLIK plandan çekilir; tek seferlikte seçilen plan
+    const payPlan = billingType === 'recurring' ? 'MONTHLY' : selectedPlan;
     setPaying(true);
     try {
       const res = await api.post<{ data: { checkoutUrl: string } }>(
         `/api/businesses/${business.id}/subscription/checkout`,
         {
-          plan: selectedPlan,
-          successUrl: `${window.location.origin}/business-panel/subscription?success=1&session_id={CHECKOUT_SESSION_ID}&plan=${selectedPlan}`,
+          plan: payPlan,
+          billingType,
+          successUrl: `${window.location.origin}/business-panel/subscription?success=1&session_id={CHECKOUT_SESSION_ID}&plan=${payPlan}`,
           cancelUrl: `${window.location.origin}/business-panel/subscription?cancelled=1`,
         },
       );
@@ -277,6 +281,26 @@ export default function SubscriptionPage() {
                 {sub?.status === 'ACTIVE' ? 'Aboneliği Uzat' : 'Plan Seç'}
               </h3>
 
+              {/* Ödeme tipi: tek seferlik (peşin) / aylık otomatik */}
+              <div className="flex gap-1 mb-5 bg-surface-low rounded-lg p-1">
+                <button
+                  onClick={() => setBillingType('one_time')}
+                  className={cn('flex-1 h-10 rounded-md text-sm font-semibold transition-colors',
+                    billingType === 'one_time' ? 'bg-white text-primary shadow-soft' : 'text-ink-mid')}
+                >
+                  Tek Seferlik (Peşin)
+                </button>
+                <button
+                  onClick={() => setBillingType('recurring')}
+                  className={cn('flex-1 h-10 rounded-md text-sm font-semibold transition-colors',
+                    billingType === 'recurring' ? 'bg-white text-primary shadow-soft' : 'text-ink-mid')}
+                >
+                  Aylık Otomatik
+                </button>
+              </div>
+
+              {billingType === 'one_time' ? (
+              <>
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
                 {plans.map((p) => {
                   const isActive = selectedPlan === p.key;
@@ -321,8 +345,26 @@ export default function SubscriptionPage() {
 
               <Button onClick={handlePay} loading={paying} fullWidth size="lg">
                 <CreditCard size={16} />
-                {fmtTL(plans.find((p) => p.key === selectedPlan)?.amountKurus ?? 0)} · Ödemeye Geç
+                {fmtTL(plans.find((p) => p.key === selectedPlan)?.amountKurus ?? 0)} · Peşin Öde
               </Button>
+              </>
+              ) : (
+              <>
+              <div className="rounded-xl border-2 border-primary bg-primary-50/40 p-4 mb-5">
+                <p className="text-sm font-medium text-primary">Aylık Otomatik Abonelik</p>
+                <p className="text-2xl font-bold mt-1 text-primary">
+                  {fmtTL(monthlyKurus)}<span className="text-sm font-medium text-ink-mid">/ay</span>
+                </p>
+                <p className="text-xs text-ink-mid mt-2 leading-relaxed">
+                  Her ay otomatik çekilir, istediğin zaman iptal edebilirsin. İptal edersen ödediğin dönem sonuna kadar erişimin devam eder.
+                </p>
+              </div>
+              <Button onClick={handlePay} loading={paying} fullWidth size="lg">
+                <CreditCard size={16} />
+                {fmtTL(monthlyKurus)}/ay · Aboneliği Başlat
+              </Button>
+              </>
+              )}
               <p className="text-center text-xs text-ink-dim mt-3">
                 Güvenli ödeme · Stripe ile korunmaktadır
               </p>

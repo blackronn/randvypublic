@@ -8,17 +8,22 @@ export class StripePaymentProvider implements PaymentProvider {
   }
 
   async createCheckout(params: CheckoutParams): Promise<CheckoutResult> {
+    const recurring = params.billingType === 'recurring';
     const session = await this.stripe.checkout.sessions.create({
-      mode: 'payment',
+      mode: recurring ? 'subscription' : 'payment',
       line_items: [
         {
           price_data: {
             currency: params.currency,
             product_data: {
               name: `Appointly ${params.plan} Abonelik`,
-              description: 'İşletme yönetim platformu',
+              description: recurring
+                ? 'Aylık otomatik yenilenen abonelik'
+                : 'İşletme yönetim platformu',
             },
             unit_amount: params.amountKurus,
+            // recurring → her ay aynı tutar otomatik çekilir
+            ...(recurring ? { recurring: { interval: 'month' as const, interval_count: 1 } } : {}),
           },
           quantity: 1,
         },
@@ -26,7 +31,14 @@ export class StripePaymentProvider implements PaymentProvider {
       success_url: params.successUrl,
       cancel_url: params.cancelUrl,
       customer_email: params.customerEmail,
-      metadata: { businessId: params.businessId, plan: params.plan },
+      metadata: {
+        businessId: params.businessId,
+        plan: params.plan,
+        billingType: recurring ? 'recurring' : 'one_time',
+      },
+      ...(recurring
+        ? { subscription_data: { metadata: { businessId: params.businessId, plan: params.plan } } }
+        : {}),
       payment_method_types: ['card'],
     });
 
@@ -40,6 +52,15 @@ export class StripePaymentProvider implements PaymentProvider {
       amountPaid: (session.amount_total ?? 0) / 100,
       currency: session.currency ?? 'try',
       metadata: session.metadata as Record<string, string>,
+      mode: session.mode,
+      subscriptionId:
+        typeof session.subscription === 'string'
+          ? session.subscription
+          : (session.subscription?.id ?? null),
+      customerId:
+        typeof session.customer === 'string'
+          ? session.customer
+          : (session.customer?.id ?? null),
     };
   }
 

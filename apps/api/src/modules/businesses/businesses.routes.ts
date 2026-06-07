@@ -226,6 +226,7 @@ businessesRouter.post(
   [
     param('id').isUUID(),
     body('plan').isIn(['MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL']),
+    body('billingType').optional().isIn(['one_time', 'recurring']),
     body('successUrl').isString().notEmpty(),
     body('cancelUrl').isString().notEmpty(),
   ],
@@ -233,8 +234,12 @@ businessesRouter.post(
   asyncHandler(async (req, res) => {
     const businessId = req.params.id as string;
     const { plan, successUrl, cancelUrl } = req.body as { plan: string; successUrl: string; cancelUrl: string };
+    const billingType: 'one_time' | 'recurring' =
+      req.body.billingType === 'recurring' ? 'recurring' : 'one_time';
 
-    const planDef = await subscriptionsService.getPlanConfig(plan);
+    // Recurring (aylık otomatik) HER ZAMAN aylık plan fiyatından çekilir
+    const effectivePlan = billingType === 'recurring' ? 'MONTHLY' : plan;
+    const planDef = await subscriptionsService.getPlanConfig(effectivePlan);
     if (!planDef) throw new AppError('Geçersiz plan', 400, ErrorCodes.BAD_REQUEST);
 
     const business = await prisma.business.findUnique({
@@ -257,9 +262,10 @@ businessesRouter.post(
     const provider = new StripePaymentProvider();
     const result = await provider.createCheckout({
       businessId,
-      plan,
+      plan: effectivePlan,
       amountKurus: planDef.amountKurus,
       currency: 'try',
+      billingType,
       successUrl: wrapMobileUrl(successUrl, 'success'),
       cancelUrl:  wrapMobileUrl(cancelUrl,  'cancel'),
       customerEmail: business.owner?.email,
@@ -334,6 +340,10 @@ businessesRouter.post(
       );
     }
 
+    // Recurring mi? Stripe metadata/mode'undan oku (client'a güvenme)
+    const isRecurring =
+      result.metadata?.billingType === 'recurring' || result.mode === 'subscription';
+
     const sub = await subscriptionsService.create({
       businessId,
       plan: plan as any,
@@ -341,6 +351,13 @@ businessesRouter.post(
       months: planDef.months, // DB'den okunan ay — hardcoded değil (admin değiştirmişse uyumlu)
       method: 'CARD' as any,
       stripeSessionId: sessionId, // payment kaydı bu ID ile → idempotency anahtarı
+      ...(isRecurring
+        ? {
+            isRecurring: true,
+            stripeSubscriptionId: result.subscriptionId ?? undefined,
+            stripeCustomerId: result.customerId ?? undefined,
+          }
+        : {}),
     });
 
     sendSuccess(res, sub, 200, 'Abonelik aktifleştirildi');

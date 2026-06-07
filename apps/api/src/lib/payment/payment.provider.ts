@@ -6,6 +6,11 @@ export interface CheckoutParams {
   successUrl: string;
   cancelUrl: string;
   customerEmail?: string;
+  /**
+   * 'one_time' (varsayılan): tek seferlik peşin ödeme (mode: payment).
+   * 'recurring': aylık otomatik yenilenen abonelik (mode: subscription).
+   */
+  billingType?: 'one_time' | 'recurring';
 }
 
 export interface CheckoutResult {
@@ -18,6 +23,12 @@ export interface VerifyResult {
   amountPaid: number;   // TL cinsinden
   currency: string;
   metadata?: Record<string, string>;
+  /** Checkout modu: 'payment' (tek seferlik) | 'subscription' (recurring). */
+  mode?: string | null;
+  /** recurring ise Stripe subscription ID (webhook ile yenileme için saklanır). */
+  subscriptionId?: string | null;
+  /** recurring ise Stripe customer ID. */
+  customerId?: string | null;
 }
 
 export interface RecurringSubscriptionParams {

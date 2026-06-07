@@ -76,6 +76,12 @@ export interface CreateSubscriptionInput {
    * bu ID idempotency anahtarı + audit için payment kaydına yazılır.
    */
   stripeSessionId?: string;
+  /** Recurring (aylık otomatik) abonelik mi? checkout verify recurring akışında true. */
+  isRecurring?: boolean;
+  /** Stripe subscription ID (recurring) — webhook ile yenileme için saklanır. */
+  stripeSubscriptionId?: string;
+  /** Stripe customer ID (recurring). */
+  stripeCustomerId?: string;
 }
 
 export class SubscriptionsService {
@@ -157,7 +163,9 @@ export class SubscriptionsService {
           price: input.price,
           // Yeni manuel satın alma → otomatik yenileme kapalı (kullanıcı
           // tekrar iptal etmesin diye). Recurring isteniyorsa ayrı akış.
-          isRecurring: false,
+          isRecurring: input.isRecurring ?? false,
+          ...(input.stripeSubscriptionId ? { stripeSubscriptionId: input.stripeSubscriptionId } : {}),
+          ...(input.stripeCustomerId ? { stripeCustomerId: input.stripeCustomerId } : {}),
           cancelledAt: null, // iptal kaydı temizlenir
           payments: {
             create: {
@@ -183,6 +191,9 @@ export class SubscriptionsService {
         startDate,
         endDate,
         price: input.price,
+        isRecurring: input.isRecurring ?? false,
+        ...(input.stripeSubscriptionId ? { stripeSubscriptionId: input.stripeSubscriptionId } : {}),
+        ...(input.stripeCustomerId ? { stripeCustomerId: input.stripeCustomerId } : {}),
         payments: {
           create: {
             amount: input.price,
