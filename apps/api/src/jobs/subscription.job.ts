@@ -1,7 +1,7 @@
 import cron from 'node-cron';
 import { prisma } from '@appointly/database';
 import { SubscriptionStatus } from '@prisma/client';
-import { sendEmail } from '../utils/email.service.js';
+import { sendEmail, subscriptionExpiringEmail } from '../utils/email.service.js';
 
 async function expireSubscriptions() {
   const now = new Date();
@@ -49,17 +49,12 @@ async function sendExpiryWarnings() {
 
   for (const sub of expiring) {
     const endDate = sub.endDate.toLocaleDateString('tr-TR');
-    await sendEmail({
-      to: sub.business.owner.email,
-      subject: `Appointly aboneliğiniz ${endDate} tarihinde sona eriyor`,
-      html: `
-        <p>Merhaba ${sub.business.owner.firstName},</p>
-        <p><strong>${sub.business.name}</strong> işletmenizin Appointly aboneliği <strong>${endDate}</strong> tarihinde sona erecek.</p>
-        <p>Aboneliğinizi yenilemek için lütfen saha temsilcinizle iletişime geçin.</p>
-        <p>Abonelik yenilenmezse işletmeniz platform üzerinde görünmez hale gelecektir.</p>
-        <br><p>Appointly Ekibi</p>
-      `,
-    });
+    const tpl = subscriptionExpiringEmail(
+      sub.business.owner.firstName,
+      sub.business.name,
+      endDate,
+    );
+    await sendEmail({ to: sub.business.owner.email, subject: tpl.subject, html: tpl.html });
   }
 
   if (expiring.length > 0) {
