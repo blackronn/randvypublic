@@ -116,6 +116,7 @@ export default function RegisterBusinessPage() {
   const [placeConfirmed, setPlaceConfirmed] = useState(false);
   const [bizErrors, setBizErrors] = useState<Record<string, string>>({});
   const [consent, setConsent] = useState(false);
+  const [manualAddress, setManualAddress] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Step 1 form
@@ -192,7 +193,8 @@ export default function RegisterBusinessPage() {
   const validateBiz = () => {
     const errs: Record<string, string> = {};
     if (!searchInput.trim()) errs.name = 'İşletme adı gerekli';
-    else if (!placeId) errs.name = 'Listeden bir işletme seçin veya arama yapın';
+    else if (!manualAddress && !placeId) errs.name = 'Listeden bir işletme seçin veya adresi elle girin';
+    if (manualAddress && !address.city.trim()) errs.city = 'İl gerekli';
     if (!categoryId) errs.category = 'Kategori seçin';
     if (!phone.replace(/\D/g, '') || phone.replace(/\D/g, '').length < 10)
       errs.phone = 'Geçerli telefon numarası girin (10 hane)';
@@ -237,8 +239,8 @@ export default function RegisterBusinessPage() {
             street:    address.street || searchInput.trim(),
             city:      address.city   || 'İstanbul',
             district:  address.district || undefined,
-            latitude:  address.latitude ?? 41.0082,
-            longitude: address.longitude ?? 28.9784,
+            latitude:  address.latitude || 41.0082,
+            longitude: address.longitude || 28.9784,
           },
         }),
       );
@@ -320,7 +322,7 @@ export default function RegisterBusinessPage() {
                 className="flex-1 bg-transparent outline-none text-sm"
                 placeholder="İşletme adını yazın, listeden seçin"
                 value={searchInput}
-                onChange={(e) => handleSearch(e.target.value)}
+                onChange={(e) => (manualAddress ? setSearchInput(e.target.value) : handleSearch(e.target.value))}
                 autoComplete="off"
               />
               {loadingSearch && (
@@ -330,7 +332,7 @@ export default function RegisterBusinessPage() {
             {bizErrors.name && <p className="text-xs text-danger mt-1">{bizErrors.name}</p>}
 
             {/* Autocomplete dropdown */}
-            {showPredictions && predictions.length > 0 && (
+            {!manualAddress && showPredictions && predictions.length > 0 && (
               <div className="mt-1 border border-border-soft rounded-lg overflow-hidden shadow-card bg-white z-10 relative">
                 {predictions.map((p, i) => (
                   <button
@@ -357,6 +359,53 @@ export default function RegisterBusinessPage() {
               <div className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-success bg-emerald-50 px-2.5 py-1 rounded-full">
                 <span className="w-1.5 h-1.5 rounded-full bg-success block shrink-0" />
                 Google'dan otomatik dolduruldu
+              </div>
+            )}
+
+            {/* Konum bulunamazsa: manuel adres */}
+            {!placeConfirmed && !manualAddress && (
+              <button
+                type="button"
+                onClick={() => { setManualAddress(true); setShowPredictions(false); setPlaceId(''); }}
+                className="mt-2 text-xs font-medium text-primary hover:text-primary-700"
+              >
+                Konumun listede çıkmıyor mu? Adresi elle gir
+              </button>
+            )}
+
+            {manualAddress && (
+              <div className="mt-3 space-y-2.5 p-3 rounded-lg border border-border-soft bg-surface-low/40">
+                <p className="text-xs text-ink-dim">
+                  Adresi elle gir. Haritadaki kesin konumu daha sonra panelden ayarlayabilirsin.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    placeholder="İl (örn. İstanbul)"
+                    value={address.city}
+                    onChange={(e) => setAddress((a) => ({ ...a, city: e.target.value }))}
+                    className="h-10 px-3 rounded-lg border border-border-soft text-sm bg-white focus:outline-none focus:border-primary"
+                  />
+                  <input
+                    placeholder="İlçe (örn. Kadıköy)"
+                    value={address.district}
+                    onChange={(e) => setAddress((a) => ({ ...a, district: e.target.value }))}
+                    className="h-10 px-3 rounded-lg border border-border-soft text-sm bg-white focus:outline-none focus:border-primary"
+                  />
+                </div>
+                <input
+                  placeholder="Açık adres (cadde, sokak, no)"
+                  value={address.street}
+                  onChange={(e) => setAddress((a) => ({ ...a, street: e.target.value }))}
+                  className="w-full h-10 px-3 rounded-lg border border-border-soft text-sm bg-white focus:outline-none focus:border-primary"
+                />
+                {bizErrors.city && <p className="text-xs text-danger">{bizErrors.city}</p>}
+                <button
+                  type="button"
+                  onClick={() => { setManualAddress(false); setAddress({ street: '', city: '', district: '', latitude: 0, longitude: 0 }); }}
+                  className="text-xs text-ink-dim hover:text-primary"
+                >
+                  Vazgeç, Google'dan ara
+                </button>
               </div>
             )}
           </div>
