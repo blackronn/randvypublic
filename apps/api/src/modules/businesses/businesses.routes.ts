@@ -71,19 +71,47 @@ businessesRouter.get(
       select: { city: true, district: true },
     });
 
-    // Şehirler + her şehrin distinct ilçeleri
-    const cityMap = new Map<string, Set<string>>();
+    // Türkçe I/İ + büyük-küçük harf farkından doğan çift kayıtları birleştir
+    // (örn. "Istanbul" ve "İstanbul" tek şehir olur). Gösterimde Türkçe-doğru
+    // varyantı tercih ederiz; ilçeler de aynı şekilde birleşir.
+    const fold = (s: string) =>
+      s
+        .trim()
+        .normalize('NFKD')
+        .replace(/[̀-ͯ]/g, '') // birleşik aksanları (nokta üstü, sedil...) at
+        .replace(/ı/g, 'i')
+        .replace(/I/g, 'i')
+        .toLowerCase();
+    const hasTr = (s: string) => /[çğıöşüİ]/.test(s); // Türkçe karakter (İ dahil)
+
+    type Agg = { display: string; score: number; districts: Map<string, string>; count: number };
+    const cityMap = new Map<string, Agg>();
+
     for (const a of addresses) {
       if (!a.city) continue;
-      if (!cityMap.has(a.city)) cityMap.set(a.city, new Set());
-      if (a.district) cityMap.get(a.city)!.add(a.district);
+      const key = fold(a.city);
+      let agg = cityMap.get(key);
+      if (!agg) {
+        agg = { display: a.city.trim(), score: -1, districts: new Map(), count: 0 };
+        cityMap.set(key, agg);
+      }
+      agg.count += 1;
+      // En doğru gösterim: Türkçe karakterli + baş harfi büyük olanı seç
+      const cityT = a.city.trim();
+      const score = (hasTr(cityT) ? 2 : 0) + (cityT.charAt(0) === cityT.charAt(0).toLocaleUpperCase('tr-TR') ? 1 : 0);
+      if (score > agg.score) { agg.display = cityT; agg.score = score; }
+      if (a.district) {
+        const dkey = fold(a.district);
+        const dT = a.district.trim();
+        if (!agg.districts.has(dkey) || hasTr(dT)) agg.districts.set(dkey, dT);
+      }
     }
 
-    const locations = Array.from(cityMap.entries())
-      .map(([city, districtSet]) => ({
-        city,
-        districts: Array.from(districtSet).sort((a, b) => a.localeCompare(b, 'tr')),
-        count: addresses.filter((a) => a.city === city).length,
+    const locations = Array.from(cityMap.values())
+      .map((agg) => ({
+        city: agg.display,
+        districts: Array.from(agg.districts.values()).sort((a, b) => a.localeCompare(b, 'tr')),
+        count: agg.count,
       }))
       .sort((a, b) => b.count - a.count); // popülerden başla
 

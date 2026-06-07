@@ -353,13 +353,22 @@ function LocationPopover({
   const [filter, setFilter] = useState('');
   const ref = useRef<HTMLDivElement>(null);
 
-  // Dış tıklamada kapat
+  // Dış tıklamada kapat + mobilde arka plan scroll kilidi
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
     };
     document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
+    // Mobilde fixed popover, input'a basınca arka plan kayınca "üste kayıyor" gibi
+    // görünüyordu → açıkken body scroll'ü kilitle.
+    const isMobile =
+      typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches;
+    const prevOverflow = document.body.style.overflow;
+    if (isMobile) document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      if (isMobile) document.body.style.overflow = prevOverflow;
+    };
   }, [onClose]);
 
   const cityData = locations.find((l) => l.city === selectedCity);
@@ -420,7 +429,6 @@ function LocationPopover({
             placeholder={tab === 'cities' ? 'Şehir ara...' : 'İlçe ara...'}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            autoFocus
             className="w-full h-9 pl-8 pr-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary"
           />
         </div>

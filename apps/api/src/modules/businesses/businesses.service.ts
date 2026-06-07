@@ -64,6 +64,18 @@ export class BusinessesService {
     const limit = query.limit ?? 20;
     const hasGeo = query.lat !== undefined && query.lng !== undefined;
 
+    // Türkçe I/İ + büyük-küçük harf varyantları — "İstanbul" filtresi "Istanbul"
+    // şeklinde kaydedilmiş işletmeleri de bulsun (veri tutarsızlığına dayanıklı).
+    const trVariants = (s: string): string[] => {
+      const t = s.trim();
+      const set = new Set<string>([t]);
+      set.add(t.replace(/İ/g, 'I').replace(/ı/g, 'i'));
+      set.add(t.replace(/I/g, 'İ').replace(/i/g, 'ı'));
+      set.add(t.replace(/İ/g, 'I'));
+      set.add(t.replace(/I/g, 'İ'));
+      return Array.from(set);
+    };
+
     const businesses = await prisma.business.findMany({
       where: {
         isActive: true,
@@ -92,8 +104,14 @@ export class BusinessesService {
         }),
         ...((query.city || query.district) && {
           address: {
-            ...(query.city && { city: { contains: query.city, mode: 'insensitive' } }),
-            ...(query.district && { district: { contains: query.district, mode: 'insensitive' } }),
+            AND: [
+              ...(query.city
+                ? [{ OR: trVariants(query.city).map((v) => ({ city: { contains: v, mode: 'insensitive' as const } })) }]
+                : []),
+              ...(query.district
+                ? [{ OR: trVariants(query.district).map((v) => ({ district: { contains: v, mode: 'insensitive' as const } })) }]
+                : []),
+            ],
           },
         }),
       },
