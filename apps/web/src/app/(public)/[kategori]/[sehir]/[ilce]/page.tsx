@@ -41,14 +41,17 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const n = biz.length;
   const catLower = cat.name.toLocaleLowerCase('tr');
   const title = `${district} ${cat.name} — Online Randevu, Fiyatlar ve Yorumlar`;
-  const description = `${district}'de ${n} ${catLower} arasından seç, gerçek müşteri yorumlarını oku, fiyatları gör ve saniyeler içinde online randevunu al. Randvy ile ücretsiz.`;
+  const description =
+    n >= 2
+      ? `${district}'de ${n} ${catLower} arasından seç, gerçek müşteri yorumlarını oku, fiyatları gör ve saniyeler içinde online randevunu al. Randvy ile ücretsiz.`
+      : `${district}'de ${catLower} arıyorsan en iyi salonları Randvy'de bul. Gerçek yorumları oku, fiyatları gör ve online randevunu saniyeler içinde ücretsiz al.`;
 
   return {
     title,
     description,
     alternates: { canonical: `/${cat.slug}/${params.sehir}/${params.ilce}` },
     openGraph: { type: 'website', title, description, url: `/${cat.slug}/${params.sehir}/${params.ilce}` },
-    ...(n < 3 ? { robots: { index: false, follow: true } } : {}),
+    ...(n < 1 ? { robots: { index: false, follow: true } } : {}),
   };
 }
 

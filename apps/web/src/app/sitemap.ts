@@ -1,20 +1,27 @@
 import type { MetadataRoute } from 'next';
 import axios from 'axios';
 import { API_URL, SITE_URL } from '@/lib/resolve-url';
-import { citySlug, fetchCategories, fetchLocations } from '@/lib/seo-data';
+import { citySlug, fetchCategories } from '@/lib/seo-data';
 
 export const revalidate = 86400; // günde 1 yenile
 
-async function fetchAllBusinessSlugs(): Promise<{ slug: string; updatedAt?: string }[]> {
-  const out: { slug: string; updatedAt?: string }[] = [];
+interface BizRow {
+  slug: string;
+  updatedAt?: string;
+  category?: { slug?: string | null } | null;
+  address?: { city?: string | null; district?: string | null } | null;
+}
+
+async function fetchAllBusinesses(): Promise<BizRow[]> {
+  const out: BizRow[] = [];
   for (let page = 1; page <= 60; page++) {
     try {
       const r = await axios.get(`${API_URL}/api/businesses`, {
         params: { page, limit: 500 },
         timeout: 15000,
       });
-      const items = (r.data?.data?.items ?? r.data?.items ?? []) as any[];
-      out.push(...items.map((b) => ({ slug: b.slug, updatedAt: b.updatedAt })));
+      const items = (r.data?.data?.items ?? r.data?.items ?? []) as BizRow[];
+      out.push(...items);
       if (items.length < 500) break;
     } catch {
       break;
@@ -23,13 +30,12 @@ async function fetchAllBusinessSlugs(): Promise<{ slug: string; updatedAt?: stri
   return out;
 }
 
-export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [cats, locs, businesses] = await Promise.all([
-    fetchCategories(),
-    fetchLocations(),
-    fetchAllBusinessSlugs(),
-  ]);
+// Sayfa noindex eşiğiyle hizalı: arzı olan (>=1 işletme) kombinasyonlar sitemap'e girer.
+// (noindex URL'leri sitemap'e koymamak için — Search Console uyarısı önlenir.)
+const MIN_FOR_SITEMAP = 1;
 
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const [cats, businesses] = await Promise.all([fetchCategories(), fetchAllBusinesses()]);
   const now = new Date();
 
   const statics: MetadataRoute.Sitemap = [
@@ -40,7 +46,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/for-business`, changeFrequency: 'monthly', priority: 0.4, lastModified: now },
   ];
 
-  // Kategori ulusal hub'ları
+  // Kategori ulusal hub'ları (içerik + iç link var → indexlenebilir).
   const catHubs: MetadataRoute.Sitemap = cats.map((c) => ({
     url: `${SITE_URL}/${c.slug}`,
     changeFrequency: 'weekly',
@@ -48,29 +54,46 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     lastModified: now,
   }));
 
-  // Şehir × kategori
-  const cityCat: MetadataRoute.Sitemap = locs.flatMap((l) =>
-    cats.map((c) => ({
-      url: `${SITE_URL}/${c.slug}/${citySlug(l.city)}`,
-      changeFrequency: 'daily' as const,
+  // Gerçek arzdan kombinasyon sayıları (yalnız var olan kategori×şehir / kategori×şehir×ilçe).
+  const cityCount = new Map<string, number>();
+  const distCount = new Map<string, number>();
+  for (const b of businesses) {
+    const cs = b.category?.slug;
+    const city = b.address?.city;
+    const dist = b.address?.district;
+    if (!cs || !city) continue;
+    const ck = `${cs}|${citySlug(city)}`;
+    cityCount.set(ck, (cityCount.get(ck) ?? 0) + 1);
+    if (dist) {
+      const dk = `${cs}|${citySlug(city)}|${citySlug(dist)}`;
+      distCount.set(dk, (distCount.get(dk) ?? 0) + 1);
+    }
+  }
+
+  const cityCat: MetadataRoute.Sitemap = [];
+  for (const [k, n] of cityCount) {
+    if (n < MIN_FOR_SITEMAP) continue;
+    const [cs, city] = k.split('|');
+    cityCat.push({
+      url: `${SITE_URL}/${cs}/${city}`,
+      changeFrequency: 'daily',
       priority: 0.8,
       lastModified: now,
-    })),
-  );
+    });
+  }
 
-  // İlçe × kategori (yalnız arzı olan ilçeler)
-  const cityCatDist: MetadataRoute.Sitemap = locs.flatMap((l) =>
-    (l.districts ?? []).flatMap((d) =>
-      cats.map((c) => ({
-        url: `${SITE_URL}/${c.slug}/${citySlug(l.city)}/${citySlug(d)}`,
-        changeFrequency: 'daily' as const,
-        priority: 0.7,
-        lastModified: now,
-      })),
-    ),
-  );
+  const distCat: MetadataRoute.Sitemap = [];
+  for (const [k, n] of distCount) {
+    if (n < MIN_FOR_SITEMAP) continue;
+    const [cs, city, dist] = k.split('|');
+    distCat.push({
+      url: `${SITE_URL}/${cs}/${city}/${dist}`,
+      changeFrequency: 'daily',
+      priority: 0.7,
+      lastModified: now,
+    });
+  }
 
-  // İşletmeler
   const bizUrls: MetadataRoute.Sitemap = businesses.map((b) => ({
     url: `${SITE_URL}/salon/${b.slug}`,
     lastModified: b.updatedAt ? new Date(b.updatedAt) : now,
@@ -78,5 +101,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.7,
   }));
 
-  return [...statics, ...catHubs, ...cityCat, ...cityCatDist, ...bizUrls];
+  return [...statics, ...catHubs, ...cityCat, ...distCat, ...bizUrls];
 }

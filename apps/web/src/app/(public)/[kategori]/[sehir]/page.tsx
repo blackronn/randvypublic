@@ -36,16 +36,22 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const biz = await fetchBusinessList({ category: cat.slug, city: loc.city, limit: 24 });
   const n = biz.length;
   const catLower = cat.name.toLocaleLowerCase('tr');
-  const title = `${loc.city} ${cat.name} — En İyi ${n}+ Salon, Online Randevu (2026)`;
-  const description = `${loc.city}'de ${n}+ ${catLower} arasından seç, gerçek yorumları oku, fiyatları karşılaştır ve saniyeler içinde online randevunu al. Tüm ilçeler Randvy'de.`;
+  const title =
+    n >= 2
+      ? `${loc.city} ${cat.name} — En İyi ${n}+ Salon, Online Randevu (2026)`
+      : `${loc.city} ${cat.name} — Online Randevu, Fiyatlar ve Yorumlar`;
+  const description =
+    n >= 2
+      ? `${loc.city}'de ${n}+ ${catLower} arasından seç, gerçek yorumları oku, fiyatları karşılaştır ve saniyeler içinde online randevunu al. Tüm ilçeler Randvy'de.`
+      : `${loc.city}'de ${catLower} arıyorsan doğru yerdesin. Gerçek müşteri yorumlarını oku, fiyatları gör ve saniyeler içinde online randevunu ücretsiz al — Randvy'de.`;
 
   return {
     title,
     description,
     alternates: { canonical: `/${cat.slug}/${params.sehir}` },
     openGraph: { type: 'website', title, description, url: `/${cat.slug}/${params.sehir}` },
-    // İnce içerik koruması: 3'ten az işletme → indeksleme ama linkleri takip et.
-    ...(n < 3 ? { robots: { index: false, follow: true } } : {}),
+    // İnce içerik koruması: hiç işletme yoksa indeksleme ama linkleri takip et.
+    ...(n < 1 ? { robots: { index: false, follow: true } } : {}),
   };
 }
 
