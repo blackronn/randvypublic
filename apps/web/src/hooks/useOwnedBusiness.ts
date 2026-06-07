@@ -16,6 +16,7 @@ export interface OwnedBusinessSummary {
   reviewCount: number;
   category?: { id: string; name: string; slug: string };
   address?: { street: string; city: string; district?: string | null } | null;
+  isApproved?: boolean;
 }
 
 interface MeResponse {

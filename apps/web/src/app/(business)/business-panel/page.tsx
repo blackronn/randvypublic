@@ -14,7 +14,7 @@ interface Stats {
 }
 
 export default function TodayPage() {
-  const { data: business } = useOwnedBusiness();
+  const { data: business, summary } = useOwnedBusiness();
 
   // mine=true → owner/staff sadece kendi randevu istatistiklerini görür.
   const { data: stats, isLoading } = useQuery({
@@ -38,6 +38,18 @@ export default function TodayPage() {
           <p className="text-sm text-ink-dim mt-1">{today}</p>
         </div>
       </div>
+
+      {summary?.isApproved === false && (
+        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 flex items-start gap-3">
+          <span className="mt-1.5 h-2 w-2 rounded-full bg-amber-500 shrink-0" />
+          <div>
+            <p className="text-sm font-semibold text-amber-900">İşletmen onay bekliyor</p>
+            <p className="text-sm text-amber-800 mt-0.5 leading-relaxed">
+              Hesabını şimdiden kurabilirsin (hizmet, personel, çalışma saatleri). Ekibimiz onayladıktan sonra işletmen aramada görünür ve müşteriler randevu alabilir.
+            </p>
+          </div>
+        </div>
+      )}
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <StatCard

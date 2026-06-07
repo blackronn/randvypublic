@@ -79,6 +79,7 @@ export class BusinessesService {
     const businesses = await prisma.business.findMany({
       where: {
         isActive: true,
+        isApproved: true, // sadece admin onaylı işletmeler listelenir
         // Aboneliği devam eden işletmeler listelenir.
         // İptal etmiş olsa bile ödediği gün bitene kadar görünür.
         // Sadece EXPIRED veya endDate geçmişse listeden düşer.
@@ -355,6 +356,7 @@ export class BusinessesService {
           phone: data.phone,
           email: data.email,
           website: data.website,
+          isApproved: false, // yeni işletme admin onayına kadar listelerde görünmez
         },
         include: {
           category: { select: { id: true, name: true, slug: true } },

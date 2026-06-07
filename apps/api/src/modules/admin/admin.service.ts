@@ -128,7 +128,9 @@ export class AdminService {
       ];
     }
 
-    if (query.status === 'pending') {
+    if (query.status === 'unapproved') {
+      where.isApproved = false;
+    } else if (query.status === 'pending') {
       where.isVerified = false;
       where.isActive = true;
     } else if (query.status === 'verified') {
@@ -170,6 +172,7 @@ export class AdminService {
         avatarUrl: b.avatarUrl,
         isVerified: b.isVerified,
         isActive: b.isActive,
+        isApproved: b.isApproved,
         avgRating: b.avgRating,
         reviewCount: b.reviewCount,
         city: b.address?.city ?? null,
@@ -234,13 +237,14 @@ export class AdminService {
 
   async updateBusiness(
     id: string,
-    data: { isVerified?: boolean; isActive?: boolean },
+    data: { isVerified?: boolean; isActive?: boolean; isApproved?: boolean },
   ) {
     const business = await prisma.business.update({
       where: { id },
       data: {
         ...(data.isVerified !== undefined && { isVerified: data.isVerified }),
         ...(data.isActive !== undefined && { isActive: data.isActive }),
+        ...(data.isApproved !== undefined && { isApproved: data.isApproved }),
       },
     });
     return business;

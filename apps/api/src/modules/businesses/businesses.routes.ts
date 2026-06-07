@@ -62,6 +62,7 @@ businessesRouter.get(
         ...(cityFilter && { city: { contains: cityFilter, mode: 'insensitive' as const } }),
         business: {
           isActive: true,
+          isApproved: true,
           subscription: {
             status: { in: ['ACTIVE', 'CANCELLED'] },
             endDate: { gt: new Date() },

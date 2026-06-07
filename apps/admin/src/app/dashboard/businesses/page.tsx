@@ -13,6 +13,7 @@ interface BusinessRow {
   slug: string;
   isVerified: boolean;
   isActive: boolean;
+  isApproved: boolean;
   avgRating: number;
   city: string | null;
   category: { name: string };
@@ -56,6 +57,12 @@ export default function BusinessesPage() {
     void refetch();
   };
 
+  // Yayına alma onayı — yeni kayıtlar onaylanana kadar listelerde görünmez
+  const toggleApproved = async (id: string, isApproved: boolean) => {
+    await api.patch(`/api/admin/businesses/${id}`, { isApproved });
+    void refetch();
+  };
+
   return (
     <div>
       <Header title="İşletme Yönetimi" subtitle={`Toplam ${data?.total ?? 0} işletme`}>
@@ -87,8 +94,9 @@ export default function BusinessesPage() {
           className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
         >
           <option value="">Tüm durumlar</option>
-          <option value="pending">Onay bekleyen</option>
-          <option value="verified">Onaylı</option>
+          <option value="unapproved">Onay bekleyen (yeni kayıt)</option>
+          <option value="pending">Doğrulanmamış</option>
+          <option value="verified">Rozetli</option>
           <option value="inactive">Pasif</option>
         </select>
       </div>
@@ -119,6 +127,11 @@ export default function BusinessesPage() {
                     <Link href={`/dashboard/businesses/${b.id}`} className="font-medium text-primary hover:underline">
                       {b.name}
                     </Link>
+                    {!b.isApproved && (
+                      <span className="ml-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700 align-middle">
+                        Onay bekliyor
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     {b.owner.firstName} {b.owner.lastName}
@@ -129,10 +142,17 @@ export default function BusinessesPage() {
                   <td className="px-4 py-3 space-x-2">
                     <button
                       type="button"
+                      onClick={() => toggleApproved(b.id, !b.isApproved)}
+                      className={b.isApproved ? 'text-xs text-slate-600' : 'text-xs font-semibold text-emerald-600'}
+                    >
+                      {b.isApproved ? 'Yayından kaldır' : 'Yayına al (onayla)'}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => toggleVerified(b.id, !b.isVerified)}
                       className="text-xs text-primary"
                     >
-                      {b.isVerified ? 'Onayı kaldır' : 'Onayla'}
+                      {b.isVerified ? 'Rozeti kaldır' : 'Rozet ver'}
                     </button>
                     <button
                       type="button"

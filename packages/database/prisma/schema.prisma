@@ -150,6 +150,7 @@ model Business {
   coverUrl     String?  @map("cover_url")
   isActive     Boolean  @default(true) @map("is_active")
   isVerified   Boolean  @default(false) @map("is_verified")
+  isApproved   Boolean  @default(true) @map("is_approved")
   avgRating    Float    @default(0) @map("avg_rating")
   reviewCount  Int      @default(0) @map("review_count")
   autoConfirmAppointments Boolean @default(false) @map("auto_confirm_appointments")
