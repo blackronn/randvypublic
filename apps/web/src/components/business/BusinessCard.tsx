@@ -32,8 +32,8 @@ export function BusinessCard({ business }: { business: BusinessListItem }) {
       <div className="p-4">
         <div className="flex items-start justify-between gap-2 mb-1">
           <h3 className="font-semibold text-base leading-tight line-clamp-1">{business.name}</h3>
-          {business.ratingAvg ? (
-            <Rating value={business.ratingAvg} reviewCount={business.reviewCount ?? 0} />
+          {business.avgRating ?? business.ratingAvg ? (
+            <Rating value={(business.avgRating ?? business.ratingAvg) as number} reviewCount={business.reviewCount ?? 0} />
           ) : null}
         </div>
         {business.category?.name && (

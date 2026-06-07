@@ -29,6 +29,8 @@ export interface BusinessListItem {
   coverUrl?: string | null;
   avatarUrl?: string | null;
   ratingAvg?: number | null;
+  /** API gerçekte bu alanı döndürür (`ratingAvg` eski/uyumsuz isim). */
+  avgRating?: number | null;
   reviewCount?: number | null;
   category?: { id: string; name: string; slug?: string } | null;
   address?: Address | null;
