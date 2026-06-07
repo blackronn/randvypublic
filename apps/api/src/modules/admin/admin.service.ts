@@ -250,11 +250,18 @@ export class AdminService {
     return business;
   }
 
-  /** İşletmeyi kalıcı sil — alt kayıtlar (randevu, hizmet, personel, abonelik, görsel...) onDelete: Cascade ile gider. Sahibi (User) silinmez. */
+  /**
+   * İşletmeyi kalıcı sil. appointments → business FK'i RESTRICT olduğu için önce
+   * randevular silinir; kalan alt kayıtlar (hizmet, personel, abonelik, görsel...)
+   * Cascade ile gider. Sahibi (User) silinmez.
+   */
   async deleteBusiness(id: string) {
     const biz = await prisma.business.findUnique({ where: { id }, select: { id: true } });
     if (!biz) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
-    await prisma.business.delete({ where: { id } });
+    await prisma.$transaction([
+      prisma.appointment.deleteMany({ where: { businessId: id } }),
+      prisma.business.delete({ where: { id } }),
+    ]);
   }
 
   /**
@@ -273,6 +280,8 @@ export class AdminService {
     }
     await prisma.$transaction(async (tx) => {
       if (user.ownedBusiness) {
+        // appointments RESTRICT → önce randevular, sonra işletme (gerisi Cascade).
+        await tx.appointment.deleteMany({ where: { businessId: user.ownedBusiness.id } });
         await tx.business.delete({ where: { id: user.ownedBusiness.id } });
       }
       await tx.user.delete({ where: { id } });
