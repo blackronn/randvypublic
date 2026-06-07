@@ -104,6 +104,8 @@ export interface CreateManualAppointmentInput {
   customerId?: string;
   walkInName?: string;
   notes?: string;
+  /** İşletme/staff bilerek çakışan saate randevu ekleyebilir (manuel override). */
+  allowOverlap?: boolean;
 }
 
 export interface CreateGuestAppointmentInput {
@@ -258,6 +260,17 @@ export class AppointmentsService {
       body: `${appointment.customer?.firstName ?? ''} ${appointment.customer?.lastName ?? ''} — ${service.name} (${startTime.toLocaleString('tr-TR')})`,
       data: { appointmentId: appointment.id, businessId: business.id },
     });
+
+    // Atanan personele bildirim (kendi User hesabı varsa ve owner'dan farklıysa)
+    if (staff.userId && staff.userId !== business.owner.id) {
+      dispatchInAppNotification({
+        userId: staff.userId,
+        type: 'SYSTEM',
+        title: 'Size yeni randevu atandı',
+        body: `${appointment.customer?.firstName ?? ''} ${appointment.customer?.lastName ?? ''} — ${service.name} (${startTime.toLocaleString('tr-TR')})`,
+        data: { appointmentId: appointment.id, businessId: business.id },
+      });
+    }
 
     // Müşteriye bildirim — onaylandı veya bekleniyor durumuna göre
     dispatchInAppNotification({
@@ -425,6 +438,17 @@ export class AppointmentsService {
       data: { appointmentId: appointment.id, businessId: business.id },
     });
 
+    // Atanan personele bildirim
+    if (staff.userId && staff.userId !== business.owner.id) {
+      dispatchInAppNotification({
+        userId: staff.userId,
+        type: 'SYSTEM',
+        title: 'Size yeni randevu atandı',
+        body: `${fullName} — ${service.name} (${startTime.toLocaleString('tr-TR')})`,
+        data: { appointmentId: appointment.id, businessId: business.id },
+      });
+    }
+
     // SMS: misafir randevularda telefon ZORUNLU → her zaman gönder
     setImmediate(() => {
       void (async () => {
@@ -507,7 +531,8 @@ export class AppointmentsService {
           AND NOT (end_time <= ${startTime} OR start_time >= ${endTime})
           FOR UPDATE
         `;
-        if (conflicts.length > 0) {
+        // Manuel randevuda işletme/staff bilerek üst üste randevu ekleyebilir (allowOverlap)
+        if (conflicts.length > 0 && !data.allowOverlap) {
           throw new AppError('Bu saat diliminde çakışan bir randevu var', 409, ErrorCodes.CONFLICT);
         }
 
@@ -531,6 +556,17 @@ export class AppointmentsService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
+
+    // Atanan personele bildirim — owner başkasına atadıysa (kendine atayan staff'a gönderme)
+    if (staff.userId && staff.userId !== userId) {
+      dispatchInAppNotification({
+        userId: staff.userId,
+        type: 'SYSTEM',
+        title: 'Size yeni randevu atandı',
+        body: `${data.walkInName ?? 'Yeni müşteri'} — ${service.name} (${startTime.toLocaleString('tr-TR')})`,
+        data: { appointmentId: appointment.id, businessId },
+      });
+    }
 
     return { appointment: formatAppointment(appointment as Appointment & Record<string, unknown>) };
   }

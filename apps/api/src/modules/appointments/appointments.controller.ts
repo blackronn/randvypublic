@@ -102,6 +102,7 @@ export class AppointmentsController {
         customerId: req.body.customerId,
         walkInName: req.body.walkInName,
         notes: req.body.notes,
+        allowOverlap: req.body.allowOverlap === true,
       },
     );
     sendSuccess(res, result, 201, 'Randevu oluşturuldu');
