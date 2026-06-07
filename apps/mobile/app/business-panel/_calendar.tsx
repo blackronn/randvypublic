@@ -329,6 +329,14 @@ export default function BusinessCalendarScreen() {
     { enabled: !!businessId },
   );
 
+  // İzinler (gün bazlı) — bu güne denk gelen izinli personeli takvimde işaretle.
+  // Uç owner/admin'e açık; staff'ta 403 dönerse sessizce boş kalır (overlay gösterilmez).
+  const { data: timeOffList } = useApiQuery<Array<{ staffId: string | null; startDate: string; endDate: string }>>(
+    ['business-timeoff', businessId, dateStr],
+    `/api/businesses/${businessId}/time-off?from=${dateStr}&to=${dateStr}`,
+    { enabled: !!businessId, retry: false },
+  );
+
   // Müşteri arama — search yapıldığında veya dropdown açıkken çağrılır
   const { data: customersList } = useApiQuery<{ customers: { id: string; firstName: string; lastName?: string | null; phone?: string | null; linkedUser?: { id: string } | null }[] }>(
     ['biz-customers-search', businessId, customerSearch],
@@ -444,6 +452,22 @@ export default function BusinessCalendarScreen() {
   }, [staffList, staffFilter]);
 
   const gridWidth = Math.max(visibleStaff.length * COLUMN_W, 240);
+
+  // Seçili güne denk gelen izinler → izinli personel seti (staffId null = tüm işletme kapalı)
+  const { offStaff, businessClosed } = useMemo(() => {
+    const set = new Set<string>();
+    let closed = false;
+    for (const t of timeOffList ?? []) {
+      const s = (t.startDate ?? '').slice(0, 10);
+      const e = (t.endDate ?? '').slice(0, 10);
+      if (s && e && s <= dateStr && dateStr <= e) {
+        if (t.staffId) set.add(t.staffId);
+        else closed = true;
+      }
+    }
+    return { offStaff: set, businessClosed: closed };
+  }, [timeOffList, dateStr]);
+  const isStaffOff = (id: string) => businessClosed || offStaff.has(id);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
   const openManualSheet = (prefillTime?: string) => {
@@ -690,6 +714,7 @@ export default function BusinessCalendarScreen() {
                       const color = staffColorMap[s.id] ?? colors.primary;
                       const count = (apptsByStaff[s.id] ?? []).length;
                       const isActive = staffFilter === s.id;
+                      const off = isStaffOff(s.id);
                       return (
                         <TouchableOpacity
                           key={s.id}
@@ -701,13 +726,17 @@ export default function BusinessCalendarScreen() {
                           onPress={() => setStaffFilter(isActive ? 'ALL' : s.id)}
                         >
                           {/* Avatar circle */}
-                          <View style={[styles.staffAvatar, { backgroundColor: color }]}>
+                          <View style={[styles.staffAvatar, { backgroundColor: off ? colors.textTertiary : color }]}>
                             <Text style={styles.staffAvatarText}>{staffInitials(s)}</Text>
                           </View>
-                          <Text style={styles.staffColName} numberOfLines={1}>
+                          <Text style={[styles.staffColName, off && styles.staffColNameOff]} numberOfLines={1}>
                             {s.firstName}
                           </Text>
-                          <Text style={styles.staffColCount}>{count} randevu</Text>
+                          {off ? (
+                            <Text style={styles.staffColOff}>İzinli</Text>
+                          ) : (
+                            <Text style={styles.staffColCount}>{count} randevu</Text>
+                          )}
                         </TouchableOpacity>
                       );
                     })
@@ -743,6 +772,7 @@ export default function BusinessCalendarScreen() {
                   {/* Staff appointment columns */}
                   {visibleStaff.map((s, idx) => {
                     const color = staffColorMap[s.id] ?? colors.primary;
+                    const off = isStaffOff(s.id);
                     const staffAppts = apptsByStaff[s.id] ?? [];
                     const positioned = positionAppointments(staffAppts);
                     return (
@@ -766,6 +796,11 @@ export default function BusinessCalendarScreen() {
                           manualSheetRef.current?.expand();
                         }}
                       >
+                        {off && (
+                          <View style={styles.offOverlay} pointerEvents="none">
+                            <Text style={styles.offOverlayText}>İZİNLİ</Text>
+                          </View>
+                        )}
                         {positioned.map((pos) => (
                           <AppointmentCard
                             key={pos.appt.id}
@@ -1310,6 +1345,33 @@ const styles = StyleSheet.create({
   staffColCount: {
     fontSize: 9,
     color: colors.textTertiary,
+  },
+  staffColNameOff: {
+    textDecorationLine: 'line-through',
+    color: colors.textTertiary,
+  },
+  staffColOff: {
+    fontSize: 9,
+    fontWeight: fontWeight.bold as any,
+    color: '#b45309',
+    letterSpacing: 0.5,
+  },
+  offOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(113,127,121,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  offOverlayText: {
+    color: colors.textTertiary,
+    fontSize: 12,
+    fontWeight: fontWeight.bold as any,
+    letterSpacing: 2,
+    transform: [{ rotate: '-90deg' }],
   },
 
   // Staff column
