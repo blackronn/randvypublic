@@ -76,10 +76,16 @@ const config: Config = {
           '0%': { backgroundPosition: '0px 0px' },
           '100%': { backgroundPosition: '28px 28px' },
         },
+        // Yumuşak giriş (skeleton / kart reveal)
+        'fade-in': {
+          '0%': { opacity: '0', transform: 'translateY(8px)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
       },
       animation: {
         'blob-drift': 'blob-drift 16s ease-in-out infinite',
         'grid-pan': 'grid-pan 9s linear infinite',
+        'fade-in': 'fade-in 0.4s ease-out both',
       },
     },
   },

@@ -74,7 +74,7 @@ export default function ChangePasswordPage() {
         />
         <p className="text-xs text-ink-dim">En az 8 karakter, bir büyük harf, bir küçük harf ve bir rakam.</p>
         {error && (
-          <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-danger">{error}</div>
+          <div className="p-3 bg-red-50 border border-red-200 border-l-4 border-l-danger rounded-lg text-sm text-danger">{error}</div>
         )}
         <Button type="submit" loading={changePassword.isPending} fullWidth size="lg">
           Şifreyi Güncelle

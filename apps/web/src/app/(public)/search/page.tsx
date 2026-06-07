@@ -255,15 +255,18 @@ function SearchInner() {
 
           <div className="flex items-center gap-2">
             {/* Sıralama */}
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'rating' | 'reviews' | 'name')}
-              className="h-9 px-3 rounded-lg border border-border-soft bg-white text-sm focus:outline-none focus:border-primary"
-            >
-              <option value="rating">Puana göre</option>
-              <option value="reviews">En çok yorum</option>
-              <option value="name">İsme göre</option>
-            </select>
+            <div className="relative">
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'rating' | 'reviews' | 'name')}
+                className="h-9 pl-3 pr-9 rounded-lg border border-border-soft bg-white text-sm font-medium text-ink appearance-none cursor-pointer focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors"
+              >
+                <option value="rating">Puana göre</option>
+                <option value="reviews">En çok yorum</option>
+                <option value="name">İsme göre</option>
+              </select>
+              <ChevronDown size={15} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-dim pointer-events-none" />
+            </div>
 
             {/* Görünüm toggle */}
             <div className="flex bg-surface-low rounded-lg p-1">
@@ -287,7 +290,11 @@ function SearchInner() {
         {isLoading ? (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {[...Array(6)].map((_, i) => (
-              <div key={i} className="rounded-xl overflow-hidden border border-border-soft bg-white">
+              <div
+                key={i}
+                className="rounded-xl overflow-hidden border border-border-soft bg-white motion-safe:animate-fade-in"
+                style={{ animationDelay: `${i * 60}ms` }}
+              >
                 <Skeleton className="aspect-[16/10]" />
                 <div className="p-4 space-y-2">
                   <Skeleton className="h-5 w-3/4" />
@@ -491,7 +498,7 @@ function CategoryPill({
       className={cn(
         'shrink-0 inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm font-medium border transition-all',
         active
-          ? 'bg-primary text-white border-primary shadow-md scale-105'
+          ? 'bg-primary text-white border-primary shadow-lift'
           : 'bg-white text-ink-mid border-border-soft hover:border-primary/40 hover:text-primary',
       )}
     >

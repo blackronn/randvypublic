@@ -66,8 +66,8 @@ function VerifyEmailInner() {
             <path d="M20 6 9 17l-5-5" />
           </svg>
         </div>
-        <h1 className="text-2xl font-bold mb-2">E-posta doğrulandı! 🎉</h1>
-        <p className="text-ink-dim text-sm">Giriş yapılıyor, yönlendiriliyorsun…</p>
+        <h1 className="text-2xl font-bold mb-2">E-posta doğrulandı</h1>
+        <p className="text-ink-dim text-sm">Giriş yapılıyor, yönlendiriliyorsun.</p>
       </div>
     );
   }
@@ -105,7 +105,7 @@ function VerifyEmailInner() {
         />
 
         {apiError && (
-          <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-danger">
+          <div className="p-3 bg-red-50 border border-red-200 border-l-4 border-l-danger rounded-lg text-sm text-danger">
             {apiError}
           </div>
         )}
@@ -130,7 +130,7 @@ function VerifyEmailInner() {
 
 export default function VerifyEmailPage() {
   return (
-    <Suspense fallback={<div className="text-center text-ink-dim py-10">Yükleniyor…</div>}>
+    <Suspense fallback={<div className="text-center text-ink-dim py-10">Yükleniyor</div>}>
       <VerifyEmailInner />
     </Suspense>
   );

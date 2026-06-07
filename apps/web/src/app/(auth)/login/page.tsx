@@ -80,7 +80,7 @@ function LoginInner() {
           </Link>
         </div>
         {apiError && (
-          <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-danger">
+          <div className="p-3 bg-red-50 border border-red-200 border-l-4 border-l-danger rounded-lg text-sm text-danger">
             {apiError}
           </div>
         )}

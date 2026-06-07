@@ -61,12 +61,12 @@ export default function ForBusinessPage() {
               <span className="inline-flex items-center px-3 py-1 mb-6 text-xs font-semibold tracking-wide bg-white/15 rounded-full border border-white/20">
                 İşletmeler için
               </span>
-              <h1 className="text-4xl sm:text-5xl lg:text-[3.25rem] font-bold leading-[1.1] tracking-tight mb-5">
+              <h1 className="text-4xl sm:text-5xl lg:text-[3.25rem] font-extrabold leading-[1.1] tracking-tight mb-5">
                 Randevularını dijitalleştir,<br />
                 <span className="text-primary-100">işini büyüt.</span>
               </h1>
               <p className="text-base sm:text-lg text-white/80 mb-8 leading-relaxed max-w-xl">
-                Online randevu sistemi, müşteri yönetimi, raporlar ve ödemeler — tek panelde.
+                Online randevu, müşteri yönetimi, raporlar ve ödemeler. Hepsi tek panelde.
               </p>
               <div className="flex flex-wrap gap-3">
                 <Link href="/register-business">
@@ -162,14 +162,14 @@ export default function ForBusinessPage() {
                 <div
                   key={p.key}
                   className={cn(
-                    'rounded-2xl p-6 flex flex-col',
+                    'rounded-2xl p-6 flex flex-col transition-transform',
                     featured
-                      ? 'bg-primary text-white shadow-lift'
+                      ? 'bg-primary text-white shadow-lift lg:-translate-y-2 ring-1 ring-primary/20'
                       : 'bg-white border border-border-soft'
                   )}
                 >
                   {featured && (
-                    <span className="text-[10px] font-semibold uppercase tracking-widest text-primary-100 mb-3">
+                    <span className="inline-flex self-start items-center rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold text-white mb-3">
                       En Popüler
                     </span>
                   )}
@@ -230,17 +230,17 @@ const FEATURES = [
   {
     icon: BarChart3,
     title: 'Detaylı Raporlar',
-    desc: 'Gelir, popüler hizmetler, doluluk oranı — anlık veri.',
+    desc: 'Gelir, popüler hizmetler ve doluluk oranını anlık gör.',
   },
   {
     icon: CreditCard,
     title: 'Online Ödeme',
-    desc: 'Kart, kapora veya yerinde — esnek ödeme seçenekleri.',
+    desc: 'Kart, kapora ya da yerinde ödeme. Esnek seçenekler.',
   },
   {
     icon: Smartphone,
     title: 'Mobil Uygulama',
-    desc: 'Hem iOS hem Android — her yerden yönet.',
+    desc: 'Hem iOS hem Android, her yerden yönet.',
   },
   {
     icon: Sparkles,

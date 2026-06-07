@@ -79,6 +79,20 @@ export default function BookingPage() {
 
       <Stepper current={step} />
 
+      {booking.service && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <span className="font-semibold text-ink">{booking.service.name}</span>
+          <span className="text-ink-dim">·</span>
+          <span className="font-semibold text-primary">{formatPrice(booking.service.price)}</span>
+          {booking.staff && (
+            <>
+              <span className="text-ink-dim">·</span>
+              <span className="text-ink-mid">{booking.staff.firstName} {booking.staff.lastName}</span>
+            </>
+          )}
+        </div>
+      )}
+
       <div className="bg-white rounded-2xl border border-border-soft p-4 sm:p-6 mt-4 sm:mt-6">
         {step === 'service' && (
           <ServiceStep
@@ -208,7 +222,7 @@ function Stepper({ current }: { current: Step }) {
   const steps: { id: Step; label: string }[] = [
     { id: 'service', label: 'Hizmet' },
     { id: 'staff', label: 'Personel' },
-    { id: 'datetime', label: 'Tarih & Saat' },
+    { id: 'datetime', label: 'Tarih ve Saat' },
     { id: 'confirm', label: 'Onay' },
   ];
   const idx = steps.findIndex((s) => s.id === current);
@@ -357,7 +371,7 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg sm:text-xl font-semibold">Tarih & Saat seç</h2>
+        <h2 className="text-lg sm:text-xl font-semibold">Tarih ve Saat seç</h2>
         <button onClick={onBack} className="text-sm text-ink-dim hover:text-primary">← Geri</button>
       </div>
 
@@ -374,7 +388,9 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
               )}
             >
               <div className="text-[9px] sm:text-[10px] uppercase opacity-80">
-                {d.toLocaleDateString('tr-TR', { weekday: 'short' })}
+                {iso === today.toISOString().slice(0, 10)
+                  ? 'Bugün'
+                  : d.toLocaleDateString('tr-TR', { weekday: 'short' })}
               </div>
               <div className="text-sm sm:text-base font-semibold">{d.getDate()}</div>
               <div className="text-[9px] sm:text-[10px] opacity-70">
@@ -470,7 +486,7 @@ function ConfirmStep({
                 !guestMode ? 'bg-white shadow-soft text-primary' : 'text-ink-dim',
               )}
             >
-              🔑 Giriş Yap
+              Giriş Yap
             </button>
             <button
               type="button"
@@ -480,7 +496,7 @@ function ConfirmStep({
                 guestMode ? 'bg-white shadow-soft text-primary' : 'text-ink-dim',
               )}
             >
-              👤 Misafir Olarak
+              Misafir Olarak
             </button>
           </div>
 
@@ -537,13 +553,15 @@ function ConfirmStep({
         />
       </div>
 
-      {error && <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-danger">{error}</div>}
+      {error && <div className="mb-4 p-3 bg-red-50 border border-red-200 border-l-4 border-l-danger rounded-lg text-sm text-danger">{error}</div>}
 
-      <Button fullWidth size="lg" loading={loading} onClick={onConfirm}>
-        {!isLoggedIn && !guestMode
-          ? 'Giriş Yap ve Onayla'
-          : `Randevuyu Onayla — ${formatPrice(service.price)}`}
-      </Button>
+      <div className="sticky bottom-0 -mx-4 sm:mx-0 px-4 sm:px-0 py-3 sm:py-0 bg-white/95 sm:bg-transparent backdrop-blur sm:backdrop-blur-none border-t border-border-soft sm:border-0">
+        <Button fullWidth size="lg" loading={loading} onClick={onConfirm}>
+          {!isLoggedIn && !guestMode
+            ? 'Giriş Yap ve Onayla'
+            : `Randevuyu Onayla · ${formatPrice(service.price)}`}
+        </Button>
+      </div>
     </div>
   );
 }

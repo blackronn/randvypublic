@@ -280,7 +280,7 @@ export default function RegisterBusinessPage() {
       <StepDots step={step} />
 
       {apiError && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-danger mb-4">
+        <div className="p-3 bg-red-50 border border-red-200 border-l-4 border-l-danger rounded-lg text-sm text-danger mb-4">
           {apiError}
         </div>
       )}

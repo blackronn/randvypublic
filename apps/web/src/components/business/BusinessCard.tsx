@@ -10,7 +10,7 @@ export function BusinessCard({ business }: { business: BusinessListItem }) {
   return (
     <Link
       href={`/salon/${business.slug}`}
-      className="group block rounded-xl overflow-hidden bg-white border border-border-soft hover:shadow-card transition-all"
+      className="group block rounded-xl overflow-hidden bg-white border border-border-soft transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] hover:shadow-lift hover:border-primary/20 motion-safe:hover:-translate-y-1"
     >
       <div className="relative aspect-[16/10] bg-surface-dim overflow-hidden">
         {cover ? (
