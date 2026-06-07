@@ -12,6 +12,7 @@ import {
   Sparkles,
   Smile,
   Star,
+  Heart,
   X,
   ChevronDown,
 } from '@/components/icons';
@@ -42,6 +43,8 @@ const CATEGORY_ICONS: Record<string, React.ComponentType<{ size?: number; classN
   'masaj-spa': Sparkles,
   'tirnak-bakimi': Sparkles,
   cilt: Smile,
+  disci: Smile,
+  kisiselantrenor: Heart,
 };
 
 export default function SearchPage() {

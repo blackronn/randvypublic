@@ -67,6 +67,13 @@ export default function CategoriesPage() {
     void refetch();
   };
 
+  // Sıralama: küçük sayı önce gösterilir. Değeri değiştir → liste yeniden sıralanır.
+  const saveSortOrder = async (id: string, value: number, current: number) => {
+    if (Number.isNaN(value) || value === current) return;
+    await api.put(`/api/admin/categories/${id}`, { sortOrder: value });
+    void refetch();
+  };
+
   return (
     <div>
       <Header title="Kategori Yönetimi" />
@@ -129,6 +136,17 @@ export default function CategoriesPage() {
                       </p>
                     </div>
                     <div className="flex items-center gap-3">
+                      <label className="flex items-center gap-1.5 text-xs text-slate-500">
+                        Sıra
+                        <input
+                          type="number"
+                          defaultValue={cat.sortOrder}
+                          onBlur={(e) => void saveSortOrder(cat.id, Number(e.target.value), cat.sortOrder)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                          className="w-16 rounded-lg border px-2 py-1 text-sm"
+                          title="Küçük sayı listede önce gösterilir"
+                        />
+                      </label>
                       <button
                         type="button"
                         onClick={() => startEdit(cat.id, cat.name)}
