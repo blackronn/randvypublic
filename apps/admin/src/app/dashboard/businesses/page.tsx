@@ -63,6 +63,12 @@ export default function BusinessesPage() {
     void refetch();
   };
 
+  const deleteBusiness = async (id: string, name: string) => {
+    if (!window.confirm(`"${name}" işletmesi ve TÜM verileri (randevu, hizmet, personel, abonelik, görseller) kalıcı olarak silinecek. Geri alınamaz. Emin misin?`)) return;
+    await api.delete(`/api/admin/businesses/${id}`);
+    void refetch();
+  };
+
   return (
     <div>
       <Header title="İşletme Yönetimi" subtitle={`Toplam ${data?.total ?? 0} işletme`}>
@@ -160,6 +166,13 @@ export default function BusinessesPage() {
                       className="text-xs text-slate-600"
                     >
                       {b.isActive ? 'Pasifleştir' : 'Aktifleştir'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteBusiness(b.id, b.name)}
+                      className="text-xs font-medium text-red-600"
+                    >
+                      Sil
                     </button>
                   </td>
                 </tr>

@@ -141,6 +141,13 @@ adminRouter.patch(
   adminController.updateBusiness,
 );
 
+adminRouter.delete(
+  '/businesses/:id',
+  param('id').isUUID(),
+  validateRequest,
+  adminController.deleteBusiness,
+);
+
 adminRouter.get(
   '/users',
   [
@@ -158,6 +165,13 @@ adminRouter.patch(
   [param('id').isUUID(), body('isActive').optional().isBoolean()],
   validateRequest,
   adminController.updateUser,
+);
+
+adminRouter.delete(
+  '/users/:id',
+  param('id').isUUID(),
+  validateRequest,
+  adminController.deleteUser,
 );
 
 adminRouter.post(

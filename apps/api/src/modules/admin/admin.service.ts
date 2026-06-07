@@ -250,6 +250,35 @@ export class AdminService {
     return business;
   }
 
+  /** İşletmeyi kalıcı sil — alt kayıtlar (randevu, hizmet, personel, abonelik, görsel...) onDelete: Cascade ile gider. Sahibi (User) silinmez. */
+  async deleteBusiness(id: string) {
+    const biz = await prisma.business.findUnique({ where: { id }, select: { id: true } });
+    if (!biz) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    await prisma.business.delete({ where: { id } });
+  }
+
+  /**
+   * Kullanıcıyı güvenli sil: önce sahip olduğu işletme (Business.owner FK kısıtı),
+   * sonra kullanıcı. Müşteri randevularında customerId SetNull olur. Silme sonrası
+   * email + telefon (unique) serbest kalır → aynı bilgilerle tekrar kayıt olunabilir.
+   */
+  async deleteUser(id: string) {
+    const user = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, role: true, ownedBusiness: { select: { id: true } } },
+    });
+    if (!user) throw new AppError('Kullanıcı bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    if (user.role === UserRole.ADMIN) {
+      throw new AppError('Admin kullanıcı silinemez', 400, ErrorCodes.BAD_REQUEST);
+    }
+    await prisma.$transaction(async (tx) => {
+      if (user.ownedBusiness) {
+        await tx.business.delete({ where: { id: user.ownedBusiness.id } });
+      }
+      await tx.user.delete({ where: { id } });
+    });
+  }
+
   async listUsers(query: {
     page?: number;
     limit?: number;

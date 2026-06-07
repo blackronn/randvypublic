@@ -31,6 +31,11 @@ export class AdminController {
     sendSuccess(res, business, 200, 'İşletme güncellendi');
   });
 
+  deleteBusiness = asyncHandler(async (req: Request, res: Response) => {
+    await adminService.deleteBusiness(req.params.id);
+    sendSuccess(res, null, 200, 'İşletme silindi');
+  });
+
   listUsers = asyncHandler(async (req: Request, res: Response) => {
     const result = await adminService.listUsers({
       page: req.query.page !== undefined ? Number(req.query.page) : undefined,
@@ -44,6 +49,11 @@ export class AdminController {
   updateUser = asyncHandler(async (req: Request, res: Response) => {
     const user = await adminService.updateUser(req.params.id, req.body);
     sendSuccess(res, user, 200, 'Kullanıcı güncellendi');
+  });
+
+  deleteUser = asyncHandler(async (req: Request, res: Response) => {
+    await adminService.deleteUser(req.params.id);
+    sendSuccess(res, null, 200, 'Kullanıcı silindi');
   });
 
   sendPasswordReset = asyncHandler(async (req: Request, res: Response) => {

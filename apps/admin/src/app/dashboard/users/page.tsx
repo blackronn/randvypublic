@@ -48,6 +48,13 @@ export default function UsersPage() {
     alert('Şifre sıfırlama e-postası gönderildi');
   };
 
+  const deleteUser = async (id: string, email: string, userRole: string) => {
+    if (userRole === 'ADMIN') { alert('Admin kullanıcı silinemez.'); return; }
+    if (!window.confirm(`"${email}" kullanıcısı kalıcı silinecek (varsa sahip olduğu işletme de). Sonrasında aynı mail/telefon yeniden kullanılabilir. Emin misin?`)) return;
+    await api.delete(`/api/admin/users/${id}`);
+    void refetch();
+  };
+
   return (
     <div>
       <Header title="Kullanıcı Yönetimi" subtitle={`${data?.total ?? 0} kullanıcı`} />
@@ -112,6 +119,11 @@ export default function UsersPage() {
                     <button type="button" className="text-xs text-slate-600" onClick={() => sendReset(u.id)}>
                       Şifre sıfırla
                     </button>
+                    {u.role !== 'ADMIN' && (
+                      <button type="button" className="text-xs font-medium text-red-600" onClick={() => deleteUser(u.id, u.email, u.role)}>
+                        Sil
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))
