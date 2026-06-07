@@ -486,7 +486,7 @@ export default function BusinessCalendarScreen() {
     detailSheetRef.current?.expand();
   };
 
-  const handleCreateManual = async () => {
+  const handleCreateManual = async (allowOverlap = false) => {
     if (!businessId || !manualStaffId || !manualServiceId) {
       Toast.show({ type: 'error', text1: 'Personel ve hizmet seçin' });
       return;
@@ -504,11 +504,24 @@ export default function BusinessCalendarScreen() {
         startTime,
         customerId: manualCustomerId ?? undefined,
         walkInName: manualCustomerId ? undefined : (manualWalkInName.trim() || undefined),
+        allowOverlap,
       });
       Toast.show({ type: 'success', text1: 'Randevu oluşturuldu' });
       manualSheetRef.current?.close();
       void queryClient.invalidateQueries();
     } catch (e: any) {
+      // Çakışma (409) → işletme/staff bilerek üst üste randevu ekleyebilir; onay iste, tekrar dene
+      if (e?.response?.status === 409 && !allowOverlap) {
+        Alert.alert(
+          'Saat dolu',
+          'Bu saatte çakışan bir randevu var. Yine de bu randevuyu eklemek istiyor musun?',
+          [
+            { text: 'Vazgeç', style: 'cancel' },
+            { text: 'Yine de Ekle', style: 'destructive', onPress: () => void handleCreateManual(true) },
+          ],
+        );
+        return;
+      }
       Toast.show({
         type: 'error',
         text1: e?.response?.data?.message ?? 'Randevu oluşturulamadı',
@@ -935,7 +948,7 @@ export default function BusinessCalendarScreen() {
 
         <Button
           title="Randevu Oluştur"
-          onPress={handleCreateManual}
+          onPress={() => void handleCreateManual()}
           loading={saving}
           fullWidth
           style={{ marginTop: spacing[4] }}
