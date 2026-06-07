@@ -120,10 +120,13 @@ function SearchInner() {
   return (
     <div>
       {/* ── Hero Search Banner ────────────────────────────────────────────── */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-primary via-primary to-primary/90">
-        {/* Dekoratif şekiller */}
-        <div className="absolute top-0 right-0 w-96 h-96 bg-white/5 rounded-full -translate-y-1/2 translate-x-1/3" />
-        <div className="absolute bottom-0 left-0 w-72 h-72 bg-white/5 rounded-full translate-y-1/2 -translate-x-1/3" />
+      <div className="relative bg-gradient-to-br from-primary via-primary to-primary/90">
+        {/* Dekoratif şekiller — overflow-hidden'ı SADECE bunlara uygula; hero'yu kırpma
+            (yoksa masaüstünde aşağı açılan konum popover'ı kırpılıp "altta kalıyor"du) */}
+        <div className="absolute inset-0 overflow-hidden pointer-events-none">
+          <div className="absolute top-0 right-0 w-96 h-96 bg-white/5 rounded-full -translate-y-1/2 translate-x-1/3" />
+          <div className="absolute bottom-0 left-0 w-72 h-72 bg-white/5 rounded-full translate-y-1/2 -translate-x-1/3" />
+        </div>
 
         <div className="relative max-w-container mx-auto px-4 sm:px-6 pt-10 pb-8 sm:pt-14 sm:pb-12">
           <h1 className="text-2xl sm:text-3xl font-bold text-white mb-1.5">
