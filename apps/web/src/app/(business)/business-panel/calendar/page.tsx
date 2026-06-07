@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Plus,
   Search,
+  Umbrella,
   X,
 } from '@/components/icons';
 import {
@@ -215,6 +216,25 @@ export default function CalendarPage() {
         return (Array.isArray(d) ? d : d?.items ?? []) as any[];
       }),
     enabled: !!business,
+  });
+
+  // Günün izinleri (uç owner/admin'e açık; staff'ta 403 -> sessizce boş) — gün başlığı şeridi
+  const { data: timeOff } = useQuery({
+    queryKey: ['business-timeoff', business?.id, dateStr],
+    queryFn: () =>
+      api
+        .get(`/api/businesses/${business!.id}/time-off`, { params: { from: dateStr, to: dateStr } })
+        .then((r) => {
+          const d = unwrap(r) as any;
+          return (Array.isArray(d) ? d : d?.items ?? []) as Array<{
+            staffId: string | null;
+            startDate: string;
+            endDate: string;
+            staff?: { firstName: string; lastName: string } | null;
+          }>;
+        }),
+    enabled: !!business,
+    retry: false,
   });
 
   const { data: customers } = useQuery({
@@ -664,6 +684,29 @@ export default function CalendarPage() {
                 )}
               </span>
             </div>
+
+            {(() => {
+              const todayOff = (timeOff ?? []).filter((t) => {
+                const s = (t.startDate ?? '').slice(0, 10);
+                const e = (t.endDate ?? '').slice(0, 10);
+                return s && e && s <= dateStr && dateStr <= e;
+              });
+              if (todayOff.length === 0) return null;
+              const closed = todayOff.some((t) => !t.staffId);
+              const names = todayOff
+                .filter((t) => t.staffId)
+                .map((t) => (t.staff ? `${t.staff.firstName} ${t.staff.lastName}`.trim() : 'Personel'));
+              return (
+                <div className="px-5 py-2.5 bg-amber-50 border-b border-amber-200 text-sm text-amber-900 flex items-center gap-2">
+                  <Umbrella size={15} className="shrink-0" />
+                  {closed ? (
+                    <span>Bugün işletme kapalı (izin).</span>
+                  ) : (
+                    <span><strong>İzinli:</strong> {names.join(', ')}</span>
+                  )}
+                </div>
+              );
+            })()}
 
             {isLoading ? (
               <div className="p-6 space-y-2">
