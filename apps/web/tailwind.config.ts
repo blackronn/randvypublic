@@ -81,11 +81,17 @@ const config: Config = {
           '0%': { opacity: '0', transform: 'translateY(8px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
         },
+        // Soldan kayan mobil drawer
+        'slide-in-left': {
+          '0%': { transform: 'translateX(-100%)' },
+          '100%': { transform: 'translateX(0)' },
+        },
       },
       animation: {
         'blob-drift': 'blob-drift 16s ease-in-out infinite',
         'grid-pan': 'grid-pan 9s linear infinite',
         'fade-in': 'fade-in 0.4s ease-out both',
+        'slide-in-left': 'slide-in-left 0.25s cubic-bezier(0.32,0.72,0,1)',
       },
     },
   },
