@@ -6,6 +6,7 @@ import {
 } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
 import { BusinessCard } from '@/components/business/BusinessCard';
+import { HeroParticles } from '@/components/HeroParticles';
 import { useBusinesses } from '@/hooks/useBusinesses';
 import { categoryImage } from '@/lib/category-images';
 
@@ -19,13 +20,16 @@ export default function HomePage() {
     <>
       {/* Hero */}
       <section className="relative bg-gradient-to-br from-primary-700 via-primary to-primary-500 text-white overflow-hidden">
-        {/* Canlı arka plan: süzülen ışık lekeleri + hafif kayan nokta dokusu (reduced-motion'da durur) */}
-        <div className="absolute inset-0 [background-image:radial-gradient(circle_at_1px_1px,rgba(255,255,255,0.08)_1px,transparent_0)] [background-size:28px_28px] motion-safe:animate-grid-pan" />
+        {/* Aurora derinlik — süzülen ışık lekeleri */}
         <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute -top-24 -left-16 h-72 w-72 rounded-full bg-primary-300/30 blur-3xl motion-safe:animate-blob-drift" />
           <div className="absolute top-8 right-0 h-80 w-80 rounded-full bg-white/10 blur-3xl motion-safe:animate-blob-drift [animation-delay:-5s]" />
           <div className="absolute -bottom-24 left-1/3 h-72 w-72 rounded-full bg-primary-400/25 blur-3xl motion-safe:animate-blob-drift [animation-delay:-9s]" />
         </div>
+        {/* Takımyıldız parçacık alanı — canvas, kütüphanesiz, motion-safe + perf güvenli */}
+        <HeroParticles />
+        {/* Sol içerik tarafında okunabilirlik için yumuşak scrim */}
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-primary-800/30 via-transparent to-transparent" />
         <div className="relative max-w-container mx-auto px-4 sm:px-6 py-16 sm:py-20 lg:py-24">
           <div className="lg:grid lg:grid-cols-2 lg:gap-16 lg:items-center">
             {/* Left */}
