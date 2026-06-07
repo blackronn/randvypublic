@@ -99,7 +99,9 @@ api.interceptors.response.use(
       } catch {
         processQueue(null);
         await useAuthStore.getState().logout();
-        router.replace('/(auth)/login');
+        // Oturum süresi dolduğunda kullanıcıyı login duvarına çarpma —
+        // misafir olarak Keşfet'e düşür; istediğinde Profil > Giriş'ten girer.
+        router.replace('/(tabs)');
         return Promise.reject(error);
       } finally {
         isRefreshing = false;
