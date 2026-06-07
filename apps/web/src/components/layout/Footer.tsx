@@ -2,6 +2,20 @@
 import Link from 'next/link';
 import { LEGAL_PAGES } from '@/lib/legal-info';
 
+// Popüler şehir × kategori aramaları — iç linkleme (SEO) + hızlı erişim.
+const POPULAR_SEARCHES: { href: string; label: string }[] = [
+  { href: '/kuafor/istanbul', label: 'İstanbul Kuaför' },
+  { href: '/erkek-berberi/istanbul', label: 'İstanbul Berber' },
+  { href: '/guzellik-merkezi/istanbul', label: 'İstanbul Güzellik Merkezi' },
+  { href: '/tirnak-bakimi/istanbul', label: 'İstanbul Tırnak Bakımı' },
+  { href: '/masaj-spa/istanbul', label: 'İstanbul Masaj & Spa' },
+  { href: '/kuafor/ankara', label: 'Ankara Kuaför' },
+  { href: '/erkek-berberi/ankara', label: 'Ankara Berber' },
+  { href: '/kuafor/izmir', label: 'İzmir Kuaför' },
+  { href: '/guzellik-merkezi/izmir', label: 'İzmir Güzellik Merkezi' },
+  { href: '/kuafor/bursa', label: 'Bursa Kuaför' },
+];
+
 // Inline SVG'ler — lucide-react'in Instagram/Facebook/Twitter ikonları Next 14
 // barrel optimizer ile bozuluyor (undefined dönüyor). Kalıcı çözüm: doğrudan SVG.
 function IconWrap({ children }: { children: React.ReactNode }) {
@@ -71,9 +85,29 @@ export function Footer() {
         <FooterCol title="İşletmeler" links={[
           { href: '/for-business', label: 'İşletmen mi var?' },
           { href: '/register-business', label: 'İşletme Kaydı' },
-          { href: '/pricing', label: 'Fiyatlandırma' },
+          { href: '/for-business', label: 'Fiyatlandırma' },
         ]} />
         <FooterCol title="Yasal" links={[...LEGAL_PAGES]} />
+      </div>
+
+      {/* Popüler aramalar — şehir × kategori iç linkleme */}
+      <div className="border-t border-border-soft">
+        <div className="max-w-container mx-auto px-4 sm:px-6 py-6">
+          <p className="text-[11px] font-semibold text-ink-dim uppercase tracking-wide mb-3">
+            Popüler Aramalar
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {POPULAR_SEARCHES.map((p) => (
+              <Link
+                key={p.href + p.label}
+                href={p.href}
+                className="inline-flex items-center h-8 px-3 rounded-full border border-border-soft text-xs text-ink-mid hover:border-primary/40 hover:text-primary transition-colors"
+              >
+                {p.label}
+              </Link>
+            ))}
+          </div>
+        </div>
       </div>
       <div className="border-t border-border-soft py-5">
         <div className="max-w-container mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-ink-dim">
