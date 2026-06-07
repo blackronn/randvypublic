@@ -5,14 +5,27 @@ import {
   ChevronRight, Users, BarChart3, Smartphone,
 } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
+import { BusinessCard } from '@/components/business/BusinessCard';
+import { useBusinesses } from '@/hooks/useBusinesses';
 import { categoryImage } from '@/lib/category-images';
 
 export default function HomePage() {
+  const { data: bizData, isLoading: bizLoading } = useBusinesses({ limit: 8 });
+  const popular = [...(bizData?.items ?? [])]
+    .sort((a, b) => (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0))
+    .slice(0, 4);
+
   return (
     <>
       {/* Hero */}
       <section className="relative bg-gradient-to-br from-primary-700 via-primary to-primary-500 text-white overflow-hidden">
-        <div className="absolute inset-0 [background-image:radial-gradient(circle_at_1px_1px,rgba(255,255,255,0.08)_1px,transparent_0)] [background-size:28px_28px]" />
+        {/* Canlı arka plan: süzülen ışık lekeleri + hafif kayan nokta dokusu (reduced-motion'da durur) */}
+        <div className="absolute inset-0 [background-image:radial-gradient(circle_at_1px_1px,rgba(255,255,255,0.08)_1px,transparent_0)] [background-size:28px_28px] motion-safe:animate-grid-pan" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="absolute -top-24 -left-16 h-72 w-72 rounded-full bg-primary-300/30 blur-3xl motion-safe:animate-blob-drift" />
+          <div className="absolute top-8 right-0 h-80 w-80 rounded-full bg-white/10 blur-3xl motion-safe:animate-blob-drift [animation-delay:-5s]" />
+          <div className="absolute -bottom-24 left-1/3 h-72 w-72 rounded-full bg-primary-400/25 blur-3xl motion-safe:animate-blob-drift [animation-delay:-9s]" />
+        </div>
         <div className="relative max-w-container mx-auto px-4 sm:px-6 py-16 sm:py-20 lg:py-24">
           <div className="lg:grid lg:grid-cols-2 lg:gap-16 lg:items-center">
             {/* Left */}
@@ -140,6 +153,43 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* Popüler işletmeler - tüketici odaklı, gerçek mekanlar */}
+      {(bizLoading || popular.length > 0) && (
+        <section className="max-w-container mx-auto px-4 sm:px-6 pb-16">
+          <div className="flex items-baseline justify-between mb-8">
+            <div>
+              <h2 className="text-2xl sm:text-3xl font-extrabold">Popüler işletmeler</h2>
+              <p className="text-ink-dim mt-1 text-sm">En yüksek puanlı, en çok tercih edilen mekanlar.</p>
+            </div>
+            <Link
+              href="/search"
+              className="hidden sm:flex items-center gap-1 text-sm font-medium text-primary hover:text-primary-700 transition-colors"
+            >
+              Tümünü gör <ChevronRight size={14} />
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {bizLoading
+              ? [...Array(4)].map((_, i) => (
+                  <div key={i} className="rounded-xl overflow-hidden border border-border-soft bg-white">
+                    <div className="aspect-[16/10] bg-surface-dim animate-pulse" />
+                    <div className="p-4 space-y-2">
+                      <div className="h-4 w-3/4 bg-surface-dim rounded animate-pulse" />
+                      <div className="h-3 w-1/2 bg-surface-dim rounded animate-pulse" />
+                    </div>
+                  </div>
+                ))
+              : popular.map((b) => <BusinessCard key={b.id} business={b} />)}
+          </div>
+          <Link
+            href="/search"
+            className="sm:hidden mt-6 flex items-center justify-center gap-1 text-sm font-semibold text-primary"
+          >
+            Tüm işletmeleri gör <ChevronRight size={14} />
+          </Link>
+        </section>
+      )}
+
       {/* How it works */}
       <section className="bg-surface-low py-20">
         <div className="max-w-container mx-auto px-4 sm:px-6">
@@ -171,7 +221,7 @@ export default function HomePage() {
                 İşletmen mi var? Büyüt.
               </h2>
               <p className="text-white/75 mb-8 leading-relaxed max-w-md">
-                Online randevu, müşteri yönetimi, rapor, ödeme — tek panelde. İlk 30 gün ücretsiz.
+                Online randevu, müşteri yönetimi, rapor ve ödeme tek panelde. İlk 30 gün ücretsiz.
               </p>
               <div className="flex flex-wrap gap-3">
                 <Link href="/register-business">

@@ -64,6 +64,23 @@ const config: Config = {
       maxWidth: {
         container: '1280px',
       },
+      keyframes: {
+        // Hero arka planı: yavaşça süzülen ışık lekeleri
+        'blob-drift': {
+          '0%, 100%': { transform: 'translate(0px, 0px) scale(1)' },
+          '33%': { transform: 'translate(24px, -28px) scale(1.06)' },
+          '66%': { transform: 'translate(-22px, 18px) scale(0.96)' },
+        },
+        // Nokta dokusunun hafif diyagonal kayması (tek karo = sonsuz döngü)
+        'grid-pan': {
+          '0%': { backgroundPosition: '0px 0px' },
+          '100%': { backgroundPosition: '28px 28px' },
+        },
+      },
+      animation: {
+        'blob-drift': 'blob-drift 16s ease-in-out infinite',
+        'grid-pan': 'grid-pan 9s linear infinite',
+      },
     },
   },
   plugins: [],
