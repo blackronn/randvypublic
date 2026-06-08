@@ -177,6 +177,7 @@ export default function CalendarPage() {
   const [appliedFilter, setAppliedFilter] = useState<FilterState>(EMPTY_FILTER);
   const [highlightOpen, setHighlightOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'personel' | 'liste'>('personel');
 
   const dateStr = useMemo(() => date.toISOString().slice(0, 10), [date]);
 
@@ -237,6 +238,21 @@ export default function CalendarPage() {
     retry: false,
   });
 
+  // Bu güne denk gelen izinler → izinli personel seti (staffId null = işletme kapalı)
+  const { offStaff, businessClosed } = useMemo(() => {
+    const set = new Set<string>();
+    let closed = false;
+    for (const t of timeOff ?? []) {
+      const s = (t.startDate ?? '').slice(0, 10);
+      const e = (t.endDate ?? '').slice(0, 10);
+      if (s && e && s <= dateStr && dateStr <= e) {
+        if (t.staffId) set.add(t.staffId);
+        else closed = true;
+      }
+    }
+    return { offStaff: set, businessClosed: closed };
+  }, [timeOff, dateStr]);
+
   const { data: customers } = useQuery({
     queryKey: ['business-customers-list', business?.id],
     queryFn: () =>
@@ -269,6 +285,14 @@ export default function CalendarPage() {
   const closeModal = useCallback(() => {
     setModalOpen(false);
     setFormError('');
+  }, []);
+
+  // Personel ızgarasında boş slota tıklama → personel + saat ön-dolu manuel ekleme
+  const openSlot = useCallback((staffId: string, time: string) => {
+    setForm({ ...EMPTY_FORM, staffId, time });
+    setCustomerSearch('');
+    setFormError('');
+    setModalOpen(true);
   }, []);
 
   const set = (key: keyof ManualForm, value: string) =>
@@ -683,6 +707,28 @@ export default function CalendarPage() {
                   <> · {(data ?? []).filter((a) => matchesFilter(a, appliedFilter)).length} vurgulu</>
                 )}
               </span>
+              <div className="flex bg-surface-low rounded-lg p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('personel')}
+                  className={cn(
+                    'h-7 px-3 rounded-md text-xs font-medium transition-colors',
+                    viewMode === 'personel' ? 'bg-white shadow-soft text-primary' : 'text-ink-dim hover:text-ink',
+                  )}
+                >
+                  Personel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('liste')}
+                  className={cn(
+                    'h-7 px-3 rounded-md text-xs font-medium transition-colors',
+                    viewMode === 'liste' ? 'bg-white shadow-soft text-primary' : 'text-ink-dim hover:text-ink',
+                  )}
+                >
+                  Liste
+                </button>
+              </div>
             </div>
 
             {(() => {
@@ -712,6 +758,16 @@ export default function CalendarPage() {
               <div className="p-6 space-y-2">
                 {[...Array(8)].map((_, i) => <Skeleton key={i} className="h-14" />)}
               </div>
+            ) : viewMode === 'personel' ? (
+              <StaffDayGrid
+                staff={staffList ?? []}
+                appts={data ?? []}
+                offStaff={offStaff}
+                businessClosed={businessClosed}
+                isDimmed={(a) => !isFilterEmpty(appliedFilter) && !matchesFilter(a, appliedFilter)}
+                onSlot={openSlot}
+                onAppt={setDetailAppt}
+              />
             ) : (
               <div>
                 {HOURS.map((h) => {
@@ -1124,5 +1180,204 @@ function FilterChip({ label }: { label: string }) {
     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary-50 text-primary text-xs font-medium border border-primary/20">
       {label}
     </span>
+  );
+}
+
+// ─── Personel gün ızgarası (mobildeki gibi: herkesi yan yana gösterir) ────────
+const G_START = 7;
+const G_END = 22;
+const G_HOUR_H = 56; // saat başına px
+const G_PXMIN = G_HOUR_H / 60;
+const G_HEIGHT = (G_END - G_START) * G_HOUR_H;
+const G_AXIS_W = 52;
+const G_COL_W = 156;
+const G_HOURS = Array.from({ length: G_END - G_START + 1 }, (_, i) => G_START + i);
+
+function gMinutes(iso: string): number {
+  const d = new Date(iso);
+  return d.getHours() * 60 + d.getMinutes();
+}
+
+function apptColorClass(a: CalendarAppointment): string {
+  if (CANCELLED_STATUSES.includes(a.status)) return 'border-danger bg-red-50 line-through opacity-70';
+  if (a.status === 'CONFIRMED') return 'border-success bg-emerald-50';
+  if (a.status === 'COMPLETED') return 'border-ink-dim bg-surface-low';
+  if (a.status === 'NO_SHOW') return 'border-danger bg-red-50';
+  return 'border-warning bg-amber-50';
+}
+
+// Aynı sütundaki çakışan randevuları yan yana şeritlere (lane) yerleştirir.
+function layoutColumn(appts: CalendarAppointment[]) {
+  const items = appts
+    .map((a) => {
+      const startMin = gMinutes(a.startTime);
+      let endMin = gMinutes(a.endTime);
+      if (!(endMin > startMin)) endMin = startMin + (a.service?.durationMinutes ?? 30);
+      return { a, startMin, endMin };
+    })
+    .sort((x, y) => x.startMin - y.startMin || x.endMin - y.endMin);
+  const laneEnds: number[] = [];
+  const placed = items.map((it) => {
+    let lane = laneEnds.findIndex((end) => end <= it.startMin);
+    if (lane === -1) { lane = laneEnds.length; laneEnds.push(it.endMin); }
+    else laneEnds[lane] = it.endMin;
+    return { ...it, lane };
+  });
+  return { placed, lanes: Math.max(1, laneEnds.length) };
+}
+
+function StaffDayGrid({
+  staff,
+  appts,
+  offStaff,
+  businessClosed,
+  isDimmed,
+  onSlot,
+  onAppt,
+}: {
+  staff: any[];
+  appts: CalendarAppointment[];
+  offStaff: Set<string>;
+  businessClosed: boolean;
+  isDimmed: (a: CalendarAppointment) => boolean;
+  onSlot: (staffId: string, time: string) => void;
+  onAppt: (a: CalendarAppointment) => void;
+}) {
+  const visible = (staff ?? []).filter((s) => s && s.isActive !== false);
+  if (visible.length === 0) {
+    return <div className="p-8 text-center text-sm text-ink-dim">Personel bulunamadı.</div>;
+  }
+
+  const byStaff: Record<string, CalendarAppointment[]> = {};
+  for (const a of appts) {
+    const id = a.staff?.id;
+    if (!id) continue;
+    (byStaff[id] ??= []).push(a);
+  }
+
+  const handleColClick = (e: React.MouseEvent<HTMLDivElement>, staffId: string) => {
+    const y = e.nativeEvent.offsetY;
+    const maxMin = (G_END - G_START) * 60 - 15;
+    const rel = Math.max(0, Math.min(maxMin, Math.round(y / G_PXMIN / 15) * 15));
+    const total = G_START * 60 + rel;
+    const hh = String(Math.floor(total / 60)).padStart(2, '0');
+    const mm = String(total % 60).padStart(2, '0');
+    onSlot(staffId, `${hh}:${mm}`);
+  };
+
+  return (
+    <div className="overflow-x-auto">
+      <div style={{ minWidth: G_AXIS_W + visible.length * G_COL_W }}>
+        {/* Başlık satırı — personel adları */}
+        <div className="flex border-b border-border-soft bg-surface-low/30">
+          <div style={{ width: G_AXIS_W }} className="shrink-0" />
+          {visible.map((s) => {
+            const off = businessClosed || offStaff.has(s.id);
+            const count = (byStaff[s.id] ?? []).length;
+            return (
+              <div
+                key={s.id}
+                style={{ width: G_COL_W }}
+                className="shrink-0 border-l border-border-soft px-2 py-2 text-center"
+              >
+                <p className={cn('text-sm font-semibold truncate', off && 'line-through text-ink-dim')}>
+                  {s.firstName} {(s.lastName ?? '').charAt(0)}{s.lastName ? '.' : ''}
+                </p>
+                <p className={cn('text-[11px]', off ? 'text-amber-600 font-medium' : 'text-ink-dim')}>
+                  {off ? 'İzinli' : `${count} randevu`}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Gövde — zaman ekseni + personel sütunları */}
+        <div className="flex" style={{ height: G_HEIGHT }}>
+          {/* Saat ekseni */}
+          <div style={{ width: G_AXIS_W }} className="shrink-0 relative">
+            {G_HOURS.map((h) => (
+              <div
+                key={h}
+                className="absolute right-1.5 text-[10px] text-ink-dim -translate-y-1/2"
+                style={{ top: (h - G_START) * G_HOUR_H }}
+              >
+                {String(h).padStart(2, '0')}:00
+              </div>
+            ))}
+          </div>
+
+          {/* Personel sütunları */}
+          {visible.map((s) => {
+            const off = businessClosed || offStaff.has(s.id);
+            const { placed, lanes } = layoutColumn(byStaff[s.id] ?? []);
+            return (
+              <div
+                key={s.id}
+                style={{ width: G_COL_W }}
+                className="shrink-0 relative border-l border-border-soft"
+              >
+                {/* Saat çizgileri */}
+                {G_HOURS.map((h) => (
+                  <div
+                    key={h}
+                    className="absolute inset-x-0 border-t border-border-soft/50"
+                    style={{ top: (h - G_START) * G_HOUR_H }}
+                  />
+                ))}
+
+                {/* Boş slot tıklama katmanı (randevu ekle) */}
+                <div
+                  className="absolute inset-0 cursor-pointer hover:bg-surface-low/30 transition-colors"
+                  onClick={(e) => handleColClick(e, s.id)}
+                  title="Randevu eklemek için tıkla"
+                />
+
+                {/* İzinli overlay */}
+                {off && (
+                  <div className="absolute inset-0 bg-ink/[0.06] flex items-center justify-center pointer-events-none">
+                    <span className="text-xs font-bold tracking-[0.2em] text-ink-dim rotate-90 select-none">
+                      İZİNLİ
+                    </span>
+                  </div>
+                )}
+
+                {/* Randevular */}
+                {placed.map(({ a, startMin, endMin, lane }) => {
+                  const top = (startMin - G_START * 60) * G_PXMIN;
+                  const height = Math.max(20, (endMin - startMin) * G_PXMIN);
+                  const w = 100 / lanes;
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); onAppt(a); }}
+                      className={cn(
+                        'absolute rounded-md border-l-4 px-1.5 py-0.5 text-left text-[11px] leading-tight overflow-hidden hover:shadow-soft transition-shadow',
+                        apptColorClass(a),
+                        isDimmed(a) && 'opacity-30 grayscale',
+                      )}
+                      style={{
+                        top,
+                        height,
+                        left: `calc(${lane * w}% + 2px)`,
+                        width: `calc(${w}% - 4px)`,
+                      }}
+                    >
+                      <span className="block font-medium truncate">
+                        {new Date(a.startTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}{' '}
+                        {apptCustomerName(a)}
+                      </span>
+                      {height > 32 && a.service?.name && (
+                        <span className="block truncate text-ink-dim">{a.service.name}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }
