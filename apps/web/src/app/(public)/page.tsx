@@ -1,8 +1,9 @@
 'use client';
+import { useRef, useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   Search, MapPin, Calendar, Star, Heart,
-  ChevronRight, Users, BarChart3, Smartphone,
+  ChevronLeft, ChevronRight, Users, BarChart3, Smartphone,
 } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
 import { BusinessCard } from '@/components/business/BusinessCard';
@@ -22,6 +23,29 @@ export default function HomePage() {
     catData && catData.length
       ? catData.map((c) => ({ slug: c.slug ?? '', label: c.name })).filter((c) => c.slug)
       : CATEGORIES;
+
+  // Masaüstü kaydırma okları — uçlarda butonları sön/aç.
+  const catRowRef = useRef<HTMLDivElement>(null);
+  const [catNav, setCatNav] = useState({ left: false, right: true });
+  const syncCatNav = () => {
+    const el = catRowRef.current;
+    if (!el) return;
+    setCatNav({
+      left: el.scrollLeft > 4,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4,
+    });
+  };
+  useEffect(() => {
+    syncCatNav();
+    const onResize = () => syncCatNav();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categories]);
+  const scrollCats = (dir: -1 | 1) => {
+    const el = catRowRef.current;
+    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: 'smooth' });
+  };
 
   return (
     <>
@@ -142,8 +166,21 @@ export default function HomePage() {
             Tümünü gör <ChevronRight size={14} />
           </Link>
         </div>
-        {/* Yatay kaydırmalı şerit — web + mobil; kenardan kenara, snap'li, scrollbar gizli */}
-        <div className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory -mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 pb-1">
+        {/* Yatay kaydırmalı şerit — web + mobil; masaüstünde sol/sağ ok butonları */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => scrollCats(-1)}
+            aria-label="Geri kaydır"
+            className={`hidden lg:flex absolute left-0 top-1/2 z-10 h-10 w-10 -translate-y-1/2 -translate-x-1/2 items-center justify-center rounded-full border border-border-soft bg-white text-ink shadow-lift transition hover:bg-surface-low ${!catNav.left ? 'pointer-events-none opacity-0' : ''}`}
+          >
+            <ChevronLeft size={18} />
+          </button>
+          <div
+            ref={catRowRef}
+            onScroll={syncCatNav}
+            className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory -mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 pb-1"
+          >
           {categories.map((cat) => {
             const img = categoryImage(cat.slug);
             return (
@@ -169,6 +206,15 @@ export default function HomePage() {
               </Link>
             );
           })}
+          </div>
+          <button
+            type="button"
+            onClick={() => scrollCats(1)}
+            aria-label="İleri kaydır"
+            className={`hidden lg:flex absolute right-0 top-1/2 z-10 h-10 w-10 -translate-y-1/2 translate-x-1/2 items-center justify-center rounded-full border border-border-soft bg-white text-ink shadow-lift transition hover:bg-surface-low ${!catNav.right ? 'pointer-events-none opacity-0' : ''}`}
+          >
+            <ChevronRight size={18} />
+          </button>
         </div>
       </section>
 
