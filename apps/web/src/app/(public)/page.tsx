@@ -7,14 +7,21 @@ import {
 import { Button } from '@/components/ui/Button';
 import { BusinessCard } from '@/components/business/BusinessCard';
 import { HeroParticles } from '@/components/HeroParticles';
-import { useBusinesses } from '@/hooks/useBusinesses';
+import { useBusinesses, useServiceCategories } from '@/hooks/useBusinesses';
 import { categoryImage } from '@/lib/category-images';
 
 export default function HomePage() {
   const { data: bizData, isLoading: bizLoading } = useBusinesses({ limit: 8 });
   const popular = [...(bizData?.items ?? [])]
-    .sort((a, b) => (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0))
+    .sort((a, b) => (b.avgRating ?? b.ratingAvg ?? 0) - (a.avgRating ?? a.ratingAvg ?? 0))
     .slice(0, 4);
+
+  // Kategoriler API'den — admin sırasına (sortOrder) uyar, yeni kategoriler otomatik gelir.
+  const { data: catData } = useServiceCategories();
+  const categories =
+    catData && catData.length
+      ? catData.map((c) => ({ slug: c.slug ?? '', label: c.name })).filter((c) => c.slug)
+      : CATEGORIES;
 
   return (
     <>
@@ -135,25 +142,33 @@ export default function HomePage() {
             Tümünü gör <ChevronRight size={14} />
           </Link>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-          {CATEGORIES.map((cat) => (
-            <Link
-              key={cat.slug}
-              href={`/search?category=${cat.slug}`}
-              className="group relative block aspect-[4/5] rounded-2xl overflow-hidden border border-border-soft hover:shadow-lift transition-all"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={categoryImage(cat.slug)}
-                alt={cat.label}
-                className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
-              <span className="absolute bottom-3 inset-x-3 text-white font-bold text-sm sm:text-base leading-tight drop-shadow-sm">
-                {cat.label}
-              </span>
-            </Link>
-          ))}
+        {/* Yatay kaydırmalı şerit — web + mobil; kenardan kenara, snap'li, scrollbar gizli */}
+        <div className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory -mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 pb-1">
+          {categories.map((cat) => {
+            const img = categoryImage(cat.slug);
+            return (
+              <Link
+                key={cat.slug}
+                href={`/search?category=${cat.slug}`}
+                className="group relative shrink-0 w-36 sm:w-44 lg:w-52 aspect-[4/5] rounded-2xl overflow-hidden border border-border-soft hover:shadow-lift transition-all snap-start"
+              >
+                {img ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={img}
+                    alt={cat.label}
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                ) : (
+                  <div className="absolute inset-0 bg-gradient-to-br from-primary-100 to-secondary-container" />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
+                <span className="absolute bottom-3 inset-x-3 text-white font-bold text-sm sm:text-base leading-tight drop-shadow-sm">
+                  {cat.label}
+                </span>
+              </Link>
+            );
+          })}
         </div>
       </section>
 
@@ -269,6 +284,8 @@ const CATEGORIES = [
   { label: 'Masaj & Spa', slug: 'masaj-spa' },
   { label: 'Tırnak Bakımı', slug: 'tirnak-bakimi' },
   { label: 'Berber', slug: 'erkek-berberi' },
+  { label: 'Dişçi', slug: 'disci' },
+  { label: 'Kişisel Antrenör', slug: 'kisiselantrenor' },
 ];
 
 const STEPS = [
