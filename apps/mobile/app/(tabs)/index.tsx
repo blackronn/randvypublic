@@ -30,6 +30,7 @@ interface Category {
   id: string;
   name: string;
   slug: string;
+  iconUrl?: string | null;
 }
 interface Business {
   id: string;
@@ -60,6 +61,8 @@ const CATEGORY_TILES: { label: string; img: string; slug: string }[] = [
   { label: 'Dişçi', slug: 'disci', img: catImg('1606811841689-23dfddce3e95') },
   { label: 'Kişisel Antrenör', slug: 'kisiselantrenor', img: catImg('1571019613454-1cb2f99b2d8b') },
 ];
+// slug → görsel (API'den gelen kategorileri görselle eşlemek için)
+const CAT_IMG: Record<string, string> = Object.fromEntries(CATEGORY_TILES.map((t) => [t.slug, t.img]));
 
 // Marka tonlu gradyan placeholder (kapak fotoğrafı yoksa).
 const TINTS: [string, string][] = [
@@ -133,8 +136,18 @@ export default function ExploreScreen() {
   const { coords, locationLabel } = useUserLocation();
   const apiHint = useMemo(() => getApiConnectionHint(), []);
 
-  const { isError: categoriesError, refetch: refetchCategories } =
+  const { data: categoriesData, isError: categoriesError, refetch: refetchCategories } =
     useApiQuery<Category[]>(['categories'], '/api/categories');
+
+  // Kategori kareleri admin sırasına (sortOrder) uyar — API sıralı döner. Görsel: slug haritası → iconUrl.
+  const tiles = useMemo(() => {
+    if (categoriesData && categoriesData.length) {
+      return categoriesData
+        .filter((c) => c.slug)
+        .map((c) => ({ label: c.name, slug: c.slug, img: CAT_IMG[c.slug] ?? c.iconUrl ?? null }));
+    }
+    return CATEGORY_TILES.map((t) => ({ label: t.label, slug: t.slug, img: t.img as string | null }));
+  }, [categoriesData]);
 
   const nearbyUrl = useMemo(() => {
     const p = new URLSearchParams({ limit: '8' });
@@ -217,7 +230,7 @@ export default function ExploreScreen() {
           style={styles.catScroll}
           contentContainerStyle={styles.catRowContent}
         >
-          {CATEGORY_TILES.map((c) => {
+          {tiles.map((c) => {
             const on = selectedCategory === c.slug;
             return (
               <TouchableOpacity
@@ -227,7 +240,11 @@ export default function ExploreScreen() {
                 onPress={() => tapCategory(c.slug)}
               >
                 <View style={styles.catTile}>
-                  <Image source={{ uri: c.img }} style={styles.catImg} resizeMode="cover" />
+                  {c.img ? (
+                    <Image source={{ uri: c.img }} style={styles.catImg} resizeMode="cover" />
+                  ) : (
+                    <LinearGradient colors={TINTS[seedOf(c.slug)]} style={styles.catImg} />
+                  )}
                   {on && <View style={styles.catTileSel} />}
                 </View>
                 <Text style={[styles.catLabel, on && { color: colors.primary }]} numberOfLines={2}>{c.label}</Text>
