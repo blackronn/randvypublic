@@ -107,7 +107,15 @@ export class BusinessesService {
           address: {
             AND: [
               ...(query.city
-                ? [{ OR: trVariants(query.city).map((v) => ({ city: { contains: v, mode: 'insensitive' as const } })) }]
+                ? [
+                    {
+                      // "Şehir veya ilçe" tek alan — değer hem şehir hem ilçe kolonunda aranır.
+                      OR: [
+                        ...trVariants(query.city).map((v) => ({ city: { contains: v, mode: 'insensitive' as const } })),
+                        ...trVariants(query.city).map((v) => ({ district: { contains: v, mode: 'insensitive' as const } })),
+                      ],
+                    },
+                  ]
                 : []),
               ...(query.district
                 ? [{ OR: trVariants(query.district).map((v) => ({ district: { contains: v, mode: 'insensitive' as const } })) }]

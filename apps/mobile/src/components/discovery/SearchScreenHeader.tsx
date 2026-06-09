@@ -128,7 +128,7 @@ export function SearchScreenHeader({
         <View style={[styles.smallInputWrap, styles.flexInput]}>
           <Feather name="map-pin" size={16} color={colors.textSecondary} />
           <TextInput
-            placeholder="Şehir"
+            placeholder="Şehir veya ilçe"
             placeholderTextColor={colors.textTertiary}
             style={styles.smallInput}
             value={city}
