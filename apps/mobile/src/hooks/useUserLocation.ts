@@ -11,6 +11,7 @@ export interface UserCoords {
 
 export function useUserLocation() {
   const [coords, setCoords] = useState<UserCoords | null>(null);
+  const [placeLabel, setPlaceLabel] = useState<string | null>(null);
   const [permissionStatus, setPermissionStatus] = useState<LocationPermissionStatus>('undetermined');
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -19,11 +20,25 @@ export function useUserLocation() {
     const loc = await Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,
     });
-    setCoords({
+    const c = {
       latitude: loc.coords.latitude,
       longitude: loc.coords.longitude,
-    });
+    };
+    setCoords(c);
     setErrorMessage(null);
+    // Koordinatı okunur adrese çevir (sokak / mahalle / ilçe / şehir).
+    try {
+      const g = (await Location.reverseGeocodeAsync(c))[0];
+      if (g) {
+        const parts = [g.name || g.street, g.district || g.subregion, g.city || g.region].filter(
+          Boolean,
+        ) as string[];
+        const label = Array.from(new Set(parts)).join(', ');
+        if (label) setPlaceLabel(label);
+      }
+    } catch {
+      /* reverse geocode başarısızsa etiket genel kalır */
+    }
   }, []);
 
   const requestLocation = useCallback(async () => {
@@ -72,16 +87,17 @@ export function useUserLocation() {
   }, [requestLocation]);
 
   const locationLabel =
-    permissionStatus === 'granted' && coords
-      ? 'Konumuna göre yakındakiler'
+    permissionStatus === 'granted'
+      ? placeLabel ?? (coords ? 'Konumuna göre yakındakiler' : 'Konum aranıyor...')
       : permissionStatus === 'denied'
-        ? 'Tüm işletmeler (konum kapalı)'
+        ? 'Konum seç'
         : isLoading
           ? 'Konum aranıyor...'
-          : 'Tüm işletmeler';
+          : 'Konum seç';
 
   return {
     coords,
+    placeLabel,
     permissionStatus,
     isLoading,
     errorMessage,

@@ -172,6 +172,8 @@ export default function ExploreScreen() {
   const apiFailed = nearbyError || forYouError || categoriesError;
 
   const goSearch = () => router.push({ pathname: '/(tabs)', params: { tab: 'search' } });
+  const goLocationPicker = () =>
+    router.push({ pathname: '/(tabs)', params: { tab: 'search', openLocation: String(Date.now()) } });
   const openBiz = (slug: string) => router.push(`/business/${slug}` as any);
   const tapCategory = (slug: string) =>
     setSelectedCategory((cur) => (cur === slug ? 'all' : slug));
@@ -188,10 +190,13 @@ export default function ExploreScreen() {
         {/* ── Header: logo + konum ── */}
         <View style={styles.header}>
           <RandvyLogo size={22} />
-          <View style={styles.locRow}>
+          <TouchableOpacity style={styles.locRow} activeOpacity={0.7} onPress={goLocationPicker}>
             <Feather name="map-pin" size={15} color={colors.primary} />
-            <Text style={styles.locText}>{locationLabel || 'İstanbul'}</Text>
-          </View>
+            <Text style={[styles.locText, { maxWidth: 200 }]} numberOfLines={1}>
+              {locationLabel || 'Konum seç'}
+            </Text>
+            <Feather name="chevron-down" size={14} color={colors.textTertiary} />
+          </TouchableOpacity>
         </View>
 
         {/* ── Büyük başlık ── */}

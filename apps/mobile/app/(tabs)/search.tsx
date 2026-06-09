@@ -10,7 +10,7 @@ import {
   ActivityIndicator,
   Platform,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import MapView, { Marker, Callout, PROVIDER_DEFAULT } from 'react-native-maps';
 import { OSMTileLayer, OSM_ATTRIBUTION } from '@/components/maps/OSMTileLayer';
 import { Feather } from '@expo/vector-icons';
@@ -75,6 +75,14 @@ export default function SearchScreen() {
 
   const bottomSheetRef = useRef<GorhomBottomSheet>(null);
   const whenSheetRef = useRef<GorhomBottomSheet>(null);
+
+  // Anasayfadaki konum satırına tıklanınca (openLocation param'ı) → şehir/ilçe seçicisini aç
+  const { openLocation } = useLocalSearchParams<{ openLocation?: string }>();
+  useEffect(() => {
+    if (!openLocation) return;
+    const t = setTimeout(() => bottomSheetRef.current?.expand(), 350);
+    return () => clearTimeout(t);
+  }, [openLocation]);
   const scrollY = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
