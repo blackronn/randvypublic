@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState, useEffect } from 'react';
+import { useRef, useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import {
   Search, MapPin, Calendar, Star, Heart,
@@ -19,10 +19,15 @@ export default function HomePage() {
 
   // Kategoriler API'den — admin sırasına (sortOrder) uyar, yeni kategoriler otomatik gelir.
   const { data: catData } = useServiceCategories();
-  const categories =
-    catData && catData.length
-      ? catData.map((c) => ({ slug: c.slug ?? '', label: c.name })).filter((c) => c.slug)
-      : CATEGORIES;
+  // useMemo ŞART: yoksa her render'da yeni dizi → useEffect([categories]) → setCatNav
+  // → yeni render → sonsuz döngü (sayfa donar/tıklanmaz).
+  const categories = useMemo(
+    () =>
+      catData && catData.length
+        ? catData.map((c) => ({ slug: c.slug ?? '', label: c.name })).filter((c) => c.slug)
+        : CATEGORIES,
+    [catData],
+  );
 
   // Masaüstü kaydırma okları — uçlarda butonları sön/aç.
   const catRowRef = useRef<HTMLDivElement>(null);
@@ -30,10 +35,10 @@ export default function HomePage() {
   const syncCatNav = () => {
     const el = catRowRef.current;
     if (!el) return;
-    setCatNav({
-      left: el.scrollLeft > 4,
-      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4,
-    });
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    // Değer değişmediyse aynı objeyi döndür → gereksiz re-render olmaz (döngü emniyeti).
+    setCatNav((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
   };
   useEffect(() => {
     syncCatNav();
