@@ -38,6 +38,16 @@ export default function BookingPage() {
   const [guestEmail, setGuestEmail] = useState('');
   const [guestSubmitting, setGuestSubmitting] = useState(false);
 
+  // Misafir randevu başarı ekranı (giriş yapmadan alındığında onay göster)
+  const [done, setDone] = useState<null | {
+    serviceName: string;
+    staffName: string;
+    startTime: string;
+    businessName: string;
+    phone: string;
+    hasEmail: boolean;
+  }>(null);
+
   useEffect(() => {
     if (initialServiceId && business?.services && !booking.service) {
       const s = business.services.find((x) => x.id === initialServiceId);
@@ -61,6 +71,50 @@ export default function BookingPage() {
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
         <Skeleton className="h-8 w-40 mb-6" />
         <Skeleton className="h-96 w-full" />
+      </div>
+    );
+  }
+
+  // ── Başarı ekranı (misafir randevu alındıktan sonra) ──────────────────────
+  if (done) {
+    const dt = new Date(done.startTime);
+    const rows: [string, string][] = [
+      ['İşletme', done.businessName],
+      ['Hizmet', done.serviceName],
+      ['Personel', done.staffName],
+      ['Tarih', dt.toLocaleDateString('tr-TR', { weekday: 'long', day: '2-digit', month: 'long' })],
+      ['Saat', dt.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })],
+    ];
+    return (
+      <div className="max-w-md mx-auto px-4 sm:px-6 py-12 sm:py-16 text-center">
+        <div className="w-20 h-20 mx-auto mb-6 rounded-full bg-primary/10 grid place-items-center motion-safe:animate-fade-in">
+          <Check size={42} className="text-primary" strokeWidth={3} />
+        </div>
+        <h1 className="text-2xl font-bold mb-2">Randevunuz alındı!</h1>
+        <p className="text-ink-mid leading-relaxed mb-1">
+          Randevu bilgileriniz <strong className="text-ink">{done.phone}</strong> numarasına SMS ile
+          gönderilecek.
+        </p>
+        {done.hasEmail && (
+          <p className="text-ink-dim text-sm mb-1">E-posta adresine de bilgilendirme gönderilecek.</p>
+        )}
+        <p className="text-ink-dim text-sm mb-7">İşletme randevunu onayladığında ayrıca haber alırsın.</p>
+
+        <div className="bg-white rounded-2xl border border-border-soft p-5 text-left mb-8 divide-y divide-border-soft">
+          {rows.map(([k, v]) => (
+            <div key={k} className="flex justify-between gap-3 py-2.5 first:pt-0 last:pb-0 text-sm">
+              <span className="text-ink-dim shrink-0">{k}</span>
+              <span className="font-medium text-ink text-right">{v}</span>
+            </div>
+          ))}
+        </div>
+
+        <Link href={`/salon/${slug}`}>
+          <Button fullWidth size="lg">Salon sayfasına dön</Button>
+        </Link>
+        <Link href="/" className="block mt-4 text-sm text-ink-dim hover:text-primary">
+          Ana sayfaya dön
+        </Link>
       </div>
     );
   }
@@ -182,8 +236,16 @@ export default function BookingPage() {
                     email: guestEmail.trim() || undefined,
                     notes: booking.notes || undefined,
                   });
+                  setDone({
+                    serviceName: booking.service!.name,
+                    staffName: `${booking.staff!.firstName} ${booking.staff!.lastName}`.trim(),
+                    startTime: booking.startTime!,
+                    businessName: business.name,
+                    phone: `+90${digits.slice(-10)}`,
+                    hasEmail: !!guestEmail.trim(),
+                  });
                   booking.reset();
-                  router.push(`/salon/${slug}?booked=1`);
+                  if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
                 } catch (e: any) {
                   setError(e.response?.data?.message ?? e.response?.data?.error ?? 'Randevu oluşturulamadı');
                 } finally {
