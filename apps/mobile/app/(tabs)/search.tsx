@@ -305,22 +305,6 @@ export default function SearchScreen() {
                     <Feather name="chevron-down" size={14} color={colors.textTertiary} />
                   </TouchableOpacity>
                 </View>
-                <View style={styles.segment}>
-                  <TouchableOpacity
-                    style={[styles.segmentBtn, viewMode === 'list' && styles.segmentBtnOn]}
-                    activeOpacity={0.9}
-                    onPress={() => setViewMode('list')}
-                  >
-                    <Feather name="list" size={16} color={viewMode === 'list' ? colors.primary : colors.textTertiary} />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.segmentBtn, viewMode === 'map' && styles.segmentBtnOn]}
-                    activeOpacity={0.9}
-                    onPress={() => setViewMode('map')}
-                  >
-                    <Feather name="map" size={16} color={viewMode === 'map' ? colors.primary : colors.textTertiary} />
-                  </TouchableOpacity>
-                </View>
               </View>
             </View>
 
@@ -365,6 +349,18 @@ export default function SearchScreen() {
                   />
                 </>
               )}
+              {!searchResultsLoading && businesses.length > 0 ? (
+                <View pointerEvents="box-none" style={styles.mapFabWrap}>
+                  <TouchableOpacity
+                    style={styles.mapFab}
+                    activeOpacity={0.9}
+                    onPress={() => setViewMode(viewMode === 'list' ? 'map' : 'list')}
+                  >
+                    <Feather name={viewMode === 'list' ? 'map' : 'list'} size={16} color={colors.white} />
+                    <Text style={styles.mapFabText}>{viewMode === 'list' ? 'Harita' : 'Liste'}</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
             </View>
           </View>
         ) : (
@@ -956,6 +952,29 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
     borderWidth: 3, borderColor: colors.white,
   },
+  // Alt-orta yüzen Harita/Liste geçiş butonu
+  mapFabWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: spacing[5],
+    alignItems: 'center',
+  },
+  mapFab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: spacing[5],
+    height: 46,
+    borderRadius: radius.full,
+    backgroundColor: colors.inverseSurface,
+    ...shadow.lg,
+  },
+  mapFabText: {
+    color: colors.white,
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+  },
 });
 
 // ─── BusinessMapView Component ────────────────────────────────────────────────
@@ -967,11 +986,36 @@ function BusinessMapView({
   userCoords: { latitude: number; longitude: number } | null;
 }) {
   const router = useRouter();
+  const mapRef = useRef<MapView>(null);
   const withCoords = businesses.filter(
     (b) =>
       typeof b.address?.latitude === 'number' &&
       typeof b.address?.longitude === 'number',
   );
+
+  // Filtre değişince harita, sonuçlara göre kendini sığdırsın (kadraja alsın).
+  useEffect(() => {
+    if (withCoords.length === 0) return;
+    const coords = withCoords.map((b) => ({
+      latitude: b.address!.latitude!,
+      longitude: b.address!.longitude!,
+    }));
+    const t = setTimeout(() => {
+      if (coords.length === 1) {
+        mapRef.current?.animateToRegion(
+          { latitude: coords[0]!.latitude, longitude: coords[0]!.longitude, latitudeDelta: 0.02, longitudeDelta: 0.02 },
+          400,
+        );
+      } else {
+        mapRef.current?.fitToCoordinates(coords, {
+          edgePadding: { top: 80, right: 60, bottom: 130, left: 60 },
+          animated: true,
+        });
+      }
+    }, 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [businesses]);
 
   if (withCoords.length === 0) {
     return (
@@ -994,6 +1038,7 @@ function BusinessMapView({
   return (
     <View style={styles.mapContainer}>
       <MapView
+        ref={mapRef}
         provider={PROVIDER_DEFAULT}
         style={{ flex: 1 }}
         initialRegion={{
@@ -1016,7 +1061,7 @@ function BusinessMapView({
             onCalloutPress={() => router.push(`/business/${b.slug}` as any)}
           >
             <View style={styles.mapMarker}>
-              <Feather name="scissors" size={14} color={colors.white} />
+              <Feather name="map-pin" size={15} color={colors.white} />
             </View>
             <Callout tooltip>
               <View style={[styles.mapCallout, { backgroundColor: colors.white, borderRadius: radius.md }]}>
