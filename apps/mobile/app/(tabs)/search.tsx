@@ -150,7 +150,8 @@ export default function SearchScreen() {
   const showResults =
     effectiveSearch.length > 0 ||
     Boolean(appliedCity) ||
-    Boolean(filterDate);
+    Boolean(filterDate) ||
+    viewMode === 'map'; // harita açıkken (aramasız bile) sonuç/harita göster
 
   let queryUrl = '/api/businesses?limit=50&';
   if (effectiveSearch) queryUrl += `search=${encodeURIComponent(effectiveSearch)}&`;
@@ -187,6 +188,10 @@ export default function SearchScreen() {
 
   const filtersActive =
     Boolean(appliedCity) || Boolean(appliedDistrict) || sortBy !== 'rating' || Boolean(filterDate);
+
+  // Harita/Liste yüzen butonu: başlangıçta (aramasız) da görünür → çevredekileri haritada aç.
+  const showMapFab =
+    !showResults || viewMode === 'map' || (businesses.length > 0 && !searchResultsLoading);
 
   const cycleSort = () => {
     const order: Array<'rating' | 'reviews' | 'proximity'> = coords
@@ -349,18 +354,6 @@ export default function SearchScreen() {
                   />
                 </>
               )}
-              {!searchResultsLoading && businesses.length > 0 ? (
-                <View pointerEvents="box-none" style={styles.mapFabWrap}>
-                  <TouchableOpacity
-                    style={styles.mapFab}
-                    activeOpacity={0.9}
-                    onPress={() => setViewMode(viewMode === 'list' ? 'map' : 'list')}
-                  >
-                    <Feather name={viewMode === 'list' ? 'map' : 'list'} size={16} color={colors.white} />
-                    <Text style={styles.mapFabText}>{viewMode === 'list' ? 'Harita' : 'Liste'}</Text>
-                  </TouchableOpacity>
-                </View>
-              ) : null}
             </View>
           </View>
         ) : (
@@ -404,6 +397,18 @@ export default function SearchScreen() {
             )}
           </ScrollView>
         )}
+        {showMapFab ? (
+          <View pointerEvents="box-none" style={styles.mapFabWrap}>
+            <TouchableOpacity
+              style={styles.mapFab}
+              activeOpacity={0.9}
+              onPress={() => setViewMode(viewMode === 'map' ? 'list' : 'map')}
+            >
+              <Feather name={viewMode === 'map' ? 'list' : 'map'} size={16} color={colors.white} />
+              <Text style={styles.mapFabText}>{viewMode === 'map' ? 'Liste' : 'Harita'}</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
       </View>
 
       {/* ── Filtrele sheet (konum + sıralama) ── */}
