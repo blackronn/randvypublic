@@ -20,8 +20,11 @@
  */
 import { UrlTile } from 'react-native-maps';
 
-export const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-export const OSM_ATTRIBUTION = '© OpenStreetMap';
+// CARTO "Voyager" — temiz, renkli, Google'a yakın modern stil (ham OSM'den çok daha şık).
+// @2x retina tile'lar (512px) → keskin görünüm. API key gerekmez.
+// Not: yüksek trafikte üretim için CARTO/MapTiler/Stadia gibi bir tile planı önerilir.
+export const OSM_TILE_URL = 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png';
+export const OSM_ATTRIBUTION = '© OpenStreetMap · © CARTO';
 
 /**
  * OSM tile katmanı.
@@ -41,7 +44,8 @@ export function OSMTileLayer() {
   return (
     <UrlTile
       urlTemplate={OSM_TILE_URL}
-      maximumZ={19}
+      maximumZ={20}
+      tileSize={512}
       // iOS için z-index önemli: marker'lardan altta, base map'ten üstte
       zIndex={-1}
     />
