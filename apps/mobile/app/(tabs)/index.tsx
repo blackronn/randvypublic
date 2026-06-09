@@ -57,6 +57,8 @@ const CATEGORY_TILES: { label: string; img: string; slug: string }[] = [
   { label: 'Masaj & Spa', slug: 'masaj-spa', img: catImg('1540555700478-4be289fbecef') },
   { label: 'Tırnak Bakımı', slug: 'tirnak-bakimi', img: catImg('1604654894610-df63bc536371') },
   { label: 'Berber', slug: 'erkek-berberi', img: catImg('1599351431202-1e0f0137899a') },
+  { label: 'Dişçi', slug: 'disci', img: catImg('1606811841689-23dfddce3e95') },
+  { label: 'Kişisel Antrenör', slug: 'kisiselantrenor', img: catImg('1571019613454-1cb2f99b2d8b') },
 ];
 
 // Marka tonlu gradyan placeholder (kapak fotoğrafı yoksa).
@@ -208,8 +210,13 @@ export default function ExploreScreen() {
           <Text style={styles.searchPlaceholder}>Salon, hizmet veya şehir ara</Text>
         </TouchableOpacity>
 
-        {/* ── Kategori kareleri ── */}
-        <View style={styles.catRow}>
+        {/* ── Kategori kareleri (yatay kaydırmalı) ── */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.catScroll}
+          contentContainerStyle={styles.catRowContent}
+        >
           {CATEGORY_TILES.map((c) => {
             const on = selectedCategory === c.slug;
             return (
@@ -227,7 +234,7 @@ export default function ExploreScreen() {
               </TouchableOpacity>
             );
           })}
-        </View>
+        </ScrollView>
 
         {/* ── API hatası ── */}
         {apiFailed ? (
@@ -359,13 +366,15 @@ const styles = StyleSheet.create({
   },
   searchPlaceholder: { color: colors.textTertiary, fontSize: 15 },
 
-  catRow: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: spacing[5],
+  catScroll: {
     marginTop: 20,
   },
-  catItem: { flex: 1, alignItems: 'center', gap: 8 },
+  catRowContent: {
+    flexDirection: 'row',
+    gap: 12,
+    paddingHorizontal: spacing[5],
+  },
+  catItem: { width: 78, alignItems: 'center', gap: 8 },
   catTile: {
     width: '100%',
     aspectRatio: 1,
