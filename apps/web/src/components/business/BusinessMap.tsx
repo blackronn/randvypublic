@@ -13,13 +13,13 @@ const icon = L.divIcon({
   className: 'custom-marker',
   html: `<div style="
     width:36px;height:36px;border-radius:18px;
-    background:#0c8a5c;color:white;
+    background:#0c8a5c;
     display:flex;align-items:center;justify-content:center;
-    box-shadow:0 4px 12px rgba(0,0,0,0.25);
+    box-shadow:0 4px 12px rgba(8,40,28,0.25);
     border:3px solid white;
-  ">✂</div>`,
+  "><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></div>`,
   iconSize: [36, 36],
-  iconAnchor: [18, 36],
+  iconAnchor: [18, 18],
 });
 
 function FitBounds({ items }: { items: BusinessListItem[] }) {
@@ -54,8 +54,10 @@ export function BusinessMap({ items }: { items: BusinessListItem[] }) {
         style={{ height: '100%', width: '100%' }}
       >
         <TileLayer
-          attribution='&copy; <a href="https://osm.org">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://osm.org">OpenStreetMap</a> &copy; <a href="https://carto.com">CARTO</a>'
+          url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+          subdomains={['a', 'b', 'c', 'd']}
+          maxZoom={20}
         />
         <FitBounds items={withCoords} />
         {withCoords.map((b) => (
@@ -77,11 +79,11 @@ export function BusinessMap({ items }: { items: BusinessListItem[] }) {
                 <Link href={`/salon/${b.slug}`} className="font-semibold text-primary hover:underline">
                   {b.name}
                 </Link>
-                {b.ratingAvg && (
+                {(b.avgRating ?? b.ratingAvg) ? (
                   <div className="mt-1">
-                    <Rating value={b.ratingAvg} reviewCount={b.reviewCount ?? 0} />
+                    <Rating value={(b.avgRating ?? b.ratingAvg) as number} reviewCount={b.reviewCount ?? 0} />
                   </div>
-                )}
+                ) : null}
                 {b.address?.city && (
                   <p className="text-xs text-ink-dim mt-1">
                     {b.address.district ? `${b.address.district}, ` : ''}
