@@ -17,7 +17,7 @@ import { Feather } from '@expo/vector-icons';
 import { addDays, format } from 'date-fns';
 import { FlashList } from '@shopify/flash-list';
 import GorhomBottomSheet from '@gorhom/bottom-sheet';
-import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
 import { useApiQuery } from '@/hooks/useApi';
 import { BusinessResultCard } from '@/components/business/BusinessResultCard';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
@@ -294,33 +294,33 @@ export default function SearchScreen() {
               ) : null}
 
               <View style={styles.toolbar}>
-                <TouchableOpacity style={styles.toolbarBtn} onPress={handleOpenFilters}>
-                  <Feather name="sliders" size={16} color={colors.textPrimary} />
-                  <Text style={styles.toolbarBtnText}>Filtreler</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.sortBtn} onPress={cycleSort}>
-                  <Text style={styles.sortLabel}>Sırala: </Text>
-                  <Text style={styles.sortValue}>{SORT_LABELS[sortBy]}</Text>
-                  <Feather name="chevron-down" size={16} color={colors.textSecondary} />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.toolbarBtn, viewMode === 'map' && styles.toolbarBtnActive]}
-                  onPress={() => setViewMode(viewMode === 'list' ? 'map' : 'list')}
-                >
-                  <Feather
-                    name={viewMode === 'list' ? 'map' : 'list'}
-                    size={16}
-                    color={viewMode === 'map' ? colors.primary : colors.textPrimary}
-                  />
-                  <Text
-                    style={[
-                      styles.toolbarBtnText,
-                      viewMode === 'map' && { color: colors.primary, fontWeight: fontWeight.semibold },
-                    ]}
+                <View style={styles.toolbarLeft}>
+                  <TouchableOpacity style={styles.chip} activeOpacity={0.8} onPress={handleOpenFilters}>
+                    <Feather name="sliders" size={15} color={colors.textPrimary} />
+                    <Text style={styles.chipText}>Filtreler</Text>
+                    {filtersActive ? <View style={styles.chipDot} /> : null}
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.chip} activeOpacity={0.8} onPress={cycleSort}>
+                    <Text style={styles.chipText}>{SORT_LABELS[sortBy]}</Text>
+                    <Feather name="chevron-down" size={14} color={colors.textTertiary} />
+                  </TouchableOpacity>
+                </View>
+                <View style={styles.segment}>
+                  <TouchableOpacity
+                    style={[styles.segmentBtn, viewMode === 'list' && styles.segmentBtnOn]}
+                    activeOpacity={0.9}
+                    onPress={() => setViewMode('list')}
                   >
-                    {viewMode === 'list' ? 'Harita' : 'Liste'}
-                  </Text>
-                </TouchableOpacity>
+                    <Feather name="list" size={16} color={viewMode === 'list' ? colors.primary : colors.textTertiary} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.segmentBtn, viewMode === 'map' && styles.segmentBtnOn]}
+                    activeOpacity={0.9}
+                    onPress={() => setViewMode('map')}
+                  >
+                    <Feather name="map" size={16} color={viewMode === 'map' ? colors.primary : colors.textTertiary} />
+                  </TouchableOpacity>
+                </View>
               </View>
             </View>
 
@@ -332,7 +332,9 @@ export default function SearchScreen() {
                 </View>
               ) : businesses.length === 0 ? (
                 <View style={styles.centered}>
-                  <Feather name="search" size={32} color={colors.textTertiary} />
+                  <View style={styles.stateIcon}>
+                    <Feather name="search" size={26} color={colors.primary} />
+                  </View>
                   <Text style={styles.emptyTitle}>Sonuç bulunamadı</Text>
                   <Text style={styles.emptySubtitle}>Farklı bir hizmet veya şehir dene</Text>
                   <Button
@@ -395,7 +397,9 @@ export default function SearchScreen() {
               </View>
             ) : (
               <View style={styles.hintBlock}>
-                <Feather name="search" size={40} color={colors.textTertiary} />
+                <View style={styles.stateIcon}>
+                  <Feather name="search" size={28} color={colors.primary} />
+                </View>
                 <Text style={styles.hintTitle}>Ne arıyorsun?</Text>
                 <Text style={styles.hintSub}>
                   Hizmet adı yaz veya popüler hizmetlere dokun
@@ -614,9 +618,10 @@ const styles = StyleSheet.create({
     fontSize: fontSize.lg,
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
+    letterSpacing: -0.3,
     paddingHorizontal: spacing[4],
-    marginTop: spacing[4],
-    marginBottom: spacing[1],
+    marginTop: spacing[5],
+    marginBottom: spacing[2],
   },
   toolbar: {
     flexDirection: 'row',
@@ -624,36 +629,59 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: spacing[4],
     paddingVertical: spacing[3],
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
   },
-  toolbarBtn: {
+  toolbarLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing[2],
-    paddingHorizontal: spacing[3],
-    paddingVertical: spacing[2],
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
   },
-  toolbarBtnText: {
-    fontSize: fontSize.sm,
-    fontWeight: fontWeight.medium,
-    color: colors.textPrimary,
-  },
-  sortBtn: {
+  chip: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: spacing[3],
+    height: 36,
+    borderRadius: radius.full,
+    backgroundColor: colors.surfaceContainerLow,
   },
-  sortLabel: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-  },
-  sortValue: {
+  chipText: {
     fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold,
     color: colors.textPrimary,
+  },
+  chipDot: {
+    width: 7,
+    height: 7,
+    borderRadius: radius.full,
+    backgroundColor: colors.primary,
+    marginLeft: 1,
+  },
+  segment: {
+    flexDirection: 'row',
+    backgroundColor: colors.surfaceContainerLow,
+    borderRadius: radius.full,
+    padding: 3,
+    gap: 2,
+  },
+  segmentBtn: {
+    width: 40,
+    height: 30,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentBtnOn: {
+    backgroundColor: colors.white,
+    ...shadow.sm,
+  },
+  stateIcon: {
+    width: 72,
+    height: 72,
+    borderRadius: radius.full,
+    backgroundColor: colors.accentLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing[3],
   },
   // Sonuçlar ekranının ana kapsayıcısı — Fragment yerine sınırlı View
   resultsContainer: {
