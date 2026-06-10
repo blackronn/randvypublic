@@ -19,7 +19,7 @@ export const registerValidator = [
   passwordRules,
   body('firstName').trim().notEmpty().withMessage('Ad zorunludur').isLength({ max: 100 }),
   body('lastName').trim().notEmpty().withMessage('Soyad zorunludur').isLength({ max: 100 }),
-  body('phone').optional({ values: 'falsy' }).isMobilePhone('any').withMessage('Geçerli bir telefon girin'),
+  body('phone').trim().notEmpty().withMessage('Telefon zorunludur').isMobilePhone('any').withMessage('Geçerli bir telefon girin'),
   body('role')
     .optional()
     .isIn(ALLOWED_REGISTER_ROLES)

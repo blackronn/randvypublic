@@ -20,7 +20,10 @@ const registerSchema = z
     firstName: z.string().min(2, 'En az 2 karakter'),
     lastName: z.string().min(2, 'En az 2 karakter'),
     email: z.string().email('Geçerli email girin'),
-    phone: z.string().optional(),
+    phone: z
+      .string()
+      .min(1, 'Telefon zorunludur')
+      .refine((v) => v.replace(/\D/g, '').length >= 10, 'Geçerli bir telefon girin'),
     password: z
       .string()
       .min(8, 'En az 8 karakter')
@@ -168,7 +171,7 @@ export default function RegisterScreen() {
             name="phone"
             render={({ field: { onChange, onBlur, value } }) => (
               <Input
-                label="Telefon (opsiyonel)"
+                label="Telefon"
                 placeholder="5XX XXX XX XX"
                 keyboardType="phone-pad"
                 value={value}

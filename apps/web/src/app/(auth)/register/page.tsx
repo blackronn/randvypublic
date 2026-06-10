@@ -16,7 +16,10 @@ const schema = z
     firstName: z.string().min(2, 'En az 2 karakter'),
     lastName:  z.string().min(2, 'En az 2 karakter'),
     email:     z.string().email('Geçerli bir e-posta girin'),
-    phone:     z.string().optional(),
+    phone:     z
+      .string()
+      .min(1, 'Telefon zorunludur')
+      .refine((v) => v.replace(/\D/g, '').length >= 10, 'Geçerli bir telefon girin'),
     password:  z
       .string()
       .min(8, 'En az 8 karakter')
@@ -72,8 +75,8 @@ export default function RegisterPage() {
       return;
     }
     try {
-      // Telefon opsiyonel: boşlukları temizle, boşsa hiç gönderme (validation patlamasın).
-      const phone = data.phone?.replace(/\s/g, '') || undefined;
+      // Telefon zorunlu: rakamları al, son 10 haneyi +90 ile E.164'e çevir.
+      const phone = `+90${data.phone.replace(/\D/g, '').slice(-10)}`;
       await reg.mutateAsync({ ...data, phone, role: 'CUSTOMER' });
       router.push(`/verify-email?email=${encodeURIComponent(data.email)}`);
     } catch (e: any) {
@@ -92,7 +95,7 @@ export default function RegisterPage() {
           <Input label="Soyad" {...register('lastName')} error={errors.lastName?.message} />
         </div>
         <Input label="E-posta" type="email" {...register('email')} error={errors.email?.message} />
-        <Input label="Telefon (isteğe bağlı)" {...register('phone')} placeholder="+90 5XX XXX XX XX" />
+        <Input label="Telefon" {...register('phone')} placeholder="+90 5XX XXX XX XX" error={errors.phone?.message} />
         <div>
           <Input label="Şifre" type="password" {...register('password')} error={errors.password?.message} />
           <PasswordStrength pw={password} />
