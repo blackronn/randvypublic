@@ -4,7 +4,10 @@ import {
   MapPin, Phone, Mail, Share2, Heart, Clock, BadgeCheck, X,
   ChevronLeft, ChevronRight, Globe, Calendar, Star, Search, Image as ImageIcon,
 } from '@/components/icons';
+import { useRouter } from 'next/navigation';
 import { useBusiness, useBusinessReviews } from '@/hooks/useBusinesses';
+import { api } from '@/lib/api';
+import { useAuthStore } from '@/stores/auth.store';
 import { resolveImageUrl } from '@/lib/resolve-url';
 import { Avatar } from '@/components/ui/Avatar';
 import { Rating } from '@/components/ui/Rating';
@@ -32,6 +35,34 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
   const { data: reviewsData } = useBusinessReviews(business.id);
   const [serviceSearch, setServiceSearch] = useState('');
   const [activeSection, setActiveSection] = useState<SectionId>('services');
+
+  // Favori
+  const router = useRouter();
+  const user = useAuthStore((s) => s.user);
+  const [isFav, setIsFav] = useState(false);
+  const [favBusy, setFavBusy] = useState(false);
+  useEffect(() => {
+    if (!user) { setIsFav(false); return; }
+    api
+      .get(`/api/favorites/${business.id}/status`)
+      .then((r) => setIsFav(!!((r.data?.data ?? r.data) as { isFavorite?: boolean })?.isFavorite))
+      .catch(() => {});
+  }, [user, business.id]);
+  const toggleFav = async () => {
+    if (!user) { router.push(`/login?redirect=/salon/${business.slug}`); return; }
+    if (favBusy) return;
+    setFavBusy(true);
+    const next = !isFav;
+    setIsFav(next); // optimistic
+    try {
+      if (next) await api.post(`/api/favorites/${business.id}`);
+      else await api.delete(`/api/favorites/${business.id}`);
+    } catch {
+      setIsFav(!next); // hata → geri al
+    } finally {
+      setFavBusy(false);
+    }
+  };
 
   const cover = resolveImageUrl(business.coverUrl);
   const logo = resolveImageUrl(business.avatarUrl);
@@ -241,8 +272,16 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
                   <button onClick={share} aria-label="Paylaş" className="h-10 w-10 rounded-full border border-border-soft hover:bg-surface-low grid place-items-center transition-colors active:scale-95">
                     <Share2 size={16} />
                   </button>
-                  <button aria-label="Favorilere ekle" className="h-10 w-10 rounded-full border border-border-soft hover:bg-surface-low grid place-items-center transition-colors active:scale-95">
-                    <Heart size={16} />
+                  <button
+                    aria-label={isFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
+                    onClick={toggleFav}
+                    disabled={favBusy}
+                    className={cn(
+                      'h-10 w-10 rounded-full border grid place-items-center transition-colors active:scale-95',
+                      isFav ? 'border-primary bg-primary-50 text-primary' : 'border-border-soft hover:bg-surface-low',
+                    )}
+                  >
+                    <Heart size={16} className={isFav ? 'fill-current' : ''} />
                   </button>
                   {/* Desktop/tablet birincil CTA (mobilde alt bar var) */}
                   <button

@@ -13,7 +13,6 @@ function VerifyEmailInner() {
   const email = params.get('email') ?? '';
   const urlToken = params.get('token') ?? '';
 
-  const [code, setCode] = useState(urlToken);
   const [apiError, setApiError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const verify = useVerifyEmail();
@@ -52,9 +51,9 @@ function VerifyEmailInner() {
     }
   }
 
-  // E-postadaki linkten ?token= ile gelindiyse otomatik doğrula
+  // E-postadaki "E-postamı Doğrula" butonundan ?token= ile gelindiyse otomatik doğrula
   useEffect(() => {
-    if (/^\d{6}$/.test(urlToken)) void submit(urlToken);
+    if (urlToken) void submit(urlToken);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -72,10 +71,30 @@ function VerifyEmailInner() {
     );
   }
 
+  // Maildeki linkten gelindi → otomatik doğrulanıyor (spinner)
+  if (urlToken && !apiError) {
+    return (
+      <div className="text-center py-6">
+        <div className="w-16 h-16 mx-auto mb-5 rounded-full bg-primary/10 grid place-items-center">
+          <div className="w-7 h-7 rounded-full border-[3px] border-primary border-t-transparent animate-spin" />
+        </div>
+        <h1 className="text-2xl font-bold mb-2">E-posta doğrulanıyor</h1>
+        <p className="text-ink-dim text-sm">Lütfen bekle…</p>
+      </div>
+    );
+  }
+
+  // Kayıt sonrası (token yok) → e-postadaki butona yönlendir. PIN/kod ekranı yok.
   return (
-    <div>
-      <h1 className="text-3xl font-bold mb-2">E-postanı doğrula</h1>
-      <p className="text-ink-dim mb-8 text-sm">
+    <div className="text-center">
+      <div className="w-16 h-16 mx-auto mb-5 rounded-full bg-primary/10 grid place-items-center">
+        <svg viewBox="0 0 24 24" className="w-8 h-8 text-primary" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <path d="m3 7 9 6 9-6" />
+        </svg>
+      </div>
+      <h1 className="text-2xl font-bold mb-2">E-postanı doğrula</h1>
+      <p className="text-ink-dim text-sm mb-6 leading-relaxed">
         {email ? (
           <>
             <span className="font-medium text-ink">{email}</span> adresine
@@ -83,43 +102,21 @@ function VerifyEmailInner() {
         ) : (
           'E-postana'
         )}{' '}
-        gönderdiğimiz 6 haneli kodu gir.
+        bir doğrulama bağlantısı gönderdik. Gelen e-postadaki{' '}
+        <span className="font-medium text-ink">&quot;E-postamı Doğrula&quot;</span> butonuna tıklayarak
+        hesabını doğrula.
       </p>
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (/^\d{6}$/.test(code)) void submit(code);
-        }}
-        className="space-y-4"
-      >
-        <Input
-          label="Doğrulama kodu"
-          inputMode="numeric"
-          autoFocus
-          maxLength={6}
-          value={code}
-          onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-          placeholder="••••••"
-          className="text-center text-2xl tracking-[0.4em] font-semibold"
-        />
+      {apiError && (
+        <div className="p-3 mb-4 bg-red-50 border border-red-200 border-l-4 border-l-danger rounded-lg text-sm text-danger text-left">
+          {apiError}
+        </div>
+      )}
 
-        {apiError && (
-          <div className="p-3 bg-red-50 border border-red-200 border-l-4 border-l-danger rounded-lg text-sm text-danger">
-            {apiError}
-          </div>
-        )}
-
-        <Button type="submit" loading={verify.isPending} disabled={!/^\d{6}$/.test(code)} fullWidth size="lg">
-          Doğrula
-        </Button>
-      </form>
-
-      <p className="mt-6 text-center text-sm text-ink-dim">
-        Kod gelmedi mi? <span className="text-ink-mid">Spam / Önemsiz</span> klasörünü kontrol et,
-        ya da e-postadaki <span className="text-ink-mid">"E-postamı Doğrula"</span> butonuna tıkla.
+      <p className="text-sm text-ink-dim">
+        Gelmedi mi? <span className="text-ink-mid">Spam / Önemsiz</span> klasörünü kontrol et.
       </p>
-      <p className="mt-2 text-center text-sm text-ink-dim">
+      <p className="mt-4 text-sm text-ink-dim">
         <Link href="/login" className="text-primary font-medium hover:underline">
           Giriş sayfasına dön
         </Link>

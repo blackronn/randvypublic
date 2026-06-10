@@ -43,6 +43,13 @@ const IconTwitter = () => (
   </IconWrap>
 );
 
+// Sosyal medya — URL'leri doldur, ikon görünür + çalışır olur. Boş kalırsa o ikon gizlenir.
+const SOCIAL = [
+  { label: 'Instagram', url: '', Icon: IconInstagram },
+  { label: 'Facebook', url: '', Icon: IconFacebook },
+  { label: 'Twitter', url: '', Icon: IconTwitter },
+];
+
 export function Footer() {
   return (
     <footer className="border-t border-border-soft bg-white mt-20">
@@ -70,11 +77,22 @@ export function Footer() {
           <p className="mt-3 text-sm text-ink-dim">
             Türkiye'nin yeni nesil randevu platformu.
           </p>
-          <div className="mt-4 flex gap-3 text-ink-dim">
-            <a href="#" className="hover:text-primary" aria-label="Instagram"><IconInstagram /></a>
-            <a href="#" className="hover:text-primary" aria-label="Facebook"><IconFacebook /></a>
-            <a href="#" className="hover:text-primary" aria-label="Twitter"><IconTwitter /></a>
-          </div>
+          {SOCIAL.some((s) => s.url) && (
+            <div className="mt-4 flex gap-3 text-ink-dim">
+              {SOCIAL.filter((s) => s.url).map((s) => (
+                <a
+                  key={s.label}
+                  href={s.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-primary"
+                  aria-label={s.label}
+                >
+                  <s.Icon />
+                </a>
+              ))}
+            </div>
+          )}
         </div>
 
         <FooterCol title="Keşfet" links={[

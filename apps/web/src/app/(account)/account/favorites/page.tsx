@@ -13,8 +13,11 @@ export default function FavoritesPage() {
     queryKey: ['favorites'],
     queryFn: () =>
       api
-        .get<{ success: boolean; data: BusinessListItem[] }>('/api/businesses/favorites')
-        .then((r) => r.data.data)
+        .get('/api/favorites')
+        .then((r) => {
+          const d = (r.data?.data ?? r.data) as any;
+          return (Array.isArray(d) ? d : d?.items ?? []) as BusinessListItem[];
+        })
         .catch(() => [] as BusinessListItem[]),
   });
 
