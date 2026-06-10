@@ -1,5 +1,5 @@
 'use client';
-import React, { useRef, useState, useMemo } from 'react';
+import React, { useRef, useState, useMemo, useEffect } from 'react';
 import {
   Dimensions,
   FlatList,
@@ -10,6 +10,7 @@ import {
   Modal,
   Platform,
   ScrollView,
+  Share,
   StatusBar,
   StyleSheet,
   Text,
@@ -26,6 +27,9 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
 import { useApiQuery } from '@/hooks/useApi';
+import { api } from '@/services/api';
+import { useAuthStore } from '@/stores/auth.store';
+import Toast from 'react-native-toast-message';
 import { useBookingStore } from '@/stores/booking.store';
 import { Button } from '@/components/ui/Button';
 import { Avatar } from '@/components/ui/Avatar';
@@ -400,9 +404,11 @@ export default function BusinessProfileScreen() {
   const insets = useSafeAreaInsets();
   const setBusiness = useBookingStore(s => s.setBusiness);
   const setService = useBookingStore(s => s.setService);
+  const isAuthed = useAuthStore((st) => st.isAuthenticated);
 
   const [tab, setTab] = useState<Tab>('services');
   const [isFav, setIsFav] = useState(false);
+  const [favBusy, setFavBusy] = useState(false);
   const [galIdx, setGalIdx] = useState(0);
   const [lbIdx, setLbIdx] = useState(0);
   const [lbVisible, setLbVisible] = useState(false);
@@ -411,6 +417,21 @@ export default function BusinessProfileScreen() {
     ['business-detail', slug],
     `/api/businesses/${slug}`,
   );
+
+  // Favori durumunu (giriş yapıldıysa) sunucudan yükle
+  useEffect(() => {
+    if (!isAuthed || !business?.id) return;
+    let alive = true;
+    api
+      .get(`/api/favorites/${business.id}/status`)
+      .then((r) => {
+        if (alive) setIsFav(!!((r.data?.data ?? r.data) as { isFavorite?: boolean })?.isFavorite);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isAuthed, business?.id]);
 
   if (isLoading) {
     return (
@@ -429,6 +450,35 @@ export default function BusinessProfileScreen() {
       </View>
     );
   }
+
+  const onShare = async () => {
+    try {
+      const url = `https://randvy.com/salon/${business.slug}`;
+      await Share.share({ message: `${business.name} — Randvy'de hemen randevu al: ${url}`, url });
+    } catch {
+      /* kullanıcı paylaşımı iptal etti */
+    }
+  };
+
+  const toggleFav = async () => {
+    if (!isAuthed) {
+      router.push('/(auth)/login');
+      return;
+    }
+    if (favBusy) return;
+    const next = !isFav;
+    setIsFav(next); // optimistic
+    setFavBusy(true);
+    try {
+      if (next) await api.post(`/api/favorites/${business.id}`);
+      else await api.delete(`/api/favorites/${business.id}`);
+    } catch {
+      setIsFav(!next); // geri al
+      Toast.show({ type: 'error', text1: 'İşlem başarısız', text2: 'Lütfen tekrar dene' });
+    } finally {
+      setFavBusy(false);
+    }
+  };
 
   const images = business.images?.length > 0
     ? business.images.map(i => ({ id: i.id, url: i.url }))
@@ -497,10 +547,10 @@ export default function BusinessProfileScreen() {
                 <Feather name="arrow-left" size={20} color={colors.textPrimary} />
               </TouchableOpacity>
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TouchableOpacity style={s.headerBtn} onPress={() => {}}>
+                <TouchableOpacity style={s.headerBtn} onPress={onShare}>
                   <Feather name="share" size={18} color={colors.textPrimary} />
                 </TouchableOpacity>
-                <TouchableOpacity style={[s.headerBtn, isFav && s.headerBtnFav]} onPress={() => setIsFav(v => !v)}>
+                <TouchableOpacity style={[s.headerBtn, isFav && s.headerBtnFav]} onPress={toggleFav} disabled={favBusy}>
                   <Feather name="heart" size={18} color={isFav ? '#fff' : colors.textPrimary} />
                 </TouchableOpacity>
               </View>

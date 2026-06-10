@@ -110,7 +110,6 @@ export default function AppointmentsScreen() {
     const [g1, g2] = TINTS[seedOf(item.business.id)];
     const soon = activeTab === 'upcoming' && isTomorrow(item.startTime);
     const status = STATUS_LABEL[item.status];
-    const isCancelled = item.status.startsWith('CANCELLED') || item.status === 'NO_SHOW';
 
     return (
       <TouchableOpacity
@@ -149,30 +148,12 @@ export default function AppointmentsScreen() {
         </View>
 
         <View style={styles.cardFooter}>
-          {activeTab === 'upcoming' && !isCancelled ? (
-            <>
-              <TouchableOpacity
-                style={styles.footerBtn}
-                onPress={() => router.push(`/appointment/${item.id}` as any)}
-              >
-                <Text style={styles.footerBtnMuted}>Yeniden Planla</Text>
-              </TouchableOpacity>
-              <View style={styles.footerDivider} />
-              <TouchableOpacity
-                style={styles.footerBtn}
-                onPress={() => router.push(`/appointment/${item.id}` as any)}
-              >
-                <Text style={styles.footerBtnPrimary}>Detaylar</Text>
-              </TouchableOpacity>
-            </>
-          ) : (
-            <TouchableOpacity
-              style={[styles.footerBtn, { flex: 1 }]}
-              onPress={() => router.push(`/appointment/${item.id}` as any)}
-            >
-              <Text style={styles.footerBtnPrimary}>Detaylar</Text>
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity
+            style={[styles.footerBtn, { flex: 1 }]}
+            onPress={() => router.push(`/appointment/${item.id}` as any)}
+          >
+            <Text style={styles.footerBtnPrimary}>Detaylar</Text>
+          </TouchableOpacity>
         </View>
       </TouchableOpacity>
     );

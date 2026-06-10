@@ -196,9 +196,6 @@ export default function MenuScreen() {
     {
       title: 'Hesap',
       items: [
-        ...(isOwner
-          ? [{ icon: 'settings' as const, label: 'Ayarlar', href: '/business-panel/ayarlar' } as MenuItem]
-          : []),
         {
           icon: 'log-out',
           label: 'Çıkış Yap',
