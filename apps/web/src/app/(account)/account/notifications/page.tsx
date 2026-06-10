@@ -17,8 +17,12 @@ export default function NotificationsPage() {
     queryKey: ['notifications'],
     queryFn: () =>
       api
-        .get<{ data: Notification[] }>('/api/notifications')
-        .then(unwrap)
+        .get('/api/notifications')
+        .then((r) => {
+          // API {items,...} ya da düz dizi dönebilir → her zaman diziye normalize et (yoksa .map patlar)
+          const d = unwrap(r) as any;
+          return (Array.isArray(d) ? d : d?.items ?? []) as Notification[];
+        })
         .catch(() => [] as Notification[]),
   });
 
