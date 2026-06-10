@@ -1,4 +1,5 @@
-import { Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -38,7 +39,7 @@ export default function AboutScreen() {
         <View style={s.card}>
           {links.map((l, i) => (
             <View key={l.label}>
-              <TouchableOpacity style={s.row} onPress={() => void Linking.openURL(l.url)} activeOpacity={0.7}>
+              <TouchableOpacity style={s.row} onPress={() => void WebBrowser.openBrowserAsync(l.url)} activeOpacity={0.7}>
                 <View style={[s.rowIcon, { backgroundColor: colors.primary + '12' }]}>
                   <Feather name={l.icon} size={18} color={colors.primary} />
                 </View>

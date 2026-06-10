@@ -72,7 +72,9 @@ export default function RegisterPage() {
       return;
     }
     try {
-      await reg.mutateAsync({ ...data, role: 'CUSTOMER' });
+      // Telefon opsiyonel: boşlukları temizle, boşsa hiç gönderme (validation patlamasın).
+      const phone = data.phone?.replace(/\s/g, '') || undefined;
+      await reg.mutateAsync({ ...data, phone, role: 'CUSTOMER' });
       router.push(`/verify-email?email=${encodeURIComponent(data.email)}`);
     } catch (e: any) {
       setApiError(e.response?.data?.message ?? e.response?.data?.error ?? 'Kayıt başarısız');
