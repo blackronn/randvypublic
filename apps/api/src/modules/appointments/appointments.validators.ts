@@ -51,4 +51,5 @@ export const createManualAppointmentValidator = [
   body('walkInName').optional({ values: 'null' }).isString().isLength({ max: 100 }),
   body('notes').optional({ values: 'null' }).isString().isLength({ max: 500 }),
   body('allowOverlap').optional().isBoolean(),
+  body('durationMinutes').optional().isInt({ min: 5, max: 600 }),
 ];

@@ -76,6 +76,7 @@ interface ManualForm {
   staffId: string;
   time: string;
   notes: string;
+  durationMinutes: string;
 }
 
 const EMPTY_FORM: ManualForm = {
@@ -86,6 +87,7 @@ const EMPTY_FORM: ManualForm = {
   staffId: '',
   time: '09:00',
   notes: '',
+  durationMinutes: '30',
 };
 
 // Saat aralığı 07:00 - 22:00 (16 saat)
@@ -326,6 +328,8 @@ export default function CalendarPage() {
         walkInName: form.type === 'walkin' ? form.walkInName.trim() : undefined,
         customerId: form.type === 'registered' ? form.customerId : undefined,
         notes: form.notes.trim() || undefined,
+        durationMinutes: Number(form.durationMinutes) || undefined,
+        allowOverlap: true,
       });
       await qc.invalidateQueries({ queryKey: ['calendar', business.id] });
       closeModal();
@@ -1066,7 +1070,15 @@ export default function CalendarPage() {
             <label className="block text-xs font-medium text-ink-dim mb-1">Hizmet</label>
             <select
               value={form.serviceId}
-              onChange={(e) => set('serviceId', e.target.value)}
+              onChange={(e) => {
+                const id = e.target.value;
+                const svc = (services ?? []).find((s: any) => s.id === id);
+                setForm((prev) => ({
+                  ...prev,
+                  serviceId: id,
+                  durationMinutes: svc?.durationMinutes ? String(svc.durationMinutes) : prev.durationMinutes,
+                }));
+              }}
               className="w-full h-10 px-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary bg-white"
             >
               <option value="">Hizmet seçin</option>
@@ -1078,6 +1090,21 @@ export default function CalendarPage() {
                   </option>
                 ))}
             </select>
+          </div>
+
+          {/* Süre (dk) — manuel düzenlenebilir */}
+          <div>
+            <label className="block text-xs font-medium text-ink-dim mb-1">Süre (dk)</label>
+            <input
+              type="number"
+              min={5}
+              max={600}
+              step={5}
+              value={form.durationMinutes}
+              onChange={(e) => set('durationMinutes', e.target.value)}
+              className="w-full h-10 px-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary bg-white"
+            />
+            <p className="mt-1 text-[11px] text-ink-dim">Hizmete göre otomatik gelir; istersen değiştir.</p>
           </div>
 
           {/* Personel */}

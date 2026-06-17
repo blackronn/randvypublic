@@ -103,6 +103,8 @@ export class AppointmentsController {
         walkInName: req.body.walkInName,
         notes: req.body.notes,
         allowOverlap: req.body.allowOverlap === true,
+        durationMinutes:
+          req.body.durationMinutes != null ? Number(req.body.durationMinutes) : undefined,
       },
     );
     sendSuccess(res, result, 201, 'Randevu oluşturuldu');

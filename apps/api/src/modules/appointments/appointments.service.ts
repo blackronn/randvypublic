@@ -106,6 +106,8 @@ export interface CreateManualAppointmentInput {
   notes?: string;
   /** İşletme/staff bilerek çakışan saate randevu ekleyebilir (manuel override). */
   allowOverlap?: boolean;
+  /** Manuel süre (dk) — verilirse hizmetin varsayılan süresi yerine bu kullanılır. */
+  durationMinutes?: number;
 }
 
 export interface CreateGuestAppointmentInput {
@@ -520,7 +522,7 @@ export class AppointmentsService {
     if (!staff) throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
     if (!staffService) throw new AppError('Bu personel seçilen hizmeti vermiyor', 400, ErrorCodes.BAD_REQUEST);
 
-    const endTime = new Date(startTime.getTime() + service.durationMinutes * 60 * 1000);
+    const endTime = new Date(startTime.getTime() + (data.durationMinutes ?? service.durationMinutes) * 60 * 1000);
 
     const appointment = await prisma.$transaction(
       async (tx) => {
