@@ -32,7 +32,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Modal } from '@/components/ui/Modal';
 import { formatPrice, cn } from '@/lib/utils';
-import { WeekView, MonthView, startOfWeek } from './CalendarViews';
+import { WeekView, MonthView } from './CalendarViews';
 
 interface CalendarAppointment {
   id: string;
@@ -186,14 +186,14 @@ export default function CalendarPage() {
   const [viewMode, setViewMode] = useState<'personel' | 'liste'>('personel');
 
   const dateStr = useMemo(() => date.toISOString().slice(0, 10), [date]);
-  const weekStart = useMemo(() => startOfWeek(date), [date]);
+  const weekStart = useMemo(() => startOfWeek(date, { weekStartsOn: 1 }), [date]);
   const rangeFrom = useMemo(() => {
-    if (calView === 'week') return startOfWeek(date);
+    if (calView === 'week') return startOfWeek(date, { weekStartsOn: 1 });
     if (calView === 'month') return new Date(date.getFullYear(), date.getMonth(), 1);
     return date;
   }, [calView, date]);
   const rangeTo = useMemo(() => {
-    if (calView === 'week') { const e = startOfWeek(date); e.setDate(e.getDate() + 6); return e; }
+    if (calView === 'week') { const e = startOfWeek(date, { weekStartsOn: 1 }); e.setDate(e.getDate() + 6); return e; }
     if (calView === 'month') return new Date(date.getFullYear(), date.getMonth() + 1, 0);
     return date;
   }, [calView, date]);
