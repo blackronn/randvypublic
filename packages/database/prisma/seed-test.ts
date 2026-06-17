@@ -103,10 +103,16 @@ async function main() {
     })));
   }
 
-  // 8) Personel + hizmet eşleştirme
-  let staff = await prisma.staff.findFirst({ where: { businessId: business.id, firstName: 'Ahmet', lastName: 'Yılmaz' } });
+  // 8) Personel: işletme SAHİBİ otomatik personel (kayıt adıyla) — gerçek kayıt akışı da böyle yapar.
+  let staff = await prisma.staff.findFirst({ where: { businessId: business.id, userId: owner.id } });
   if (!staff) {
-    staff = await prisma.staff.create({ data: { businessId: business.id, firstName: 'Ahmet', lastName: 'Yılmaz', bio: 'Deneyimli kuaför' } });
+    staff = await prisma.staff.create({
+      data: {
+        businessId: business.id, userId: owner.id,
+        firstName: owner.firstName, lastName: owner.lastName,
+        bio: 'İşletme sahibi', isActive: true,
+      },
+    });
   }
   for (const svc of services) {
     await prisma.staffService.upsert({
@@ -115,6 +121,16 @@ async function main() {
       create: { staffId: staff.id, serviceId: svc.id },
     });
   }
+  // Temiz test: ayrı personelleri pasifleştir + tüm randevuları owner-personele taşı
+  // (owner kendi 'Bugün'/'Onay' ekranında randevuları görsün; diğer personel takvimde görünür).
+  await prisma.staff.updateMany({
+    where: { businessId: business.id, id: { not: staff.id } },
+    data: { isActive: false },
+  });
+  await prisma.appointment.updateMany({
+    where: { businessId: business.id, staffId: { not: staff.id } },
+    data: { staffId: staff.id },
+  });
 
   // 9) Abonelik — liste yalnızca aktif aboneliği (endDate gelecekte) olan işletmeleri gösterir
   const now = new Date();
