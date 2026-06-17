@@ -116,6 +116,23 @@ async function main() {
     });
   }
 
+  // 9) Abonelik — liste yalnızca aktif aboneliği (endDate gelecekte) olan işletmeleri gösterir
+  const now = new Date();
+  const endDate = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000); // +1 yıl
+  await prisma.subscription.upsert({
+    where: { businessId: business.id },
+    update: { status: 'ACTIVE', endDate, plan: 'ANNUAL' },
+    create: {
+      businessId: business.id,
+      plan: 'ANNUAL',
+      status: 'ACTIVE',
+      startDate: now,
+      endDate,
+      price: 0,
+      isRecurring: false,
+    },
+  });
+
   console.log('✅ Test verisi hazır:');
   console.log(`   İşletme paneli : isletme@test.com / Test123!  (${business.name})`);
   console.log(`   Müşteri        : musteri@test.com / Test123!`);
