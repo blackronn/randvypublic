@@ -1,5 +1,5 @@
 export const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? 'https://randvy-api-84999502891.europe-west10.run.app';
+  process.env.NEXT_PUBLIC_API_URL ?? 'https://randvyapi-production.up.railway.app';
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://randvy.com';
 
 /**
