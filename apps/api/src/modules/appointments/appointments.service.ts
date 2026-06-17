@@ -108,6 +108,8 @@ export interface CreateManualAppointmentInput {
   allowOverlap?: boolean;
   /** Manuel süre (dk) — verilirse hizmetin varsayılan süresi yerine bu kullanılır. */
   durationMinutes?: number;
+  /** Çoklu hizmet (basit mod): fiyatlar toplanır, isimler nota eklenir. serviceId birincil kalır. */
+  serviceIds?: string[];
 }
 
 export interface CreateGuestAppointmentInput {
@@ -522,6 +524,20 @@ export class AppointmentsService {
     if (!staff) throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
     if (!staffService) throw new AppError('Bu personel seçilen hizmeti vermiyor', 400, ErrorCodes.BAD_REQUEST);
 
+    // Çoklu hizmet (basit mod): seçili tüm hizmetlerin fiyatını topla + isimleri nota ekle.
+    let finalPrice: number | typeof service.price = service.price;
+    let multiNote = '';
+    if (data.serviceIds && data.serviceIds.length > 1) {
+      const allServices = await prisma.service.findMany({
+        where: { id: { in: data.serviceIds }, businessId, isActive: true },
+      });
+      if (allServices.length > 1) {
+        finalPrice = allServices.reduce((sum, s) => sum + Number(s.price), 0);
+        multiNote = 'Hizmetler: ' + allServices.map((s) => s.name).join(', ');
+      }
+    }
+    const finalNotes = [data.notes, multiNote].filter(Boolean).join(' — ') || undefined;
+
     const endTime = new Date(startTime.getTime() + (data.durationMinutes ?? service.durationMinutes) * 60 * 1000);
 
     const appointment = await prisma.$transaction(
@@ -545,10 +561,10 @@ export class AppointmentsService {
             serviceId: data.serviceId,
             startTime,
             endTime,
-            notes: data.notes,
+            notes: finalNotes,
             walkInName: data.walkInName,
             isManual: true,
-            totalPrice: service.price,
+            totalPrice: finalPrice,
             currency: service.currency,
             status: AppointmentStatus.CONFIRMED,
             ...(data.customerId ? { customerId: data.customerId } : {}),

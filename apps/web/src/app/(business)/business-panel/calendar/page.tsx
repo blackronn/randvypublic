@@ -73,6 +73,7 @@ interface ManualForm {
   walkInName: string;
   customerId: string;
   serviceId: string;
+  serviceIds: string[];
   staffId: string;
   time: string;
   notes: string;
@@ -84,6 +85,7 @@ const EMPTY_FORM: ManualForm = {
   walkInName: '',
   customerId: '',
   serviceId: '',
+  serviceIds: [],
   staffId: '',
   time: '09:00',
   notes: '',
@@ -300,11 +302,28 @@ export default function CalendarPage() {
   const set = (key: keyof ManualForm, value: string) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
+  // Çoklu hizmet: süreyi (toplam) otomatik doldur, birincil hizmeti ilk seçilen yap.
+  const toggleService = (id: string) =>
+    setForm((prev) => {
+      const has = prev.serviceIds.includes(id);
+      const next = has ? prev.serviceIds.filter((x) => x !== id) : [...prev.serviceIds, id];
+      const sumDur = next.reduce((sum, sid) => {
+        const s = (services ?? []).find((x: any) => x.id === sid);
+        return sum + (s?.durationMinutes ?? 0);
+      }, 0);
+      return {
+        ...prev,
+        serviceIds: next,
+        serviceId: next[0] ?? '',
+        durationMinutes: sumDur ? String(sumDur) : prev.durationMinutes,
+      };
+    });
+
   const handleSubmit = async () => {
     if (!business) return;
     setFormError('');
 
-    if (!form.serviceId || !form.staffId) {
+    if (!form.serviceIds.length || !form.staffId) {
       setFormError('Hizmet ve personel seçimi zorunludur.');
       return;
     }
@@ -324,6 +343,7 @@ export default function CalendarPage() {
       await api.post(`/api/businesses/${business.id}/appointments/manual`, {
         staffId: form.staffId,
         serviceId: form.serviceId,
+        serviceIds: form.serviceIds,
         startTime,
         walkInName: form.type === 'walkin' ? form.walkInName.trim() : undefined,
         customerId: form.type === 'registered' ? form.customerId : undefined,
@@ -1065,31 +1085,36 @@ export default function CalendarPage() {
             )}
           </div>
 
-          {/* Hizmet */}
+          {/* Hizmet(ler) — çoklu seçim */}
           <div>
-            <label className="block text-xs font-medium text-ink-dim mb-1">Hizmet</label>
-            <select
-              value={form.serviceId}
-              onChange={(e) => {
-                const id = e.target.value;
-                const svc = (services ?? []).find((s: any) => s.id === id);
-                setForm((prev) => ({
-                  ...prev,
-                  serviceId: id,
-                  durationMinutes: svc?.durationMinutes ? String(svc.durationMinutes) : prev.durationMinutes,
-                }));
-              }}
-              className="w-full h-10 px-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary bg-white"
-            >
-              <option value="">Hizmet seçin</option>
+            <label className="block text-xs font-medium text-ink-dim mb-1">Hizmet(ler)</label>
+            <div className="max-h-40 overflow-auto rounded-lg border border-border-soft divide-y divide-border-soft">
               {(services ?? [])
                 .filter((s: any) => s.isActive !== false)
                 .map((s: any) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} {s.durationMinutes ? `· ${s.durationMinutes} dk` : ''}
-                  </option>
+                  <label
+                    key={s.id}
+                    className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-surface-low"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={form.serviceIds.includes(s.id)}
+                      onChange={() => toggleService(s.id)}
+                      className="h-4 w-4 accent-primary"
+                    />
+                    <span className="flex-1">{s.name}</span>
+                    <span className="text-xs text-ink-dim">
+                      {s.durationMinutes ? `${s.durationMinutes}dk` : ''}
+                      {s.price ? ` · ${Number(s.price)}₺` : ''}
+                    </span>
+                  </label>
                 ))}
-            </select>
+            </div>
+            {form.serviceIds.length > 1 && (
+              <p className="mt-1 text-[11px] text-ink-dim">
+                {form.serviceIds.length} hizmet seçildi — süre ve fiyat toplanır.
+              </p>
+            )}
           </div>
 
           {/* Süre (dk) — manuel düzenlenebilir */}

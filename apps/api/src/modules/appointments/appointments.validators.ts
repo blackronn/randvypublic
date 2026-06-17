@@ -52,4 +52,5 @@ export const createManualAppointmentValidator = [
   body('notes').optional({ values: 'null' }).isString().isLength({ max: 500 }),
   body('allowOverlap').optional().isBoolean(),
   body('durationMinutes').optional().isInt({ min: 5, max: 600 }),
+  body('serviceIds').optional().isArray(),
 ];

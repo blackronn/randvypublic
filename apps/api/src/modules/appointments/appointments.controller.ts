@@ -98,6 +98,7 @@ export class AppointmentsController {
       {
         staffId: req.body.staffId,
         serviceId: req.body.serviceId,
+        serviceIds: Array.isArray(req.body.serviceIds) ? req.body.serviceIds : undefined,
         startTime: req.body.startTime,
         customerId: req.body.customerId,
         walkInName: req.body.walkInName,
