@@ -2,16 +2,28 @@ import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
 import sharp from 'sharp';
-import { Storage } from '@google-cloud/storage';
+import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 export type ImageUploadType = 'avatar' | 'cover' | 'gallery';
 
-// Cloud Storage (kalıcı). GCS_BUCKET set'liyse oraya yüklenir; değilse yerel disk (dev).
-const GCS_BUCKET = process.env.GCS_BUCKET;
-let _storage: Storage | null = null;
-function getBucket() {
-  if (!GCS_BUCKET) return null;
-  if (!_storage) _storage = new Storage();
-  return _storage.bucket(GCS_BUCKET);
+// Cloudflare R2 (S3 uyumlu, kalıcı). R2 env'leri set'liyse oraya yüklenir; değilse yerel disk (dev).
+const R2_ACCOUNT_ID = process.env.R2_ACCOUNT_ID;
+const R2_ACCESS_KEY_ID = process.env.R2_ACCESS_KEY_ID;
+const R2_SECRET_ACCESS_KEY = process.env.R2_SECRET_ACCESS_KEY;
+const R2_BUCKET = process.env.R2_BUCKET;
+const R2_PUBLIC_URL = (process.env.R2_PUBLIC_URL ?? '').replace(/\/+$/, ''); // sondaki / temizle
+let _s3: S3Client | null = null;
+function getR2(): S3Client | null {
+  if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET || !R2_PUBLIC_URL) {
+    return null;
+  }
+  if (!_s3) {
+    _s3 = new S3Client({
+      region: 'auto',
+      endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+      credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
+    });
+  }
+  return _s3;
 }
 
 const UPLOAD_DIR = path.resolve(process.cwd(), 'uploads');
@@ -48,7 +60,7 @@ export function getUploadsDirectory(): string {
 
 /**
  * Görseli resize'lar (webp) ve KALICI depoya yazar:
- *  - GCS_BUCKET varsa → Cloud Storage (public URL döner, kalıcı)
+ *  - R2 env'leri varsa → Cloudflare R2 (public URL döner, kalıcı)
  *  - yoksa → yerel disk (sadece geliştirme)
  */
 const ALLOWED_SHARP_FORMATS = new Set(['jpeg', 'jpg', 'png', 'webp']);
@@ -73,16 +85,20 @@ export async function processAndSaveImage(
     .webp({ quality: 85 })
     .toBuffer();
 
-  const bucket = getBucket();
-  if (bucket) {
+  const s3 = getR2();
+  if (s3) {
     const objectPath = `uploads/${filename}`;
-    await bucket.file(objectPath).save(webp, {
-      contentType: 'image/webp',
-      resumable: false,
-      metadata: { cacheControl: 'public, max-age=31536000' },
-    });
-    const url = `https://storage.googleapis.com/${GCS_BUCKET}/${objectPath}`;
-    console.log('[upload] GCS:', { type, originalName, url });
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: R2_BUCKET!,
+        Key: objectPath,
+        Body: webp,
+        ContentType: 'image/webp',
+        CacheControl: 'public, max-age=31536000',
+      }),
+    );
+    const url = `${R2_PUBLIC_URL}/${objectPath}`;
+    console.log('[upload] R2:', { type, originalName, url });
     return { url, filename };
   }
 
