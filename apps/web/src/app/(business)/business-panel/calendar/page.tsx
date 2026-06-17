@@ -32,6 +32,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Modal } from '@/components/ui/Modal';
 import { formatPrice, cn } from '@/lib/utils';
+import { WeekView, MonthView, startOfWeek } from './CalendarViews';
 
 interface CalendarAppointment {
   id: string;
@@ -165,6 +166,7 @@ export default function CalendarPage() {
   const { data: business } = useOwnedBusiness();
   const qc = useQueryClient();
   const [date, setDate] = useState(() => new Date());
+  const [calView, setCalView] = useState<'day' | 'week' | 'month'>('day');
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<ManualForm>(EMPTY_FORM);
   const [customerSearch, setCustomerSearch] = useState('');
@@ -184,6 +186,17 @@ export default function CalendarPage() {
   const [viewMode, setViewMode] = useState<'personel' | 'liste'>('personel');
 
   const dateStr = useMemo(() => date.toISOString().slice(0, 10), [date]);
+  const weekStart = useMemo(() => startOfWeek(date), [date]);
+  const rangeFrom = useMemo(() => {
+    if (calView === 'week') return startOfWeek(date);
+    if (calView === 'month') return new Date(date.getFullYear(), date.getMonth(), 1);
+    return date;
+  }, [calView, date]);
+  const rangeTo = useMemo(() => {
+    if (calView === 'week') { const e = startOfWeek(date); e.setDate(e.getDate() + 6); return e; }
+    if (calView === 'month') return new Date(date.getFullYear(), date.getMonth() + 1, 0);
+    return date;
+  }, [calView, date]);
 
   // ── Ana veri ───────────────────────────────────────────────────────────────
   const { data, isLoading } = useQuery({
@@ -199,6 +212,30 @@ export default function CalendarPage() {
           return (Array.isArray(d) ? d : d?.items ?? []) as CalendarAppointment[];
         }),
     enabled: !!business,
+  });
+
+  // Hafta/Ay görünümü için tarih aralığı sorgusu
+  const { data: rangeData } = useQuery({
+    queryKey: [
+      'calendar-range',
+      business?.id,
+      calView,
+      rangeFrom.toISOString().slice(0, 10),
+      rangeTo.toISOString().slice(0, 10),
+    ],
+    queryFn: () =>
+      api
+        .get(`/api/businesses/${business!.id}/appointments`, {
+          params: {
+            dateFrom: rangeFrom.toISOString().slice(0, 10),
+            dateTo: rangeTo.toISOString().slice(0, 10),
+          },
+        })
+        .then((r) => {
+          const d = unwrap(r) as any;
+          return (Array.isArray(d) ? d : d?.items ?? []) as CalendarAppointment[];
+        }),
+    enabled: !!business && calView !== 'day',
   });
 
   // Manual modal verileri
@@ -361,6 +398,17 @@ export default function CalendarPage() {
   };
 
   const shift = (days: number) => setDate((d) => addDays(d, days));
+  // Görünüme göre ileri/geri: gün=1, hafta=7, ay=1 ay
+  const navShift = (dir: number) => {
+    if (calView === 'week') setDate((d) => addDays(d, dir * 7));
+    else if (calView === 'month')
+      setDate((d) => {
+        const n = new Date(d);
+        n.setMonth(n.getMonth() + dir);
+        return n;
+      });
+    else setDate((d) => addDays(d, dir));
+  };
 
   // Mini takvim günleri
   const calendarGrid = useMemo(() => {
@@ -643,10 +691,26 @@ export default function CalendarPage() {
               </span>
             )}
           </button>
+          {/* Gün / Hafta / Ay */}
+          <div className="flex bg-surface-low rounded-lg p-0.5">
+            {([['day', 'Gün'], ['week', 'Hafta'], ['month', 'Ay']] as const).map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setCalView(v)}
+                className={cn(
+                  'h-8 px-3 rounded-md text-xs font-medium transition-colors',
+                  calView === v ? 'bg-white shadow-soft text-primary' : 'text-ink-dim hover:text-ink',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <button
-            onClick={() => shift(-1)}
+            onClick={() => navShift(-1)}
             className="h-9 w-9 rounded-lg hover:bg-surface-low border border-border-soft grid place-items-center"
-            aria-label="Önceki gün"
+            aria-label="Önceki"
           >
             <ChevronLeft size={16} />
           </button>
@@ -657,9 +721,9 @@ export default function CalendarPage() {
             Bugün
           </button>
           <button
-            onClick={() => shift(1)}
+            onClick={() => navShift(1)}
             className="h-9 w-9 rounded-lg hover:bg-surface-low border border-border-soft grid place-items-center"
-            aria-label="Sonraki gün"
+            aria-label="Sonraki"
           >
             <ChevronRight size={16} />
           </button>
@@ -723,6 +787,7 @@ export default function CalendarPage() {
 
         {/* Ana grid */}
         <div className="flex-1 min-w-0">
+          {calView === 'day' && (
           <div className="bg-white rounded-2xl border border-border-soft overflow-hidden">
             <div className="px-5 py-3 border-b border-border-soft flex items-center justify-between bg-surface-low/30">
               <span className="text-xs text-ink-dim">
@@ -875,6 +940,25 @@ export default function CalendarPage() {
               </div>
             )}
           </div>
+          )}
+          {calView === 'week' && (
+            <div className="bg-white rounded-2xl border border-border-soft overflow-hidden p-2">
+              <WeekView
+                weekStart={weekStart}
+                appointments={(rangeData ?? []) as any}
+                onSelectDay={(d) => { setDate(d); setCalView('day'); }}
+              />
+            </div>
+          )}
+          {calView === 'month' && (
+            <div className="bg-white rounded-2xl border border-border-soft overflow-hidden p-2">
+              <MonthView
+                monthCursor={date}
+                appointments={(rangeData ?? []) as any}
+                onSelectDay={(d) => { setDate(d); setCalView('day'); }}
+              />
+            </div>
+          )}
         </div>
       </div>
 
