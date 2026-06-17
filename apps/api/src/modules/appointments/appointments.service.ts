@@ -879,11 +879,11 @@ export class AppointmentsService {
       const ownerStaff = await prisma.staff.findFirst({
         where: { businessId, userId, isActive: true },
       });
-      if (!ownerStaff) {
-        // Owner staff değil → kişisel queue boş
-        return { items: [], total: 0, page: 1, limit: query.limit ?? 200, hasNext: false };
-      }
-      effectiveStaffId = ownerStaff.id;
+      // Owner'ın staff profili VARSA kişisel görünüm (kendi randevuları).
+      // YOKSA tüm işletme randevuları döner (yönetici görünümü) — aksi halde
+      // personel olmayan sahip boş ekran görüyor; misafir/diğer personel
+      // randevuları "Bugün" ve "Onay" kuyruğuna hiç düşmüyordu.
+      if (ownerStaff) effectiveStaffId = ownerStaff.id;
     }
 
     const page = query.page ?? 1;
