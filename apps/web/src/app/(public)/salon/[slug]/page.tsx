@@ -7,6 +7,10 @@ import BusinessProfileClient from './BusinessProfileClient';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { absUrl, businessJsonLd, breadcrumbJsonLd } from '@/lib/seo';
 
+// İşletme verisi sık değişir + yeni işletmeler anında görünmeli → her istekte taze render.
+// (Aksi halde sayfa statik render edilip bayat bir 404 cache'lenebiliyor.)
+export const dynamic = 'force-dynamic';
+
 interface PageProps {
   params: { slug: string };
 }
