@@ -1,5 +1,6 @@
-export const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? 'https://randvyapi-production.up.railway.app';
+export const API_URL = (
+  process.env.NEXT_PUBLIC_API_URL ?? 'https://randvyapi-production.up.railway.app'
+).replace(/\/+$/, ''); // sondaki slash(lar)ı temizle — `${API_URL}/api/...` çift slash (//api) olmasın
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://randvy.com';
 
 /**
