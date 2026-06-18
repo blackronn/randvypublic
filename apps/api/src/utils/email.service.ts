@@ -44,6 +44,47 @@ export interface SendEmailOptions {
 
 export async function sendEmail(options: SendEmailOptions): Promise<void> {
   console.log('[email] Gönderiliyor:', { to: options.to, subject: options.subject });
+
+  // 1) Resend HTTP API — PaaS (Railway) giden SMTP portlarını engellediği için HTTPS (443) ile gönder.
+  const RESEND_API_KEY = process.env.RESEND_API_KEY;
+  if (RESEND_API_KEY) {
+    try {
+      const from =
+        process.env.RESEND_FROM ?? process.env.SMTP_FROM ?? 'Randvy <onboarding@resend.dev>';
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from,
+          to: [options.to],
+          subject: options.subject,
+          html: options.html,
+          ...(options.attachments?.length
+            ? {
+                attachments: options.attachments.map((a) => ({
+                  filename: a.filename,
+                  content: a.content,
+                })),
+              }
+            : {}),
+        }),
+      });
+      if (!res.ok) {
+        console.error('[email] Resend HATA:', res.status, await res.text());
+      } else {
+        const data = (await res.json().catch(() => ({}))) as { id?: string };
+        console.log('[email] Resend gönderildi:', { to: options.to, id: data?.id });
+      }
+    } catch (err) {
+      console.error('[email] Resend HATA:', err);
+    }
+    return;
+  }
+
+  // 2) SMTP / Ethereal (lokal geliştirme)
   try {
     const transport = await getTransporter();
     const from = process.env.SMTP_FROM ?? 'Randvy <noreply@randvy.local>';
