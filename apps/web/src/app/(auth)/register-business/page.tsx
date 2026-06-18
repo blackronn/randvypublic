@@ -220,6 +220,7 @@ export default function RegisterBusinessPage() {
         lastName:  accountData.lastName,
         email:     accountData.email,
         password:  accountData.password,
+        phone:     `+90${phone.replace(/\D/g, '').slice(-10)}`,
         role:      'BUSINESS_OWNER',
       });
 
@@ -232,7 +233,7 @@ export default function RegisterBusinessPage() {
         JSON.stringify({
           name:        searchInput.trim(),
           categoryId,
-          phone:       phone.replace(/\s/g, ''),
+          phone:       `+90${phone.replace(/\D/g, '').slice(-10)}`,
           website:     website.trim() || undefined,
           googlePlaceId: placeId || undefined,
           address: {

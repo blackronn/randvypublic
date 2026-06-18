@@ -280,6 +280,7 @@ export default function RegisterBusinessScreen() {
           lastName: ownerLast.trim(),
           email: ownerEmail.trim(),
           password: ownerPass,
+          phone: `+90${(ownerPhone.replace(/\D/g, '') || bizPhone.replace(/\D/g, '')).slice(-10)}`,
           role: 'BUSINESS_OWNER',
         });
         router.push({ pathname: '/(auth)/verify-email', params: { email: ownerEmail.trim() } });
