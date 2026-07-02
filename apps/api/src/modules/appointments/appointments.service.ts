@@ -18,7 +18,6 @@ import {
   notifyAppointmentCancelled,
 } from '../../utils/notify.helpers.js';
 import {
-  appointmentConfirmedSMS,
   appointmentRequestedSMS,
   sendSMS,
 } from '../../utils/sms.service.js';
@@ -467,21 +466,35 @@ export class AppointmentsService {
       });
     }
 
-    // SMS: misafir randevularda telefon ZORUNLU → her zaman gönder
-    setImmediate(() => {
-      void (async () => {
-        const dateStr = startTime.toLocaleDateString('tr-TR');
-        const timeStr = startTime.toLocaleTimeString('tr-TR', {
-          hour: '2-digit',
-          minute: '2-digit',
+    const guestPhoneE164 = normalizePhone(phone) ?? phone;
+    if (appointment.status === AppointmentStatus.CONFIRMED) {
+      // Onaylandı → Güvenli C. Misafirde customerId/email yok → yedek SMS olur.
+      setImmediate(() => {
+        void deliverAppointmentConfirmation({
+          businessId: business.id,
+          businessName: business.name,
+          businessPhone: appointment.business?.phone ?? null,
+          customerId: null,
+          customerEmail: data.email?.trim() || null,
+          customerPhone: guestPhoneE164,
+          customerName: data.firstName.trim(),
+          serviceName: service.name,
+          staffName: `${staff.firstName} ${staff.lastName}`,
+          startTime,
+          endTime,
+          appointmentId: appointment.id,
         });
-        const message =
-          appointment.status === AppointmentStatus.CONFIRMED
-            ? appointmentConfirmedSMS(business.name, dateStr, timeStr, service.name)
-            : appointmentRequestedSMS(business.name, dateStr, timeStr, service.name);
-        await sendSMS(phone, message);
-      })();
-    });
+      });
+    } else {
+      // Onay bekliyor → mevcut "talep alındı" SMS'i
+      setImmediate(() => {
+        void (async () => {
+          const dateStr = startTime.toLocaleDateString('tr-TR');
+          const timeStr = startTime.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+          await sendSMS(guestPhoneE164, appointmentRequestedSMS(business.name, dateStr, timeStr, service.name));
+        })();
+      });
+    }
 
     return {
       appointment: formatAppointment(appointment as Appointment & Record<string, unknown>),
