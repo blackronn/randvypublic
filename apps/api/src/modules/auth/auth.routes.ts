@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authenticate, validateRequest } from './auth.middleware.js';
 import { authController } from './auth.controller.js';
-import { loginRateLimiter, forgotPasswordRateLimiter } from './auth.rate-limit.js';
+import { loginRateLimiter, forgotPasswordRateLimiter, verifyEmailRateLimiter } from './auth.rate-limit.js';
 import {
   changePasswordValidator,
   forgotPasswordValidator,
@@ -24,6 +24,7 @@ authRouter.post(
 
 authRouter.post(
   '/verify-email',
+  verifyEmailRateLimiter, // OTP brute-force koruması (IP başına 10/15dk)
   verifyEmailValidator,
   validateRequest,
   authController.verifyEmail,

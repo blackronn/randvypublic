@@ -16,6 +16,25 @@ export const loginRateLimiter = rateLimit({
   keyGenerator: (req) => req.ip ?? req.socket.remoteAddress ?? 'unknown',
 });
 
+// E-posta doğrulama (OTP) brute-force koruması.
+// Kod 6 haneli (900k olasılık) ve genel bir token araması olduğu için, hız
+// sınırı olmadan hedefli bir saldırgan 1 saatlik pencerede kodu deneyerek
+// hesabı ele geçirebilirdi (verify başarıda otomatik login token döner).
+// IP başına 10/15dk, tarama hızını uygulanamaz kılar.
+export const verifyEmailRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    data: null,
+    error: 'TOO_MANY_REQUESTS',
+    message: 'Çok fazla doğrulama denemesi. 15 dakika sonra tekrar deneyin.',
+  },
+  keyGenerator: (req) => req.ip ?? req.socket.remoteAddress ?? 'unknown',
+});
+
 export const forgotPasswordRateLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,

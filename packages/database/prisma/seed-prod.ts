@@ -15,6 +15,7 @@
  * upsert kullanır → tekrar çalıştırmak güvenlidir (çift kayıt olmaz).
  */
 import 'dotenv/config'; // packages/database/.env'i otomatik yükle
+import { randomBytes } from 'crypto';
 import { PrismaClient, UserRole } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
@@ -45,16 +46,34 @@ async function main() {
 
   // 2) Admin
   const email = (process.env.ADMIN_EMAIL ?? 'admin@randvy.com').toLowerCase();
-  const password = process.env.ADMIN_PASSWORD ?? 'Admin123!';
-  const usedDefaultPw = !process.env.ADMIN_PASSWORD;
-  const passwordHash = await bcrypt.hash(password, 10);
+  const envPassword = process.env.ADMIN_PASSWORD;
+  const existingAdmin = await prisma.user.findUnique({ where: { email } });
+
+  // Parola stratejisi — SABİT VARSAYILAN PAROLA ('Admin123!') GÜVENLİK AÇIĞIYDI,
+  // KALDIRILDI. Herkesçe bilinen bir parola canlı admin hesabına düşmesin:
+  //  - ADMIN_PASSWORD verildiyse → onu kullan.
+  //  - Verilmediyse ve admin YOKSA → güçlü rastgele parola üret, BİR KEZ yaz.
+  //  - Verilmediyse ve admin VARSA → parolaya DOKUNMA (mevcut parola korunur).
+  let generatedPassword: string | null = null;
+  let passwordHash: string | undefined;
+  if (envPassword) {
+    passwordHash = await bcrypt.hash(envPassword, 10);
+  } else if (!existingAdmin) {
+    generatedPassword = randomBytes(18).toString('base64url'); // ~24 karakter güçlü parola
+    passwordHash = await bcrypt.hash(generatedPassword, 10);
+  }
 
   const admin = await prisma.user.upsert({
     where: { email },
-    update: { passwordHash, role: UserRole.ADMIN, isVerified: true, isActive: true },
+    update: {
+      role: UserRole.ADMIN,
+      isVerified: true,
+      isActive: true,
+      ...(passwordHash ? { passwordHash } : {}),
+    },
     create: {
       email,
-      passwordHash,
+      passwordHash: passwordHash ?? (await bcrypt.hash(randomBytes(18).toString('base64url'), 10)),
       firstName: 'Sistem',
       lastName: 'Admin',
       role: UserRole.ADMIN,
@@ -64,9 +83,12 @@ async function main() {
   console.log(`✓ Admin: ${admin.email}`);
 
   console.log('✅ Prod seed tamam — örnek işletme/demo hesap OLUŞTURULMADI.');
-  if (usedDefaultPw) {
-    console.log('⚠️  Admin parolası VARSAYILAN (Admin123!). Canlıya almadan değiştir');
-    console.log('    veya ADMIN_PASSWORD verip tekrar çalıştır.');
+  if (generatedPassword) {
+    console.log('⚠️  ADMIN_PASSWORD verilmedi — güçlü rastgele parola üretildi.');
+    console.log('    Bu parola SADECE BİR KEZ gösteriliyor, hemen kaydet:');
+    console.log(`    ${generatedPassword}`);
+  } else if (!envPassword) {
+    console.log('ℹ️  ADMIN_PASSWORD verilmedi; mevcut admin parolası KORUNDU (değişmedi).');
   }
 }
 

@@ -27,6 +27,7 @@ import {
 } from './businesses.validators.js';
 import { subscriptionsService } from '../subscriptions/subscriptions.service.js';
 import { StripePaymentProvider } from '../../lib/payment/stripe.provider.js';
+import { assertBusinessOwnerOrAdmin, assertBusinessMember } from '../../lib/business-access.js';
 import { prisma } from '@appointly/database';
 import { body } from 'express-validator';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
@@ -202,6 +203,7 @@ businessesRouter.get(
   [param('id').isUUID()],
   validateRequest,
   asyncHandler(async (req, res) => {
+    await assertBusinessMember(req.params.id as string, req.user!.userId, req.user!.role);
     const sub = await subscriptionsService.getByBusiness(req.params.id as string);
     sendSuccess(res, sub ?? null);
   }),
@@ -225,6 +227,7 @@ businessesRouter.post(
   [param('id').isUUID()],
   validateRequest,
   asyncHandler(async (req, res) => {
+    await assertBusinessOwnerOrAdmin(req.params.id as string, req.user!.userId, req.user!.role);
     const sub = await subscriptionsService.cancel(req.params.id as string);
     sendSuccess(res, sub, 200, 'Abonelik iptal edildi');
   }),
@@ -237,6 +240,7 @@ businessesRouter.post(
   [param('id').isUUID()],
   validateRequest,
   asyncHandler(async (req, res) => {
+    await assertBusinessOwnerOrAdmin(req.params.id as string, req.user!.userId, req.user!.role);
     const sub = await subscriptionsService.reactivate(req.params.id as string);
     sendSuccess(res, sub, 200, 'Abonelik yeniden aktifleştirildi');
   }),
@@ -262,6 +266,7 @@ businessesRouter.post(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.id as string;
+    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
     const { plan, successUrl, cancelUrl } = req.body as { plan: string; successUrl: string; cancelUrl: string };
     const billingType: 'one_time' | 'recurring' =
       req.body.billingType === 'recurring' ? 'recurring' : 'one_time';
@@ -316,6 +321,7 @@ businessesRouter.post(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.id as string;
+    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
     const { sessionId, plan } = req.body as { sessionId: string; plan: string };
 
     // BILLING GÜVENCESİ — Idempotency:

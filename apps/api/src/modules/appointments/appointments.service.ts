@@ -486,6 +486,10 @@ export class AppointmentsService {
     role: string,
     data: CreateManualAppointmentInput,
   ) {
+    // Yetki: çağıran, bu işletmenin sahibi / bağlı personeli / admin olmalı.
+    // (Aksi halde herhangi bir BUSINESS_OWNER başka işletmenin takvimine randevu enjekte edebilirdi.)
+    await assertBusinessMember(businessId, userId, role);
+
     // Business owner can assign to any staff; staff can only assign to themselves
     let staffId = data.staffId;
 

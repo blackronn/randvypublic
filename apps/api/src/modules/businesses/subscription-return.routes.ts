@@ -12,18 +12,78 @@
  *  2. Stripe ödeme sonrası tarayıcıyı bu URL'e yönlendirir
  *  3. Bu endpoint HTML render eder, JS ile `app_url + session_id`'i çağırır
  *     → telefonda mobile app açılır, deep link yakalanır
+ *
+ * GÜVENLİK: app_url kullanıcı-kontrollü query parametresidir. Doğrulanmadan
+ * HTML'e gömülürse reflected XSS + open redirect oluşur. Bu yüzden:
+ *  - Yalnızca beklenen deep-link şemalarına / randvy.com HTTPS adreslerine izin
+ *    verilir (open redirect + javascript: engellenir).
+ *  - Tüm interpolasyonlar HTML/script bağlamına göre kaçışlanır.
  */
 import { Router } from 'express';
 
 export const subscriptionReturnRouter = Router();
 
-function renderRedirectHtml(deepLink: string, label: string, message: string): string {
+// İzinli deep-link şemaları (mobil) — Expo Go (exp://), Expo dev client (exp+...),
+// prod custom scheme'ler (appointly://, randvy://).
+const ALLOWED_SCHEME_PREFIXES = ['exp://', 'exp+', 'appointly://', 'randvy://'];
+
+function isAllowedAppUrl(raw: string): boolean {
+  const url = raw.trim();
+  const lower = url.toLowerCase();
+  if (ALLOWED_SCHEME_PREFIXES.some((p) => lower.startsWith(p))) return true;
+  // HTTPS yalnızca randvy.com (ve alt alan adları) için; localhost dev'e izin.
+  try {
+    const parsed = new URL(url);
+    if (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'randvy.com' || parsed.hostname.endsWith('.randvy.com'))
+    ) {
+      return true;
+    }
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+  } catch {
+    // geçersiz URL → izin verme
+  }
+  return false;
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .split('&').join('&amp;')
+    .split('<').join('&lt;')
+    .split('>').join('&gt;')
+    .split('"').join('&quot;')
+    .split("'").join('&#39;');
+}
+
+// <script> bloğuna güvenli gömme: </script> breakout'u ve JS satır ayırıcılarını
+// kaçışla. split/join + fromCharCode ile — kaynak kodda ASCII-dışı karakter yok.
+function toScriptSafeJson(s: string): string {
+  const lineSep = String.fromCharCode(0x2028);
+  const paraSep = String.fromCharCode(0x2029);
+  return JSON.stringify(s)
+    .split('<').join('\\u003c')
+    .split('>').join('\\u003e')
+    .split('&').join('\\u0026')
+    .split(lineSep).join('\\u2028')
+    .split(paraSep).join('\\u2029');
+}
+
+function renderRedirectHtml(deepLink: string, label: 'success' | 'cancel', message: string): string {
+  const hrefSafe = escapeHtml(deepLink);
+  const messageSafe = escapeHtml(message);
+  const deepLinkJs = toScriptSafeJson(deepLink);
   return `<!DOCTYPE html>
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${label}</title>
+  <title>${label === 'success' ? 'Ödeme Başarılı' : 'İşlem İptal Edildi'}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -66,14 +126,14 @@ function renderRedirectHtml(deepLink: string, label: string, message: string): s
   <div class="card">
     <div class="icon">${label === 'success' ? '✅' : '↩️'}</div>
     <h1>${label === 'success' ? 'Ödeme Başarılı' : 'İşlem İptal Edildi'}</h1>
-    <p>${message}</p>
-    <a href="${deepLink}" class="btn">Uygulamaya Dön</a>
+    <p>${messageSafe}</p>
+    <a href="${hrefSafe}" class="btn">Uygulamaya Dön</a>
     <p class="hint">Otomatik olarak uygulamaya dönülmezse butona dokun.</p>
   </div>
   <script>
     // Otomatik deep link'e atlatma
     setTimeout(function() {
-      window.location.href = ${JSON.stringify(deepLink)};
+      window.location.href = ${deepLinkJs};
     }, 300);
   </script>
 </body>
@@ -84,8 +144,8 @@ subscriptionReturnRouter.get('/success', (req, res) => {
   const appUrl = req.query.app_url as string | undefined;
   const sessionId = req.query.session_id as string | undefined;
 
-  if (!appUrl) {
-    res.status(400).send('app_url query parameter is required');
+  if (!appUrl || !isAllowedAppUrl(appUrl)) {
+    res.status(400).send('Geçersiz veya izin verilmeyen app_url');
     return;
   }
 
@@ -106,8 +166,8 @@ subscriptionReturnRouter.get('/success', (req, res) => {
 subscriptionReturnRouter.get('/cancel', (req, res) => {
   const appUrl = req.query.app_url as string | undefined;
 
-  if (!appUrl) {
-    res.status(400).send('app_url query parameter is required');
+  if (!appUrl || !isAllowedAppUrl(appUrl)) {
+    res.status(400).send('Geçersiz veya izin verilmeyen app_url');
     return;
   }
 

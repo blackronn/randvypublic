@@ -223,16 +223,31 @@ customersRouter.patch(
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
     const customerId = req.params.customerId as string;
-    const data = req.body as Record<string, unknown>;
+    const body = req.body as {
+      firstName?: string; lastName?: string; phone?: string;
+      email?: string; notes?: string; tags?: string[];
+    };
 
     const customer = await prisma.manualCustomer.findFirst({
       where: { id: customerId, businessId },
     });
     if (!customer) throw new AppError('Müşteri bulunamadı', 404, ErrorCodes.NOT_FOUND);
 
+    // Mass-assignment koruması: SADECE izin verilen alanlar yazılır. Aksi halde
+    // body'ye eklenen businessId / linkedUserId / isActive gibi alanlar başka
+    // tenant'a taşıma veya rastgele kullanıcı bağlama için kötüye kullanılabilirdi.
+    const data: Record<string, unknown> = {};
+    if (body.firstName !== undefined) data.firstName = body.firstName;
+    if (body.lastName !== undefined) data.lastName = body.lastName;
+    if (body.email !== undefined) data.email = body.email;
+    if (body.notes !== undefined) data.notes = body.notes;
+    if (body.tags !== undefined) data.tags = body.tags;
+
     // Telefon normalize edilerek kaydedilir
-    if (typeof data.phone === 'string' && data.phone.trim()) {
-      data.phone = normalizePhone(data.phone as string);
+    let normalizedPhone: string | undefined;
+    if (typeof body.phone === 'string' && body.phone.trim()) {
+      normalizedPhone = normalizePhone(body.phone) ?? undefined;
+      data.phone = normalizedPhone;
     }
 
     const updated = await prisma.manualCustomer.update({
@@ -240,7 +255,7 @@ customersRouter.patch(
       data,
     });
 
-    if (data.phone) await linkManualToExistingUser(customerId, data.phone as string);
+    if (normalizedPhone) await linkManualToExistingUser(customerId, normalizedPhone);
 
     sendSuccess(res, updated);
   }),

@@ -3,6 +3,7 @@ import { body, param, query } from 'express-validator';
 import { prisma } from '@appointly/database';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
 
 export const checkoutRouter = Router({ mergeParams: true });
 
@@ -25,6 +26,7 @@ checkoutRouter.get(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
     const q = req.query as Record<string, string | undefined>;
     const from = q.from;
     const to   = q.to;
@@ -108,6 +110,7 @@ checkoutRouter.get(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId  = req.params.businessId as string;
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
     const checkoutId  = req.params.checkoutId as string;
     const checkout = await prisma.checkout.findFirst({
       where: { id: checkoutId, businessId },
@@ -144,6 +147,7 @@ checkoutRouter.post(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
     const raw = req.body as {
       appointmentId?: string; staffId?: string; customerId?: string; manualCustomerId?: string;
       subtotal: number; discount?: number; tipAmount?: number; tipStaffId?: string;

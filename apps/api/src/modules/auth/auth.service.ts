@@ -51,6 +51,12 @@ function generateResetToken(): string {
   return randomBytes(32).toString('hex');
 }
 
+// Kullanıcı enumeration'ını engellemek için sabit, geçerli formatta bir bcrypt
+// hash'i. Kayıtlı olmayan e-postada da gerçek bir bcrypt karşılaştırması yapılır;
+// böylece "kayıtlı değil" ile "yanlış şifre" arasında zamanlama farkı oluşmaz.
+// Bu değer hiçbir gerçek şifreyle eşleşmez.
+const DUMMY_PASSWORD_HASH = '$2b$12$dM5xfbFWsaLupmf/mkzpDelSz6.ZqPcgiI6m/fggYiJ9pQ3G9XsFG';
+
 export class AuthService {
   async register(data: RegisterInput) {
     const existing = await prisma.user.findUnique({ where: { email: data.email } });
@@ -168,7 +174,11 @@ export class AuthService {
     const user = await prisma.user.findUnique({ where: { email } });
 
     if (!user) {
-      throw new AppError('E-posta veya şifre hatalı', 404, ErrorCodes.NOT_FOUND);
+      // Zamanlamayı eşitlemek için gerçek kullanıcıdaki gibi bir bcrypt karşılaştırması
+      // yap, ardından "yanlış şifre" ile AYNI 401'i dön. Böylece HTTP durumu (404 vs 401)
+      // ve süre üzerinden e-posta kayıtlı mı anlaşılamaz.
+      await comparePassword(password, DUMMY_PASSWORD_HASH);
+      throw new AppError('E-posta veya şifre hatalı', 401, ErrorCodes.UNAUTHORIZED);
     }
 
     const passwordValid = await comparePassword(password, user.passwordHash);
