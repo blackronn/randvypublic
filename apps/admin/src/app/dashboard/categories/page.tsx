@@ -9,6 +9,7 @@ interface Category {
   id: string;
   name: string;
   slug: string;
+  iconUrl: string | null;
   sortOrder: number;
   isActive: boolean;
   _count: { businesses: number };
@@ -19,7 +20,7 @@ export default function CategoriesPage() {
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [editId, setEditId] = useState<string | null>(null);
-  const [editName, setEditName] = useState('');
+  const [edit, setEdit] = useState({ name: '', slug: '', iconUrl: '' });
   const [saving, setSaving] = useState(false);
 
   const { data: categories, isLoading, refetch } = useQuery({
@@ -39,18 +40,21 @@ export default function CategoriesPage() {
     void refetch();
   };
 
-  const startEdit = (id: string, currentName: string) => {
-    setEditId(id);
-    setEditName(currentName);
+  const startEdit = (cat: Category) => {
+    setEditId(cat.id);
+    setEdit({ name: cat.name, slug: cat.slug, iconUrl: cat.iconUrl ?? '' });
   };
 
   const handleUpdate = async (id: string) => {
-    if (!editName.trim()) return;
+    if (!edit.name.trim() || !edit.slug.trim()) return;
     setSaving(true);
     try {
-      await api.put(`/api/admin/categories/${id}`, { name: editName.trim() });
+      await api.put(`/api/admin/categories/${id}`, {
+        name: edit.name.trim(),
+        slug: edit.slug.trim(),
+        iconUrl: edit.iconUrl.trim() || null,
+      });
       setEditId(null);
-      setEditName('');
       void refetch();
     } finally {
       setSaving(false);
@@ -104,36 +108,60 @@ export default function CategoriesPage() {
             <div key={cat.id} className="rounded-xl border bg-white p-4">
               <div className="flex items-center justify-between gap-3">
                 {editId === cat.id ? (
-                  <>
+                  <div className="flex-1 space-y-2">
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        value={edit.name}
+                        onChange={(e) => setEdit((f) => ({ ...f, name: e.target.value }))}
+                        autoFocus
+                        placeholder="Kategori adı"
+                        className="flex-1 min-w-40 rounded-lg border px-3 py-2 text-sm"
+                      />
+                      <input
+                        value={edit.slug}
+                        onChange={(e) => setEdit((f) => ({ ...f, slug: e.target.value }))}
+                        placeholder="slug"
+                        className="w-44 rounded-lg border px-3 py-2 text-sm font-mono"
+                      />
+                    </div>
                     <input
-                      value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
-                      autoFocus
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') void handleUpdate(cat.id);
-                        if (e.key === 'Escape') setEditId(null);
-                      }}
-                      className="flex-1 rounded-lg border px-3 py-2 text-sm"
+                      value={edit.iconUrl}
+                      onChange={(e) => setEdit((f) => ({ ...f, iconUrl: e.target.value }))}
+                      placeholder="Görsel URL (boş = web'deki varsayılan görsel haritası kullanılır)"
+                      className="w-full rounded-lg border px-3 py-2 text-sm"
                     />
-                    <button
-                      type="button"
-                      onClick={() => void handleUpdate(cat.id)}
-                      disabled={saving}
-                      className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-                    >
-                      {saving ? 'Kaydediliyor…' : 'Kaydet'}
-                    </button>
-                    <button type="button" onClick={() => setEditId(null)} className="text-sm text-slate-500">
-                      İptal
-                    </button>
-                  </>
+                    <p className="text-xs text-amber-600">
+                      Slug'ı değiştirirsen web'deki /{cat.slug}/... linkleri ve kategori görsel eşleşmesi etkilenir.
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleUpdate(cat.id)}
+                        disabled={saving}
+                        className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+                      >
+                        {saving ? 'Kaydediliyor…' : 'Kaydet'}
+                      </button>
+                      <button type="button" onClick={() => setEditId(null)} className="text-sm text-slate-500">
+                        İptal
+                      </button>
+                    </div>
+                  </div>
                 ) : (
                   <>
-                    <div>
-                      <p className="font-semibold">{cat.name}</p>
-                      <p className="text-xs text-slate-500">
-                        /{cat.slug} · {cat._count.businesses} işletme · sıra {cat.sortOrder}
-                      </p>
+                    <div className="flex items-center gap-3">
+                      {cat.iconUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={cat.iconUrl} alt="" className="h-10 w-10 rounded-lg object-cover" />
+                      ) : (
+                        <div className="grid h-10 w-10 place-items-center rounded-lg bg-slate-100 text-xs text-slate-400">—</div>
+                      )}
+                      <div>
+                        <p className="font-semibold">{cat.name}</p>
+                        <p className="text-xs text-slate-500">
+                          /{cat.slug} · {cat._count.businesses} işletme · sıra {cat.sortOrder}
+                        </p>
+                      </div>
                     </div>
                     <div className="flex items-center gap-3">
                       <label className="flex items-center gap-1.5 text-xs text-slate-500">
@@ -149,7 +177,7 @@ export default function CategoriesPage() {
                       </label>
                       <button
                         type="button"
-                        onClick={() => startEdit(cat.id, cat.name)}
+                        onClick={() => startEdit(cat)}
                         className="text-sm font-medium text-primary"
                       >
                         Düzenle

@@ -103,6 +103,13 @@ export class QrService {
     });
   }
 
+  /** QR kodu kalıcı sil (okutma logları cascade ile gider). Basılı QR'ı silme — okutulunca "yakında"ya düşer. */
+  async remove(code: string) {
+    const existing = await prisma.qrCode.findUnique({ where: { code }, select: { id: true } });
+    if (!existing) throw new AppError('QR kod bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    await prisma.qrCode.delete({ where: { code } });
+  }
+
   /**
    * QR'a atanmış işletmenin Google yorum linkini güncelle (null → linki kaldır).
    * Link işletmede tutulur; baskılı /q/{code}/puanla adresi her zaman güncel linke yönlenir.

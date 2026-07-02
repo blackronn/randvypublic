@@ -12,10 +12,20 @@ interface AppointmentRow {
   startTime: string;
   status: string;
   totalPrice: number;
-  customer: { firstName: string; lastName: string };
+  customer: { firstName: string; lastName: string } | null;
   business: { name: string };
   service: { name: string };
 }
+
+const STATUS_LABELS: Record<string, string> = {
+  PENDING: 'Bekliyor',
+  CONFIRMED: 'Onaylı',
+  COMPLETED: 'Tamamlandı',
+  CANCELLED_BY_CUSTOMER: 'İptal (müşteri)',
+  CANCELLED_BY_BUSINESS: 'İptal (işletme)',
+  NO_SHOW: 'Gelmedi',
+  CHECKED_OUT: 'Ödeme alındı',
+};
 
 interface ListResult {
   items: AppointmentRow[];
@@ -27,7 +37,7 @@ export default function AppointmentsPage() {
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: ['admin-appointments', status, page],
     queryFn: async () => {
       const params = new URLSearchParams({ page: String(page), limit: '25' });
@@ -39,9 +49,15 @@ export default function AppointmentsPage() {
     },
   });
 
+  const setAppointmentStatus = async (a: AppointmentRow, newStatus: string, confirmText?: string) => {
+    if (confirmText && !window.confirm(confirmText)) return;
+    await api.patch(`/api/admin/appointments/${a.id}/status`, { status: newStatus });
+    void refetch();
+  };
+
   return (
     <div>
-      <Header title="Randevular" subtitle="Salt okunur liste" />
+      <Header title="Randevular" subtitle={`${data?.total ?? 0} randevu`} />
 
       <select
         value={status}
@@ -69,12 +85,13 @@ export default function AppointmentsPage() {
               <th className="px-4 py-3">Tarih</th>
               <th className="px-4 py-3">Durum</th>
               <th className="px-4 py-3">Tutar</th>
+              <th className="px-4 py-3" />
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center">
+                <td colSpan={7} className="px-4 py-8 text-center">
                   Yükleniyor...
                 </td>
               </tr>
@@ -82,20 +99,51 @@ export default function AppointmentsPage() {
               data?.items.map((a) => (
                 <tr key={a.id} className="border-t">
                   <td className="px-4 py-3">
-                    {a.customer.firstName} {a.customer.lastName}
+                    {a.customer ? `${a.customer.firstName} ${a.customer.lastName}` : 'Kapıdan müşteri'}
                   </td>
                   <td className="px-4 py-3">{a.business.name}</td>
                   <td className="px-4 py-3">{a.service.name}</td>
                   <td className="px-4 py-3">
                     {format(new Date(a.startTime), 'd MMM yyyy HH:mm', { locale: tr })}
                   </td>
-                  <td className="px-4 py-3">{a.status}</td>
+                  <td className="px-4 py-3">{STATUS_LABELS[a.status] ?? a.status}</td>
                   <td className="px-4 py-3">₺{a.totalPrice.toLocaleString('tr-TR')}</td>
+                  <td className="px-4 py-3 space-x-2 text-right">
+                    {a.status === 'PENDING' && (
+                      <button type="button" className="text-xs font-medium text-emerald-600"
+                        onClick={() => void setAppointmentStatus(a, 'CONFIRMED')}>
+                        Onayla
+                      </button>
+                    )}
+                    {a.status === 'CONFIRMED' && (
+                      <button type="button" className="text-xs font-medium text-slate-600"
+                        onClick={() => void setAppointmentStatus(a, 'COMPLETED')}>
+                        Tamamlandı
+                      </button>
+                    )}
+                    {(a.status === 'PENDING' || a.status === 'CONFIRMED') && (
+                      <button type="button" className="text-xs font-medium text-red-600"
+                        onClick={() => void setAppointmentStatus(a, 'CANCELLED_BY_BUSINESS', 'Randevu iptal edilsin mi?')}>
+                        İptal Et
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))
             )}
           </tbody>
         </table>
+      </div>
+
+      <div className="mt-4 flex gap-2">
+        <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}
+          className="rounded border px-3 py-1 text-sm disabled:opacity-40">
+          Önceki
+        </button>
+        <button type="button" disabled={!data?.hasNext} onClick={() => setPage((p) => p + 1)}
+          className="rounded border px-3 py-1 text-sm disabled:opacity-40">
+          Sonraki
+        </button>
       </div>
     </div>
   );

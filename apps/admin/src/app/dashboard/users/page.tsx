@@ -22,10 +22,127 @@ interface ListResult {
   hasNext: boolean;
 }
 
+const ROLE_LABELS: Record<string, string> = {
+  CUSTOMER: 'Müşteri',
+  BUSINESS_OWNER: 'İşletme sahibi',
+  STAFF: 'Personel',
+  ADMIN: 'Admin',
+};
+
+/** Kullanıcı düzenleme modalı: ad, e-posta, rol, manuel şifre atama. */
+function EditUserModal({ user, onClose, onSaved }: { user: UserRow; onClose: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState({
+    firstName: user.firstName,
+    lastName: user.lastName,
+    email: user.email,
+    role: user.role,
+    newPassword: '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await api.patch(`/api/admin/users/${user.id}`, {
+        firstName: form.firstName,
+        lastName: form.lastName,
+        email: form.email,
+        ...(user.role !== 'ADMIN' && form.role !== user.role && { role: form.role }),
+        ...(form.newPassword && { newPassword: form.newPassword }),
+      });
+      onSaved();
+      onClose();
+    } catch (err: unknown) {
+      setError(
+        (err as { response?: { data?: { message?: string; error?: { message?: string } } } })
+          ?.response?.data?.message ??
+          (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message ??
+          'Kaydedilemedi',
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const inputCls = 'w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-primary focus:outline-none';
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+        <h3 className="mb-4 text-lg font-semibold text-slate-800">Kullanıcıyı Düzenle</h3>
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Ad</label>
+              <input className={inputCls} value={form.firstName}
+                onChange={(e) => setForm((f) => ({ ...f, firstName: e.target.value }))} />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Soyad</label>
+              <input className={inputCls} value={form.lastName}
+                onChange={(e) => setForm((f) => ({ ...f, lastName: e.target.value }))} />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">E-posta</label>
+            <input className={inputCls} type="email" value={form.email}
+              onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Rol</label>
+            <select
+              className={inputCls}
+              value={form.role}
+              disabled={user.role === 'ADMIN'}
+              onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}
+            >
+              {(user.role === 'ADMIN' ? ['ADMIN'] : ['CUSTOMER', 'BUSINESS_OWNER', 'STAFF']).map((r) => (
+                <option key={r} value={r}>{ROLE_LABELS[r]}</option>
+              ))}
+            </select>
+            {user.role === 'ADMIN' && (
+              <p className="mt-1 text-xs text-slate-400">Admin rolü değiştirilemez.</p>
+            )}
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Yeni şifre (opsiyonel)</label>
+            <input className={inputCls} type="text" value={form.newPassword} placeholder="Boş bırak = değişmez"
+              onChange={(e) => setForm((f) => ({ ...f, newPassword: e.target.value }))} />
+            <p className="mt-1 text-xs text-slate-400">
+              En az 8 karakter. Doldurursan kullanıcının şifresi anında bu olur (mail gitmez).
+            </p>
+          </div>
+
+          {error && <p className="text-sm text-red-600">{error}</p>}
+
+          <div className="flex gap-3 pt-2">
+            <button type="button" onClick={onClose}
+              className="flex-1 rounded-lg border border-slate-200 py-2 text-sm text-slate-600">
+              Vazgeç
+            </button>
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={saving || !form.firstName || !form.lastName || !form.email || (!!form.newPassword && form.newPassword.length < 8)}
+              className="flex-1 rounded-lg py-2 text-sm font-semibold text-white disabled:opacity-50"
+              style={{ backgroundColor: '#6C47FF' }}
+            >
+              {saving ? 'Kaydediliyor...' : 'Kaydet'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function UsersPage() {
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('');
   const [page, setPage] = useState(1);
+  const [editTarget, setEditTarget] = useState<UserRow | null>(null);
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['admin-users', search, role, page],
@@ -110,9 +227,12 @@ export default function UsersPage() {
                     {u.firstName} {u.lastName}
                   </td>
                   <td className="px-4 py-3">{u.email}</td>
-                  <td className="px-4 py-3">{u.role}</td>
+                  <td className="px-4 py-3">{ROLE_LABELS[u.role] ?? u.role}</td>
                   <td className="px-4 py-3">{u.isActive ? 'Aktif' : 'Pasif'}</td>
                   <td className="px-4 py-3 space-x-2">
+                    <button type="button" className="text-xs font-medium text-primary" onClick={() => setEditTarget(u)}>
+                      Düzenle
+                    </button>
                     <button type="button" className="text-xs text-primary" onClick={() => toggleActive(u.id, !u.isActive)}>
                       {u.isActive ? 'Pasifleştir' : 'Aktifleştir'}
                     </button>
@@ -140,6 +260,14 @@ export default function UsersPage() {
           Sonraki
         </button>
       </div>
+
+      {editTarget && (
+        <EditUserModal
+          user={editTarget}
+          onClose={() => setEditTarget(null)}
+          onSaved={() => void refetch()}
+        />
+      )}
     </div>
   );
 }

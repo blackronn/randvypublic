@@ -47,6 +47,163 @@ function planLabel(plan: string) {
   return PLANS.find((p) => p.value === plan)?.label ?? plan;
 }
 
+interface EditableBusiness {
+  name: string;
+  description?: string | null;
+  phone: string;
+  email?: string | null;
+  website?: string | null;
+  category: { id?: string; name: string };
+  address?: {
+    street: string;
+    city: string;
+    district?: string | null;
+    postalCode?: string | null;
+  } | null;
+}
+
+/** İşletme profil bilgilerini düzenleme modalı (ad, kategori, iletişim, adres). */
+function EditBusinessModal({
+  businessId,
+  business,
+  onClose,
+}: {
+  businessId: string;
+  business: EditableBusiness;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const [form, setForm] = useState({
+    name: business.name,
+    description: business.description ?? '',
+    phone: business.phone,
+    email: business.email ?? '',
+    website: business.website ?? '',
+    categoryId: business.category.id ?? '',
+    street: business.address?.street ?? '',
+    city: business.address?.city ?? '',
+    district: business.address?.district ?? '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const { data: categories } = useQuery({
+    queryKey: ['admin-categories'],
+    queryFn: async () => {
+      const { data: res } = await api.get<ApiSuccess<{ id: string; name: string }[]>>(
+        '/api/admin/categories',
+      );
+      return res.data;
+    },
+  });
+
+  const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
+    setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await api.patch(`/api/admin/businesses/${businessId}`, {
+        name: form.name,
+        description: form.description || null,
+        phone: form.phone,
+        email: form.email || null,
+        website: form.website || null,
+        ...(form.categoryId && { categoryId: form.categoryId }),
+        ...(form.street && form.city
+          ? { address: { street: form.street, city: form.city, district: form.district || null } }
+          : {}),
+      });
+      void qc.invalidateQueries({ queryKey: ['admin-business', businessId] });
+      onClose();
+    } catch (err: unknown) {
+      setError(
+        (err as { response?: { data?: { message?: string; error?: { message?: string } } } })
+          ?.response?.data?.message ??
+          (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error
+            ?.message ??
+          'Kaydedilemedi',
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const inputCls =
+    'w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-primary focus:outline-none';
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+        <h3 className="mb-4 text-lg font-semibold text-slate-800">İşletmeyi Düzenle</h3>
+        <div className="space-y-3">
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">İşletme adı</label>
+            <input className={inputCls} value={form.name} onChange={set('name')} />
+            <p className="mt-1 text-xs text-amber-600">
+              Ad değişirse randevu sayfası linki (slug) de yenilenir — basılı QR'lar etkilenmez.
+            </p>
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Kategori</label>
+            <select className={inputCls} value={form.categoryId} onChange={set('categoryId')}>
+              <option value="">— değiştirme —</option>
+              {(categories ?? []).map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Açıklama</label>
+            <textarea className={`${inputCls} resize-none`} rows={3} value={form.description} onChange={set('description')} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Telefon</label>
+              <input className={inputCls} value={form.phone} onChange={set('phone')} />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">E-posta</label>
+              <input className={inputCls} type="email" value={form.email} onChange={set('email')} />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Website</label>
+            <input className={inputCls} value={form.website} onChange={set('website')} placeholder="https://" />
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">Adres</label>
+            <input className={inputCls} value={form.street} onChange={set('street')} placeholder="Sokak / cadde" />
+            <div className="mt-2 grid grid-cols-2 gap-3">
+              <input className={inputCls} value={form.city} onChange={set('city')} placeholder="Şehir" />
+              <input className={inputCls} value={form.district} onChange={set('district')} placeholder="İlçe" />
+            </div>
+          </div>
+
+          {error && <p className="text-sm text-red-600">{error}</p>}
+
+          <div className="flex gap-3 pt-2">
+            <button type="button" onClick={onClose}
+              className="flex-1 rounded-lg border border-slate-200 py-2 text-sm text-slate-600">
+              Vazgeç
+            </button>
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={saving || !form.name || !form.phone}
+              className="flex-1 rounded-lg py-2 text-sm font-semibold text-white disabled:opacity-50"
+              style={{ backgroundColor: '#6C47FF' }}
+            >
+              {saving ? 'Kaydediliyor...' : 'Kaydet'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PaymentForm({
   businessId,
   onSuccess,
@@ -295,6 +452,9 @@ function PaymentForm({
 function SubscriptionSection({ businessId }: { businessId: string }) {
   const queryClient = useQueryClient();
   const [showModal, setShowModal] = useState(false);
+  const [editingEndDate, setEditingEndDate] = useState(false);
+  const [endDateDraft, setEndDateDraft] = useState('');
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   const { data: sub, isLoading } = useQuery({
     queryKey: ['subscription', businessId],
@@ -310,6 +470,42 @@ function SubscriptionSection({ businessId }: { businessId: string }) {
     setShowModal(false);
     void queryClient.invalidateQueries({ queryKey: ['subscription', businessId] });
     void queryClient.refetchQueries({ queryKey: ['subscription', businessId] });
+  };
+
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ['subscription', businessId] });
+
+  const runAction = async (fn: () => Promise<unknown>) => {
+    setActionMsg(null);
+    try {
+      await fn();
+      refresh();
+    } catch (err: unknown) {
+      setActionMsg(
+        (err as { response?: { data?: { message?: string; error?: { message?: string } } } })
+          ?.response?.data?.message ??
+          (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data
+            ?.error?.message ??
+          'İşlem başarısız',
+      );
+    }
+  };
+
+  const cancelSub = () => {
+    if (!confirm('Abonelik iptal edilsin mi? (Süre sonuna kadar erişim devam eder)')) return;
+    void runAction(() => api.post(`/api/admin/businesses/${businessId}/subscription/cancel`));
+  };
+
+  const reactivateSub = () =>
+    void runAction(() => api.post(`/api/admin/businesses/${businessId}/subscription/reactivate`));
+
+  const saveEndDate = () => {
+    if (!endDateDraft) return;
+    void runAction(async () => {
+      await api.patch(`/api/admin/businesses/${businessId}/subscription`, {
+        endDate: new Date(`${endDateDraft}T23:59:59`).toISOString(),
+      });
+      setEditingEndDate(false);
+    });
   };
 
   return (
@@ -339,6 +535,51 @@ function SubscriptionSection({ businessId }: { businessId: string }) {
             {new Date(sub.startDate).toLocaleDateString('tr-TR')} →{' '}
             {new Date(sub.endDate).toLocaleDateString('tr-TR')}
           </p>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {sub.status === 'ACTIVE' && (
+              <button type="button" onClick={cancelSub}
+                className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50">
+                İptal Et
+              </button>
+            )}
+            {sub.status === 'CANCELLED' && (
+              <button type="button" onClick={reactivateSub}
+                className="rounded-lg border border-emerald-200 px-3 py-1.5 text-xs font-medium text-emerald-600 hover:bg-emerald-50">
+                Yeniden Aktifleştir
+              </button>
+            )}
+            {editingEndDate ? (
+              <span className="flex items-center gap-1.5">
+                <input
+                  type="date"
+                  value={endDateDraft}
+                  onChange={(e) => setEndDateDraft(e.target.value)}
+                  className="rounded-lg border px-2 py-1 text-xs"
+                />
+                <button type="button" onClick={saveEndDate}
+                  className="rounded-lg bg-primary px-2.5 py-1.5 text-xs font-medium text-white">
+                  Kaydet
+                </button>
+                <button type="button" onClick={() => setEditingEndDate(false)}
+                  className="rounded-lg border px-2.5 py-1.5 text-xs text-slate-500">
+                  Vazgeç
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setEndDateDraft(new Date(sub.endDate).toISOString().slice(0, 10));
+                  setEditingEndDate(true);
+                }}
+                className="rounded-lg border px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                Bitiş Tarihini Düzenle
+              </button>
+            )}
+          </div>
+          {actionMsg && <p className="text-xs text-red-600">{actionMsg}</p>}
           {sub.payments.length > 0 && (
             <div className="mt-3">
               <p className="mb-1 font-medium text-slate-700">Ödeme Geçmişi</p>
@@ -381,6 +622,7 @@ function SubscriptionSection({ businessId }: { businessId: string }) {
 
 export default function BusinessDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const [showEdit, setShowEdit] = useState(false);
 
   const { data: business, isLoading } = useQuery({
     queryKey: ['admin-business', id],
@@ -401,11 +643,13 @@ export default function BusinessDetailPage() {
     name: string;
     description?: string;
     phone: string;
+    email?: string | null;
+    website?: string | null;
     isVerified: boolean;
     isActive: boolean;
     owner: { firstName: string; lastName: string; email: string };
-    category: { name: string };
-    address?: { street: string; city: string };
+    category: { id: string; name: string };
+    address?: { street: string; city: string; district?: string | null; postalCode?: string | null };
     services: Array<{ name: string; durationMinutes: number; price: number }>;
     staff: Array<{ firstName: string; lastName: string }>;
     appointments: Array<{
@@ -426,12 +670,21 @@ export default function BusinessDetailPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="rounded-xl border bg-white p-5">
-          <h2 className="font-semibold">Profil</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="font-semibold">Profil</h2>
+            <button
+              type="button"
+              onClick={() => setShowEdit(true)}
+              className="rounded-lg border px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+            >
+              Düzenle
+            </button>
+          </div>
           <p className="mt-2 text-sm text-slate-600">{b.description ?? '—'}</p>
-          <p className="mt-2 text-sm">{b.phone}</p>
+          <p className="mt-2 text-sm">{b.phone}{b.email ? ` · ${b.email}` : ''}</p>
           {b.address && (
             <p className="mt-1 text-sm text-slate-500">
-              {b.address.street}, {b.address.city}
+              {b.address.street}, {b.address.district ? `${b.address.district}, ` : ''}{b.address.city}
             </p>
           )}
           <p className="mt-2 text-sm">
@@ -462,6 +715,10 @@ export default function BusinessDetailPage() {
             ))}
           </ul>
         </section>
+
+        {showEdit && (
+          <EditBusinessModal businessId={id} business={b} onClose={() => setShowEdit(false)} />
+        )}
 
         <section className="rounded-xl border bg-white p-5">
           <h2 className="font-semibold">Son Randevular</h2>

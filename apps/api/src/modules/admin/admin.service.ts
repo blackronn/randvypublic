@@ -237,15 +237,90 @@ export class AdminService {
 
   async updateBusiness(
     id: string,
-    data: { isVerified?: boolean; isActive?: boolean; isApproved?: boolean },
+    data: {
+      isVerified?: boolean;
+      isActive?: boolean;
+      isApproved?: boolean;
+      name?: string;
+      description?: string | null;
+      categoryId?: string;
+      phone?: string;
+      email?: string | null;
+      website?: string | null;
+      googleReviewUrl?: string | null;
+      address?: {
+        street?: string;
+        city?: string;
+        district?: string | null;
+        postalCode?: string | null;
+        latitude?: number;
+        longitude?: number;
+      };
+    },
   ) {
+    const existing = await prisma.business.findUnique({
+      where: { id },
+      select: { id: true, name: true },
+    });
+    if (!existing) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    if (data.categoryId) {
+      const cat = await prisma.businessCategory.findUnique({ where: { id: data.categoryId } });
+      if (!cat) throw new AppError('Kategori bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    // İsim değişirse slug'ı yeniden üret — eski slug'la gelen linkler kırılır,
+    // o yüzden SADECE isim gerçekten değiştiyse dokunuyoruz.
+    const slug =
+      data.name && data.name !== existing.name
+        ? await generateUniqueSlug(
+            data.name,
+            async (s) =>
+              (await prisma.business.findFirst({
+                where: { slug: s, id: { not: id } },
+                select: { id: true },
+              })) !== null,
+          )
+        : undefined;
+
     const business = await prisma.business.update({
       where: { id },
       data: {
         ...(data.isVerified !== undefined && { isVerified: data.isVerified }),
         ...(data.isActive !== undefined && { isActive: data.isActive }),
         ...(data.isApproved !== undefined && { isApproved: data.isApproved }),
+        ...(data.name !== undefined && { name: data.name }),
+        ...(slug !== undefined && { slug }),
+        ...(data.description !== undefined && { description: data.description }),
+        ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
+        ...(data.phone !== undefined && { phone: data.phone }),
+        ...(data.email !== undefined && { email: data.email }),
+        ...(data.website !== undefined && { website: data.website }),
+        ...(data.googleReviewUrl !== undefined && { googleReviewUrl: data.googleReviewUrl }),
+        ...(data.address && {
+          address: {
+            upsert: {
+              update: {
+                ...(data.address.street !== undefined && { street: data.address.street }),
+                ...(data.address.city !== undefined && { city: data.address.city }),
+                ...(data.address.district !== undefined && { district: data.address.district }),
+                ...(data.address.postalCode !== undefined && { postalCode: data.address.postalCode }),
+                ...(data.address.latitude !== undefined && { latitude: data.address.latitude }),
+                ...(data.address.longitude !== undefined && { longitude: data.address.longitude }),
+              },
+              create: {
+                street: data.address.street ?? '',
+                city: data.address.city ?? '',
+                district: data.address.district ?? null,
+                postalCode: data.address.postalCode ?? null,
+                latitude: data.address.latitude ?? 0,
+                longitude: data.address.longitude ?? 0,
+              },
+            },
+          },
+        }),
       },
+      include: { address: true, category: { select: { id: true, name: true } } },
     });
     return business;
   }
@@ -332,10 +407,44 @@ export class AdminService {
     return { items, total, page, limit, hasNext: skip + items.length < total };
   }
 
-  async updateUser(id: string, data: { isActive?: boolean }) {
+  async updateUser(
+    id: string,
+    data: {
+      isActive?: boolean;
+      role?: UserRole;
+      firstName?: string;
+      lastName?: string;
+      email?: string;
+      newPassword?: string;
+    },
+  ) {
+    const user = await prisma.user.findUnique({ where: { id }, select: { id: true, role: true } });
+    if (!user) throw new AppError('Kullanıcı bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    // Başka bir ADMIN'in rolü/hesabı bu endpoint'ten değiştirilemez (kilitleme koruması)
+    if (user.role === UserRole.ADMIN && (data.role !== undefined || data.isActive === false)) {
+      throw new AppError('Admin kullanıcının rolü/aktifliği değiştirilemez', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    if (data.email) {
+      const emailTaken = await prisma.user.findFirst({
+        where: { email: data.email.toLowerCase(), id: { not: id } },
+        select: { id: true },
+      });
+      if (emailTaken) throw new AppError('Bu e-posta başka bir kullanıcıda kayıtlı', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const passwordHash = data.newPassword ? await hashPassword(data.newPassword) : undefined;
+
     return prisma.user.update({
       where: { id },
-      data: { ...(data.isActive !== undefined && { isActive: data.isActive }) },
+      data: {
+        ...(data.isActive !== undefined && { isActive: data.isActive }),
+        ...(data.role !== undefined && { role: data.role }),
+        ...(data.firstName !== undefined && { firstName: data.firstName }),
+        ...(data.lastName !== undefined && { lastName: data.lastName }),
+        ...(data.email !== undefined && { email: data.email.toLowerCase() }),
+        ...(passwordHash && { passwordHash, mustChangePassword: false, refreshToken: null }),
+      },
       select: {
         id: true,
         email: true,
@@ -354,6 +463,119 @@ export class AdminService {
     }
     await authService.forgotPassword(user.email);
     return { message: 'Şifre sıfırlama e-postası gönderildi' };
+  }
+
+  // ─── Yorum moderasyonu ──────────────────────────────────────────────────────
+  async listReviews(query: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    rating?: number;
+    businessId?: string;
+    hidden?: boolean;
+  }) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.ReviewWhereInput = {};
+    if (query.rating) where.rating = query.rating;
+    if (query.businessId) where.businessId = query.businessId;
+    if (query.hidden !== undefined) where.isVisible = !query.hidden;
+    if (query.search) {
+      where.OR = [
+        { comment: { contains: query.search, mode: 'insensitive' } },
+        { business: { name: { contains: query.search, mode: 'insensitive' } } },
+        { customer: { firstName: { contains: query.search, mode: 'insensitive' } } },
+        { customer: { lastName: { contains: query.search, mode: 'insensitive' } } },
+      ];
+    }
+
+    const [items, total] = await Promise.all([
+      prisma.review.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          business: { select: { id: true, name: true, slug: true } },
+          customer: { select: { id: true, firstName: true, lastName: true, email: true } },
+        },
+      }),
+      prisma.review.count({ where }),
+    ]);
+
+    return { items, total, page, limit, hasNext: skip + items.length < total };
+  }
+
+  /** avgRating + reviewCount'u güncel görünür yorumlardan yeniden hesapla. */
+  private async recomputeBusinessRating(tx: Prisma.TransactionClient, businessId: string) {
+    const aggregate = await tx.review.aggregate({
+      where: { businessId, isVisible: true },
+      _avg: { rating: true },
+      _count: { id: true },
+    });
+    await tx.business.update({
+      where: { id: businessId },
+      data: {
+        avgRating: aggregate._avg.rating ?? 0,
+        reviewCount: aggregate._count.id,
+      },
+    });
+  }
+
+  /** Yorumu gizle/göster (soft moderasyon) — işletme puanı yeniden hesaplanır. */
+  async setReviewVisibility(id: string, isVisible: boolean) {
+    const review = await prisma.review.findUnique({ where: { id }, select: { businessId: true } });
+    if (!review) throw new AppError('Yorum bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.review.update({ where: { id }, data: { isVisible } });
+      await this.recomputeBusinessRating(tx, review.businessId);
+      return updated;
+    });
+  }
+
+  /** Yorumu kalıcı sil — işletme puanı yeniden hesaplanır. */
+  async deleteReview(id: string) {
+    const review = await prisma.review.findUnique({ where: { id }, select: { businessId: true } });
+    if (!review) throw new AppError('Yorum bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    await prisma.$transaction(async (tx) => {
+      await tx.review.delete({ where: { id } });
+      await this.recomputeBusinessRating(tx, review.businessId);
+    });
+  }
+
+  // ─── Abonelik (admin) ───────────────────────────────────────────────────────
+  /** Bitiş tarihini elle ayarla (uzat/kısalt). Status EXPIRED ise ve tarih ileri alındıysa ACTIVE'e çek. */
+  async setSubscriptionEndDate(businessId: string, endDate: Date) {
+    const sub = await prisma.subscription.findUnique({ where: { businessId } });
+    if (!sub) throw new AppError('Abonelik bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    const now = new Date();
+    return prisma.subscription.update({
+      where: { businessId },
+      data: {
+        endDate,
+        ...(sub.status === 'EXPIRED' && endDate > now && { status: 'ACTIVE' }),
+      },
+    });
+  }
+
+  // ─── Randevu (admin) ────────────────────────────────────────────────────────
+  /** Admin randevu durumu değiştirir (iptal/onay/tamamlandı/gelmedi). */
+  async updateAppointmentStatus(id: string, status: AppointmentStatus) {
+    const appt = await prisma.appointment.findUnique({ where: { id }, select: { id: true } });
+    if (!appt) throw new AppError('Randevu bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    return prisma.appointment.update({
+      where: { id },
+      data: { status },
+      include: {
+        customer: { select: { firstName: true, lastName: true } },
+        business: { select: { name: true } },
+      },
+    });
   }
 
   async listAppointments(query: {

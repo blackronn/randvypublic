@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { body, param, query } from 'express-validator';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { adminController } from './admin.controller.js';
+import { adminService } from './admin.service.js';
 import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { subscriptionsService } from '../subscriptions/subscriptions.service.js';
 import { qrService } from '../qr/qr.service.js';
@@ -137,6 +138,20 @@ adminRouter.patch(
     body('isVerified').optional().isBoolean(),
     body('isActive').optional().isBoolean(),
     body('isApproved').optional().isBoolean(),
+    body('name').optional().trim().notEmpty().isLength({ max: 200 }),
+    body('description').optional({ values: 'null' }).isString().isLength({ max: 2000 }),
+    body('categoryId').optional().isUUID(),
+    body('phone').optional().trim().notEmpty(),
+    body('email').optional({ values: 'null' }).isEmail(),
+    body('website').optional({ values: 'null' }).isString(),
+    body('googleReviewUrl').optional({ values: 'null' }).isString(),
+    body('address').optional().isObject(),
+    body('address.street').optional().trim().notEmpty(),
+    body('address.city').optional().trim().notEmpty(),
+    body('address.district').optional({ values: 'null' }).isString(),
+    body('address.postalCode').optional({ values: 'null' }).isString(),
+    body('address.latitude').optional().isFloat({ min: -90, max: 90 }),
+    body('address.longitude').optional().isFloat({ min: -180, max: 180 }),
   ],
   validateRequest,
   adminController.updateBusiness,
@@ -163,7 +178,16 @@ adminRouter.get(
 
 adminRouter.patch(
   '/users/:id',
-  [param('id').isUUID(), body('isActive').optional().isBoolean()],
+  [
+    param('id').isUUID(),
+    body('isActive').optional().isBoolean(),
+    body('role').optional().isIn(['CUSTOMER', 'BUSINESS_OWNER', 'STAFF']),
+    body('firstName').optional().trim().notEmpty().isLength({ max: 100 }),
+    body('lastName').optional().trim().notEmpty().isLength({ max: 100 }),
+    body('email').optional().isEmail().normalizeEmail(),
+    body('newPassword').optional().isString().isLength({ min: 8, max: 100 })
+      .withMessage('Şifre en az 8 karakter olmalı'),
+  ],
   validateRequest,
   adminController.updateUser,
 );
@@ -194,6 +218,103 @@ adminRouter.get(
   ],
   validateRequest,
   adminController.listAppointments,
+);
+
+// Admin randevu durumu değiştirir (iptal/onay/tamamlandı/gelmedi)
+adminRouter.patch(
+  '/appointments/:id/status',
+  [
+    param('id').isUUID(),
+    body('status').isIn(['CONFIRMED', 'CANCELLED_BY_BUSINESS', 'COMPLETED', 'NO_SHOW']),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const updated = await adminService.updateAppointmentStatus(
+      req.params.id as string,
+      req.body.status,
+    );
+    sendSuccess(res, updated, 200, 'Randevu güncellendi');
+  }),
+);
+
+// ─── Yorum moderasyonu ────────────────────────────────────────────────────────
+adminRouter.get(
+  '/reviews',
+  [
+    query('page').optional().isInt({ min: 1 }),
+    query('limit').optional().isInt({ min: 1, max: 100 }),
+    query('search').optional().isString(),
+    query('rating').optional().isInt({ min: 1, max: 5 }),
+    query('businessId').optional().isUUID(),
+    query('hidden').optional().isBoolean(),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const result = await adminService.listReviews({
+      page: req.query.page ? Number(req.query.page) : undefined,
+      limit: req.query.limit ? Number(req.query.limit) : undefined,
+      search: req.query.search as string | undefined,
+      rating: req.query.rating ? Number(req.query.rating) : undefined,
+      businessId: req.query.businessId as string | undefined,
+      hidden: req.query.hidden !== undefined ? req.query.hidden === 'true' : undefined,
+    });
+    sendSuccess(res, result);
+  }),
+);
+
+adminRouter.patch(
+  '/reviews/:id',
+  [param('id').isUUID(), body('isVisible').isBoolean()],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const updated = await adminService.setReviewVisibility(req.params.id as string, req.body.isVisible);
+    sendSuccess(res, updated, 200, req.body.isVisible ? 'Yorum görünür yapıldı' : 'Yorum gizlendi');
+  }),
+);
+
+adminRouter.delete(
+  '/reviews/:id',
+  param('id').isUUID(),
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    await adminService.deleteReview(req.params.id as string);
+    sendSuccess(res, null, 200, 'Yorum silindi');
+  }),
+);
+
+// ─── Abonelik yönetimi (admin) ────────────────────────────────────────────────
+// İptal / yeniden aktifleştir / bitiş tarihi düzenle — hepsi businessId üzerinden.
+adminRouter.post(
+  '/businesses/:id/subscription/cancel',
+  param('id').isUUID(),
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const sub = await subscriptionsService.cancel(req.params.id as string);
+    sendSuccess(res, sub, 200, 'Abonelik iptal edildi (süre sonuna kadar erişim devam eder)');
+  }),
+);
+
+adminRouter.post(
+  '/businesses/:id/subscription/reactivate',
+  param('id').isUUID(),
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const sub = await subscriptionsService.reactivate(req.params.id as string);
+    sendSuccess(res, sub, 200, 'Abonelik yeniden aktifleştirildi');
+  }),
+);
+
+adminRouter.patch(
+  '/businesses/:id/subscription',
+  [param('id').isUUID(), body('endDate').isISO8601()],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const sub = await adminService.setSubscriptionEndDate(
+      req.params.id as string,
+      new Date(req.body.endDate),
+    );
+    sendSuccess(res, sub, 200, 'Abonelik bitiş tarihi güncellendi');
+  }),
 );
 
 adminRouter.post(
@@ -242,7 +363,7 @@ adminRouter.put(
     param('id').isUUID(),
     body('name').optional().trim().notEmpty(),
     body('slug').optional().trim().notEmpty(),
-    body('iconUrl').optional().isString(),
+    body('iconUrl').optional({ values: 'null' }).isString(),
     body('isActive').optional().isBoolean(),
     body('sortOrder').optional().isInt(),
   ],
@@ -255,6 +376,16 @@ adminRouter.delete(
   param('id').isUUID(),
   validateRequest,
   adminController.deleteCategory,
+);
+
+adminRouter.delete(
+  '/qr-codes/:code',
+  param('code').isString().trim().notEmpty(),
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    await qrService.remove(req.params.code as string);
+    sendSuccess(res, null, 200, 'QR kod silindi');
+  }),
 );
 
 // ─── Abonelik plan fiyatları (admin düzenler) ─────────────────────────────────

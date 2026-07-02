@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
-import { Download, ImageIcon, Plus, QrCode as QrIcon, Star, X } from 'lucide-react';
+import { Download, ImageIcon, Plus, QrCode as QrIcon, Star, Trash2, X } from 'lucide-react';
 import { api, type ApiSuccess } from '@/lib/api';
 import { Header } from '@/components/layout/Header';
 import { downloadPoster, renderPosterDataUrl, type PosterVariant } from '@/lib/poster';
@@ -287,6 +287,23 @@ export default function QrCodesPage() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin-qr-codes'] }),
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: async (code: string) => {
+      await api.delete(`/api/admin/qr-codes/${code}`);
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin-qr-codes'] }),
+  });
+
+  const handleDelete = (code: string, scanCount: number) => {
+    if (
+      !window.confirm(
+        `QR ${code} kalıcı silinecek (${scanCount} okutma logu dahil). Bu kod BASILDIYSA silme — okutan "yakında" sayfasına düşer ve kodu geri getiremezsin. Emin misin?`,
+      )
+    )
+      return;
+    deleteMutation.mutate(code);
+  };
+
   const rows = qrCodes ?? [];
   const assigned = rows.filter((r) => r.businessId).length;
 
@@ -407,6 +424,14 @@ export default function QrCodesPage() {
                       >
                         <Download size={13} />
                         PNG
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(r.code, r.scanCount)}
+                        className="inline-flex items-center rounded-lg border border-red-200 p-1.5 text-red-500 hover:bg-red-50"
+                        title="QR kodu kalıcı sil"
+                      >
+                        <Trash2 size={13} />
                       </button>
                     </div>
                   </td>
