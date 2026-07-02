@@ -12,6 +12,12 @@ import { generateTokens, revokeRefreshToken, verifyRefreshToken } from '../../ut
 const EMAIL_VERIFICATION_HOURS = 1;
 const PASSWORD_RESET_HOURS = 1;
 
+// E-posta içindeki doğrulama/sıfırlama linkleri WEB uygulamasına gider (randvy.com).
+// Deploy ortamında APP_URL verilmeli (cloudrun.env.yaml'da var). Verilmezse/boşsa
+// canlı domaine düşer — eski fallback 'http://localhost:4000' hem localhost hem de
+// (verify sayfası web'de olduğu için) yanlış porttu; link kırılıyordu.
+const WEB_APP_URL = process.env.APP_URL || 'https://randvy.com';
+
 const publicUserSelect = {
   id: true,
   email: true,
@@ -97,7 +103,7 @@ export class AuthService {
       },
     });
 
-    const appUrl = process.env.APP_URL ?? 'http://localhost:4000';
+    const appUrl = WEB_APP_URL;
     const verificationLink = `${appUrl}/verify-email?token=${otp}`;
     void notifyWelcomeEmail(user.email, user.firstName, verificationLink);
 
@@ -160,7 +166,7 @@ export class AuthService {
           data: { userId: user.id, token: otp, expiresAt },
         }),
       ]);
-      const appUrl = process.env.APP_URL ?? 'http://localhost:4000';
+      const appUrl = WEB_APP_URL;
       const verificationLink = `${appUrl}/verify-email?token=${otp}`;
       void notifyWelcomeEmail(user.email, user.firstName, verificationLink);
     }
@@ -278,7 +284,7 @@ export class AuthService {
         },
       });
 
-      const appUrl = process.env.APP_URL ?? 'http://localhost:4000';
+      const appUrl = WEB_APP_URL;
       const resetUrl = `${appUrl}/reset-password?token=${token}`;
       void notifyPasswordResetEmail(user.email, user.firstName, resetUrl);
     }
