@@ -13,10 +13,16 @@ const EMAIL_VERIFICATION_HOURS = 1;
 const PASSWORD_RESET_HOURS = 1;
 
 // E-posta içindeki doğrulama/sıfırlama linkleri WEB uygulamasına gider (randvy.com).
-// Deploy ortamında APP_URL verilmeli (cloudrun.env.yaml'da var). Verilmezse/boşsa
-// canlı domaine düşer — eski fallback 'http://localhost:4000' hem localhost hem de
-// (verify sayfası web'de olduğu için) yanlış porttu; link kırılıyordu.
-const WEB_APP_URL = process.env.APP_URL || 'https://randvy.com';
+// KURŞUNGEÇİRMEZ: e-posta gerçek kullanıcıya gider → link ASLA localhost olmamalı.
+// APP_URL boşsa VEYA localhost/127.0.0.1/0.0.0.0 içeriyorsa (deploy env'i yanlış
+// ayarlanmış olsa bile) canlı domaine düşülür. Yalnızca gerçek bir http(s) adresi
+// olduğu gibi kullanılır (ör. staging domaini).
+function resolveWebAppUrl(): string {
+  const raw = process.env.APP_URL?.trim();
+  if (!raw || /localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(raw)) return 'https://randvy.com';
+  return raw;
+}
+const WEB_APP_URL = resolveWebAppUrl();
 
 const publicUserSelect = {
   id: true,
