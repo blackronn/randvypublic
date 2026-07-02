@@ -2,6 +2,7 @@
   "name": "@appointly/api",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "description": "Express API sunucusu",
   "scripts": {
     "dev": "tsx watch src/index.ts",
