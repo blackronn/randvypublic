@@ -107,13 +107,27 @@ const strong = (s: string): string => `<strong style="color:${BRAND.ink};">${s}<
 
 // ─── Şablonlar ────────────────────────────────────────────────────────────────
 
-export function welcomeEmail(firstName: string, verificationLink: string): { subject: string; html: string } {
+/** Büyük, kolay okunur 6 haneli doğrulama kodu kutusu (bulletproof/inline). */
+function codeBox(code: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:22px 0;"><tr>
+    <td align="center" style="background:#f2f7f4;border:1px solid ${BRAND.line};border-radius:12px;padding:18px 24px;">
+      <div style="font-size:12px;font-weight:600;letter-spacing:0.5px;color:${BRAND.inkDim};text-transform:uppercase;margin-bottom:8px;">Doğrulama Kodun</div>
+      <div style="font-size:34px;font-weight:800;letter-spacing:10px;text-indent:10px;color:${BRAND.ink};font-family:'SF Mono',SFMono-Regular,ui-monospace,Consolas,Menlo,monospace;">${code}</div>
+    </td></tr></table>`;
+}
+
+export function welcomeEmail(
+  firstName: string,
+  verificationLink: string,
+  code: string,
+): { subject: string; html: string } {
   return {
     subject: "Randvy'ye hoş geldin — e-postanı doğrula",
     html: shell(
       "Randvy'ye hoş geldin",
       `${p(`Merhaba ${strong(firstName)},`)}
-       ${p('Hesabını aktifleştirmek için e-posta adresini doğrula. Doğruladıktan sonra hemen randevu almaya başlayabilirsin.')}
+       ${p('Hesabını aktifleştirmek için aşağıdaki 6 haneli kodu uygulamaya/siteye gir — ya da butona tıklayarak otomatik doğrula.')}
+       ${codeBox(code)}
        ${button(verificationLink, 'E-postamı Doğrula')}
        ${muted(`Buton çalışmıyorsa bu bağlantıyı tarayıcına yapıştır:<br>${verificationLink}`)}`,
     ),

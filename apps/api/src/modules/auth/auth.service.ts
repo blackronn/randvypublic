@@ -105,7 +105,7 @@ export class AuthService {
 
     const appUrl = WEB_APP_URL;
     const verificationLink = `${appUrl}/verify-email?token=${otp}`;
-    void notifyWelcomeEmail(user.email, user.firstName, verificationLink);
+    void notifyWelcomeEmail(user.email, user.firstName, verificationLink, otp);
 
     return user;
   }
@@ -168,7 +168,7 @@ export class AuthService {
       ]);
       const appUrl = WEB_APP_URL;
       const verificationLink = `${appUrl}/verify-email?token=${otp}`;
-      void notifyWelcomeEmail(user.email, user.firstName, verificationLink);
+      void notifyWelcomeEmail(user.email, user.firstName, verificationLink, otp);
     }
     return {
       message:

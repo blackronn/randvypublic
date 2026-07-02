@@ -18,8 +18,9 @@ export async function notifyWelcomeEmail(
   email: string,
   firstName: string,
   verificationLink: string,
+  code: string,
 ): Promise<void> {
-  const tpl = welcomeEmail(firstName, verificationLink);
+  const tpl = welcomeEmail(firstName, verificationLink, code);
   await sendEmail({ to: email, subject: tpl.subject, html: tpl.html });
 }
 

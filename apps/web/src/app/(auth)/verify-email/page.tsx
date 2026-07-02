@@ -15,6 +15,8 @@ function VerifyEmailInner() {
 
   const [apiError, setApiError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [code, setCode] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const verify = useVerifyEmail();
 
   async function submit(token: string) {
@@ -84,7 +86,7 @@ function VerifyEmailInner() {
     );
   }
 
-  // Kayıt sonrası (token yok) → e-postadaki butona yönlendir. PIN/kod ekranı yok.
+  // Kayıt sonrası (token yok) → e-postadaki 6 haneli kodu gir VEYA butona tıkla.
   return (
     <div className="text-center">
       <div className="w-16 h-16 mx-auto mb-5 rounded-full bg-primary/10 grid place-items-center">
@@ -102,9 +104,8 @@ function VerifyEmailInner() {
         ) : (
           'E-postana'
         )}{' '}
-        bir doğrulama bağlantısı gönderdik. Gelen e-postadaki{' '}
-        <span className="font-medium text-ink">&quot;E-postamı Doğrula&quot;</span> butonuna tıklayarak
-        hesabını doğrula.
+        6 haneli bir doğrulama kodu gönderdik. Kodu aşağıya gir ya da e-postadaki{' '}
+        <span className="font-medium text-ink">&quot;E-postamı Doğrula&quot;</span> butonuna tıkla.
       </p>
 
       {apiError && (
@@ -113,10 +114,36 @@ function VerifyEmailInner() {
         </div>
       )}
 
-      <p className="text-sm text-ink-dim">
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const c = code.trim();
+          if (c.length !== 6) return;
+          setSubmitting(true);
+          await submit(c);
+          setSubmitting(false);
+        }}
+        className="space-y-3"
+      >
+        <Input
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={6}
+          placeholder="______"
+          aria-label="6 haneli doğrulama kodu"
+          className="text-center text-2xl font-bold tracking-[0.5em] h-14"
+        />
+        <Button type="submit" fullWidth size="lg" loading={submitting} disabled={code.length !== 6}>
+          Doğrula
+        </Button>
+      </form>
+
+      <p className="mt-5 text-sm text-ink-dim">
         Gelmedi mi? <span className="text-ink-mid">Spam / Önemsiz</span> klasörünü kontrol et.
       </p>
-      <p className="mt-4 text-sm text-ink-dim">
+      <p className="mt-3 text-sm text-ink-dim">
         <Link href="/login" className="text-primary font-medium hover:underline">
           Giriş sayfasına dön
         </Link>
