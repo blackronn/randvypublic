@@ -65,3 +65,6 @@ apps/api/uploads/
 
 # Cloud Run deploy env (secret içerir — asla commit etme)
 cloudrun.env.yaml
+
+.vercel
+.env*
