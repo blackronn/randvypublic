@@ -13,6 +13,7 @@ import {
   Scissors,
   Settings,
   CreditCard,
+  QrCode,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { clearToken } from '@/lib/auth';
@@ -27,6 +28,7 @@ const adminLinks = [
   { href: '/dashboard/revenue', label: 'Gelir Raporu', icon: CreditCard },
   { href: '/dashboard/categories', label: 'Kategoriler', icon: Tags },
   { href: '/dashboard/subscription-plans', label: 'Abonelik Planları', icon: CreditCard },
+  { href: '/dashboard/qr-codes', label: 'QR Kodlar', icon: QrCode },
 ];
 
 const businessOwnerLinks = [

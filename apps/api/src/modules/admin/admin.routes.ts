@@ -4,6 +4,7 @@ import { authenticate, requireRole, validateRequest } from '../auth/auth.middlew
 import { adminController } from './admin.controller.js';
 import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { subscriptionsService } from '../subscriptions/subscriptions.service.js';
+import { qrService } from '../qr/qr.service.js';
 import { prisma } from '@appointly/database';
 
 export const adminRouter = Router();
@@ -262,6 +263,58 @@ adminRouter.get(
   asyncHandler(async (_req, res) => {
     const plans = await subscriptionsService.getAllPlanConfigs();
     sendSuccess(res, plans);
+  }),
+);
+
+// ─── QR kodlar (baskı-öncesi üretim + sahada işletme atama) ──────────────────
+adminRouter.get(
+  '/qr-codes',
+  asyncHandler(async (_req, res) => {
+    sendSuccess(res, await qrService.listAll());
+  }),
+);
+
+adminRouter.post(
+  '/qr-codes/batch',
+  body('count').isInt({ min: 1, max: 500 }).withMessage('Adet 1-500 arası olmalı'),
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const codes = await qrService.createBatch(Number(req.body.count));
+    sendSuccess(res, { codes }, 201, `${codes.length} QR kod üretildi`);
+  }),
+);
+
+adminRouter.put(
+  '/qr-codes/:code',
+  [
+    param('code').isString().trim().notEmpty(),
+    body('businessId').optional({ values: 'null' }).isUUID(),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const updated = await qrService.assign(req.params.code as string, req.body.businessId ?? null);
+    sendSuccess(res, updated, 200, 'QR kod güncellendi');
+  }),
+);
+
+// Afişteki 2. QR'ın hedefi: atanmış işletmenin Google yorum linki (null → kaldır)
+adminRouter.put(
+  '/qr-codes/:code/review-url',
+  [
+    param('code').isString().trim().notEmpty(),
+    body('googleReviewUrl')
+      .optional({ values: 'null' })
+      .trim()
+      .isURL({ protocols: ['https', 'http'], require_protocol: true })
+      .withMessage('Geçerli bir link girin (https://... )'),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const updated = await qrService.setReviewUrl(
+      req.params.code as string,
+      req.body.googleReviewUrl ?? null,
+    );
+    sendSuccess(res, updated, 200, 'Google yorum linki güncellendi');
   }),
 );
 

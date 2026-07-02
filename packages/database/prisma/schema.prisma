@@ -146,6 +146,7 @@ model Business {
   phone        String
   email        String?
   website      String?
+  googleReviewUrl String? @map("google_review_url") // Afişteki 2. QR'ın hedefi (admin manuel girer)
   avatarUrl    String?  @map("avatar_url")
   coverUrl     String?  @map("cover_url")
   isActive     Boolean  @default(true) @map("is_active")
@@ -174,6 +175,7 @@ model Business {
   checkouts     Checkout[]
   favorites     CustomerFavorite[]
   timeOffs      TimeOff[]
+  qrCodes       QrCode[]
 
   @@index([categoryId])
   @@index([isActive, isVerified])
@@ -509,6 +511,38 @@ model SubscriptionPlanConfig {
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   @@map("subscription_plan_configs")
+}
+
+/// Baskı-öncesi üretilen QR kodları — randvy.com/q/{code}. Bir işletmeye
+/// atanana kadar "yakında" sayfasına yönlenir; atanınca işletmenin randevu
+/// sayfasına gider. Slug değişse bile kırılmasın diye URL değil businessId tutulur.
+model QrCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  code       String    @unique // "001", "002" ... (baskıdaki numara)
+  businessId String?   @map("business_id") @db.Uuid
+  scanCount  Int       @default(0) @map("scan_count")
+  lastScanAt DateTime? @map("last_scan_at")
+  assignedAt DateTime? @map("assigned_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  business Business? @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  scans    QrScan[]
+
+  @@index([businessId])
+  @@map("qr_codes")
+}
+
+/// Her QR okutması — saat bazlı trafik analizi + "QR'ından şu kadar müşteri geldi" raporu.
+model QrScan {
+  id        String   @id @default(uuid()) @db.Uuid
+  qrCodeId  String   @map("qr_code_id") @db.Uuid
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  qrCode QrCode @relation(fields: [qrCodeId], references: [id], onDelete: Cascade)
+
+  @@index([qrCodeId, createdAt])
+  @@map("qr_scans")
 }
 
 // ---------------------------------------------------------------------------
