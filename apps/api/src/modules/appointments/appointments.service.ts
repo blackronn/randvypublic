@@ -12,10 +12,10 @@ import {
   getAppointmentOrThrow,
 } from '../../lib/appointment-access.js';
 import { assertBusinessMember } from '../../lib/business-access.js';
+import { deliverAppointmentConfirmation } from '../../utils/appointment-confirmation.js';
 import {
   dispatchInAppNotification,
   notifyAppointmentCancelled,
-  notifyAppointmentConfirmed,
 } from '../../utils/notify.helpers.js';
 import {
   appointmentConfirmedSMS,
@@ -287,22 +287,36 @@ export class AppointmentsService {
       data: { appointmentId: appointment.id },
     });
 
-    // SMS: hem auto-confirmed hem pending → müşterinin telefonuna onay/talep SMS'i
-    setImmediate(() => {
-      void (async () => {
-        const phone = appointment.customer?.phone;
-        if (!phone) return;
-        const dateStr = startTime.toLocaleDateString('tr-TR');
-        const timeStr = startTime.toLocaleTimeString('tr-TR', {
-          hour: '2-digit',
-          minute: '2-digit',
+    if (wasAutoConfirmed) {
+      // Onaylandı → Güvenli C (WhatsApp veya e-posta/SMS yedeği)
+      setImmediate(() => {
+        void deliverAppointmentConfirmation({
+          businessId: business.id,
+          businessName: business.name,
+          businessPhone: appointment.business?.phone ?? null,
+          customerId,
+          customerEmail: appointment.customer?.email ?? null,
+          customerPhone: appointment.customer?.phone ?? null,
+          customerName: appointment.customer?.firstName ?? '',
+          serviceName: service.name,
+          staffName: `${staff.firstName} ${staff.lastName}`,
+          startTime,
+          endTime,
+          appointmentId: appointment.id,
         });
-        const message = wasAutoConfirmed
-          ? appointmentConfirmedSMS(business.name, dateStr, timeStr, service.name)
-          : appointmentRequestedSMS(business.name, dateStr, timeStr, service.name);
-        await sendSMS(phone, message);
-      })();
-    });
+      });
+    } else {
+      // Onay bekliyor → mevcut "talep alındı" SMS'i
+      setImmediate(() => {
+        void (async () => {
+          const phone = appointment.customer?.phone;
+          if (!phone) return;
+          const dateStr = startTime.toLocaleDateString('tr-TR');
+          const timeStr = startTime.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+          await sendSMS(phone, appointmentRequestedSMS(business.name, dateStr, timeStr, service.name));
+        })();
+      });
+    }
 
     return { appointment: formatAppointment(appointment as Appointment & Record<string, unknown>) };
   }
@@ -707,12 +721,14 @@ export class AppointmentsService {
     });
 
     setImmediate(() => {
-      void notifyAppointmentConfirmed({
+      void deliverAppointmentConfirmation({
+        businessId: updated.businessId,
+        businessName: updated.business.name,
+        businessPhone: updated.business.phone,
         customerId: updated.customerId,
         customerEmail: updated.customer.email,
         customerPhone: updated.customer.phone,
         customerName: updated.customer.firstName,
-        businessName: updated.business.name,
         serviceName: updated.service.name,
         staffName: `${updated.staff.firstName} ${updated.staff.lastName}`,
         startTime: updated.startTime,
