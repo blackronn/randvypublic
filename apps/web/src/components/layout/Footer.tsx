@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { LEGAL_PAGES } from '@/lib/legal-info';
+import { RandvyLogo } from '@/components/brand/RandvyLogo';
 
 // Popüler şehir × kategori aramaları — iç linkleme (SEO) + hızlı erişim.
 const POPULAR_SEARCHES: { href: string; label: string }[] = [
@@ -55,24 +56,8 @@ export function Footer() {
     <footer className="border-t border-border-soft bg-white mt-20">
       <div className="max-w-container mx-auto px-4 sm:px-6 py-12 grid grid-cols-2 sm:grid-cols-4 gap-8">
         <div className="col-span-2 sm:col-span-1">
-          <Link href="/" className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-[9px] bg-primary grid place-items-center">
-              <svg
-                viewBox="0 0 100 100"
-                className="w-[58%] h-[58%]"
-                fill="none"
-                stroke="white"
-                strokeWidth={13}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M16 54 L40 78 L84 22" />
-              </svg>
-            </span>
-            <span className="font-extrabold text-lg tracking-tight">
-              <span className="text-ink">rand</span>
-              <span className="text-primary">vy</span>
-            </span>
+          <Link href="/" className="inline-flex">
+            <RandvyLogo size="sm" />
           </Link>
           <p className="mt-3 text-sm text-ink-dim">
             Türkiye'nin yeni nesil randevu platformu.

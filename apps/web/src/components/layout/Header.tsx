@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { useAuthStore } from '@/stores/auth.store';
 import { Avatar } from '@/components/ui/Avatar';
+import { RandvyLogo } from '@/components/brand/RandvyLogo';
 import {
   IcSearch, IcMenu, IcX, IcUser, IcCalendar, IcHeart, IcLogOut, IcBriefcase,
 } from '@/components/ui/Icon';
@@ -32,25 +33,9 @@ export function Header() {
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-border-soft">
       <div className="max-w-container mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        {/* Logo — check-mark + randvy wordmark (design) */}
-        <Link href="/" className="flex items-center gap-2.5 shrink-0">
-          <span className="w-9 h-9 rounded-[10px] bg-primary grid place-items-center shadow-sm">
-            <svg
-              viewBox="0 0 100 100"
-              className="w-[58%] h-[58%]"
-              fill="none"
-              stroke="white"
-              strokeWidth={13}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M16 54 L40 78 L84 22" />
-            </svg>
-          </span>
-          <span className="font-extrabold text-xl tracking-tight leading-none">
-            <span className="text-ink">rand</span>
-            <span className="text-primary">vy</span>
-          </span>
+        {/* Logo — R işareti + randvy wordmark */}
+        <Link href="/" className="shrink-0">
+          <RandvyLogo />
         </Link>
 
         {/* Quick search (desktop) */}

@@ -27,16 +27,17 @@ export default function OpengraphImage() {
               width: 120,
               height: 120,
               borderRadius: 30,
-              background: '#ffffff',
+              background: 'linear-gradient(135deg, #0E8F68 0%, #0E8F68 50%, #085C44 50%, #085C44 100%)',
+              border: '4px solid rgba(255,255,255,0.35)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#0c8a5c',
-              fontSize: 86,
+              color: '#ffffff',
+              fontSize: 84,
               fontWeight: 800,
             }}
           >
-            ✓
+            R
           </div>
           <div style={{ display: 'flex', fontSize: 116, fontWeight: 800, letterSpacing: -3 }}>
             <span style={{ color: '#ffffff' }}>rand</span>

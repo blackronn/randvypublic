@@ -21,14 +21,14 @@ const BRAND = {
 
 const YEAR = new Date().getFullYear();
 
-/** Marka logosu (yeşil rozet + ✓ + randvy) — header ve footer'da kullanılır. */
+/** Marka logosu (yeşil rozet + R + randvy) — header ve footer'da kullanılır. */
 function logoMark(size: 'lg' | 'sm'): string {
   const badge = size === 'lg' ? 34 : 22;
   const font = size === 'lg' ? 20 : 15;
-  const check = size === 'lg' ? 18 : 12;
+  const mark = size === 'lg' ? 18 : 12;
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;"><tr>
     <td style="background:${BRAND.green};border-radius:${Math.round(badge / 4)}px;width:${badge}px;height:${badge}px;text-align:center;vertical-align:middle;">
-      <span style="color:#ffffff;font-size:${check}px;font-weight:700;line-height:${badge}px;">&#10003;</span>
+      <span style="color:#ffffff;font-size:${mark}px;font-weight:800;line-height:${badge}px;">R</span>
     </td>
     <td style="padding-left:9px;font-size:${font}px;font-weight:800;letter-spacing:-0.3px;vertical-align:middle;">
       <span style="color:${BRAND.ink};">rand</span><span style="color:${BRAND.green};">vy</span>

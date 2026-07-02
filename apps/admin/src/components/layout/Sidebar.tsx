@@ -71,8 +71,21 @@ export function Sidebar() {
       {/* ── Desktop sidebar (md ve üzeri) ── */}
       <aside className="hidden md:flex w-56 shrink-0 flex-col bg-sidebar text-white min-h-screen">
         <div className="border-b border-white/10 px-5 py-6">
-          <p className="text-lg font-bold">Randvy</p>
-          <p className="text-xs text-white/60">{roleLabel}</p>
+          <div className="flex items-center gap-2">
+            <svg viewBox="0 0 1024 1024" className="h-7 w-7 shrink-0 rounded-lg" aria-hidden>
+              <rect width="1024" height="1024" fill="#085C44" />
+              <path d="M0 0 H1024 L0 1024 Z" fill="#0E8F68" />
+              <g transform="translate(60.4,112.9) scale(7.965)">
+                <path
+                  d="M32 86 L32 14 L57 14 C71 14 80 23 80 35 C80 45 74 52 65 55 L81 86 L65 86 L51 57 L46 57 L46 86 Z M46 27 L46 45 L56 45 C62 45 66 42 66 36 C66 30 62 27 56 27 Z"
+                  fill="#FFFFFF"
+                  fillRule="evenodd"
+                />
+              </g>
+            </svg>
+            <p className="text-lg font-bold">Randvy</p>
+          </div>
+          <p className="mt-1 text-xs text-white/60">{roleLabel}</p>
         </div>
         <nav className="flex-1 space-y-1 p-3">
           {links.map(({ href, label, icon: Icon }) => {
