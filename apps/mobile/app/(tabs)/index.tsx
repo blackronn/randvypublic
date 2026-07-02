@@ -60,6 +60,7 @@ const CATEGORY_TILES: { label: string; img: string; slug: string }[] = [
   { label: 'Berber', slug: 'erkek-berberi', img: catImg('1599351431202-1e0f0137899a') },
   { label: 'Dişçi', slug: 'disci', img: catImg('1606811841689-23dfddce3e95') },
   { label: 'Kişisel Antrenör', slug: 'kisiselantrenor', img: catImg('1571019613454-1cb2f99b2d8b') },
+  { label: 'Pet Kuaför', slug: 'petkuafor', img: catImg('1516734212186-a967f81ad0d7') },
 ];
 // slug → görsel (API'den gelen kategorileri görselle eşlemek için)
 const CAT_IMG: Record<string, string> = Object.fromEntries(CATEGORY_TILES.map((t) => [t.slug, t.img]));

@@ -12,6 +12,7 @@ export const CATEGORY_IMAGES: Record<string, string> = {
   'erkek-berberi': U('1599351431202-1e0f0137899a'), // erkek berberi
   disci: U('1606811841689-23dfddce3e95'), // dişçi / diş kliniği
   kisiselantrenor: U('1571019613454-1cb2f99b2d8b'), // kişisel antrenör / spor salonu
+  petkuafor: U('1516734212186-a967f81ad0d7'), // pet kuaför / köpek yıkama
   // kısa alias'lar (eski tile slug'ları için emniyet)
   guzellik: U('1487412947147-5cebf100ffc2'),
   masaj: U('1540555700478-4be289fbecef'),

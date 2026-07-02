@@ -73,6 +73,11 @@ export default function SubscriptionPlansPage() {
 
       {isLoading ? (
         <p className="text-slate-500">Yükleniyor...</p>
+      ) : !plans || plans.length === 0 ? (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700">
+          Veritabanında abonelik planı yok. Seed çalıştırın:{' '}
+          <code className="rounded bg-amber-100 px-1">pnpm --filter @appointly/database exec tsx prisma/seed-prod.ts</code>
+        </p>
       ) : (
         <div className="space-y-3">
           {plans?.map((p) => (

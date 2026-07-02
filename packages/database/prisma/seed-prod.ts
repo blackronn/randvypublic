@@ -31,6 +31,17 @@ const CATEGORIES = [
   { name: 'Berber', slug: 'erkek-berberi', sortOrder: 5 },
   { name: 'Dişçi', slug: 'disci', sortOrder: 6 },
   { name: 'Kişisel Antrenör', slug: 'kisiselantrenor', sortOrder: 7 },
+  { name: 'Pet Kuaför', slug: 'petkuafor', sortOrder: 8 },
+] as const;
+
+// Abonelik plan fiyatları — admin panelinden düzenlenir; burası sadece ilk kurulum
+// değerleri. Tablo boş kalırsa admin "Abonelik Planları" sayfası boş görünür ve
+// fiyat değiştirilemez, checkout da plan bulamaz.
+const PLAN_CONFIGS = [
+  { key: 'MONTHLY',   label: 'Aylık',   months: 1,  amountKurus: 49900,  sortOrder: 1 },
+  { key: 'QUARTERLY', label: '3 Aylık', months: 3,  amountKurus: 129900, sortOrder: 2 },
+  { key: 'BIANNUAL',  label: '6 Aylık', months: 6,  amountKurus: 239900, sortOrder: 3 },
+  { key: 'ANNUAL',    label: 'Yıllık',  months: 12, amountKurus: 399900, sortOrder: 4 },
 ] as const;
 
 async function main() {
@@ -44,7 +55,18 @@ async function main() {
   }
   console.log(`✓ ${CATEGORIES.length} kategori`);
 
-  // 2) Admin
+  // 2) Abonelik planları — sadece eksikse oluştur; mevcut fiyatlara DOKUNMA
+  // (admin panelden değiştirilen fiyat, seed tekrar çalışınca ezilmesin).
+  for (const p of PLAN_CONFIGS) {
+    await prisma.subscriptionPlanConfig.upsert({
+      where: { key: p.key },
+      update: {},
+      create: { ...p, isActive: true },
+    });
+  }
+  console.log(`✓ ${PLAN_CONFIGS.length} abonelik planı (mevcut fiyatlar korundu)`);
+
+  // 3) Admin
   const email = (process.env.ADMIN_EMAIL ?? 'admin@randvy.com').toLowerCase();
   const envPassword = process.env.ADMIN_PASSWORD;
   const existingAdmin = await prisma.user.findUnique({ where: { email } });

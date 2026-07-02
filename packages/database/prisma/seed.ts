@@ -725,6 +725,22 @@ async function main() {
   }
   console.log(`✓ ${CATEGORIES.length} kategori`);
 
+  // Abonelik planları — eksikse oluştur, admin'in panelden verdiği fiyatı ezme.
+  const PLAN_CONFIGS = [
+    { key: 'MONTHLY',   label: 'Aylık',   months: 1,  amountKurus: 49900,  sortOrder: 1 },
+    { key: 'QUARTERLY', label: '3 Aylık', months: 3,  amountKurus: 129900, sortOrder: 2 },
+    { key: 'BIANNUAL',  label: '6 Aylık', months: 6,  amountKurus: 239900, sortOrder: 3 },
+    { key: 'ANNUAL',    label: 'Yıllık',  months: 12, amountKurus: 399900, sortOrder: 4 },
+  ];
+  for (const p of PLAN_CONFIGS) {
+    await prisma.subscriptionPlanConfig.upsert({
+      where: { key: p.key },
+      update: {},
+      create: { ...p, isActive: true },
+    });
+  }
+  console.log(`✓ ${PLAN_CONFIGS.length} abonelik planı`);
+
   const [adminHash, customerHash, ownerHash] = await Promise.all([
     hashPassword('Admin123!'),
     hashPassword(OWNER_PASSWORD),
