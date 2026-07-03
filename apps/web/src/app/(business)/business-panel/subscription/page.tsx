@@ -122,7 +122,11 @@ export default function SubscriptionPage() {
 
   const daysLeft = sub ? daysBetween(new Date(sub.endDate), new Date()) : 0;
   const isExpiring = sub?.status === 'ACTIVE' && daysLeft <= 7 && daysLeft >= 0;
-  const showRenew = !sub || sub.status !== 'ACTIVE' || isExpiring;
+  // "Aboneliği Uzat / Plan Seç" paneli HER ZAMAN görünür (mobil ekranıyla aynı).
+  // Eskiden aktif abonelikte yalnızca son 7 günde (isExpiring) görünüyordu; bu yüzden
+  // erken uzatmak için aboneliği iptal etmek gerekiyordu. Backend, aktif abonelikte
+  // yapılan ödemede süreyi mevcut bitişin üstüne ekler (ödenen günler kaybolmaz).
+  const showRenew = true;
 
   const handleCancel = async () => {
     if (!business || cancelling) return;
