@@ -6,6 +6,7 @@ import { adminService } from './admin.service.js';
 import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { subscriptionsService } from '../subscriptions/subscriptions.service.js';
 import { qrService } from '../qr/qr.service.js';
+import { getSystemHealth } from './system-health.service.js';
 import { prisma } from '@appointly/database';
 
 export const adminRouter = Router();
@@ -13,6 +14,15 @@ export const adminRouter = Router();
 adminRouter.use(authenticate, requireRole('ADMIN'));
 
 adminRouter.get('/dashboard', adminController.getDashboard);
+
+// ─── Sistem Durumu ───────────────────────────────────────────────────────────
+// Neon/Stripe/Resend/R2 canlı ping + Vercel/Cloudflare status sayfaları.
+adminRouter.get(
+  '/system-health',
+  asyncHandler(async (_req, res) => {
+    sendSuccess(res, await getSystemHealth());
+  }),
+);
 
 // ─── Gelir Raporu ────────────────────────────────────────────────────────────
 // GET /api/admin/revenue?from=2026-01-01&to=2026-12-31
