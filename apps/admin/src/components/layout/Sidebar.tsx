@@ -15,6 +15,8 @@ import {
   CreditCard,
   QrCode,
   Star,
+  Menu,
+  X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { clearToken } from '@/lib/auth';
@@ -45,14 +47,36 @@ const staffLinks = [
   { href: '/dashboard/settings', label: 'Saatlerim', icon: Settings },
 ];
 
+function BrandLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 1024 1024" className={cn('h-7 w-7 shrink-0 rounded-lg', className)} aria-hidden>
+      <rect width="1024" height="1024" fill="#085C44" />
+      <path d="M0 0 H1024 L0 1024 Z" fill="#0E8F68" />
+      <g transform="translate(60.4,112.9) scale(7.965)">
+        <path
+          d="M32 86 L32 14 L57 14 C71 14 80 23 80 35 C80 45 74 52 65 55 L81 86 L65 86 L51 57 L46 57 L46 86 Z M46 27 L46 45 L56 45 C62 45 66 42 66 36 C66 30 62 27 56 27 Z"
+          fill="#FFFFFF"
+          fillRule="evenodd"
+        />
+      </g>
+    </svg>
+  );
+}
+
 export function Sidebar() {
   const pathname = usePathname();
   const [role, setRole] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     const user = getCurrentUser();
     setRole(user?.role ?? null);
   }, []);
+
+  // Sayfa değişince mobil drawer'ı kapat
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
 
   const handleLogout = () => {
     clearToken();
@@ -70,57 +94,9 @@ export function Sidebar() {
   const roleLabel =
     role === 'ADMIN' ? 'Admin Panel' : role === 'STAFF' ? 'Personel Paneli' : 'İşletme Paneli';
 
-  return (
+  const navContent = (
     <>
-      {/* ── Desktop sidebar (md ve üzeri) ── */}
-      <aside className="hidden md:flex w-56 shrink-0 flex-col bg-sidebar text-white min-h-screen">
-        <div className="border-b border-white/10 px-5 py-6">
-          <div className="flex items-center gap-2">
-            <svg viewBox="0 0 1024 1024" className="h-7 w-7 shrink-0 rounded-lg" aria-hidden>
-              <rect width="1024" height="1024" fill="#085C44" />
-              <path d="M0 0 H1024 L0 1024 Z" fill="#0E8F68" />
-              <g transform="translate(60.4,112.9) scale(7.965)">
-                <path
-                  d="M32 86 L32 14 L57 14 C71 14 80 23 80 35 C80 45 74 52 65 55 L81 86 L65 86 L51 57 L46 57 L46 86 Z M46 27 L46 45 L56 45 C62 45 66 42 66 36 C66 30 62 27 56 27 Z"
-                  fill="#FFFFFF"
-                  fillRule="evenodd"
-                />
-              </g>
-            </svg>
-            <p className="text-lg font-bold">Randvy</p>
-          </div>
-          <p className="mt-1 text-xs text-white/60">{roleLabel}</p>
-        </div>
-        <nav className="flex-1 space-y-1 p-3">
-          {links.map(({ href, label, icon: Icon }) => {
-            const active = pathname === href || (href !== '/dashboard' && pathname.startsWith(href));
-            return (
-              <Link
-                key={href}
-                href={href}
-                className={cn(
-                  'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition',
-                  active ? 'bg-primary text-white' : 'text-white/80 hover:bg-white/10',
-                )}
-              >
-                <Icon size={18} />
-                {label}
-              </Link>
-            );
-          })}
-        </nav>
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="m-3 flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white/70 hover:bg-white/10"
-        >
-          <LogOut size={18} />
-          Çıkış
-        </button>
-      </aside>
-
-      {/* ── Mobile bottom navigation bar (md altı) ── */}
-      <nav className="fixed bottom-0 left-0 right-0 z-50 flex items-center justify-around border-t border-slate-200 bg-white px-2 py-2 md:hidden">
+      <nav className="flex-1 space-y-1 overflow-y-auto p-3">
         {links.map(({ href, label, icon: Icon }) => {
           const active = pathname === href || (href !== '/dashboard' && pathname.startsWith(href));
           return (
@@ -128,24 +104,91 @@ export function Sidebar() {
               key={href}
               href={href}
               className={cn(
-                'flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[10px] transition',
-                active ? 'text-primary' : 'text-slate-400',
+                'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition',
+                active ? 'bg-primary text-white' : 'text-white/80 hover:bg-white/10',
               )}
             >
-              <Icon size={20} />
-              <span className="leading-tight">{label}</span>
+              <Icon size={18} />
+              {label}
             </Link>
           );
         })}
+      </nav>
+      <button
+        type="button"
+        onClick={handleLogout}
+        className="m-3 flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white/70 hover:bg-white/10"
+      >
+        <LogOut size={18} />
+        Çıkış
+      </button>
+    </>
+  );
+
+  return (
+    <>
+      {/* ── Desktop sidebar (md ve üzeri) ── */}
+      <aside className="hidden md:flex w-56 shrink-0 flex-col bg-sidebar text-white min-h-screen">
+        <div className="border-b border-white/10 px-5 py-6">
+          <div className="flex items-center gap-2">
+            <BrandLogo />
+            <p className="text-lg font-bold">Randvy</p>
+          </div>
+          <p className="mt-1 text-xs text-white/60">{roleLabel}</p>
+        </div>
+        {navContent}
+      </aside>
+
+      {/* ── Mobile üst bar (md altı) ── */}
+      <header className="fixed left-0 right-0 top-0 z-40 flex items-center gap-3 border-b border-white/10 bg-sidebar px-3 py-2.5 text-white md:hidden">
         <button
           type="button"
-          onClick={handleLogout}
-          className="flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[10px] text-slate-400"
+          onClick={() => setOpen(true)}
+          aria-label="Menüyü aç"
+          className="rounded-lg p-1.5 hover:bg-white/10"
         >
-          <LogOut size={20} />
-          <span className="leading-tight">Çıkış</span>
+          <Menu size={22} />
         </button>
-      </nav>
+        <BrandLogo className="h-6 w-6" />
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold leading-tight">Randvy</p>
+          <p className="truncate text-[10px] leading-tight text-white/60">{roleLabel}</p>
+        </div>
+      </header>
+
+      {/* ── Mobile drawer sidebar (md altı) ── */}
+      {open && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 md:hidden"
+          onClick={() => setOpen(false)}
+          aria-hidden
+        />
+      )}
+      <aside
+        className={cn(
+          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-sidebar text-white transition-transform duration-200 md:hidden',
+          open ? 'translate-x-0' : '-translate-x-full',
+        )}
+      >
+        <div className="flex items-start justify-between border-b border-white/10 px-5 py-6">
+          <div>
+            <div className="flex items-center gap-2">
+              <BrandLogo />
+              <p className="text-lg font-bold">Randvy</p>
+            </div>
+            <p className="mt-1 text-xs text-white/60">{roleLabel}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Menüyü kapat"
+            className="rounded-lg p-1.5 text-white/70 hover:bg-white/10"
+          >
+            <X size={20} />
+          </button>
+        </div>
+        {navContent}
+      </aside>
     </>
   );
 }
