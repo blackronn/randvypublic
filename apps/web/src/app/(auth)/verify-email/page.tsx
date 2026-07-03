@@ -22,7 +22,7 @@ function VerifyEmailInner() {
   async function submit(token: string) {
     setApiError(null);
     try {
-      await verify.mutateAsync(token); // doğrular + otomatik giriş (setAuth)
+      await verify.mutateAsync({ token, email }); // doğrular + otomatik giriş (setAuth)
       const next = params.get('next');
       if (next === 'business') {
         // İşletme kaydı: bekleyen işletmeyi şimdi (giriş yapılmış halde) oluştur

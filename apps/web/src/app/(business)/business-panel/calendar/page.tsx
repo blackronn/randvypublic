@@ -70,9 +70,10 @@ function apptCustomerName(a: CalendarAppointment): string {
 const CANCELLED_STATUSES = ['CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_BUSINESS', 'CANCELLED'];
 
 interface ManualForm {
-  type: 'walkin' | 'registered';
-  walkInName: string;
-  customerId: string;
+  // Mobildeki tek akıllı arama modeli:
+  walkInName: string;     // yazılan isim (kapıdan) VEYA seçilen hesapsız müşterinin adı
+  customerId: string;     // seçilen müşterinin BAĞLI User id'si (uygulama hesabı varsa), yoksa ''
+  customerLabel: string;  // seçilen müşterinin görünen adı ('' = seçim yok → arama kutusu göster)
   serviceId: string;
   serviceIds: string[];
   staffId: string;
@@ -82,9 +83,9 @@ interface ManualForm {
 }
 
 const EMPTY_FORM: ManualForm = {
-  type: 'walkin',
   walkInName: '',
   customerId: '',
+  customerLabel: '',
   serviceId: '',
   serviceIds: [],
   staffId: '',
@@ -170,6 +171,7 @@ export default function CalendarPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<ManualForm>(EMPTY_FORM);
   const [customerSearch, setCustomerSearch] = useState('');
+  const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -184,6 +186,8 @@ export default function CalendarPage() {
   const [highlightOpen, setHighlightOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'personel' | 'liste'>('personel');
+  // Mobildeki gibi tek personel odağı: 'ALL' = herkes, aksi halde sadece seçilen personel görünür.
+  const [staffView, setStaffView] = useState<string | 'ALL'>('ALL');
 
   const dateStr = useMemo(() => date.toISOString().slice(0, 10), [date]);
   const weekStart = useMemo(() => startOfWeek(date, { weekStartsOn: 1 }), [date]);
@@ -294,31 +298,62 @@ export default function CalendarPage() {
     return { offStaff: set, businessClosed: closed };
   }, [timeOff, dateStr]);
 
+  // Müşteri araması — mobildeki gibi SUNUCU TARAFLI (isim/telefon). Arama boşsa ilk 30.
+  // NOT: API `{ total, customers: [...] }` döndürür; eski kod yanlışlıkla `.items` okuyordu
+  // (bu yüzden liste hep boş görünüyordu) → `.customers` olarak düzeltildi.
   const { data: customers } = useQuery({
-    queryKey: ['business-customers-list', business?.id],
+    queryKey: ['biz-customers-search', business?.id, customerSearch],
     queryFn: () =>
-      api.get(`/api/businesses/${business!.id}/customers`).then((r) => {
-        const d = unwrap(r) as any;
-        return (Array.isArray(d) ? d : d?.items ?? []) as any[];
-      }),
-    enabled: !!business && modalOpen && form.type === 'registered',
+      api
+        .get(
+          `/api/businesses/${business!.id}/customers${
+            customerSearch.trim() ? `?search=${encodeURIComponent(customerSearch.trim())}` : '?limit=30'
+          }`,
+        )
+        .then((r) => {
+          const d = unwrap(r) as any;
+          return (d?.customers ?? (Array.isArray(d) ? d : [])) as any[];
+        }),
+    enabled: !!business && modalOpen && showCustomerDropdown,
   });
 
-  const filteredCustomers = useMemo(() => {
-    if (!customers) return [];
-    const q = customerSearch.toLowerCase();
-    if (!q) return customers.slice(0, 20);
-    return customers
-      .filter((c: any) =>
-        `${c.firstName} ${c.lastName}`.toLowerCase().includes(q) ||
-        (c.phone ?? '').includes(q),
-      )
-      .slice(0, 20);
-  }, [customers, customerSearch]);
+  // ── Personel odağı (mobil mantığı): seçilen personel dışındakileri GİZLE ──────
+  const staffScopedData = useMemo(
+    () => (staffView === 'ALL' ? (data ?? []) : (data ?? []).filter((a: any) => a.staff?.id === staffView)),
+    [data, staffView],
+  );
+  const staffScopedRange = useMemo(
+    () => (staffView === 'ALL' ? (rangeData ?? []) : (rangeData ?? []).filter((a: any) => a.staff?.id === staffView)),
+    [rangeData, staffView],
+  );
+  const visibleStaffCols = useMemo(
+    () => (staffView === 'ALL' ? (staffList ?? []) : (staffList ?? []).filter((s: any) => s.id === staffView)),
+    [staffList, staffView],
+  );
+
+  // ── Müşteri seçimi (mobil mantığı) ───────────────────────────────────────────
+  // Bağlı hesabı varsa customerId (User) geçer; yoksa isimle (walk-in) randevu.
+  const selectCustomer = (c: any) => {
+    const name = `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim();
+    setForm((prev) => ({
+      ...prev,
+      customerId: c.linkedUser?.id ?? '',
+      walkInName: c.linkedUser?.id ? '' : name,
+      customerLabel: name,
+    }));
+    setShowCustomerDropdown(false);
+    setCustomerSearch('');
+  };
+  const clearCustomer = () => {
+    setForm((prev) => ({ ...prev, customerId: '', walkInName: '', customerLabel: '' }));
+    setCustomerSearch('');
+    setShowCustomerDropdown(false);
+  };
 
   const openModal = useCallback((prefillTime?: string) => {
     setForm({ ...EMPTY_FORM, time: prefillTime ?? '09:00' });
     setCustomerSearch('');
+    setShowCustomerDropdown(false);
     setFormError('');
     setModalOpen(true);
   }, []);
@@ -332,6 +367,7 @@ export default function CalendarPage() {
   const openSlot = useCallback((staffId: string, time: string) => {
     setForm({ ...EMPTY_FORM, staffId, time });
     setCustomerSearch('');
+    setShowCustomerDropdown(false);
     setFormError('');
     setModalOpen(true);
   }, []);
@@ -364,12 +400,9 @@ export default function CalendarPage() {
       setFormError('Hizmet ve personel seçimi zorunludur.');
       return;
     }
-    if (form.type === 'walkin' && !form.walkInName.trim()) {
-      setFormError('Müşteri adı zorunludur.');
-      return;
-    }
-    if (form.type === 'registered' && !form.customerId) {
-      setFormError('Kayıtlı müşteri seçimi zorunludur.');
+    // Müşteri: ya listeden seçilmiş ya da bir isim yazılmış olmalı.
+    if (!form.customerId && !form.customerLabel && !form.walkInName.trim()) {
+      setFormError('Müşteri seçin veya bir isim yazın.');
       return;
     }
 
@@ -382,8 +415,10 @@ export default function CalendarPage() {
         serviceId: form.serviceId,
         serviceIds: form.serviceIds,
         startTime,
-        walkInName: form.type === 'walkin' ? form.walkInName.trim() : undefined,
-        customerId: form.type === 'registered' ? form.customerId : undefined,
+        // Bağlı uygulama hesabı varsa customerId gönderilir (müşterinin uygulamasında da görünür);
+        // yoksa yazılan/seçilen isimle (kapıdan) randevu açılır.
+        customerId: form.customerId || undefined,
+        walkInName: form.customerId ? undefined : (form.walkInName.trim() || undefined),
         notes: form.notes.trim() || undefined,
         durationMinutes: Number(form.durationMinutes) || undefined,
         allowOverlap: true,
@@ -787,13 +822,61 @@ export default function CalendarPage() {
 
         {/* Ana grid */}
         <div className="flex-1 min-w-0">
+          {/* Personel seçici (mobil mantığı): biri seçilince SADECE onun randevuları görünür,
+              diğerleri gizlenir. Tekrar tıkla → "Tümü". Gün/Hafta/Ay hepsine uygulanır. */}
+          {staffList && staffList.length > 0 && (
+            <div className="mb-4 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+              <button
+                type="button"
+                onClick={() => setStaffView('ALL')}
+                className={cn(
+                  'shrink-0 h-9 px-3.5 rounded-full text-sm font-medium border transition-colors',
+                  staffView === 'ALL'
+                    ? 'bg-ink text-white border-ink'
+                    : 'bg-white text-ink-mid border-border-soft hover:border-primary/40',
+                )}
+              >
+                Tümü
+              </button>
+              {staffList.map((s: any) => {
+                const active = staffView === s.id;
+                const color = s.color ?? '#6b7280';
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setStaffView(active ? 'ALL' : s.id)}
+                    className={cn(
+                      'shrink-0 h-9 pl-1.5 pr-3.5 rounded-full text-sm font-medium border transition-colors flex items-center gap-2',
+                      active
+                        ? 'text-white border-transparent'
+                        : 'bg-white text-ink-mid border-border-soft hover:border-primary/40',
+                    )}
+                    style={active ? { backgroundColor: color } : undefined}
+                  >
+                    <span
+                      className="h-6 w-6 rounded-full grid place-items-center text-[10px] font-bold"
+                      style={
+                        active
+                          ? { backgroundColor: 'rgba(255,255,255,0.25)', color: '#fff' }
+                          : { backgroundColor: color + '22', color }
+                      }
+                    >
+                      {(s.firstName?.[0] ?? '') + (s.lastName?.[0] ?? '')}
+                    </span>
+                    {s.firstName}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {calView === 'day' && (
           <div className="bg-white rounded-2xl border border-border-soft overflow-hidden">
             <div className="px-5 py-3 border-b border-border-soft flex items-center justify-between bg-surface-low/30">
               <span className="text-xs text-ink-dim">
-                {(data ?? []).length} randevu
+                {staffScopedData.length} randevu
                 {appliedFilter && !isFilterEmpty(appliedFilter) && (
-                  <> · {(data ?? []).filter((a) => matchesFilter(a, appliedFilter)).length} vurgulu</>
+                  <> · {staffScopedData.filter((a) => matchesFilter(a, appliedFilter)).length} vurgulu</>
                 )}
               </span>
               <div className="flex bg-surface-low rounded-lg p-0.5">
@@ -849,8 +932,8 @@ export default function CalendarPage() {
               </div>
             ) : viewMode === 'personel' ? (
               <StaffDayGrid
-                staff={staffList ?? []}
-                appts={data ?? []}
+                staff={visibleStaffCols}
+                appts={staffScopedData}
                 offStaff={offStaff}
                 businessClosed={businessClosed}
                 isDimmed={(a) => !isFilterEmpty(appliedFilter) && !matchesFilter(a, appliedFilter)}
@@ -860,7 +943,7 @@ export default function CalendarPage() {
             ) : (
               <div>
                 {HOURS.map((h) => {
-                  const slots = (data ?? []).filter((a) => new Date(a.startTime).getHours() === h);
+                  const slots = staffScopedData.filter((a) => new Date(a.startTime).getHours() === h);
                   const timeStr = `${h.toString().padStart(2, '0')}:00`;
                   const inWorkHours = isHourInWorkingTime(h);
 
@@ -945,7 +1028,7 @@ export default function CalendarPage() {
             <div className="bg-white rounded-2xl border border-border-soft overflow-hidden p-2">
               <WeekView
                 weekStart={weekStart}
-                appointments={(rangeData ?? []) as any}
+                appointments={staffScopedRange as any}
                 onSelectDay={(d) => { setDate(d); setCalView('day'); }}
               />
             </div>
@@ -954,7 +1037,7 @@ export default function CalendarPage() {
             <div className="bg-white rounded-2xl border border-border-soft overflow-hidden p-2">
               <MonthView
                 monthCursor={date}
-                appointments={(rangeData ?? []) as any}
+                appointments={staffScopedRange as any}
                 onSelectDay={(d) => { setDate(d); setCalView('day'); }}
               />
             </div>
@@ -1102,69 +1185,83 @@ export default function CalendarPage() {
             </div>
           </div>
 
-          {/* Müşteri Tipi */}
+          {/* Müşteri — mobildeki tek akıllı arama: listeden seç ya da yeni isim yaz */}
           <div>
             <label className="block text-xs font-medium text-ink-dim mb-2">Müşteri</label>
-            <div className="flex gap-2 mb-3">
-              {(['walkin', 'registered'] as const).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => { set('type', t); setCustomerSearch(''); }}
-                  className={cn(
-                    'flex-1 h-9 rounded-lg text-sm font-medium border transition-colors',
-                    form.type === t
-                      ? 'bg-primary text-white border-primary'
-                      : 'bg-white text-ink-mid border-border-soft hover:border-primary/40',
-                  )}
-                >
-                  {t === 'walkin' ? 'Kapıdan' : 'Kayıtlı Müşteri'}
-                </button>
-              ))}
-            </div>
 
-            {form.type === 'walkin' ? (
-              <input
-                type="text"
-                placeholder="Müşteri adı soyadı"
-                value={form.walkInName}
-                onChange={(e) => set('walkInName', e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary"
-              />
+            {form.customerLabel ? (
+              // Seçili müşteri pill'i
+              <div className="flex items-center gap-2 h-11 px-3 rounded-lg border border-primary/40 bg-primary-50">
+                <span className="h-2 w-2 rounded-full bg-primary shrink-0" />
+                <span className="flex-1 text-sm font-semibold text-primary truncate">{form.customerLabel}</span>
+                <button
+                  type="button"
+                  onClick={clearCustomer}
+                  className="text-ink-dim hover:text-ink"
+                  aria-label="Müşteriyi kaldır"
+                >
+                  <X size={15} />
+                </button>
+              </div>
             ) : (
-              <div>
-                <div className="relative mb-1">
+              <div className="relative">
+                <div className="relative">
                   <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-dim pointer-events-none" />
                   <input
                     type="text"
-                    placeholder="Müşteri ara..."
+                    placeholder="İsim veya telefon ara / yeni isim yaz"
                     value={customerSearch}
-                    onChange={(e) => setCustomerSearch(e.target.value)}
-                    className="w-full h-10 pl-8 pr-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary"
+                    onChange={(e) => {
+                      const t = e.target.value;
+                      setCustomerSearch(t);
+                      setShowCustomerDropdown(true);
+                      // Yazılan metin, eşleşme seçilmezse "kapıdan müşteri" adı olur
+                      setForm((prev) => ({ ...prev, walkInName: t, customerId: '' }));
+                    }}
+                    onFocus={() => setShowCustomerDropdown(true)}
+                    autoComplete="off"
+                    className="w-full h-11 pl-8 pr-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary"
                   />
                 </div>
-                {filteredCustomers.length > 0 && (
-                  <div className="border border-border-soft rounded-lg overflow-hidden max-h-40 overflow-y-auto">
-                    {filteredCustomers.map((c: any) => (
-                      <button
-                        key={c.id}
-                        onClick={() => {
-                          set('customerId', c.id);
-                          setCustomerSearch(`${c.firstName} ${c.lastName}`);
-                        }}
-                        className={cn(
-                          'w-full text-left px-3 py-2 text-sm hover:bg-surface-low transition-colors',
-                          form.customerId === c.id && 'bg-primary-50 text-primary',
-                        )}
-                      >
-                        {c.firstName} {c.lastName}
-                        {c.phone && <span className="text-ink-dim ml-2 text-xs">{c.phone}</span>}
-                      </button>
-                    ))}
+
+                {/* Dropdown: eşleşen müşteriler (App rozetli = uygulama hesabı var) */}
+                {showCustomerDropdown && (customers?.length ?? 0) > 0 && (
+                  <div className="mt-1 border border-border-soft rounded-lg overflow-hidden max-h-52 overflow-y-auto shadow-soft">
+                    {customers!.slice(0, 8).map((c: any) => {
+                      const name = `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim();
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => selectCustomer(c)}
+                          className="w-full flex items-center gap-2.5 text-left px-3 py-2 hover:bg-surface-low transition-colors"
+                        >
+                          <span className="h-7 w-7 shrink-0 rounded-full bg-primary/10 grid place-items-center text-[11px] font-bold text-primary">
+                            {(c.firstName?.[0] ?? '') + (c.lastName?.[0] ?? '')}
+                          </span>
+                          <span className="flex-1 min-w-0">
+                            <span className="block text-sm text-ink truncate">{name}</span>
+                            {c.phone && <span className="block text-[11px] text-ink-dim truncate">{c.phone}</span>}
+                          </span>
+                          {c.linkedUser && (
+                            <span className="shrink-0 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">
+                              App
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
-                {form.type === 'registered' && customers && filteredCustomers.length === 0 && (
-                  <p className="text-xs text-ink-dim px-1 mt-1">Müşteri bulunamadı.</p>
-                )}
+
+                {showCustomerDropdown &&
+                  customers &&
+                  customers.length === 0 &&
+                  customerSearch.trim().length > 1 && (
+                    <p className="text-[11px] text-ink-dim italic px-1 mt-1">
+                      Eşleşme yok · &quot;{customerSearch.trim()}&quot; adıyla kapıdan müşteri eklenecek
+                    </p>
+                  )}
               </div>
             )}
           </div>

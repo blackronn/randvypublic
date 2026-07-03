@@ -36,7 +36,7 @@ export function CookieNotice() {
   if (!visible) return null;
 
   return (
-    <div className="fixed bottom-0 inset-x-0 z-50 px-3 pb-3 sm:px-4 sm:pb-4 pointer-events-none">
+    <div className="fixed bottom-0 inset-x-0 z-50 px-3 pb-3 sm:px-4 sm:pb-4 pointer-events-none print:hidden">
       <div className="pointer-events-auto max-w-container mx-auto bg-white border border-border-soft shadow-lift rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
         <p className="text-sm text-ink-mid leading-relaxed flex-1">
           Bu sitede oturumunuzun açık kalması için yalnızca{' '}

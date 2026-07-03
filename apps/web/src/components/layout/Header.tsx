@@ -31,7 +31,7 @@ export function Header() {
   ];
 
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-border-soft">
+    <header className="sticky top-0 z-40 bg-white border-b border-border-soft print:hidden">
       <div className="max-w-container mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         {/* Logo — R işareti + randvy wordmark */}
         <Link href="/" className="shrink-0">

@@ -34,10 +34,11 @@ export function useRegister() {
 
 export function useVerifyEmail() {
   // Doğrulama artık token döndürüyor → otomatik giriş yap (setAuth)
+  // GÜVENLİK: OTP hesaba bağlı olduğu için email de gönderilir.
   const setAuth = useAuthStore((s) => s.setAuth);
   return useMutation({
-    mutationFn: (token: string) =>
-      api.post<{ data: AuthResponse }>('/api/auth/verify-email', { token }).then(unwrap),
+    mutationFn: ({ token, email }: { token: string; email: string }) =>
+      api.post<{ data: AuthResponse }>('/api/auth/verify-email', { token, email }).then(unwrap),
     onSuccess: (data) => setAuth(data),
   });
 }

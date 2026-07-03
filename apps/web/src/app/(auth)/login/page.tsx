@@ -26,7 +26,11 @@ export default function LoginPage() {
 function LoginInner() {
   const router = useRouter();
   const params = useSearchParams();
-  const redirect = params.get('redirect') ?? '/';
+  // GÜVENLİK: yalnızca aynı-origin göreli yollara izin ver. `//evil.com` veya
+  // `https://evil.com` gibi mutlak/protokol-göreli değerler açık yönlendirme (phishing)
+  // yaratırdı; bunları reddedip '/' kullan.
+  const rawRedirect = params.get('redirect') ?? '/';
+  const redirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
   const [apiError, setApiError] = useState<string | null>(null);
   const login = useLogin();
 

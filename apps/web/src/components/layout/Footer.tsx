@@ -53,7 +53,7 @@ const SOCIAL = [
 
 export function Footer() {
   return (
-    <footer className="border-t border-border-soft bg-white mt-20">
+    <footer className="border-t border-border-soft bg-white mt-20 print:hidden">
       <div className="max-w-container mx-auto px-4 sm:px-6 py-12 grid grid-cols-2 sm:grid-cols-4 gap-8">
         <div className="col-span-2 sm:col-span-1">
           <Link href="/" className="inline-flex">
