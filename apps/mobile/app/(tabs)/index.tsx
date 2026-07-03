@@ -50,18 +50,18 @@ interface BusinessListResponse {
   total: number;
 }
 
-// Kategori kareleri — gerçek kategori slug'larına + ücretsiz Unsplash görsellerine bağlı.
-const catImg = (id: string) =>
-  `https://images.unsplash.com/photo-${id}?w=400&q=80&auto=format&fit=crop`;
+// Kategori kareleri — gerçek kategori slug'larına + kendi R2 görsellerimize bağlı.
+const catImg = (slug: string) =>
+  `https://pub-840686c5749c4f27bc453384ff3aeebb.r2.dev/categories/${slug}.jpg`;
 const CATEGORY_TILES: { label: string; img: string; slug: string }[] = [
-  { label: 'Kuaför', slug: 'kuafor', img: catImg('1560066984-138dadb4c035') },
-  { label: 'Güzellik Merkezi', slug: 'guzellik-merkezi', img: catImg('1487412947147-5cebf100ffc2') },
-  { label: 'Masaj & Spa', slug: 'masaj-spa', img: catImg('1540555700478-4be289fbecef') },
-  { label: 'Tırnak Bakımı', slug: 'tirnak-bakimi', img: catImg('1604654894610-df63bc536371') },
-  { label: 'Berber', slug: 'erkek-berberi', img: catImg('1599351431202-1e0f0137899a') },
-  { label: 'Dişçi', slug: 'disci', img: catImg('1606811841689-23dfddce3e95') },
-  { label: 'Kişisel Antrenör', slug: 'kisiselantrenor', img: catImg('1571019613454-1cb2f99b2d8b') },
-  { label: 'Pet Kuaför', slug: 'petkuafor', img: catImg('1516734212186-a967f81ad0d7') },
+  { label: 'Kuaför', slug: 'kuafor', img: catImg('kuafor') },
+  { label: 'Güzellik Merkezi', slug: 'guzellik-merkezi', img: catImg('guzellik-merkezi') },
+  { label: 'Masaj & Spa', slug: 'masaj-spa', img: catImg('masaj-spa') },
+  { label: 'Tırnak Bakımı', slug: 'tirnak-bakimi', img: catImg('tirnak-bakimi') },
+  { label: 'Berber', slug: 'erkek-berberi', img: catImg('erkek-berberi') },
+  { label: 'Dişçi', slug: 'disci', img: catImg('disci') },
+  { label: 'Kişisel Antrenör', slug: 'kisiselantrenor', img: catImg('kisiselantrenor') },
+  { label: 'Pet Kuaför', slug: 'petkuafor', img: catImg('petkuafor') },
 ];
 // slug → görsel (API'den gelen kategorileri görselle eşlemek için)
 const CAT_IMG: Record<string, string> = Object.fromEntries(CATEGORY_TILES.map((t) => [t.slug, t.img]));
