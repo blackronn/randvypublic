@@ -34,6 +34,20 @@ function statusVariant(status: AppointmentStatus): 'warning' | 'success' | 'erro
   return 'neutral';
 }
 
+// Durum enum'ını Türkçe etikete çevir (rozette ham COMPLETED/NO_SHOW görünmesin).
+function statusLabel(status: AppointmentStatus): string {
+  switch (status) {
+    case 'PENDING': return 'Bekliyor';
+    case 'CONFIRMED': return 'Onaylı';
+    case 'COMPLETED': return 'Tamamlandı';
+    case 'NO_SHOW': return 'Gelmedi';
+    case 'CANCELLED_BY_CUSTOMER': return 'İptal (Müşteri)';
+    case 'CANCELLED_BY_BUSINESS': return 'İptal (İşletme)';
+    case 'CHECKED_OUT': return 'Ödeme Alındı';
+    default: return status;
+  }
+}
+
 export default function BusinessAppointmentsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -130,7 +144,7 @@ export default function BusinessAppointmentsScreen() {
                       ? item.walkInName
                       : 'Kapıdan Müşteri'}
                 </Text>
-                <Badge label={item.status} variant={statusVariant(item.status)} />
+                <Badge label={statusLabel(item.status)} variant={statusVariant(item.status)} />
               </View>
               <Text style={styles.meta}>{item.service.name}</Text>
               <Text style={styles.meta}>

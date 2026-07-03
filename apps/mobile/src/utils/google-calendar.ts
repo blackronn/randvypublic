@@ -10,8 +10,31 @@ import type { PanelAppointment } from '@/types/business-panel';
 const CALENDAR_NAME = 'Randvy';
 const CALENDAR_COLOR = '#0c8a5c';
 
+export interface WritableCalendar {
+  id: string;
+  title: string;
+  source: string; // hesap/kaynak adı (ör. Google hesabı, iCloud)
+  color?: string;
+}
+
+/**
+ * Cihazdaki YAZILABİLİR takvimleri döndürür (Google hesabı, iCloud/Apple, yerel...).
+ * Kullanıcı hangi takvime ekleyeceğini seçebilsin diye. İzin daha önce alınmış olmalı.
+ */
+export async function getWritableCalendars(): Promise<WritableCalendar[]> {
+  const all = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
+  return all
+    .filter((c) => c.allowsModifications)
+    .map((c) => ({
+      id: c.id,
+      title: c.title,
+      source: c.source?.name ?? (Platform.OS === 'ios' ? 'iOS' : 'Android'),
+      color: c.color,
+    }));
+}
+
 /** Cihazda "Randvy" adlı takvimi bul veya oluştur. */
-async function getOrCreateAppointlyCalendar(): Promise<string> {
+export async function getOrCreateAppointlyCalendar(): Promise<string> {
   const allCalendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
 
   // Zaten var mı?
@@ -63,12 +86,17 @@ export interface ExportResult {
   skipped: number;
 }
 
-/** Randevuları cihaz takvimine aktar. */
+/**
+ * Randevuları seçilen cihaz takvimine aktar.
+ * @param calendarId Hedef takvim id'si (kullanıcının seçtiği Google/Apple/... takvimi).
+ *                   Verilmezse "Randvy" adlı özel takvim kullanılır (geriye dönük uyumluluk).
+ */
 export async function exportAppointmentsToCalendar(
   appointments: PanelAppointment[],
   businessName: string,
+  calendarId?: string,
 ): Promise<ExportResult> {
-  const calendarId = await getOrCreateAppointlyCalendar();
+  const targetCalendarId = calendarId ?? (await getOrCreateAppointlyCalendar());
 
   // Mevcut olayları al (aynı randevuyu tekrar eklememek için)
   // Tüm tarihleri kapsa
@@ -80,7 +108,7 @@ export async function exportAppointmentsToCalendar(
     ? new Date(sortedAppts[sortedAppts.length - 1].endTime)
     : new Date();
 
-  const existingEvents = await Calendar.getEventsAsync([calendarId], rangeStart, rangeEnd);
+  const existingEvents = await Calendar.getEventsAsync([targetCalendarId], rangeStart, rangeEnd);
   // Var olan event notlarındaki appointmentId'lerini topla
   const existingIds = new Set(
     existingEvents
@@ -114,7 +142,7 @@ export async function exportAppointmentsToCalendar(
       `apptId:${appt.id}`,  // tekrar ekleme kontrolü için
     ].join('\n');
 
-    await Calendar.createEventAsync(calendarId, {
+    await Calendar.createEventAsync(targetCalendarId, {
       title,
       startDate: new Date(appt.startTime),
       endDate: new Date(appt.endTime),

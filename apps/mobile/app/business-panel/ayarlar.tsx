@@ -15,6 +15,7 @@ import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useAuthStore } from '@/stores/auth.store';
 import { api } from '@/services/api';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 
@@ -82,39 +83,56 @@ export default function AyarlarScreen() {
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const { business, businessId } = useOwnedBusiness();
+  // Owner işletme GENELİ otomatik onayı; personel yalnızca KENDİ randevuları için açar.
+  const role = useAuthStore((st) => st.user?.role);
+  const isOwner = role === 'BUSINESS_OWNER';
 
-  // Backend'den taze detay çek (ownedBusiness summary'de bu alan yok)
+  // Owner: işletme detayından oku. Personel: kendi staff kaydından oku.
   const { data: detail } = useApiQuery<{ autoConfirmAppointments?: boolean }>(
     ['business-detail-settings', businessId],
     `/api/businesses/${businessId}`,
-    { enabled: !!businessId },
+    { enabled: !!businessId && isOwner },
   );
+  const { data: staffSelf } = useApiQuery<{ id: string; autoConfirmAppointments?: boolean }[]>(
+    ['staff-self-autoconfirm', businessId],
+    `/api/businesses/${businessId}/staff/manage`,
+    { enabled: !!businessId && !isOwner },
+  );
+  const myStaff = staffSelf?.[0];
 
   const [autoConfirm, setAutoConfirm] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (detail?.autoConfirmAppointments !== undefined) {
-      setAutoConfirm(detail.autoConfirmAppointments);
-    }
-  }, [detail?.autoConfirmAppointments]);
+    const val = isOwner ? detail?.autoConfirmAppointments : myStaff?.autoConfirmAppointments;
+    if (val !== undefined) setAutoConfirm(val);
+  }, [isOwner, detail?.autoConfirmAppointments, myStaff?.autoConfirmAppointments]);
 
   const handleToggleAutoConfirm = async (next: boolean) => {
     if (!businessId) return;
+    if (!isOwner && !myStaff?.id) {
+      Toast.show({ type: 'error', text1: 'Personel profili bulunamadı' });
+      return;
+    }
     setAutoConfirm(next); // optimistic
     setSaving(true);
     try {
-      await api.put(`/api/businesses/${businessId}`, {
-        autoConfirmAppointments: next,
-      });
+      if (isOwner) {
+        await api.put(`/api/businesses/${businessId}`, { autoConfirmAppointments: next });
+      } else {
+        await api.patch(`/api/businesses/${businessId}/staff/${myStaff!.id}/auto-confirm`, {
+          autoConfirmAppointments: next,
+        });
+      }
       void qc.invalidateQueries({ queryKey: ['business-detail-settings'] });
+      void qc.invalidateQueries({ queryKey: ['staff-self-autoconfirm'] });
       void qc.invalidateQueries({ queryKey: ['auth', 'me', 'business'] });
       Toast.show({
         type: 'success',
         text1: next ? 'Otomatik onay AÇIK' : 'Otomatik onay KAPALI',
-        text2: next
-          ? 'Gelen randevular otomatik onaylanacak'
-          : 'Randevuları manuel olarak onaylayacaksın',
+        text2: isOwner
+          ? (next ? 'İşletmeye gelen randevular otomatik onaylanacak' : 'Randevuları manuel onaylayacaksın')
+          : (next ? 'Sana gelen randevular otomatik onaylanacak' : 'Kendi randevularını manuel onaylayacaksın'),
       });
     } catch {
       setAutoConfirm(!next); // rollback
@@ -144,11 +162,13 @@ export default function AyarlarScreen() {
               <Feather name="zap" size={18} color={colors.white} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={s.autoTitle}>Otomatik Randevu Onayı</Text>
+              <Text style={s.autoTitle}>
+                {isOwner ? 'Otomatik Randevu Onayı' : 'Otomatik Onay (Bana Özel)'}
+              </Text>
               <Text style={s.autoSub}>
-                {autoConfirm
-                  ? 'Gelen randevular otomatik onaylanıyor'
-                  : 'Randevuları manuel olarak onaylıyorsun'}
+                {isOwner
+                  ? (autoConfirm ? 'İşletmeye gelen randevular otomatik onaylanıyor' : 'Randevuları manuel onaylıyorsun')
+                  : (autoConfirm ? 'Sana gelen randevular otomatik onaylanıyor' : 'Kendi randevularını manuel onaylıyorsun')}
               </Text>
             </View>
             <Switch

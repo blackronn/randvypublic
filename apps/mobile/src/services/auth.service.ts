@@ -38,10 +38,12 @@ export const authService = {
     return data.data;
   },
 
-  async verifyEmail(token: string) {
+  async verifyEmail(token: string, email: string) {
     // Backend doğrulama sonrası auto-login için { user, accessToken, refreshToken } döner.
+    // GÜVENLİK: OTP hesaba bağlı olduğu için email de gönderilir.
     const { data } = await api.post<ApiSuccessResponse<AuthTokensResponse>>('/api/auth/verify-email', {
       token,
+      email,
     });
     return data.data;
   },

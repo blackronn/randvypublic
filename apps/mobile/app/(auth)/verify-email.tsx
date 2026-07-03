@@ -49,7 +49,7 @@ export default function VerifyEmailScreen() {
     setError(null);
     setIsSubmitting(true);
     try {
-      const auth = await authService.verifyEmail(otp);
+      const auth = await authService.verifyEmail(otp, email ?? '');
 
       // Backend auto-login token döndürüyorsa → doğrudan giriş yap (tekrar login yok)
       if (auth?.accessToken && auth?.user) {

@@ -35,7 +35,9 @@ import { Badge, Button, Input, LoadingSpinner } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import {
   exportAppointmentsToCalendar,
+  getWritableCalendars,
   requestCalendarPermission,
+  type WritableCalendar,
 } from '@/utils/google-calendar';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { PanelAppointment, PanelService, PanelStaff } from '@/types/business-panel';
@@ -263,7 +265,12 @@ export default function BusinessCalendarScreen() {
 
   const manualSheetRef = useRef<GorhomBottomSheet>(null);
   const detailSheetRef = useRef<GorhomBottomSheet>(null);
+  const calendarSheetRef = useRef<GorhomBottomSheet>(null);
   const vScrollRef = useRef<ScrollView>(null);
+
+  // Takvime ekle: hangi cihaz takvimine (Google/Apple/...) ekleneceği seçilir
+  const [calendarChoices, setCalendarChoices] = useState<WritableCalendar[]>([]);
+  const [pendingAppts, setPendingAppts] = useState<PanelAppointment[]>([]);
 
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [staffFilter, setStaffFilter] = useState<string | 'ALL'>('ALL');
@@ -323,9 +330,11 @@ export default function BusinessCalendarScreen() {
     { enabled: !!businessId },
   );
 
+  // PUBLIC uç: aktif hizmetler (auth gerektirmez). `/services/manage` owner-only olduğu için
+  // STAFF'a 403 dönüyor ve hizmet listesi boş kalıyordu → personel randevu ekleyemiyordu.
   const { data: serviceList } = useApiQuery<PanelService[]>(
-    ['business-services-manage', businessId],
-    `/api/businesses/${businessId}/services/manage`,
+    ['business-services-active', businessId],
+    `/api/businesses/${businessId}/services`,
     { enabled: !!businessId },
   );
 
@@ -390,32 +399,56 @@ export default function BusinessCalendarScreen() {
       return;
     }
 
+    // İzin al + cihazdaki yazılabilir takvimleri getir
+    setSyncing(true);
+    let permitted = false;
+    let cals: WritableCalendar[] = [];
+    try {
+      permitted = await requestCalendarPermission();
+      if (permitted) cals = await getWritableCalendars();
+    } catch {
+      /* yoksay — aşağıda izin kontrolü */
+    } finally {
+      setSyncing(false);
+    }
+
+    if (!permitted) {
+      Alert.alert(
+        'Takvim İzni Gerekli',
+        'Takvime aktarabilmek için cihaz ayarlarından takvim iznini ver.',
+      );
+      return;
+    }
+
+    setPendingAppts(myAppts);
+    // Birden çok takvim varsa (Google, Apple/iCloud...) kullanıcıya seçtir; tek/hiç ise doğrudan ekle
+    if (cals.length <= 1) {
+      await doExportToCalendar(cals[0]?.id, myAppts);
+    } else {
+      setCalendarChoices(cals);
+      calendarSheetRef.current?.expand();
+    }
+  };
+
+  // Seçilen cihaz takvimine (Google/Apple/...) randevuları aktar
+  const doExportToCalendar = async (calendarId: string | undefined, appts?: PanelAppointment[]) => {
+    const toExport = appts ?? pendingAppts;
+    calendarSheetRef.current?.close();
+    if (toExport.length === 0) return;
     setSyncing(true);
     try {
-      const ok = await requestCalendarPermission();
-      if (!ok) {
-        Alert.alert(
-          'Takvim İzni Gerekli',
-          'Google takvimine aktarabilmek için cihaz ayarlarından takvim iznini ver.',
-        );
-        return;
-      }
-
       const result = await exportAppointmentsToCalendar(
-        myAppts,
+        toExport,
         business?.name ?? 'Randvy',
+        calendarId,
       );
-
       Alert.alert(
-        '✓ Google Takvim',
-        `${result.exported} kendi randevunuz eklendi${result.skipped > 0 ? `, ${result.skipped} zaten vardı` : ''}.\n\n` +
-          `Cihazınız Google hesabınızla senkronlanıyorsa, Google Takvim'de otomatik gözükecek.`,
+        '✓ Takvime Eklendi',
+        `${result.exported} kendi randevun eklendi${result.skipped > 0 ? `, ${result.skipped} zaten vardı` : ''}.\n\n` +
+          `Seçtiğin takvim bir hesapla (Google/iCloud) senkronlanıyorsa uygulamasında da görünür.`,
       );
     } catch (e: any) {
-      Alert.alert(
-        'Aktarım Başarısız',
-        e?.message ?? 'Beklenmeyen bir hata oluştu.',
-      );
+      Alert.alert('Aktarım Başarısız', e?.message ?? 'Beklenmeyen bir hata oluştu.');
     } finally {
       setSyncing(false);
     }
@@ -555,7 +588,16 @@ export default function BusinessCalendarScreen() {
     }
   };
 
-  const activeServices = (serviceList ?? []).filter((s) => s.isActive);
+  // Seçili personelin verdiği hizmetlere daralt (StaffService). Böylece hem personel
+  // kendi hizmetlerini görür hem de createManual'daki "bu personel bu hizmeti vermiyor"
+  // 400 hatası oluşmaz. Personel-hizmet eşlemesi yoksa tüm aktif hizmetleri göster.
+  const activeServices = useMemo(() => {
+    const all = (serviceList ?? []).filter((s) => s.isActive);
+    if (!manualStaffId) return all;
+    const staff = (staffList ?? []).find((s) => s.id === manualStaffId);
+    const allowed = new Set((staff?.services ?? []).map((sv: { id: string }) => sv.id));
+    return allowed.size > 0 ? all.filter((s) => allowed.has(s.id)) : all;
+  }, [serviceList, staffList, manualStaffId]);
   const todayFlag = isToday(selectedDate);
   const showNow = todayFlag && nowY >= 0 && nowY <= TOTAL_HEIGHT;
 
@@ -1131,6 +1173,28 @@ export default function BusinessCalendarScreen() {
           );
         })()}
       </AppBottomSheet>
+
+      {/* ── Takvim Seçici Sheet: Google / Apple / diğer cihaz takvimleri ── */}
+      <AppBottomSheet ref={calendarSheetRef} title="Hangi takvime eklensin?" snapPoints={['55%']}>
+        <Text style={styles.calHint}>
+          Randevularını eklemek istediğin takvimi seç (Google, Apple/iCloud veya cihaz takvimi).
+        </Text>
+        {calendarChoices.map((c) => (
+          <TouchableOpacity
+            key={c.id}
+            style={styles.calChoiceRow}
+            onPress={() => void doExportToCalendar(c.id)}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.calChoiceDot, { backgroundColor: c.color ?? colors.primary }]} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.calChoiceTitle} numberOfLines={1}>{c.title}</Text>
+              <Text style={styles.calChoiceSource} numberOfLines={1}>{c.source}</Text>
+            </View>
+            <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+          </TouchableOpacity>
+        ))}
+      </AppBottomSheet>
     </View>
   );
 }
@@ -1528,6 +1592,40 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     marginBottom: spacing[4],
     textTransform: 'capitalize',
+  },
+  // Takvim seçici
+  calHint: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    marginBottom: spacing[4],
+    lineHeight: 20,
+  },
+  calChoiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    paddingVertical: spacing[3],
+    paddingHorizontal: spacing[2],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border + '55',
+    backgroundColor: colors.surface,
+    marginBottom: spacing[2],
+  },
+  calChoiceDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+  },
+  calChoiceTitle: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold as any,
+    color: colors.textPrimary,
+  },
+  calChoiceSource: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    marginTop: 1,
   },
   fieldLabel: {
     fontSize: fontSize.sm,

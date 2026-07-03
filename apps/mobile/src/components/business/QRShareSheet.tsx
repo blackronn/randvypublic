@@ -20,7 +20,6 @@ import * as Clipboard from 'expo-clipboard';
 import { Feather } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
-import { API_URL } from '@/services/api';
 
 interface Props {
   visible: boolean;
@@ -29,22 +28,15 @@ interface Props {
   name: string;
 }
 
-/** API_URL'den web sitesinin URL'ini türet — API host'tan port 3001'i tahmin et */
-function deriveWebUrl(apiUrl: string): string {
-  // ngrok / production → API ile aynı host
-  if (apiUrl.includes('ngrok') || apiUrl.includes('appointly')) {
-    return apiUrl.replace(':4000', '').replace('api.', '');
-  }
-  // Localhost → 3001
-  return apiUrl.replace(':4000', ':3001');
-}
+// Paylaşım/QR hedefi HER ZAMAN halka açık web sitesi olmalı (API domaini değil).
+// Prod: randvy.com. Dev'de EXPO_PUBLIC_SITE_URL ile override edilebilir.
+const SITE_URL = process.env.EXPO_PUBLIC_SITE_URL ?? 'https://randvy.com';
 
 export function QRShareSheet({ visible, onClose, slug, name }: Props) {
   const [copied, setCopied] = useState(false);
   const [qrLoading, setQrLoading] = useState(true);
 
-  const webUrl = deriveWebUrl(API_URL);
-  const bookingUrl = `${webUrl}/salon/${slug}`;
+  const bookingUrl = `${SITE_URL}/salon/${slug}`;
   const qrUrl = `https://quickchart.io/qr?text=${encodeURIComponent(bookingUrl)}&size=320&margin=2&ecLevel=Q`;
 
   useEffect(() => {

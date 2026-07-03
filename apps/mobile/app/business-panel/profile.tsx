@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { QRShareSheet } from '@/components/business/QRShareSheet';
+import { resolveImageUrl } from '@/utils/resolve-url';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
@@ -234,7 +235,7 @@ export default function BusinessProfileScreen() {
         {/* ── Cover ── */}
         <View style={s.coverContainer}>
           {coverUri ? (
-            <Image source={{ uri: coverUri }} style={s.coverImage} resizeMode="cover" />
+            <Image source={{ uri: resolveImageUrl(coverUri) }} style={s.coverImage} resizeMode="cover" />
           ) : (
             <View style={[s.coverImage, s.coverPlaceholder]}>
               <Feather name="image" size={40} color={colors.border} />
@@ -260,8 +261,8 @@ export default function BusinessProfileScreen() {
             </TouchableOpacity>
             {isOwner && (
               <TouchableOpacity style={s.coverBtn} onPress={handleShare}>
-                <Feather name="share-2" size={14} color={colors.textPrimary} />
-                <Text style={s.coverBtnText}>Profili Paylaş</Text>
+                <Feather name="grid" size={14} color={colors.textPrimary} />
+                <Text style={s.coverBtnText}>QR &amp; Paylaş</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -273,7 +274,7 @@ export default function BusinessProfileScreen() {
           {/* Logo — yalnızca gerçek logo varsa göster (placeholder ev simgesi kaldırıldı) */}
           {business?.avatarUrl && (
             <View style={s.avatarRing}>
-              <Image source={{ uri: business.avatarUrl }} style={s.avatarImg} />
+              <Image source={{ uri: resolveImageUrl(business.avatarUrl) }} style={s.avatarImg} />
             </View>
           )}
 
@@ -313,7 +314,7 @@ export default function BusinessProfileScreen() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.galleryScroll}>
               {(galleryImages ?? []).map((img) => (
                 <View key={img.id} style={s.galleryItem}>
-                  <Image source={{ uri: img.url }} style={s.galleryImg} resizeMode="cover" />
+                  <Image source={{ uri: resolveImageUrl(img.url) }} style={s.galleryImg} resizeMode="cover" />
                   {isOwner && (
                     <TouchableOpacity style={s.galleryDelete} onPress={() => handleDeletePhoto(img.id)}>
                       <Feather name="x" size={11} color={colors.white} />
