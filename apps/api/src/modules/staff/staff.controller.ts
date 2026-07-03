@@ -80,6 +80,22 @@ export class StaffController {
     sendSuccess(res, member, 200, member.isAvailable ? 'Müsait duruma getirildi' : 'Müsait değil duruma getirildi');
   });
 
+  setAutoConfirm = asyncHandler(async (req: Request, res: Response) => {
+    const member = await staffService.setAutoConfirm(
+      req.params.businessId,
+      req.params.staffId,
+      req.user!.userId,
+      req.user!.role,
+      req.body.autoConfirmAppointments === true,
+    );
+    sendSuccess(
+      res,
+      member,
+      200,
+      member.autoConfirmAppointments ? 'Otomatik onay açıldı' : 'Otomatik onay kapatıldı',
+    );
+  });
+
   updateServices = asyncHandler(async (req: Request, res: Response) => {
     const member = await staffService.updateServices(
       req.params.businessId,

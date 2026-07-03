@@ -5,6 +5,7 @@ import { staffController } from './staff.controller.js';
 import {
   businessIdParamValidator,
   createStaffValidator,
+  setAutoConfirmValidator,
   staffIdParamValidator,
   updateStaffHoursValidator,
   updateStaffValidator,
@@ -73,6 +74,15 @@ staffRouter.patch(
   staffIdParamValidator,
   validateRequest,
   staffController.toggleAvailability,
+);
+
+// Personel bazlı otomatik onay — STAFF kendi ayarını, owner herhangi birininkini değiştirir
+staffRouter.patch(
+  '/:staffId/auto-confirm',
+  authenticate,
+  setAutoConfirmValidator,
+  validateRequest,
+  staffController.setAutoConfirm,
 );
 
 staffRouter.patch(

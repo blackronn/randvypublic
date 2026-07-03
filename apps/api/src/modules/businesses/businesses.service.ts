@@ -683,6 +683,18 @@ export class BusinessesService {
   ) {
     await assertBusinessMember(businessId, userId, role);
 
+    // GİZLİLİK: STAFF yalnızca KENDİ cirosunu görür; owner/admin tüm işletmeyi görür.
+    // (Aksi halde personel, byStaff kırılımından tüm çalışanların gelirini görebiliyordu.)
+    let staffFilter: { staffId?: string } = {};
+    if (role === 'STAFF') {
+      const ownStaff = await prisma.staff.findFirst({
+        where: { businessId, userId, isActive: true },
+        select: { id: true },
+      });
+      // Personel profili yoksa hiçbir randevuyla eşleşmeyen id → boş rapor.
+      staffFilter = { staffId: ownStaff?.id ?? '00000000-0000-0000-0000-000000000000' };
+    }
+
     const now = new Date();
     const from = fromStr ? new Date(`${fromStr}T00:00:00`) : new Date(now.getFullYear(), now.getMonth(), 1);
     const to = toStr ? new Date(`${toStr}T23:59:59.999`) : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
@@ -690,6 +702,7 @@ export class BusinessesService {
     const appointments = await prisma.appointment.findMany({
       where: {
         businessId,
+        ...staffFilter,
         status: AppointmentStatus.COMPLETED,
         startTime: { gte: from, lte: to },
       },
@@ -703,6 +716,7 @@ export class BusinessesService {
     const cancelled = await prisma.appointment.count({
       where: {
         businessId,
+        ...staffFilter,
         status: { in: [AppointmentStatus.CANCELLED_BY_BUSINESS, AppointmentStatus.CANCELLED_BY_CUSTOMER] },
         startTime: { gte: from, lte: to },
       },
@@ -713,7 +727,7 @@ export class BusinessesService {
     let newCustomers = 0;
     for (const cid of customerIds) {
       const firstEver = await prisma.appointment.findFirst({
-        where: { businessId, customerId: cid, status: AppointmentStatus.COMPLETED },
+        where: { businessId, ...staffFilter, customerId: cid, status: AppointmentStatus.COMPLETED },
         orderBy: { startTime: 'asc' },
         select: { startTime: true },
       });

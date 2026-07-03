@@ -28,6 +28,28 @@ export async function assertBusinessOwnerOrAdmin(
   return business;
 }
 
+/**
+ * Bir User'ın (customerId) bu işletmenin gerçek müşterisi olup olmadığını doğrular.
+ * Müşteri tanımı: bu işletmede randevusu var VEYA manuel müşteri kaydı bu user'a bağlı.
+ *
+ * Manuel randevu / checkout gibi yazma uçlarında, body'den gelen rastgele bir User
+ * id'sinin referanslanıp o kullanıcının PII'ını (telefon/e-posta) geri okumasını veya
+ * kurbanın "randevularım" listesini kirletmesini engeller.
+ */
+export async function isBusinessCustomer(userId: string, businessId: string): Promise<boolean> {
+  const [appt, linked] = await Promise.all([
+    prisma.appointment.findFirst({
+      where: { customerId: userId, businessId },
+      select: { id: true },
+    }),
+    prisma.manualCustomer.findFirst({
+      where: { businessId, linkedUserId: userId },
+      select: { id: true },
+    }),
+  ]);
+  return Boolean(appt || linked);
+}
+
 /** İşletme sahibi, bağlı personel veya admin */
 export async function assertBusinessMember(
   businessId: string,

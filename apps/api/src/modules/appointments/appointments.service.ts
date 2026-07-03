@@ -11,7 +11,7 @@ import {
   assertCanViewAppointment,
   getAppointmentOrThrow,
 } from '../../lib/appointment-access.js';
-import { assertBusinessMember } from '../../lib/business-access.js';
+import { assertBusinessMember, isBusinessCustomer } from '../../lib/business-access.js';
 import { deliverAppointmentConfirmation } from '../../utils/appointment-confirmation.js';
 import {
   dispatchInAppNotification,
@@ -27,7 +27,7 @@ import {
   parseTimeToMinutes,
 } from '../../utils/time.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
-import { normalizePhone, phoneVariants } from '../../utils/phone.js';
+import { normalizePhone, phoneVariants, upsertManualCustomerForUser } from '../../utils/phone.js';
 
 const ACTIVE_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.PENDING,
@@ -232,7 +232,9 @@ export class AppointmentsService {
         }
 
         // Otomatik onay aktifse direkt CONFIRMED ile oluştur
-        const autoConfirm = business.autoConfirmAppointments === true;
+        // Etkin otomatik onay = işletme geneli VEYA atanan personelin kendi tercihi.
+        const autoConfirm =
+          business.autoConfirmAppointments === true || staff.autoConfirmAppointments === true;
 
         return tx.appointment.create({
           data: {
@@ -254,6 +256,16 @@ export class AppointmentsService {
     );
 
     const wasAutoConfirmed = appointment.status === AppointmentStatus.CONFIRMED;
+
+    // Üyeyi işletmenin "Müşteriler" listesine ekle/bağla (misafir akışıyla aynı davranış).
+    // Böylece panelde müşteri görünür + takvimden "Kayıtlı Müşteri" seçilebilir. Best-effort.
+    await upsertManualCustomerForUser(data.businessId, {
+      id: customerId,
+      firstName: appointment.customer?.firstName ?? null,
+      lastName: appointment.customer?.lastName ?? null,
+      phone: appointment.customer?.phone ?? null,
+      email: appointment.customer?.email ?? null,
+    });
 
     // İşletmeye bildirim (sadece manuel onay gerekiyorsa "isteği", auto-confirm ise "yeni randevu")
     dispatchInAppNotification({
@@ -422,7 +434,9 @@ export class AppointmentsService {
           console.log(`[createGuest] Mevcut müşteri kullanıldı: ${manualCustomer.id} (${manualCustomer.firstName} ${manualCustomer.lastName ?? ''})`);
         }
 
-        const autoConfirm = business.autoConfirmAppointments === true;
+        // Etkin otomatik onay = işletme geneli VEYA atanan personelin kendi tercihi.
+        const autoConfirm =
+          business.autoConfirmAppointments === true || staff.autoConfirmAppointments === true;
 
         return tx.appointment.create({
           data: {
@@ -537,6 +551,14 @@ export class AppointmentsService {
     const startTime = new Date(data.startTime);
     if (Number.isNaN(startTime.getTime())) {
       throw new AppError('Geçersiz başlangıç zamanı', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    // customerId geldiyse, bu kullanıcı gerçekten bu işletmenin müşterisi olmalı.
+    // Aksi halde owner, rastgele bir User UUID'sini "kayıtlı müşteri" olarak bağlayıp
+    // kurbanın "randevularım" listesine sahte CONFIRMED randevu enjekte edebilir ve
+    // takvim include'u üzerinden kurbanın e-posta/telefonunu okuyabilirdi.
+    if (data.customerId && !(await isBusinessCustomer(data.customerId, businessId))) {
+      throw new AppError('Seçilen müşteri bu işletmeye ait değil', 403, ErrorCodes.FORBIDDEN);
     }
 
     const [service, staff, staffService] = await Promise.all([

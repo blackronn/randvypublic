@@ -32,7 +32,7 @@ export class AuthController {
    * Hata (400): { "success": false, "error": "VALIDATION_ERROR", "message": "Geçersiz veya süresi dolmuş doğrulama kodu" }
    */
   verifyEmail = asyncHandler(async (req: Request, res: Response) => {
-    const result = await authService.verifyEmail(req.body.token);
+    const result = await authService.verifyEmail(req.body.email, req.body.token);
     sendSuccess(res, result, 200, 'E-posta doğrulandı');
   });
 

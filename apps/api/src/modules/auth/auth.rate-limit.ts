@@ -35,6 +35,23 @@ export const verifyEmailRateLimiter = rateLimit({
   keyGenerator: (req) => req.ip ?? req.socket.remoteAddress ?? 'unknown',
 });
 
+// Kayıt (register) — enumeration + spam koruması.
+// register, "bu e-posta/telefon zaten kayıtlı" gibi ayırt edici hatalar döndürüyor;
+// IP başına saatte 20 ile toplu enumeration'ı (hangi e-postalar kayıtlı taraması) yavaşlat.
+export const registerRateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    data: null,
+    error: 'TOO_MANY_REQUESTS',
+    message: 'Çok fazla kayıt denemesi. 1 saat sonra tekrar deneyin.',
+  },
+  keyGenerator: (req) => req.ip ?? req.socket.remoteAddress ?? 'unknown',
+});
+
 export const forgotPasswordRateLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,

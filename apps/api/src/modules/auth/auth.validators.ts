@@ -32,6 +32,9 @@ export const loginValidator = [
 ];
 
 export const verifyEmailValidator = [
+  // GÜVENLİK: OTP'yi hesaba bağlamak için email zorunlu. Aksi halde 6 haneli kod
+  // global aranıyordu → herhangi bir geçerli kodu tahmin eden, o hesabın oturumunu alırdı.
+  body('email').isEmail().withMessage('Geçerli bir e-posta adresi girin').normalizeEmail(),
   body('token')
     .trim()
     .notEmpty()

@@ -71,6 +71,66 @@ export async function linkManualCustomersForUser(
 }
 
 /**
+ * Uygulama üzerinden randevu alan bir ÜYE'yi, ilgili işletmenin "Müşteriler"
+ * listesine ekler/bağlar. Böylece hem panelde müşteri olarak görünür hem de
+ * takvimden "Kayıtlı Müşteri" seçilebilir. Sessiz çalışır — randevu akışını bloklamaz.
+ *
+ * Sıra: (1) zaten bu işletmede linkli müşteri var mı? (2) aynı telefonlu linksiz
+ * müşteri var mı → linkle. (3) yoksa yeni ManualCustomer oluştur (linkedUserId ile).
+ */
+export async function upsertManualCustomerForUser(
+  businessId: string,
+  user: {
+    id: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    phone?: string | null;
+    email?: string | null;
+  },
+): Promise<void> {
+  try {
+    const existing = await prisma.manualCustomer.findFirst({
+      where: { businessId, linkedUserId: user.id },
+      select: { id: true },
+    });
+    if (existing) return;
+
+    const variants = phoneVariants(user.phone);
+    if (variants.length > 0) {
+      const byPhone = await prisma.manualCustomer.findFirst({
+        where: { businessId, isActive: true, phone: { in: variants } },
+        select: { id: true, linkedUserId: true },
+      });
+      if (byPhone) {
+        if (!byPhone.linkedUserId) {
+          await prisma.manualCustomer.update({
+            where: { id: byPhone.id },
+            data: { linkedUserId: user.id },
+          });
+        }
+        return;
+      }
+    }
+
+    await prisma.manualCustomer.create({
+      data: {
+        businessId,
+        firstName: user.firstName?.trim() || 'Müşteri',
+        lastName: user.lastName?.trim() || null,
+        phone: normalizePhone(user.phone),
+        email: user.email?.trim() || null,
+        linkedUserId: user.id,
+        notes: 'Uygulama üzerinden randevu aldı',
+        isActive: true,
+      },
+    });
+  } catch (err) {
+    // Sessiz geç — randevu oluşturmayı bloklamasın
+    console.error('[phone] upsertManualCustomerForUser error:', err);
+  }
+}
+
+/**
  * Yeni eklenen bir manuel müşteri için: aynı telefonlu app user varsa
  * linkedUserId'yi set eder.
  */

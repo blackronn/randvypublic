@@ -26,7 +26,11 @@ export function createApp() {
     'http://localhost:19006', // expo web
   ];
   const ALLOWED = new Set([...DEFAULT_ALLOWED, ...ENV_ALLOWED]);
-  const VERCEL_PREVIEW = /^https:\/\/[a-z0-9-]+\.vercel\.app$/i;
+  // GÜVENLİK: TÜM *.vercel.app'e credentials ile izin verme — vercel.app subdomain'leri
+  // herkese açık kayıt edilebilir; saldırgan evil.vercel.app'ten credentialed istek atardı.
+  // Yalnızca kendi projemizin preview'larına (randvy-*) izin ver. Farklı isimli preview
+  // gerekiyorsa tam URL'yi CORS_ORIGINS env'ine ekle.
+  const VERCEL_PREVIEW = /^https:\/\/randvy-[a-z0-9-]+\.vercel\.app$/i;
   app.use(
     cors({
       origin: (origin, cb) => {

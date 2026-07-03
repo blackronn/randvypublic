@@ -31,8 +31,11 @@ export class NetGsmProvider implements SmsProvider {
       msgheader: this.msgheader,
     });
 
-    const url = `https://api.netgsm.com.tr/sms/send/get?${params.toString()}`;
-    console.log('[sms:netgsm] TODO — istek hazır:', url.slice(0, 80) + '...');
+    // GÜVENLİK: usercode/password query string'de taşınıyor — URL'yi ASLA loglama
+    // (kimlik bilgileri log'a düşerdi). Sadece hedef numarayı maskeleyerek logla.
+    const maskedTo = to.replace(/\D/g, '').replace(/^(\d{2})\d+(\d{2})$/, '$1****$2');
+    void params; // TODO: gerçek gönderimde fetch(url) — url loglanmayacak
+    console.log('[sms:netgsm] TODO — gönderime hazır. Hedef:', maskedTo);
   }
 }
 

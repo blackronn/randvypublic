@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from 'crypto';
+import { createHash, randomBytes, randomInt } from 'crypto';
 import { prisma } from '@appointly/database';
 import { UserRole } from '@prisma/client';
 import {
@@ -63,6 +63,13 @@ function generateResetToken(): string {
   return randomBytes(32).toString('hex');
 }
 
+// Şifre sıfırlama token'ı DB'de düz metin yerine SHA-256 hash olarak saklanır
+// (refresh token ile aynı desen). DB/yedek sızıntısında token'lar doğrudan
+// kullanılamaz; ham token yalnızca e-posta ile kullanıcıya gider.
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
 // Kullanıcı enumeration'ını engellemek için sabit, geçerli formatta bir bcrypt
 // hash'i. Kayıtlı olmayan e-postada da gerçek bir bcrypt karşılaştırması yapılır;
 // böylece "kayıtlı değil" ile "yanlış şifre" arasında zamanlama farkı oluşmaz.
@@ -110,18 +117,21 @@ export class AuthService {
     });
 
     const appUrl = WEB_APP_URL;
-    const verificationLink = `${appUrl}/verify-email?token=${otp}`;
+    const verificationLink = `${appUrl}/verify-email?token=${otp}&email=${encodeURIComponent(user.email)}`;
     void notifyWelcomeEmail(user.email, user.firstName, verificationLink, otp);
 
     return user;
   }
 
-  async verifyEmail(token: string) {
+  async verifyEmail(email: string, token: string) {
+    // GÜVENLİK: OTP'yi e-postaya (hesaba) bağla. Global arama, 6 haneli bir kodu
+    // tahmin eden saldırgana o kodun sahibi hesabın oturum token'larını verirdi.
     const verification = await prisma.emailVerification.findFirst({
       where: {
         token,
         usedAt: null,
         expiresAt: { gt: new Date() },
+        user: { email },
       },
       include: { user: true },
     });
@@ -173,7 +183,7 @@ export class AuthService {
         }),
       ]);
       const appUrl = WEB_APP_URL;
-      const verificationLink = `${appUrl}/verify-email?token=${otp}`;
+      const verificationLink = `${appUrl}/verify-email?token=${otp}&email=${encodeURIComponent(user.email)}`;
       void notifyWelcomeEmail(user.email, user.firstName, verificationLink, otp);
     }
     return {
@@ -285,7 +295,7 @@ export class AuthService {
       await prisma.passwordReset.create({
         data: {
           userId: user.id,
-          token,
+          token: hashToken(token), // DB'de hash saklanır; ham token e-posta ile gider
           expiresAt,
         },
       });
@@ -304,7 +314,7 @@ export class AuthService {
   async resetPassword(token: string, newPassword: string) {
     const reset = await prisma.passwordReset.findFirst({
       where: {
-        token,
+        token: hashToken(token), // gelen ham token'ı hash'leyip sakladığımız hash ile eşle
         usedAt: null,
         expiresAt: { gt: new Date() },
       },

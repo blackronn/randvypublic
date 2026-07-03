@@ -3,7 +3,7 @@ import { body, param, query } from 'express-validator';
 import { prisma } from '@appointly/database';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
-import { assertBusinessMember } from '../../lib/business-access.js';
+import { assertBusinessMember, isBusinessCustomer } from '../../lib/business-access.js';
 
 export const checkoutRouter = Router({ mergeParams: true });
 
@@ -170,6 +170,26 @@ checkoutRouter.post(
     const serviceName      = raw.serviceName;
 
     const total = subtotal - discount + tipAmount;
+
+    // Referans bütünlüğü: body'den gelen tüm id'ler bu işletmeye ait olmalı.
+    // Aksi halde owner, rastgele bir customerId (User) referanslayıp tekil checkout
+    // GET'inden o kullanıcının telefon/e-postasını okuyabilir ya da başka işletmenin
+    // personeline ciro/bahşiş yazabilirdi.
+    if (staffId) {
+      const s = await prisma.staff.findFirst({ where: { id: staffId, businessId }, select: { id: true } });
+      if (!s) throw new AppError('Personel bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+    }
+    if (tipStaffId) {
+      const s = await prisma.staff.findFirst({ where: { id: tipStaffId, businessId }, select: { id: true } });
+      if (!s) throw new AppError('Bahşiş personeli bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+    }
+    if (manualCustomerId) {
+      const m = await prisma.manualCustomer.findFirst({ where: { id: manualCustomerId, businessId }, select: { id: true } });
+      if (!m) throw new AppError('Müşteri bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+    }
+    if (customerId && !(await isBusinessCustomer(customerId, businessId))) {
+      throw new AppError('Müşteri bu işletmeye ait değil', 403, ErrorCodes.FORBIDDEN);
+    }
 
     // If linked to appointment, mark it as COMPLETED
     if (appointmentId) {

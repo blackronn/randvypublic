@@ -131,6 +131,7 @@ export class StaffService {
         color: me.color,
         isActive: me.isActive,
         isAvailable: me.isAvailable,
+        autoConfirmAppointments: me.autoConfirmAppointments,
         workHours: me.workHours,
         services: me.staffServices.map((ss) => ({
           ...ss.service!,
@@ -423,6 +424,12 @@ export class StaffService {
     } else {
       await assertBusinessOwnerOrAdmin(businessId, userId, role);
     }
+    // staffId bu işletmeye bağlı olmalı — aksi halde owner, rakip işletmenin
+    // (public listeden bilinen) staffId'siyle başka tenant'ın çalışma saatlerini okuyabilirdi.
+    const staffMember = await prisma.staff.findFirst({ where: { id: staffId, businessId } });
+    if (!staffMember) {
+      throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
     return prisma.staffWorkHour.findMany({
       where: { staffId },
       orderBy: { dayOfWeek: 'asc' },
@@ -553,6 +560,36 @@ export class StaffService {
     return prisma.staff.update({
       where: { id: staffId },
       data: { isAvailable: !current.isAvailable },
+    });
+  }
+
+  /**
+   * Personel bazlı otomatik randevu onayı ayarı.
+   * STAFF sadece KENDİ ayarını, owner/admin herhangi bir personelinkini değiştirebilir.
+   */
+  async setAutoConfirm(
+    businessId: string,
+    staffId: string,
+    userId: string,
+    role: string,
+    enabled: boolean,
+  ) {
+    if (role === 'STAFF') {
+      const me = await prisma.staff.findFirst({ where: { businessId, userId, isActive: true } });
+      if (!me || me.id !== staffId) {
+        throw new AppError('Sadece kendi ayarınızı değiştirebilirsiniz', 403, ErrorCodes.FORBIDDEN);
+      }
+    } else {
+      await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    }
+
+    const existing = await prisma.staff.findFirst({ where: { id: staffId, businessId } });
+    if (!existing) throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    return prisma.staff.update({
+      where: { id: staffId },
+      data: { autoConfirmAppointments: enabled },
+      select: { id: true, autoConfirmAppointments: true },
     });
   }
 }

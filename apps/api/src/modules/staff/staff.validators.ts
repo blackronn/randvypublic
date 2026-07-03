@@ -35,6 +35,12 @@ export const updateStaffValidator = [
   body('isAvailable').optional().isBoolean(),
 ];
 
+export const setAutoConfirmValidator = [
+  param('businessId').isUUID(),
+  param('staffId').isUUID(),
+  body('autoConfirmAppointments').isBoolean().withMessage('autoConfirmAppointments boolean olmalı'),
+];
+
 export const updateStaffHoursValidator = [
   param('businessId').isUUID(),
   param('staffId').isUUID(),

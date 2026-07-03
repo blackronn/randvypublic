@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authenticate, validateRequest } from './auth.middleware.js';
 import { authController } from './auth.controller.js';
-import { loginRateLimiter, forgotPasswordRateLimiter, verifyEmailRateLimiter } from './auth.rate-limit.js';
+import { loginRateLimiter, forgotPasswordRateLimiter, verifyEmailRateLimiter, registerRateLimiter } from './auth.rate-limit.js';
 import {
   changePasswordValidator,
   forgotPasswordValidator,
@@ -17,6 +17,7 @@ export const authRouter = Router();
 
 authRouter.post(
   '/register',
+  registerRateLimiter, // enumeration + spam koruması (IP başına saatte 20)
   registerValidator,
   validateRequest,
   authController.register,
