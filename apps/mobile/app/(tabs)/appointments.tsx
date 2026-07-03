@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
+import { resolveImageUrl } from '@/utils/resolve-url';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { useApiQuery } from '@/hooks/useApi';
@@ -131,7 +132,7 @@ export default function AppointmentsScreen() {
 
         <View style={styles.cardBody}>
           {item.business.coverUrl ? (
-            <Image source={{ uri: item.business.coverUrl }} style={styles.thumb} />
+            <Image source={{ uri: resolveImageUrl(item.business.coverUrl) }} style={styles.thumb} />
           ) : (
             <LinearGradient colors={[g1, g2]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.thumb}>
               <Text style={styles.thumbInitial}>{item.business.name.charAt(0)}</Text>

@@ -3,6 +3,7 @@ import { StyleSheet, Text, View, ImageBackground, TouchableOpacity } from 'react
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
+import { resolveImageUrl } from '@/utils/resolve-url';
 
 export interface BusinessCardProps {
   business: {
@@ -26,7 +27,7 @@ export function BusinessCard({ business, variant = 'featured' }: BusinessCardPro
   };
 
   const coverSource = business.coverUrl
-    ? { uri: business.coverUrl }
+    ? { uri: resolveImageUrl(business.coverUrl) }
     : require('@/assets/images/placeholder-cover.png');
 
   const isFeatured = variant === 'featured';

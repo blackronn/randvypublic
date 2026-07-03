@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { colors, fontSize, fontWeight, radius } from '@/constants/theme';
 import { getInitials } from '@/utils/format';
+import { resolveImageUrl } from '@/utils/resolve-url';
 
 export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
@@ -59,7 +60,8 @@ export function Avatar({
   const parsed = parseName(name);
   const resolvedFirst = firstName ?? parsed.firstName;
   const resolvedLast = lastName ?? parsed.lastName;
-  const uri = typeof resolvedSource === 'string' ? resolvedSource : undefined;
+  // Relative (/uploads/...) veya localhost URL'leri absolute'a çevir (RN'de boş görünmesin)
+  const uri = typeof resolvedSource === 'string' ? resolveImageUrl(resolvedSource) : undefined;
 
   if (uri || (resolvedSource && typeof resolvedSource !== 'string')) {
     return (

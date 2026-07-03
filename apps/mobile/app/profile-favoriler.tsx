@@ -16,6 +16,7 @@ import { useApiQuery } from '@/hooks/useApi';
 import { api } from '@/services/api';
 import { Button } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { resolveImageUrl } from '@/utils/resolve-url';
 
 interface FavoriteBusiness {
   id: string;
@@ -79,7 +80,7 @@ export default function FavorilerScreen() {
           renderItem={({ item }) => (
             <TouchableOpacity style={s.card} onPress={() => router.push(`/business/${item.slug}`)}>
               {item.avatarUrl ? (
-                <Image source={{ uri: item.avatarUrl }} style={s.avatar} />
+                <Image source={{ uri: resolveImageUrl(item.avatarUrl) }} style={s.avatar} />
               ) : (
                 <View style={[s.avatar, { backgroundColor: colors.primary + '22', alignItems: 'center', justifyContent: 'center' }]}>
                   <Feather name="briefcase" size={20} color={colors.primary} />

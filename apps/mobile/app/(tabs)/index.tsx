@@ -18,6 +18,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
+import { resolveImageUrl } from '@/utils/resolve-url';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
@@ -94,7 +95,7 @@ function CoverPhoto({
   if (business.coverUrl) {
     return (
       <Image
-        source={{ uri: business.coverUrl }}
+        source={{ uri: resolveImageUrl(business.coverUrl) }}
         style={{ height, width: (width as number) ?? '100%', borderRadius: r, backgroundColor: a }}
         resizeMode="cover"
       />

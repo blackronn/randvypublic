@@ -9,6 +9,7 @@ import {
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
+import { resolveImageUrl } from '@/utils/resolve-url';
 
 export interface BusinessResultCardProps {
   business: {
@@ -26,7 +27,7 @@ export interface BusinessResultCardProps {
 
 export function BusinessResultCard({ business }: BusinessResultCardProps) {
   const coverSource = business.coverUrl
-    ? { uri: business.coverUrl }
+    ? { uri: resolveImageUrl(business.coverUrl) }
     : require('@/assets/images/placeholder-cover.png');
 
   const locationLine = business.address?.district

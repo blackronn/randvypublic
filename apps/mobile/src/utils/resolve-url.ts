@@ -4,8 +4,8 @@ import { API_URL } from '@/services/api';
  * Relative path'leri (/uploads/...) absolute URL'e çevirir.
  * Zaten absolute URL ise (http/https) dokunmaz.
  */
-export function resolveImageUrl(url: string): string {
-  if (!url) return url;
+export function resolveImageUrl(url?: string | null): string {
+  if (!url) return '';
 
   // Zaten absolute URL
   if (url.startsWith('http://') || url.startsWith('https://')) {

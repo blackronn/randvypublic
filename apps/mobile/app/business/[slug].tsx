@@ -28,6 +28,7 @@ import { Feather } from '@expo/vector-icons';
 import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
 import { useApiQuery } from '@/hooks/useApi';
 import { api } from '@/services/api';
+import { resolveImageUrl } from '@/utils/resolve-url';
 import { useAuthStore } from '@/stores/auth.store';
 import Toast from 'react-native-toast-message';
 import { useBookingStore } from '@/stores/booking.store';
@@ -480,9 +481,11 @@ export default function BusinessProfileScreen() {
     }
   };
 
+  // Görsel URL'lerini absolute'a çevir — relative (/uploads/...) veya localhost URL'ler
+  // RN <Image>'da boş/beyaz görünüyordu. Tek noktada çözülür → hem galeri hem Lightbox.
   const images = business.images?.length > 0
-    ? business.images.map(i => ({ id: i.id, url: i.url }))
-    : business.coverUrl ? [{ id: 'cover', url: business.coverUrl }] : [];
+    ? business.images.map(i => ({ id: i.id, url: resolveImageUrl(i.url) }))
+    : business.coverUrl ? [{ id: 'cover', url: resolveImageUrl(business.coverUrl) }] : [];
 
   const handleSelectService = (svc: ServiceItem) => {
     setBusiness(business.id, business.slug, business.name);
