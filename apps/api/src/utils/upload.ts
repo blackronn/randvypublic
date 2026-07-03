@@ -59,9 +59,13 @@ export function getUploadsDirectory(): string {
 }
 
 /**
- * Görseli resize'lar (webp) ve KALICI depoya yazar:
+ * Görseli resize'lar (JPEG) ve KALICI depoya yazar:
  *  - R2 env'leri varsa → Cloudflare R2 (public URL döner, kalıcı)
  *  - yoksa → yerel disk (sadece geliştirme)
+ *
+ * NOT: Çıktı JPEG. Eskiden WebP idi ama React Native'in düz <Image>'ı iOS'ta
+ * WebP render etmiyor → görseller iPhone'da boş görünüyordu. JPEG her platformda
+ * (web/Android/iOS) sorunsuz. (WebP'ye dönmek istenirse mobilde expo-image gerekir.)
  */
 const ALLOWED_SHARP_FORMATS = new Set(['jpeg', 'jpg', 'png', 'webp']);
 
@@ -71,7 +75,7 @@ export async function processAndSaveImage(
   originalName: string,
 ): Promise<{ url: string; filename: string }> {
   const { width, height } = RESIZE_CONFIG[type];
-  const filename = `${type}-${Date.now()}-${Math.random().toString(36).slice(2)}.webp`;
+  const filename = `${type}-${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`;
 
   // Güvenlik: client-trust'lı mimetype yerine GERÇEK içeriği Sharp ile doğrula.
   // sharp.metadata() image header'ı parse eder; format ALLOWED listede değilse reddet.
@@ -80,9 +84,10 @@ export async function processAndSaveImage(
     throw new Error('Geçersiz veya desteklenmeyen görsel formatı');
   }
 
-  const webp = await sharp(buffer)
+  const output = await sharp(buffer)
     .resize(width, height, { fit: 'cover', position: 'centre' })
-    .webp({ quality: 85 })
+    .flatten({ background: '#ffffff' }) // JPEG'in alfası yok — şeffaflığı beyaza düzleştir (alfa yoksa etkisiz)
+    .jpeg({ quality: 82, mozjpeg: true })
     .toBuffer();
 
   const s3 = getR2();
@@ -92,8 +97,8 @@ export async function processAndSaveImage(
       new PutObjectCommand({
         Bucket: R2_BUCKET!,
         Key: objectPath,
-        Body: webp,
-        ContentType: 'image/webp',
+        Body: output,
+        ContentType: 'image/jpeg',
         CacheControl: 'public, max-age=31536000',
       }),
     );
@@ -103,7 +108,7 @@ export async function processAndSaveImage(
   }
 
   // Fallback: yerel disk (dev)
-  fs.writeFileSync(path.join(UPLOAD_DIR, filename), webp);
+  fs.writeFileSync(path.join(UPLOAD_DIR, filename), output);
   const baseUrl = process.env.API_URL ?? 'http://localhost:4000';
   const url = `${baseUrl}/uploads/${filename}`;
   console.log('[upload] disk:', { type, originalName, url });
