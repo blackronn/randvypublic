@@ -8,6 +8,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { BusinessCard } from '@/components/business/BusinessCard';
 import { HeroParticles } from '@/components/HeroParticles';
+import { RotatingCategory } from '@/components/RotatingCategory';
 import { useBusinesses, useServiceCategories } from '@/hooks/useBusinesses';
 import { categoryImage } from '@/lib/category-images';
 
@@ -73,12 +74,13 @@ export default function HomePage() {
               <span className="inline-flex items-center px-3 py-1 mb-6 text-xs font-semibold tracking-wide bg-white/15 rounded-full border border-white/20">
                 Türkiye'nin yeni nesil randevu platformu
               </span>
-              <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-extrabold leading-[1.1] tracking-tight mb-5">
+              <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-extrabold leading-[1.1] tracking-tight mb-5 min-h-[140px] sm:min-h-0">
                 Saniyeler içinde<br />
-                <span className="text-primary-100">randevu al.</span>
+                <RotatingCategory /><br />
+                randevusu al.
               </h1>
               <p className="text-base sm:text-lg text-white/80 mb-8 leading-relaxed max-w-lg">
-                Kuaför, güzellik salonu, masaj, sağlık ve daha fazlasında binlerce işletme arasından seçim yap. Anında onay.
+                Kuaför, güzellik salonu, masaj, sağlık ve daha fazlasında binlerce işletme arasından seçim yap.
               </p>
               <form
                 action="/search"
