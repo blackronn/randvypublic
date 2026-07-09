@@ -5,6 +5,7 @@ import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { authService } from '../auth/auth.service.js';
 import { hashPassword } from '../../utils/hash.js';
 import { generateUniqueSlug } from '../../utils/slug.js';
+import { businessOwnerCredentialsSMS, sendSMSOrThrow } from '../../utils/sms.service.js';
 
 function decimalToNumber(value: { toNumber(): number } | number): number {
   return typeof value === 'number' ? value : value.toNumber();
@@ -683,91 +684,106 @@ export class AdminService {
       throw new AppError('Geçersiz kategori', 400, ErrorCodes.BAD_REQUEST);
     }
 
-    let owner = await prisma.user.findUnique({ where: { email: data.ownerEmail } });
+    const existingOwner = await prisma.user.findUnique({ where: { email: data.ownerEmail } });
+    const ownerPhone = data.ownerPhone?.trim();
 
-    if (!owner) {
+    if (!existingOwner) {
+      if (!ownerPhone) {
+        throw new AppError(
+          'Yeni isletme sahibi icin telefon numarasi zorunludur',
+          400,
+          ErrorCodes.BAD_REQUEST,
+        );
+      }
       // Telefon başka bir kullanıcıda var mı? Prisma unique constraint öncesi kontrol.
       // Yoksa 500 INTERNAL_ERROR atıyordu — şimdi anlaşılır 409 mesaj döner.
-      if (data.ownerPhone) {
-        const phoneConflict = await prisma.user.findUnique({
-          where: { phone: data.ownerPhone },
-          select: { id: true, email: true },
-        });
-        if (phoneConflict) {
-          throw new AppError(
-            `Bu telefon (${data.ownerPhone}) baska bir kullaniciya ait: ${phoneConflict.email}. Farkli telefon kullanin veya o e-postayla kayit yapin.`,
-            409,
-            ErrorCodes.CONFLICT,
-          );
-        }
-      }
-
-      const tempPassword = randomBytes(12).toString('hex');
-      const hashed = await hashPassword(tempPassword);
-      owner = await prisma.user.create({
-        data: {
-          email: data.ownerEmail,
-          firstName: data.ownerFirstName,
-          lastName: data.ownerLastName,
-          phone: data.ownerPhone,
-          role: UserRole.BUSINESS_OWNER,
-          passwordHash: hashed,
-          isVerified: true,
-          isActive: true,
-        },
+      const phoneConflict = await prisma.user.findUnique({
+        where: { phone: ownerPhone },
+        select: { id: true, email: true },
       });
-    } else {
-      const existing = await prisma.business.findFirst({ where: { ownerId: owner.id } });
-      if (existing) {
+      if (phoneConflict) {
         throw new AppError(
-          'Bu e-posta adresine ait bir işletme zaten var',
+          `Bu telefon (${ownerPhone}) baska bir kullaniciya ait: ${phoneConflict.email}. Farkli telefon kullanin veya o e-postayla kayit yapin.`,
           409,
           ErrorCodes.CONFLICT,
         );
       }
-      if (owner.role !== UserRole.BUSINESS_OWNER) {
-        await prisma.user.update({
-          where: { id: owner.id },
-          data: { role: UserRole.BUSINESS_OWNER },
-        });
-      }
     }
 
-    const slug = await generateUniqueSlug(data.name, (s) =>
-      prisma.business.findUnique({ where: { slug: s } }).then(Boolean),
-    );
+    return prisma.$transaction(async (tx) => {
+      let owner = existingOwner;
 
-    const business = await prisma.business.create({
-      data: {
-        ownerId: owner.id,
-        name: data.name,
-        slug,
-        description: data.description,
-        categoryId: data.categoryId,
-        phone: data.phone,
-        email: data.email,
-        website: data.website,
-        isActive: true,
-        isVerified: false,
-        address: {
-          create: {
-            street: data.address.street,
-            city: data.address.city,
-            district: data.address.district,
-            latitude: data.address.latitude,
-            longitude: data.address.longitude,
-            postalCode: data.address.postalCode,
+      if (!owner) {
+        const newOwnerPhone = ownerPhone as string;
+        const tempPassword = randomBytes(12).toString('base64url');
+        const hashed = await hashPassword(tempPassword);
+        owner = await tx.user.create({
+          data: {
+            email: data.ownerEmail,
+            firstName: data.ownerFirstName,
+            lastName: data.ownerLastName,
+            phone: newOwnerPhone,
+            role: UserRole.BUSINESS_OWNER,
+            passwordHash: hashed,
+            isVerified: true,
+            isActive: true,
+            mustChangePassword: true,
+          },
+        });
+        await sendSMSOrThrow(newOwnerPhone, businessOwnerCredentialsSMS(tempPassword));
+      } else {
+        const existing = await tx.business.findFirst({ where: { ownerId: owner.id } });
+        if (existing) {
+          throw new AppError(
+            'Bu e-posta adresine ait bir işletme zaten var',
+            409,
+            ErrorCodes.CONFLICT,
+          );
+        }
+        if (owner.role !== UserRole.BUSINESS_OWNER) {
+          owner = await tx.user.update({
+            where: { id: owner.id },
+            data: { role: UserRole.BUSINESS_OWNER },
+          });
+        }
+      }
+
+      const slug = await generateUniqueSlug(data.name, (s) =>
+        tx.business.findUnique({ where: { slug: s } }).then(Boolean),
+      );
+
+      const business = await tx.business.create({
+        data: {
+          ownerId: owner.id,
+          name: data.name,
+          slug,
+          description: data.description,
+          categoryId: data.categoryId,
+          phone: data.phone,
+          email: data.email,
+          website: data.website,
+          isActive: true,
+          isVerified: false,
+          address: {
+            create: {
+              street: data.address.street,
+              city: data.address.city,
+              district: data.address.district,
+              latitude: data.address.latitude,
+              longitude: data.address.longitude,
+              postalCode: data.address.postalCode,
+            },
           },
         },
-      },
-      include: {
-        owner: { select: { id: true, firstName: true, lastName: true, email: true } },
-        category: { select: { id: true, name: true } },
-        address: true,
-      },
-    });
+        include: {
+          owner: { select: { id: true, firstName: true, lastName: true, email: true } },
+          category: { select: { id: true, name: true } },
+          address: true,
+        },
+      });
 
-    return business;
+      return business;
+    });
   }
 
   async deleteCategory(id: string) {

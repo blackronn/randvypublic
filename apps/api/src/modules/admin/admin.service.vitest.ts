@@ -1,0 +1,227 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AdminService } from './admin.service.js';
+
+const mockPrisma = vi.hoisted(() => {
+  const tx = {
+    user: {
+      create: vi.fn(),
+      update: vi.fn(),
+    },
+    business: {
+      findFirst: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+    },
+  };
+
+  return {
+    tx,
+    transactionCommitted: false,
+    prisma: {
+      businessCategory: {
+        findUnique: vi.fn(),
+      },
+      user: {
+        findUnique: vi.fn(),
+      },
+      business: {
+        findUnique: vi.fn(),
+      },
+      $transaction: vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) => {
+        const result = await callback(tx);
+        mockPrisma.transactionCommitted = true;
+        return result;
+      }),
+    },
+  };
+});
+
+const mockHash = vi.hoisted(() => ({
+  hashPassword: vi.fn(async (password: string) => `hashed:${password}`),
+}));
+
+const mockSlug = vi.hoisted(() => ({
+  generateUniqueSlug: vi.fn(async () => 'test-business'),
+}));
+
+const mockSms = vi.hoisted(() => ({
+  businessOwnerCredentialsSMS: vi.fn((password: string) => `sms:${password}`),
+  sendSMSOrThrow: vi.fn(async () => undefined),
+}));
+
+const mockCrypto = vi.hoisted(() => ({
+  randomBytes: vi.fn(() => ({
+    toString: vi.fn(() => 'temporary-password'),
+  })),
+}));
+
+vi.mock('@appointly/database', () => ({ prisma: mockPrisma.prisma }));
+vi.mock('@prisma/client', () => ({
+  AppointmentStatus: {},
+  Prisma: {},
+  UserRole: {
+    BUSINESS_OWNER: 'BUSINESS_OWNER',
+    CUSTOMER: 'CUSTOMER',
+    ADMIN: 'ADMIN',
+  },
+}));
+vi.mock('../../utils/hash.js', () => mockHash);
+vi.mock('../../utils/slug.js', () => mockSlug);
+vi.mock('../../utils/sms.service.js', () => mockSms);
+vi.mock('crypto', () => mockCrypto);
+vi.mock('../auth/auth.service.js', () => ({
+  authService: {
+    forgotPassword: vi.fn(),
+  },
+}));
+
+const createBusinessInput = {
+  ownerFirstName: 'Ayse',
+  ownerLastName: 'Yilmaz',
+  ownerEmail: 'owner@example.com',
+  ownerPhone: '+905551112233',
+  name: 'Test Business',
+  description: 'Description',
+  categoryId: 'category-1',
+  phone: '+902121112233',
+  email: 'business@example.com',
+  website: 'https://example.com',
+  address: {
+    street: 'Test Street',
+    city: 'Istanbul',
+    district: 'Kadikoy',
+    latitude: 41,
+    longitude: 29,
+    postalCode: '34000',
+  },
+};
+
+function setupSuccessfulBusinessCreate() {
+  mockPrisma.prisma.businessCategory.findUnique.mockResolvedValue({
+    id: 'category-1',
+    isActive: true,
+  });
+  mockPrisma.tx.business.findUnique.mockResolvedValue(null);
+  mockPrisma.tx.user.create.mockResolvedValue({
+    id: 'owner-1',
+    email: createBusinessInput.ownerEmail,
+    firstName: createBusinessInput.ownerFirstName,
+    lastName: createBusinessInput.ownerLastName,
+    phone: createBusinessInput.ownerPhone,
+    role: 'BUSINESS_OWNER',
+  });
+  mockPrisma.tx.business.create.mockResolvedValue({
+    id: 'business-1',
+    ownerId: 'owner-1',
+    slug: 'test-business',
+    owner: {
+      id: 'owner-1',
+      firstName: createBusinessInput.ownerFirstName,
+      lastName: createBusinessInput.ownerLastName,
+      email: createBusinessInput.ownerEmail,
+    },
+  });
+}
+
+describe('AdminService.createBusiness owner credentials', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPrisma.transactionCommitted = false;
+    setupSuccessfulBusinessCreate();
+  });
+
+  it('creates a new owner with a forced password change and sends one credential SMS', async () => {
+    mockPrisma.prisma.user.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+
+    const result = await new AdminService().createBusiness(createBusinessInput);
+
+    expect(mockPrisma.tx.user.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        email: createBusinessInput.ownerEmail,
+        phone: createBusinessInput.ownerPhone,
+        role: 'BUSINESS_OWNER',
+        passwordHash: 'hashed:temporary-password',
+        isVerified: true,
+        isActive: true,
+        mustChangePassword: true,
+      }),
+    });
+    expect(mockSms.businessOwnerCredentialsSMS).toHaveBeenCalledWith('temporary-password');
+    expect(mockSms.sendSMSOrThrow).toHaveBeenCalledWith(
+      createBusinessInput.ownerPhone,
+      'sms:temporary-password',
+    );
+    expect(mockSms.sendSMSOrThrow).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(result)).not.toContain('temporary-password');
+    expect(mockPrisma.transactionCommitted).toBe(true);
+  });
+
+  it('rejects a new owner without a phone before creating records', async () => {
+    mockPrisma.prisma.user.findUnique.mockResolvedValue(null);
+
+    await expect(
+      new AdminService().createBusiness({ ...createBusinessInput, ownerPhone: undefined }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    expect(mockPrisma.prisma.$transaction).not.toHaveBeenCalled();
+    expect(mockPrisma.tx.user.create).not.toHaveBeenCalled();
+    expect(mockSms.sendSMSOrThrow).not.toHaveBeenCalled();
+  });
+
+  it('rejects a duplicate phone before creating records or sending SMS', async () => {
+    mockPrisma.prisma.user.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'other-user', email: 'other@example.com' });
+
+    await expect(new AdminService().createBusiness(createBusinessInput)).rejects.toMatchObject({
+      statusCode: 409,
+    });
+
+    expect(mockPrisma.prisma.$transaction).not.toHaveBeenCalled();
+    expect(mockPrisma.tx.user.create).not.toHaveBeenCalled();
+    expect(mockSms.sendSMSOrThrow).not.toHaveBeenCalled();
+  });
+
+  it('does not commit owner or business creation when credential SMS fails', async () => {
+    mockPrisma.prisma.user.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    mockSms.sendSMSOrThrow.mockRejectedValueOnce(new Error('sms provider down'));
+
+    await expect(new AdminService().createBusiness(createBusinessInput)).rejects.toThrow(
+      'sms provider down',
+    );
+
+    expect(mockPrisma.tx.user.create).toHaveBeenCalled();
+    expect(mockPrisma.tx.business.create).not.toHaveBeenCalled();
+    expect(mockPrisma.transactionCommitted).toBe(false);
+  });
+
+  it('upgrades an existing owner and creates the business without sending credentials', async () => {
+    mockPrisma.prisma.user.findUnique.mockResolvedValueOnce({
+      id: 'owner-1',
+      email: createBusinessInput.ownerEmail,
+      firstName: createBusinessInput.ownerFirstName,
+      lastName: createBusinessInput.ownerLastName,
+      role: 'CUSTOMER',
+    });
+    mockPrisma.tx.business.findFirst.mockResolvedValue(null);
+    mockPrisma.tx.user.update.mockResolvedValue({
+      id: 'owner-1',
+      role: 'BUSINESS_OWNER',
+    });
+
+    await new AdminService().createBusiness(createBusinessInput);
+
+    expect(mockPrisma.tx.user.create).not.toHaveBeenCalled();
+    expect(mockHash.hashPassword).not.toHaveBeenCalled();
+    expect(mockSms.sendSMSOrThrow).not.toHaveBeenCalled();
+    expect(mockPrisma.tx.user.update).toHaveBeenCalledWith({
+      where: { id: 'owner-1' },
+      data: { role: 'BUSINESS_OWNER' },
+    });
+    expect(mockPrisma.tx.business.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ ownerId: 'owner-1' }),
+      }),
+    );
+  });
+});
