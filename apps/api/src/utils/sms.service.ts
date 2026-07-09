@@ -2,9 +2,21 @@ export interface SmsProvider {
   sendSMS(to: string, message: string): Promise<void>;
 }
 
+function maskPhoneNumber(to: string): string {
+  const digits = to.replace(/\D/g, '');
+  if (digits.length <= 4) {
+    return '****';
+  }
+
+  return `${digits.slice(0, 2)}****${digits.slice(-2)}`;
+}
+
 export class ConsoleSmsProvider implements SmsProvider {
   async sendSMS(to: string, message: string): Promise<void> {
-    console.log('[sms:console]', { to, message });
+    console.log('[sms:console]', {
+      to: maskPhoneNumber(to),
+      length: message.length,
+    });
   }
 }
 
@@ -20,7 +32,7 @@ export class NetGsmProvider implements SmsProvider {
   }
 
   async sendSMS(to: string, message: string): Promise<void> {
-    // TODO: NetGSM REST entegrasyonu tamamlanacak
+    // TODO: NetGSM REST integration will be added later.
     // GET https://api.netgsm.com.tr/sms/send/get
     // ?usercode=&password=&gsmno=&message=&msgheader=
     const params = new URLSearchParams({
@@ -31,11 +43,9 @@ export class NetGsmProvider implements SmsProvider {
       msgheader: this.msgheader,
     });
 
-    // GÜVENLİK: usercode/password query string'de taşınıyor — URL'yi ASLA loglama
-    // (kimlik bilgileri log'a düşerdi). Sadece hedef numarayı maskeleyerek logla.
-    const maskedTo = to.replace(/\D/g, '').replace(/^(\d{2})\d+(\d{2})$/, '$1****$2');
-    void params; // TODO: gerçek gönderimde fetch(url) — url loglanmayacak
-    console.log('[sms:netgsm] TODO — gönderime hazır. Hedef:', maskedTo);
+    // Never log the full URL because it includes credentials in the query string.
+    void params;
+    console.log('[sms:netgsm] TODO - ready to send. Hedef:', maskPhoneNumber(to));
   }
 }
 
@@ -49,7 +59,7 @@ function createSmsProvider(): SmsProvider {
 
 const provider = createSmsProvider();
 
-/** Otomatik onaylanan veya owner/staff tarafindan onaylanan randevu. */
+/** Auto-confirmed or owner/staff confirmed appointment. */
 export function appointmentConfirmedSMS(
   businessName: string,
   date: string,
@@ -60,7 +70,7 @@ export function appointmentConfirmedSMS(
   return `Randvy: ${businessName} randevunuz onaylandi.${svc} Tarih: ${date} ${time}. Iptal icin uygulamayi kullanin.`;
 }
 
-/** Manuel onay bekleyen yeni randevu — auto-confirm KAPALI isletmeler icin. */
+/** New appointment waiting for manual approval - for businesses with auto-confirm OFF. */
 export function appointmentRequestedSMS(
   businessName: string,
   date: string,
@@ -83,14 +93,35 @@ export function appointmentCancelledSMS(businessName: string): string {
   return `Randvy: ${businessName} randevunuz iptal edildi.`;
 }
 
+export function businessOwnerCredentialsSMS(temporaryPassword: string): string {
+  return `Randvy isletme hesabin hazir. Gecici sifren: ${temporaryPassword}. Ilk giriste sifreni degistirmen gerekiyor.`;
+}
+
+export async function sendWithProviderOrThrow(
+  smsProvider: SmsProvider,
+  to: string,
+  message: string,
+): Promise<void> {
+  if (!to.trim()) {
+    throw new Error('SMS icin telefon numarasi gerekli');
+  }
+
+  await smsProvider.sendSMS(to, message);
+}
+
+export async function sendSMSOrThrow(to: string, message: string): Promise<void> {
+  await sendWithProviderOrThrow(provider, to, message);
+}
+
 export async function sendSMS(to: string, message: string): Promise<void> {
-  if (!to) {
-    console.warn('[sms] Telefon numarası yok, atlanıyor');
+  if (!to.trim()) {
+    console.warn('[sms] Telefon numarasi yok, atlaniyor');
     return;
   }
+
   try {
-    await provider.sendSMS(to, message);
+    await sendSMSOrThrow(to, message);
   } catch (err) {
-    console.error('[sms] Gönderim hatası:', err);
+    console.error('[sms] Gonderim hatasi:', err);
   }
 }
