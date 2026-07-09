@@ -12,6 +12,9 @@ const mockPrisma = vi.hoisted(() => {
       findUnique: vi.fn(),
       create: vi.fn(),
     },
+    staff: {
+      create: vi.fn(),
+    },
   };
 
   return {
@@ -154,6 +157,23 @@ describe('AdminService.createBusiness owner credentials', () => {
     expect(mockSms.sendSMSOrThrow).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(result)).not.toContain('temporary-password');
     expect(mockPrisma.transactionCommitted).toBe(true);
+  });
+
+  it('adds the admin-created owner as active staff for the new business', async () => {
+    mockPrisma.prisma.user.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+
+    await new AdminService().createBusiness(createBusinessInput);
+
+    expect(mockPrisma.tx.staff.create).toHaveBeenCalledWith({
+      data: {
+        businessId: 'business-1',
+        userId: 'owner-1',
+        firstName: createBusinessInput.ownerFirstName,
+        lastName: createBusinessInput.ownerLastName,
+        isActive: true,
+        color: '#6C47FF',
+      },
+    });
   });
 
   it('rejects a new owner without a phone before creating records', async () => {

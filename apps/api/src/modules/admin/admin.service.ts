@@ -782,6 +782,17 @@ export class AdminService {
         },
       });
 
+      await tx.staff.create({
+        data: {
+          businessId: business.id,
+          userId: owner.id,
+          firstName: owner.firstName,
+          lastName: owner.lastName,
+          isActive: true,
+          color: '#6C47FF',
+        },
+      });
+
       return business;
     });
   }
