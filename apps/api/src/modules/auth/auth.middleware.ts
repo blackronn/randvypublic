@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { validationResult } from 'express-validator';
+import { prisma } from '@appointly/database';
 import { AppError, ErrorCodes, formatValidationErrors } from '../../utils/errors.js';
 import { verifyAccessToken } from '../../utils/jwt.js';
 
@@ -7,7 +8,7 @@ export function validateRequest(req: Request, _res: Response, next: NextFunction
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     throw new AppError(
-      'Doğrulama hatası',
+      'Dogrulama hatasi',
       422,
       ErrorCodes.VALIDATION_ERROR,
       formatValidationErrors(errors.array()),
@@ -16,31 +17,57 @@ export function validateRequest(req: Request, _res: Response, next: NextFunction
   next();
 }
 
-export function authenticate(req: Request, _res: Response, next: NextFunction): void {
+function canUseForcedPasswordRoute(originalUrl: string): boolean {
+  return (
+    originalUrl.startsWith('/api/auth/change-password') ||
+    originalUrl.startsWith('/api/auth/me') ||
+    originalUrl.startsWith('/api/auth/logout')
+  );
+}
+
+export async function authenticate(
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+): Promise<void> {
   const authHeader = req.headers.authorization;
 
   if (!authHeader?.startsWith('Bearer ')) {
-    throw new AppError('Yetkilendirme token\'ı gerekli', 401, ErrorCodes.UNAUTHORIZED);
+    throw new AppError("Yetkilendirme token'i gerekli", 401, ErrorCodes.UNAUTHORIZED);
   }
 
   const token = authHeader.slice(7);
 
   try {
     req.user = verifyAccessToken(token);
-    next();
   } catch {
-    throw new AppError('Geçersiz veya süresi dolmuş token', 401, ErrorCodes.UNAUTHORIZED);
+    throw new AppError('Gecersiz veya suresi dolmus token', 401, ErrorCodes.UNAUTHORIZED);
   }
+
+  const user = await prisma.user.findUnique({
+    where: { id: req.user.userId },
+    select: { mustChangePassword: true },
+  });
+
+  if (!user) {
+    throw new AppError('Gecersiz veya suresi dolmus token', 401, ErrorCodes.UNAUTHORIZED);
+  }
+
+  if (user.mustChangePassword && !canUseForcedPasswordRoute(req.originalUrl)) {
+    throw new AppError('Devam etmek icin sifrenizi degistirmeniz gerekiyor', 403, ErrorCodes.FORBIDDEN);
+  }
+
+  next();
 }
 
 export function requireRole(...roles: string[]) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     if (!req.user) {
-      throw new AppError('Kimlik doğrulaması gerekli', 401, ErrorCodes.UNAUTHORIZED);
+      throw new AppError('Kimlik dogrulamasi gerekli', 401, ErrorCodes.UNAUTHORIZED);
     }
 
     if (!roles.includes(req.user.role)) {
-      throw new AppError('Bu işlem için yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
+      throw new AppError('Bu islem icin yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
     }
 
     next();

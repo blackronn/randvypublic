@@ -45,7 +45,8 @@ export class NetGsmProvider implements SmsProvider {
 
     // Never log the full URL because it includes credentials in the query string.
     void params;
-    console.log('[sms:netgsm] TODO - ready to send. Hedef:', maskPhoneNumber(to));
+    console.log('[sms:netgsm] TODO - provider not implemented. Hedef:', maskPhoneNumber(to));
+    throw new Error('NetGSM SMS provider is not implemented');
   }
 }
 

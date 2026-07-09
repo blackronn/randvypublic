@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ConsoleSmsProvider,
+  NetGsmProvider,
   businessOwnerCredentialsSMS,
   sendSMS,
   sendSMSOrThrow,
@@ -46,5 +47,11 @@ describe('strict SMS delivery', () => {
     );
 
     expect(JSON.stringify(log.mock.calls)).not.toContain('TempPass42');
+  });
+
+  it('fails closed for the placeholder NetGSM provider', async () => {
+    await expect(
+      new NetGsmProvider().sendSMS('905551112233', businessOwnerCredentialsSMS('TempPass42')),
+    ).rejects.toThrow('NetGSM SMS provider is not implemented');
   });
 });
