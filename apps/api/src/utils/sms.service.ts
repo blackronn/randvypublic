@@ -109,18 +109,26 @@ export async function sendWithProviderOrThrow(
   await smsProvider.sendSMS(to, message);
 }
 
-export async function sendSMSOrThrow(to: string, message: string): Promise<void> {
-  await sendWithProviderOrThrow(provider, to, message);
+export async function sendSMSOrThrow(
+  to: string,
+  message: string,
+  smsProvider: SmsProvider = provider,
+): Promise<void> {
+  await sendWithProviderOrThrow(smsProvider, to, message);
 }
 
-export async function sendSMS(to: string, message: string): Promise<void> {
+export async function sendSMS(
+  to: string,
+  message: string,
+  smsProvider: SmsProvider = provider,
+): Promise<void> {
   if (!to.trim()) {
     console.warn('[sms] Telefon numarasi yok, atlaniyor');
     return;
   }
 
   try {
-    await sendSMSOrThrow(to, message);
+    await sendSMSOrThrow(to, message, smsProvider);
   } catch (err) {
     console.error('[sms] Gonderim hatasi:', err);
   }

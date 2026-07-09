@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ConsoleSmsProvider,
   businessOwnerCredentialsSMS,
-  sendWithProviderOrThrow,
+  sendSMS,
+  sendSMSOrThrow,
 } from './sms.service.js';
 
 describe('businessOwnerCredentialsSMS', () => {
@@ -16,14 +17,24 @@ describe('businessOwnerCredentialsSMS', () => {
 describe('strict SMS delivery', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('rejects when the provider rejects', async () => {
+  it('rejects when sendSMSOrThrow uses a failing provider', async () => {
     const provider = {
       sendSMS: vi.fn().mockRejectedValue(new Error('provider down')),
     };
 
     await expect(
-      sendWithProviderOrThrow(provider, '905551112233', 'message'),
+      sendSMSOrThrow('905551112233', 'message', provider),
     ).rejects.toThrow('provider down');
+  });
+
+  it('swallows provider failures in legacy sendSMS', async () => {
+    const provider = {
+      sendSMS: vi.fn().mockRejectedValue(new Error('provider down')),
+    };
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await expect(sendSMS('905551112233', 'message', provider)).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalled();
   });
 
   it('does not print credential message contents in the console provider', async () => {
