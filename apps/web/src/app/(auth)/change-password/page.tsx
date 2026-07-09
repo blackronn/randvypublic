@@ -6,6 +6,9 @@ import { Button } from '@/components/ui/Button';
 import { useChangePassword } from '@/hooks/useAuth';
 import { useAuthStore } from '@/stores/auth.store';
 import { setToken, setRefreshToken } from '@/lib/auth-storage';
+import { api, unwrap } from '@/lib/api';
+import { passwordChangeDestination } from '@/lib/post-password-change';
+import type { User } from '@/types';
 
 export default function ChangePasswordPage() {
   const router = useRouter();
@@ -34,14 +37,15 @@ export default function ChangePasswordPage() {
       // Taze token'ları her durumda persist et (user null/hidrasyon gecikse bile oturum düşmesin)
       setToken(tokens.accessToken);
       setRefreshToken(tokens.refreshToken);
-      if (user) {
-        setAuth({
-          user: { ...user, mustChangePassword: false } as typeof user,
-          accessToken: tokens.accessToken,
-          refreshToken: tokens.refreshToken,
-        });
-      }
-      router.push('/business-panel');
+      const resolvedUser =
+        user ?? (await api.get<{ data: User }>('/api/auth/me').then(unwrap));
+      const updatedUser = { ...resolvedUser, mustChangePassword: false };
+      setAuth({
+        user: updatedUser,
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+      });
+      router.replace(passwordChangeDestination(updatedUser.role));
     } catch (err) {
       const e = err as { response?: { data?: { message?: string } } };
       setError(e.response?.data?.message ?? 'Şifre güncellenemedi.');
