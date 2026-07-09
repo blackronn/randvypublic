@@ -18,13 +18,13 @@ const NAV = [
 export default function AccountLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, isHydrated } = useAuthStore();
+  const { user, isHydrated, isSessionValidated } = useAuthStore();
 
   useEffect(() => {
-    if (isHydrated && !user) router.push(`/login?redirect=${pathname}`);
-  }, [isHydrated, user, router, pathname]);
+    if (isHydrated && isSessionValidated && !user) router.push(`/login?redirect=${pathname}`);
+  }, [isHydrated, isSessionValidated, user, router, pathname]);
 
-  if (!user) return null;
+  if (!isSessionValidated || !user) return null;
 
   return (
     <div className="min-h-screen flex flex-col">

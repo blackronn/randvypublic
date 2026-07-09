@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Modal } from '@/components/ui/Modal';
 import { cn } from '@/lib/utils';
+import { canRenewSubscription } from '@/lib/subscription-policy';
 
 type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
 type PlanKey = 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
@@ -105,11 +106,10 @@ export default function SubscriptionPage() {
     if (!business) return;
     const success = sp.get('success');
     const sessionId = sp.get('session_id');
-    const plan = sp.get('plan');
-    if (success === '1' && sessionId && plan) {
+    if (success === '1' && sessionId) {
       (async () => {
         try {
-          await api.post(`/api/businesses/${business.id}/subscription/verify`, { sessionId, plan });
+          await api.post(`/api/businesses/${business.id}/subscription/verify`, { sessionId });
           await qc.invalidateQueries({ queryKey: ['business-subscription', business.id] });
         } catch {
           // sessiz
@@ -121,12 +121,9 @@ export default function SubscriptionPage() {
   }, [business, sp, qc, router]);
 
   const daysLeft = sub ? daysBetween(new Date(sub.endDate), new Date()) : 0;
-  const isExpiring = sub?.status === 'ACTIVE' && daysLeft <= 7 && daysLeft >= 0;
-  // "Aboneliği Uzat / Plan Seç" paneli HER ZAMAN görünür (mobil ekranıyla aynı).
-  // Eskiden aktif abonelikte yalnızca son 7 günde (isExpiring) görünüyordu; bu yüzden
-  // erken uzatmak için aboneliği iptal etmek gerekiyordu. Backend, aktif abonelikte
-  // yapılan ödemede süreyi mevcut bitişin üstüne ekler (ödenen günler kaybolmaz).
-  const showRenew = true;
+  const isExpiring = sub?.status === 'ACTIVE' && daysLeft <= 3 && daysLeft >= 0;
+  // Satın alma güvenliği backend'de de uygulanır; bu yalnızca anlık UI geri bildirimidir.
+  const showRenew = canRenewSubscription(sub);
 
   const handleCancel = async () => {
     if (!business || cancelling) return;
@@ -166,7 +163,7 @@ export default function SubscriptionPage() {
         {
           plan: payPlan,
           billingType,
-          successUrl: `${window.location.origin}/business-panel/subscription?success=1&session_id={CHECKOUT_SESSION_ID}&plan=${payPlan}`,
+          successUrl: `${window.location.origin}/business-panel/subscription?success=1&session_id={CHECKOUT_SESSION_ID}`,
           cancelUrl: `${window.location.origin}/business-panel/subscription?cancelled=1`,
         },
       );
@@ -274,6 +271,16 @@ export default function SubscriptionPage() {
               <AlertTriangle size={18} className="text-amber-600 mt-0.5 shrink-0" />
               <p className="text-sm text-amber-900">
                 Aboneliğin <strong>{daysLeft} gün</strong> içinde sona erecek. Aşağıdan yenileyebilirsin.
+              </p>
+            </div>
+          )}
+
+          {!showRenew && sub && (
+            <div className="bg-surface-low border border-border-soft rounded-xl p-4">
+              <p className="text-sm font-medium text-ink">Yenileme henüz kullanılamıyor</p>
+              <p className="text-sm text-ink-dim mt-1">
+                Aboneliğini bitiş tarihine 3 gün veya daha az kaldığında yenileyebilirsin.
+                Mevcut bitiş tarihi: <strong>{fmtDate(sub.endDate)}</strong>.
               </p>
             </div>
           )}

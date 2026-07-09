@@ -26,6 +26,10 @@ import {
   updateHoursValidator,
 } from './businesses.validators.js';
 import { subscriptionsService } from '../subscriptions/subscriptions.service.js';
+import {
+  canPurchaseSubscription,
+  resolveCheckoutMetadata,
+} from '../subscriptions/subscription-policy.js';
 import { StripePaymentProvider } from '../../lib/payment/stripe.provider.js';
 import { assertBusinessOwnerOrAdmin, assertBusinessMember } from '../../lib/business-access.js';
 import { prisma } from '@appointly/database';
@@ -34,13 +38,16 @@ import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/err
 
 export const businessesRouter = Router();
 
-// ─── Plan tanımları (for-business sayfasıyla tutarlı) ─────────────────────────
-const SUBSCRIPTION_PLANS = [
-  { key: 'MONTHLY',   label: 'Aylık',    months: 1,  amountKurus: 49900  },
-  { key: 'QUARTERLY', label: '3 Aylık',  months: 3,  amountKurus: 129900 },
-  { key: 'BIANNUAL',  label: '6 Aylık',  months: 6,  amountKurus: 239900 },
-  { key: 'ANNUAL',    label: 'Yıllık',   months: 12, amountKurus: 399900 },
-];
+async function assertSubscriptionPurchaseAllowed(businessId: string) {
+  const subscription = await prisma.subscription.findUnique({ where: { businessId } });
+  if (!canPurchaseSubscription(subscription)) {
+    throw new AppError(
+      'Abonelik yalnızca bitiş tarihine 3 gün veya daha az kaldığında yenilenebilir',
+      400,
+      ErrorCodes.BAD_REQUEST,
+    );
+  }
+}
 
 businessesRouter.get(
   '/',
@@ -267,6 +274,7 @@ businessesRouter.post(
   asyncHandler(async (req, res) => {
     const businessId = req.params.id as string;
     await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    await assertSubscriptionPurchaseAllowed(businessId);
     const { plan, successUrl, cancelUrl } = req.body as { plan: string; successUrl: string; cancelUrl: string };
     const billingType: 'one_time' | 'recurring' =
       req.body.billingType === 'recurring' ? 'recurring' : 'one_time';
@@ -316,13 +324,13 @@ businessesRouter.post(
   [
     param('id').isUUID(),
     body('sessionId').isString().notEmpty(),
-    body('plan').isIn(['MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL']),
+    body('plan').optional().isIn(['MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL']),
   ],
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.id as string;
     await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
-    const { sessionId, plan } = req.body as { sessionId: string; plan: string };
+    const { sessionId } = req.body as { sessionId: string };
 
     // BILLING GÜVENCESİ — Idempotency:
     // Aynı Stripe sessionId daha önce işlendiyse, mevcut subscription'ı dön.
@@ -351,6 +359,20 @@ businessesRouter.post(
       throw new AppError('Ödeme tamamlanmadı', 400, ErrorCodes.BAD_REQUEST);
     }
 
+    let checkoutMetadata: ReturnType<typeof resolveCheckoutMetadata>;
+    try {
+      checkoutMetadata = resolveCheckoutMetadata(result.metadata, businessId);
+    } catch (error) {
+      throw new AppError(
+        error instanceof Error ? error.message : 'Ödeme bilgileri geçersiz',
+        400,
+        ErrorCodes.BAD_REQUEST,
+      );
+    }
+
+    await assertSubscriptionPurchaseAllowed(businessId);
+
+    const plan = checkoutMetadata.plan;
     const planDef = await subscriptionsService.getPlanConfig(plan);
     if (!planDef) throw new AppError('Geçersiz plan', 400, ErrorCodes.BAD_REQUEST);
 
@@ -365,25 +387,14 @@ businessesRouter.post(
       );
     }
 
-    // Stripe metadata businessId ile request businessId aynı mı? (session başka işletmeye ait olmasın)
-    const metaBusinessId = result.metadata?.businessId;
-    if (metaBusinessId && metaBusinessId !== businessId) {
-      throw new AppError(
-        'Bu ödeme başka bir işletmeye ait',
-        403,
-        ErrorCodes.FORBIDDEN,
-      );
-    }
-
     // Recurring mi? Stripe metadata/mode'undan oku (client'a güvenme)
     const isRecurring =
-      result.metadata?.billingType === 'recurring' || result.mode === 'subscription';
+      checkoutMetadata.billingType === 'recurring' || result.mode === 'subscription';
 
     const sub = await subscriptionsService.create({
       businessId,
       plan: plan as any,
       price: planDef.amountKurus / 100,
-      months: planDef.months, // DB'den okunan ay — hardcoded değil (admin değiştirmişse uyumlu)
       method: 'CARD' as any,
       stripeSessionId: sessionId, // payment kaydı bu ID ile → idempotency anahtarı
       ...(isRecurring

@@ -15,6 +15,7 @@ import { placesRouter } from '../modules/places/places.routes.js';
 import { subscriptionsRouter } from '../modules/subscriptions/subscriptions.routes.js';
 import { webhookRouter } from '../modules/subscriptions/webhook.routes.js';
 import { subscriptionReturnRouter } from '../modules/businesses/subscription-return.routes.js';
+import { planMonthsForKey } from '../modules/subscriptions/subscription-policy.js';
 import { favoritesRouter } from '../modules/businesses/favorites.routes.js';
 import { qrRouter } from '../modules/qr/qr.routes.js';
 
@@ -47,7 +48,12 @@ router.get(
       orderBy: { sortOrder: 'asc' },
       select: { key: true, label: true, months: true, amountKurus: true },
     });
-    sendSuccess(res, { plans });
+    sendSuccess(res, {
+      plans: plans.map((plan) => ({
+        ...plan,
+        months: planMonthsForKey(plan.key),
+      })),
+    });
   })
 );
 
@@ -65,4 +71,3 @@ router.use('/api/webhooks/stripe', webhookRouter);
 router.use('/api/subscription-return', subscriptionReturnRouter);
 router.use('/api/favorites', favoritesRouter);
 router.use('/api/qr', qrRouter);
-

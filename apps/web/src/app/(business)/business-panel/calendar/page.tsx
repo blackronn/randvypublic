@@ -32,6 +32,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Modal } from '@/components/ui/Modal';
 import { formatPrice, cn } from '@/lib/utils';
+import { combineIstanbulDateTime, formatLocalDate } from '@/lib/local-date';
 import { WeekView, MonthView } from './CalendarViews';
 
 interface CalendarAppointment {
@@ -77,6 +78,7 @@ interface ManualForm {
   serviceId: string;
   serviceIds: string[];
   staffId: string;
+  date: string;
   time: string;
   notes: string;
   durationMinutes: string;
@@ -89,6 +91,7 @@ const EMPTY_FORM: ManualForm = {
   serviceId: '',
   serviceIds: [],
   staffId: '',
+  date: '',
   time: '09:00',
   notes: '',
   durationMinutes: '30',
@@ -189,7 +192,7 @@ export default function CalendarPage() {
   // Mobildeki gibi tek personel odağı: 'ALL' = herkes, aksi halde sadece seçilen personel görünür.
   const [staffView, setStaffView] = useState<string | 'ALL'>('ALL');
 
-  const dateStr = useMemo(() => date.toISOString().slice(0, 10), [date]);
+  const dateStr = useMemo(() => formatLocalDate(date), [date]);
   const weekStart = useMemo(() => startOfWeek(date, { weekStartsOn: 1 }), [date]);
   const rangeFrom = useMemo(() => {
     if (calView === 'week') return startOfWeek(date, { weekStartsOn: 1 });
@@ -224,15 +227,15 @@ export default function CalendarPage() {
       'calendar-range',
       business?.id,
       calView,
-      rangeFrom.toISOString().slice(0, 10),
-      rangeTo.toISOString().slice(0, 10),
+      formatLocalDate(rangeFrom),
+      formatLocalDate(rangeTo),
     ],
     queryFn: () =>
       api
         .get(`/api/businesses/${business!.id}/appointments`, {
           params: {
-            dateFrom: rangeFrom.toISOString().slice(0, 10),
-            dateTo: rangeTo.toISOString().slice(0, 10),
+            dateFrom: formatLocalDate(rangeFrom),
+            dateTo: formatLocalDate(rangeTo),
           },
         })
         .then((r) => {
@@ -351,12 +354,12 @@ export default function CalendarPage() {
   };
 
   const openModal = useCallback((prefillTime?: string) => {
-    setForm({ ...EMPTY_FORM, time: prefillTime ?? '09:00' });
+    setForm({ ...EMPTY_FORM, date: formatLocalDate(date), time: prefillTime ?? '09:00' });
     setCustomerSearch('');
     setShowCustomerDropdown(false);
     setFormError('');
     setModalOpen(true);
-  }, []);
+  }, [date]);
 
   const closeModal = useCallback(() => {
     setModalOpen(false);
@@ -365,12 +368,12 @@ export default function CalendarPage() {
 
   // Personel ızgarasında boş slota tıklama → personel + saat ön-dolu manuel ekleme
   const openSlot = useCallback((staffId: string, time: string) => {
-    setForm({ ...EMPTY_FORM, staffId, time });
+    setForm({ ...EMPTY_FORM, staffId, date: formatLocalDate(date), time });
     setCustomerSearch('');
     setShowCustomerDropdown(false);
     setFormError('');
     setModalOpen(true);
-  }, []);
+  }, [date]);
 
   const set = (key: keyof ManualForm, value: string) =>
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -406,7 +409,7 @@ export default function CalendarPage() {
       return;
     }
 
-    const startTime = new Date(`${dateStr}T${form.time}:00+03:00`).toISOString();
+    const startTime = combineIstanbulDateTime(form.date, form.time);
 
     try {
       setSubmitting(true);
@@ -1169,9 +1172,9 @@ export default function CalendarPage() {
               <label className="block text-xs font-medium text-ink-dim mb-1">Tarih</label>
               <input
                 type="date"
-                value={dateStr}
-                readOnly
-                className="w-full h-10 px-3 rounded-lg border border-border-soft bg-surface-low text-sm text-ink-dim"
+                value={form.date}
+                onChange={(e) => set('date', e.target.value)}
+                className="w-full h-10 px-3 rounded-lg border border-border-soft bg-white text-sm focus:outline-none focus:border-primary"
               />
             </div>
             <div>

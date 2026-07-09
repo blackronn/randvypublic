@@ -16,10 +16,12 @@ interface AuthState {
   accessToken: string | null;
   refreshToken: string | null;
   isHydrated: boolean;
+  isSessionValidated: boolean;
   setAuth: (data: { user: User; accessToken: string; refreshToken: string }) => void;
   setUser: (user: User) => void;
   logout: () => void;
   setHydrated: () => void;
+  setSessionValidated: (validated: boolean) => void;
 }
 
 export const useAuthStore = create<AuthState>()(
@@ -29,11 +31,12 @@ export const useAuthStore = create<AuthState>()(
       accessToken: null,
       refreshToken: null,
       isHydrated: false,
+      isSessionValidated: false,
       setAuth: ({ user, accessToken, refreshToken }) => {
         setToken(accessToken);
         setRefreshToken(refreshToken);
         setStoredUser(user);
-        set({ user, accessToken, refreshToken });
+        set({ user, accessToken, refreshToken, isSessionValidated: true });
       },
       setUser: (user) => {
         setStoredUser(user);
@@ -41,9 +44,10 @@ export const useAuthStore = create<AuthState>()(
       },
       logout: () => {
         clearAuth();
-        set({ user: null, accessToken: null, refreshToken: null });
+        set({ user: null, accessToken: null, refreshToken: null, isSessionValidated: true });
       },
       setHydrated: () => set({ isHydrated: true }),
+      setSessionValidated: (validated) => set({ isSessionValidated: validated }),
     }),
     {
       name: 'appointly-auth',
@@ -51,6 +55,7 @@ export const useAuthStore = create<AuthState>()(
         // Eski cookies ile localstorage sync — token cookie'sini güncelle
         if (state?.accessToken) setToken(state.accessToken);
         if (state?.refreshToken) setRefreshToken(state.refreshToken);
+        state?.setSessionValidated(!state.user);
         state?.setHydrated();
       },
     },

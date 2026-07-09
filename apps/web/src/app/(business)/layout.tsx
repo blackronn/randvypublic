@@ -75,15 +75,15 @@ const NAV_GROUPS: NavGroup[] = [
 export default function BusinessLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, isHydrated, logout } = useAuthStore();
+  const { user, isHydrated, isSessionValidated, logout } = useAuthStore();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
-    if (!isHydrated) return;
+    if (!isHydrated || !isSessionValidated) return;
     if (!user) router.push(`/login?redirect=${pathname}`);
     else if (user.mustChangePassword) router.replace('/change-password');
     else if (user.role !== 'BUSINESS_OWNER' && user.role !== 'STAFF') router.push('/');
-  }, [isHydrated, user, router, pathname]);
+  }, [isHydrated, isSessionValidated, user, router, pathname]);
 
   // Rota değişince drawer'ı kapat (sekme seçilince kapanma)
   useEffect(() => {
@@ -97,7 +97,7 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
     return () => { document.body.style.overflow = ''; };
   }, [drawerOpen]);
 
-  if (!user) return null;
+  if (!isSessionValidated || !user) return null;
 
   const isOwner = user.role === 'BUSINESS_OWNER';
 

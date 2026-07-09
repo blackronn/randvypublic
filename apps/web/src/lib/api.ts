@@ -7,6 +7,7 @@ import {
   clearAuth,
 } from './auth-storage';
 import { API_URL } from './resolve-url';
+import { notifyAuthInvalidated } from './auth-session';
 
 export const api = axios.create({
   baseURL: API_URL,
@@ -38,6 +39,7 @@ api.interceptors.response.use(
       const rt = getRefreshToken();
       if (!rt) {
         clearAuth();
+        notifyAuthInvalidated();
         if (typeof window !== 'undefined') {
           // sadece korunan sayfalardan ise login'e at
           const path = window.location.pathname;
@@ -75,6 +77,7 @@ api.interceptors.response.use(
       } catch (e) {
         processQueue(null, e);
         clearAuth();
+        notifyAuthInvalidated();
         if (typeof window !== 'undefined') {
           const path = window.location.pathname;
           if (path.startsWith('/account') || path.startsWith('/business-panel')) {

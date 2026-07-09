@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, logout } = useAuthStore();
+  const { user, logout, isSessionValidated } = useAuthStore();
   const [menuOpen, setMenuOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
 
@@ -65,7 +65,7 @@ export function Header() {
 
         {/* Right */}
         <div className="flex items-center gap-2" suppressHydrationWarning>
-          {!mounted ? (
+          {!mounted || !isSessionValidated ? (
             <div className="w-32 h-10" aria-hidden />
           ) : user ? (
             <div className="relative">

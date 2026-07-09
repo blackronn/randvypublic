@@ -44,14 +44,7 @@ import { SubscriptionPlan, SubscriptionStatus, PaymentMethod, PaymentStatus } fr
 type _StripeInvoice = Stripe.Invoice;
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { getStripe } from '../../lib/payment/stripe.client.js';
-
-const PLAN_MONTHS: Record<SubscriptionPlan, number> = {
-  MONTHLY: 1,
-  QUARTERLY: 3,
-  BIANNUAL: 6,
-  ANNUAL: 12,
-  CUSTOM: 0,
-};
+import { addCalendarMonths, planMonthsForKey } from './subscription-policy.js';
 
 export interface CreateSubscriptionInput {
   businessId: string;
@@ -59,12 +52,6 @@ export interface CreateSubscriptionInput {
   price: number;
   method: PaymentMethod;
   customMonths?: number;
-  /**
-   * Caller (örn. checkout verify) DB'den okunan planın ay değerini geçirir.
-   * Geçilmezse PLAN_MONTHS hardcoded fallback kullanılır (admin DB'de değer
-   * değişmişse hardcoded yanıltıcı olur — bu yüzden caller MUTLAKA geçmeli).
-   */
-  months?: number;
   /**
    * Stripe PaymentIntent ID — sadece intent ile çalışan akışlarda kullan.
    * Bu varsa create() bir kez daha Stripe'tan retrieve ile doğrular.
@@ -107,7 +94,7 @@ export class SubscriptionsService {
     const months =
       input.plan === SubscriptionPlan.CUSTOM
         ? (input.customMonths ?? 1)
-        : (input.months ?? PLAN_MONTHS[input.plan]);
+        : planMonthsForKey(input.plan);
 
     const startDate = new Date();
 
@@ -132,8 +119,7 @@ export class SubscriptionsService {
       ? new Date(existing!.endDate)
       : new Date(startDate);
 
-    const endDate = new Date(baseDate);
-    endDate.setMonth(endDate.getMonth() + months);
+    const endDate = addCalendarMonths(baseDate, months);
 
     let stripePaymentId: string | undefined;
 
@@ -502,14 +488,24 @@ export class SubscriptionsService {
       where: { isActive: true },
       orderBy: { sortOrder: 'asc' },
     });
-    return plans.map((p) => ({ key: p.key, label: p.label, months: p.months, amountKurus: p.amountKurus }));
+    return plans.map((p) => ({
+      key: p.key,
+      label: p.label,
+      months: planMonthsForKey(p.key),
+      amountKurus: p.amountKurus,
+    }));
   }
 
   /** Tek plan (key ile) — aktif değilse null. */
   async getPlanConfig(key: string) {
     const p = await prisma.subscriptionPlanConfig.findUnique({ where: { key } });
     if (!p || !p.isActive) return null;
-    return { key: p.key, label: p.label, months: p.months, amountKurus: p.amountKurus };
+    return {
+      key: p.key,
+      label: p.label,
+      months: planMonthsForKey(p.key),
+      amountKurus: p.amountKurus,
+    };
   }
 
   /** Admin: tüm planlar (pasifler dahil). */
