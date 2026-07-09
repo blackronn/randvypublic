@@ -68,3 +68,6 @@ cloudrun.env.yaml
 
 .vercel
 .env*
+
+# Local isolated feature workspaces
+.worktrees/
