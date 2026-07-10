@@ -19,6 +19,11 @@ interface BusinessRow {
   category: { name: string };
   owner: { firstName: string; lastName: string; email: string };
   appointmentCount: number;
+  serviceCount: number;
+  staffCount: number;
+  supportTicketCount: number;
+  subscription: { status: string; endDate: string } | null;
+  setup: { status: 'complete' | 'partial' | 'incomplete'; completed: number; total: number };
 }
 
 interface ListResult {
@@ -28,21 +33,29 @@ interface ListResult {
   hasNext: boolean;
 }
 
+function setupTone(status: BusinessRow['setup']['status']) {
+  if (status === 'complete') return 'text-emerald-600';
+  if (status === 'partial') return 'text-amber-600';
+  return 'text-rose-600';
+}
+
 export default function BusinessesPage() {
   const router = useRouter();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
+  const [subscriptionStatus, setSubscriptionStatus] = useState('');
+  const [setupStatus, setSetupStatus] = useState('');
   const [page, setPage] = useState(1);
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ['admin-businesses', search, status, page],
+    queryKey: ['admin-businesses', search, status, subscriptionStatus, setupStatus, page],
     queryFn: async () => {
       const params = new URLSearchParams({ page: String(page), limit: '20' });
       if (search) params.set('search', search);
       if (status) params.set('status', status);
-      const { data: res } = await api.get<ApiSuccess<ListResult>>(
-        `/api/admin/businesses?${params}`,
-      );
+      if (subscriptionStatus) params.set('subscriptionStatus', subscriptionStatus);
+      if (setupStatus) params.set('setupStatus', setupStatus);
+      const { data: res } = await api.get<ApiSuccess<ListResult>>(`/api/admin/businesses?${params}`);
       return res.data;
     },
   });
@@ -57,33 +70,32 @@ export default function BusinessesPage() {
     void refetch();
   };
 
-  // Yayına alma onayı — yeni kayıtlar onaylanana kadar listelerde görünmez
   const toggleApproved = async (id: string, isApproved: boolean) => {
     await api.patch(`/api/admin/businesses/${id}`, { isApproved });
     void refetch();
   };
 
   const deleteBusiness = async (id: string, name: string) => {
-    if (!window.confirm(`"${name}" işletmesi ve TÜM verileri (randevu, hizmet, personel, abonelik, görseller) kalıcı olarak silinecek. Geri alınamaz. Emin misin?`)) return;
+    if (!window.confirm(`"${name}" isletmesi kalici olarak silinecek. Emin misin?`)) return;
     await api.delete(`/api/admin/businesses/${id}`);
     void refetch();
   };
 
   return (
     <div>
-      <Header title="İşletme Yönetimi" subtitle={`Toplam ${data?.total ?? 0} işletme`}>
+      <Header title="Isletme Yonetimi" subtitle={`Toplam ${data?.total ?? 0} isletme`}>
         <button
           type="button"
           onClick={() => router.push('/dashboard/businesses/new')}
           className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:opacity-90"
         >
-          + Yeni İşletme
+          + Yeni Isletme
         </button>
       </Header>
 
       <div className="mb-4 flex flex-wrap gap-3">
         <input
-          placeholder="Ara..."
+          placeholder="Isletme ara"
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
@@ -99,11 +111,39 @@ export default function BusinessesPage() {
           }}
           className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
         >
-          <option value="">Tüm durumlar</option>
-          <option value="unapproved">Onay bekleyen (yeni kayıt)</option>
-          <option value="pending">Doğrulanmamış</option>
+          <option value="">Tum durumlar</option>
+          <option value="unapproved">Onay bekleyen</option>
+          <option value="pending">Dogrulanmamis</option>
           <option value="verified">Rozetli</option>
           <option value="inactive">Pasif</option>
+        </select>
+        <select
+          value={subscriptionStatus}
+          onChange={(e) => {
+            setSubscriptionStatus(e.target.value);
+            setPage(1);
+          }}
+          className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+        >
+          <option value="">Tum abonelikler</option>
+          <option value="trialing">Deneme</option>
+          <option value="active">Aktif</option>
+          <option value="cancelled">Iptal</option>
+          <option value="expired">Suresi dolmus</option>
+          <option value="none">Yok</option>
+        </select>
+        <select
+          value={setupStatus}
+          onChange={(e) => {
+            setSetupStatus(e.target.value);
+            setPage(1);
+          }}
+          className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+        >
+          <option value="">Tum kurulumlar</option>
+          <option value="complete">Tamam</option>
+          <option value="partial">Kismi</option>
+          <option value="incomplete">Eksik</option>
         </select>
       </div>
 
@@ -111,65 +151,81 @@ export default function BusinessesPage() {
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-left text-slate-500">
             <tr>
-              <th className="px-4 py-3">İsim</th>
+              <th className="px-4 py-3">Isletme</th>
               <th className="px-4 py-3">Sahip</th>
-              <th className="px-4 py-3">Şehir</th>
-              <th className="px-4 py-3">Puan</th>
-              <th className="px-4 py-3">Randevu</th>
-              <th className="px-4 py-3">İşlemler</th>
+              <th className="px-4 py-3">Kurulum</th>
+              <th className="px-4 py-3">Abonelik</th>
+              <th className="px-4 py-3">Operasyon</th>
+              <th className="px-4 py-3">Islemler</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
                 <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
-                  Yükleniyor...
+                  Yukleniyor...
                 </td>
               </tr>
             ) : (
-              data?.items.map((b) => (
-                <tr key={b.id} className="border-t border-slate-100">
+              data?.items.map((business) => (
+                <tr key={business.id} className="border-t border-slate-100 align-top">
                   <td className="px-4 py-3">
-                    <Link href={`/dashboard/businesses/${b.id}`} className="font-medium text-primary hover:underline">
-                      {b.name}
+                    <Link href={`/dashboard/businesses/${business.id}`} className="font-medium text-primary hover:underline">
+                      {business.name}
                     </Link>
-                    {!b.isApproved && (
-                      <span className="ml-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700 align-middle">
-                        Onay bekliyor
-                      </span>
-                    )}
+                    <div className="text-xs text-slate-400">
+                      {business.category.name} · {business.city ?? 'Sehir yok'}
+                    </div>
                   </td>
                   <td className="px-4 py-3">
-                    {b.owner.firstName} {b.owner.lastName}
+                    <div>{business.owner.firstName} {business.owner.lastName}</div>
+                    <div className="text-xs text-slate-400">{business.owner.email}</div>
                   </td>
-                  <td className="px-4 py-3">{b.city ?? '—'}</td>
-                  <td className="px-4 py-3">{b.avgRating.toFixed(1)}</td>
-                  <td className="px-4 py-3">{b.appointmentCount}</td>
-                  <td className="px-4 py-3 space-x-2">
+                  <td className="px-4 py-3">
+                    <div className={`font-medium ${setupTone(business.setup.status)}`}>
+                      {business.setup.completed}/{business.setup.total}
+                    </div>
+                    <div className="text-xs text-slate-400">
+                      {business.serviceCount} hizmet · {business.staffCount} personel
+                    </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="font-medium">{business.subscription?.status ?? 'Yok'}</div>
+                    <div className="text-xs text-slate-400">
+                      {business.subscription?.endDate
+                        ? new Date(business.subscription.endDate).toLocaleDateString('tr-TR')
+                        : 'Tarih yok'}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="font-medium">{business.appointmentCount} randevu</div>
+                    <div className="text-xs text-slate-400">{business.supportTicketCount} destek kaydi</div>
+                  </td>
+                  <td className="space-x-2 px-4 py-3">
                     <button
                       type="button"
-                      onClick={() => toggleApproved(b.id, !b.isApproved)}
-                      className={b.isApproved ? 'text-xs text-slate-600' : 'text-xs font-semibold text-emerald-600'}
+                      onClick={() => toggleApproved(business.id, !business.isApproved)}
+                      className={business.isApproved ? 'text-xs text-slate-600' : 'text-xs font-semibold text-emerald-600'}
                     >
-                      {b.isApproved ? 'Yayından kaldır' : 'Yayına al (onayla)'}
+                      {business.isApproved ? 'Yayindan kaldir' : 'Onayla'}
                     </button>
                     <button
                       type="button"
-                      onClick={() => toggleVerified(b.id, !b.isVerified)}
+                      onClick={() => toggleVerified(business.id, !business.isVerified)}
                       className="text-xs text-primary"
                     >
-                      {b.isVerified ? 'Rozeti kaldır' : 'Rozet ver'}
+                      {business.isVerified ? 'Rozeti kaldir' : 'Rozet ver'}
                     </button>
                     <button
                       type="button"
-                      onClick={() => toggleActive(b.id, !b.isActive)}
+                      onClick={() => toggleActive(business.id, !business.isActive)}
                       className="text-xs text-slate-600"
                     >
-                      {b.isActive ? 'Pasifleştir' : 'Aktifleştir'}
+                      {business.isActive ? 'Pasiflestir' : 'Aktiflestir'}
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteBusiness(b.id, b.name)}
+                      onClick={() => deleteBusiness(business.id, business.name)}
                       className="text-xs font-medium text-red-600"
                     >
                       Sil
@@ -186,16 +242,16 @@ export default function BusinessesPage() {
         <button
           type="button"
           disabled={page <= 1}
-          onClick={() => setPage((p) => p - 1)}
+          onClick={() => setPage((current) => current - 1)}
           className="rounded border px-3 py-1 text-sm disabled:opacity-40"
         >
-          Önceki
+          Onceki
         </button>
         <span className="py-1 text-sm text-slate-500">Sayfa {page}</span>
         <button
           type="button"
           disabled={!data?.hasNext}
-          onClick={() => setPage((p) => p + 1)}
+          onClick={() => setPage((current) => current + 1)}
           className="rounded border px-3 py-1 text-sm disabled:opacity-40"
         >
           Sonraki

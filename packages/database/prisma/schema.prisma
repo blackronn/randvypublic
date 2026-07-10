@@ -42,6 +42,7 @@ enum NotificationType {
   APPOINTMENT_REMINDER
   NEW_REVIEW
   SYSTEM
+  ADMIN_BROADCAST
 }
 
 enum DevicePlatform {
@@ -54,32 +55,40 @@ enum DevicePlatform {
 // ---------------------------------------------------------------------------
 
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  email        String   @unique
-  phone        String?  @unique
-  passwordHash String   @map("password_hash")
-  refreshToken String?  @map("refresh_token")
-  firstName    String   @map("first_name")
-  lastName     String   @map("last_name")
-  avatarUrl    String?  @map("avatar_url")
-  role         UserRole @default(CUSTOMER)
-  isVerified   Boolean  @default(false) @map("is_verified")
-  isActive     Boolean  @default(true) @map("is_active")
-  mustChangePassword Boolean @default(false) @map("must_change_password")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  id                 String   @id @default(uuid()) @db.Uuid
+  email              String   @unique
+  phone              String?  @unique
+  passwordHash       String   @map("password_hash")
+  refreshToken       String?  @map("refresh_token")
+  firstName          String   @map("first_name")
+  lastName           String   @map("last_name")
+  avatarUrl          String?  @map("avatar_url")
+  role               UserRole @default(CUSTOMER)
+  isVerified         Boolean  @default(false) @map("is_verified")
+  isActive           Boolean  @default(true) @map("is_active")
+  mustChangePassword Boolean  @default(false) @map("must_change_password")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
 
-  emailVerifications EmailVerification[]
-  passwordResets     PasswordReset[]
-  ownedBusiness      Business?           @relation("BusinessOwner")
-  staffProfiles      Staff[]
-  appointments       Appointment[]       @relation("CustomerAppointments")
-  reviews            Review[]
-  notifications      Notification[]
-  deviceTokens       DeviceToken[]
-  manualLinks        ManualCustomer[]
-  checkouts          Checkout[]
-  favorites          CustomerFavorite[]
+  emailVerifications     EmailVerification[]
+  passwordResets         PasswordReset[]
+  ownedBusiness          Business?           @relation("BusinessOwner")
+  staffProfiles          Staff[]
+  appointments           Appointment[]       @relation("CustomerAppointments")
+  reviews                Review[]
+  notifications          Notification[]
+  deviceTokens           DeviceToken[]
+  manualLinks            ManualCustomer[]
+  checkouts              Checkout[]
+  favorites              CustomerFavorite[]
+  createdSupportTickets  SupportTicket[]     @relation("SupportTicketReporter")
+  assignedSupportTickets SupportTicket[]     @relation("SupportTicketAssignee")
+  authoredAdminNotes     AdminNote[]         @relation("AdminNoteAuthor")
+  adminAuditLogs         AdminAuditLog[]     @relation("AdminAuditActor")
+  createdMessageLogs     MessageLog[]        @relation("MessageLogCreator")
+  receivedMessageLogs    MessageLog[]        @relation("MessageLogRecipient")
+  createdAbuseReports    AbuseReport[]       @relation("AbuseReportReporter")
+  reviewedAbuseReports   AbuseReport[]       @relation("AbuseReportReviewer")
 
   @@map("users")
 }
@@ -119,16 +128,16 @@ model PasswordReset {
 // ---------------------------------------------------------------------------
 
 model BusinessCategory {
-  id        String   @id @default(uuid()) @db.Uuid
-  name      String   @unique
-  slug      String   @unique
-  iconUrl   String?  @map("icon_url")
-  parentId  String?  @map("parent_id") @db.Uuid
-  isActive  Boolean  @default(true) @map("is_active")
-  sortOrder Int      @default(0) @map("sort_order")
+  id        String  @id @default(uuid()) @db.Uuid
+  name      String  @unique
+  slug      String  @unique
+  iconUrl   String? @map("icon_url")
+  parentId  String? @map("parent_id") @db.Uuid
+  isActive  Boolean @default(true) @map("is_active")
+  sortOrder Int     @default(0) @map("sort_order")
 
-  parent   BusinessCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
-  children BusinessCategory[] @relation("CategoryHierarchy")
+  parent     BusinessCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children   BusinessCategory[] @relation("CategoryHierarchy")
   businesses Business[]
 
   @@index([parentId])
@@ -137,45 +146,50 @@ model BusinessCategory {
 }
 
 model Business {
-  id           String   @id @default(uuid()) @db.Uuid
-  ownerId      String   @unique @map("owner_id") @db.Uuid
-  name         String
-  slug         String   @unique
-  description  String?
-  categoryId   String   @map("category_id") @db.Uuid
-  phone        String
-  email        String?
-  website      String?
-  googleReviewUrl String? @map("google_review_url") // Afişteki 2. QR'ın hedefi (admin manuel girer)
-  avatarUrl    String?  @map("avatar_url")
-  coverUrl     String?  @map("cover_url")
-  isActive     Boolean  @default(true) @map("is_active")
-  isVerified   Boolean  @default(false) @map("is_verified")
-  isApproved   Boolean  @default(true) @map("is_approved")
-  avgRating    Float    @default(0) @map("avg_rating")
-  reviewCount  Int      @default(0) @map("review_count")
+  id                      String  @id @default(uuid()) @db.Uuid
+  ownerId                 String  @unique @map("owner_id") @db.Uuid
+  name                    String
+  slug                    String  @unique
+  description             String?
+  categoryId              String  @map("category_id") @db.Uuid
+  phone                   String
+  email                   String?
+  website                 String?
+  googleReviewUrl         String? @map("google_review_url") // Afişteki 2. QR'ın hedefi (admin manuel girer)
+  avatarUrl               String? @map("avatar_url")
+  coverUrl                String? @map("cover_url")
+  isActive                Boolean @default(true) @map("is_active")
+  isVerified              Boolean @default(false) @map("is_verified")
+  isApproved              Boolean @default(true) @map("is_approved")
+  avgRating               Float   @default(0) @map("avg_rating")
+  reviewCount             Int     @default(0) @map("review_count")
   autoConfirmAppointments Boolean @default(false) @map("auto_confirm_appointments")
 
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
-  owner        User              @relation("BusinessOwner", fields: [ownerId], references: [id])
-  category     BusinessCategory  @relation(fields: [categoryId], references: [id])
-  address      BusinessAddress?
-  hours        BusinessHour[]
-  services     Service[]
-  staff        Staff[]
-  appointments Appointment[]
-  reviews      Review[]
-  images       BusinessImage[]
+  owner             User                 @relation("BusinessOwner", fields: [ownerId], references: [id])
+  category          BusinessCategory     @relation(fields: [categoryId], references: [id])
+  address           BusinessAddress?
+  hours             BusinessHour[]
+  services          Service[]
+  staff             Staff[]
+  appointments      Appointment[]
+  reviews           Review[]
+  images            BusinessImage[]
   serviceCategories ServiceCategory[]
-  subscription  Subscription?
-  socialLinks   BusinessSocialLink[]
-  manualCustomers ManualCustomer[]
-  checkouts     Checkout[]
-  favorites     CustomerFavorite[]
-  timeOffs      TimeOff[]
-  qrCodes       QrCode[]
+  subscription      Subscription?
+  socialLinks       BusinessSocialLink[]
+  manualCustomers   ManualCustomer[]
+  checkouts         Checkout[]
+  favorites         CustomerFavorite[]
+  timeOffs          TimeOff[]
+  qrCodes           QrCode[]
+  adminNotes        AdminNote[]
+  supportTickets    SupportTicket[]
+  abuseReports      AbuseReport[]
+  auditLogs         AdminAuditLog[]
+  messageLogs       MessageLog[]
 
   @@index([categoryId])
   @@index([isActive, isVerified])
@@ -234,13 +248,13 @@ model BusinessImage {
 }
 
 model ServiceCategory {
-  id         String    @id @default(uuid()) @db.Uuid
-  businessId String    @map("business_id") @db.Uuid
+  id         String   @id @default(uuid()) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
   name       String
   icon       String?
-  sortOrder  Int       @default(0) @map("sort_order")
-  createdAt  DateTime  @default(now()) @map("created_at")
-  updatedAt  DateTime  @updatedAt @map("updated_at")
+  sortOrder  Int      @default(0) @map("sort_order")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
 
   business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
   services Service[]
@@ -262,10 +276,10 @@ model Service {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
-  business     Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  category     ServiceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  business      Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  category      ServiceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   staffServices StaffService[]
-  appointments Appointment[]
+  appointments  Appointment[]
 
   @@index([businessId, isActive])
   @@index([categoryId])
@@ -273,21 +287,21 @@ model Service {
 }
 
 model Staff {
-  id         String   @id @default(uuid()) @db.Uuid
-  businessId String   @map("business_id") @db.Uuid
-  userId     String?  @map("user_id") @db.Uuid
-  firstName  String   @map("first_name")
-  lastName   String   @map("last_name")
-  avatarUrl  String?  @map("avatar_url")
-  bio        String?
-  color       String?  @default("#6C47FF")
-  isAvailable Boolean  @default(true) @map("is_available")
-  isActive    Boolean  @default(true) @map("is_active")
+  id                      String   @id @default(uuid()) @db.Uuid
+  businessId              String   @map("business_id") @db.Uuid
+  userId                  String?  @map("user_id") @db.Uuid
+  firstName               String   @map("first_name")
+  lastName                String   @map("last_name")
+  avatarUrl               String?  @map("avatar_url")
+  bio                     String?
+  color                   String?  @default("#6C47FF")
+  isAvailable             Boolean  @default(true) @map("is_available")
+  isActive                Boolean  @default(true) @map("is_active")
   // Personel bazlı otomatik randevu onayı. Etkin onay = işletme geneli VEYA bu personel.
   // Personel kendisi açıp kapatabilir (belki bazı personeller istemez).
-  autoConfirmAppointments Boolean @default(false) @map("auto_confirm_appointments")
-  createdAt  DateTime @default(now()) @map("created_at")
-  updatedAt  DateTime @updatedAt @map("updated_at")
+  autoConfirmAppointments Boolean  @default(false) @map("auto_confirm_appointments")
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt @map("updated_at")
 
   business      Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
   user          User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -303,12 +317,12 @@ model Staff {
 }
 
 model StaffWorkHour {
-  id         String  @id @default(uuid()) @db.Uuid
-  staffId    String  @map("staff_id") @db.Uuid
-  dayOfWeek  Int     @map("day_of_week")
-  openTime   String  @map("open_time")
-  closeTime  String  @map("close_time")
-  isClosed   Boolean @default(false) @map("is_closed")
+  id        String  @id @default(uuid()) @db.Uuid
+  staffId   String  @map("staff_id") @db.Uuid
+  dayOfWeek Int     @map("day_of_week")
+  openTime  String  @map("open_time")
+  closeTime String  @map("close_time")
+  isClosed  Boolean @default(false) @map("is_closed")
 
   staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
 
@@ -352,10 +366,10 @@ model Appointment {
   createdAt          DateTime          @default(now()) @map("created_at")
   updatedAt          DateTime          @updatedAt @map("updated_at")
 
-  customer User?    @relation("CustomerAppointments", fields: [customerId], references: [id])
-  business Business @relation(fields: [businessId], references: [id])
-  staff    Staff    @relation(fields: [staffId], references: [id])
-  service  Service  @relation(fields: [serviceId], references: [id])
+  customer User?     @relation("CustomerAppointments", fields: [customerId], references: [id])
+  business Business  @relation(fields: [businessId], references: [id])
+  staff    Staff     @relation(fields: [staffId], references: [id])
+  service  Service   @relation(fields: [serviceId], references: [id])
   review   Review?
   checkout Checkout?
 
@@ -435,6 +449,7 @@ model DeviceToken {
 // ---------------------------------------------------------------------------
 
 enum SubscriptionStatus {
+  TRIALING
   ACTIVE
   EXPIRED
   CANCELLED
@@ -461,6 +476,60 @@ enum PaymentStatus {
   PENDING
 }
 
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_FOR_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+enum SupportTicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum SupportTicketSource {
+  CUSTOMER
+  BUSINESS
+  ADMIN
+  SYSTEM
+}
+
+enum AdminAuditTargetType {
+  BUSINESS
+  USER
+  SUBSCRIPTION
+  PAYMENT
+  SUPPORT_TICKET
+  ABUSE_REPORT
+  NOTIFICATION
+  SYSTEM
+}
+
+enum MessageChannel {
+  IN_APP
+  PUSH
+  SMS
+  EMAIL
+  SYSTEM
+}
+
+enum MessageDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum AbuseReportStatus {
+  OPEN
+  REVIEWING
+  RESOLVED
+  DISMISSED
+}
+
 model Subscription {
   id                   String             @id @default(uuid()) @db.Uuid
   businessId           String             @unique @map("business_id") @db.Uuid
@@ -473,6 +542,10 @@ model Subscription {
   stripeSubscriptionId String?            @map("stripe_subscription_id")
   stripeCustomerId     String?            @map("stripe_customer_id")
   cancelledAt          DateTime?          @map("cancelled_at")
+  trialStartDate       DateTime?          @map("trial_start_date")
+  trialEndDate         DateTime?          @map("trial_end_date")
+  nextChargeAt         DateTime?          @map("next_charge_at")
+  renewalLockedUntil   DateTime?          @map("renewal_locked_until")
   createdAt            DateTime           @default(now()) @map("created_at")
   updatedAt            DateTime           @updatedAt @map("updated_at")
 
@@ -485,15 +558,20 @@ model Subscription {
 }
 
 model Payment {
-  id               String        @id @default(uuid()) @db.Uuid
-  subscriptionId   String        @map("subscription_id") @db.Uuid
-  stripePaymentId  String?       @map("stripe_payment_id")
-  amount           Decimal       @db.Decimal(10, 2)
-  currency         String        @default("try")
-  method           PaymentMethod
-  status           PaymentStatus @default(PENDING)
-  paidAt           DateTime?     @map("paid_at")
-  createdAt        DateTime      @default(now()) @map("created_at")
+  id              String        @id @default(uuid()) @db.Uuid
+  subscriptionId  String        @map("subscription_id") @db.Uuid
+  stripePaymentId String?       @map("stripe_payment_id")
+  stripeRefundId  String?       @map("stripe_refund_id")
+  amount          Decimal       @db.Decimal(10, 2)
+  refundAmount    Decimal?      @map("refund_amount") @db.Decimal(10, 2)
+  currency        String        @default("try")
+  method          PaymentMethod
+  status          PaymentStatus @default(PENDING)
+  failureReason   String?       @map("failure_reason")
+  metadata        Json?
+  paidAt          DateTime?     @map("paid_at")
+  refundedAt      DateTime?     @map("refunded_at")
+  createdAt       DateTime      @default(now()) @map("created_at")
 
   subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
 
@@ -502,6 +580,125 @@ model Payment {
 }
 
 /// Abonelik plan fiyatları — admin panelinden düzenlenebilir (kodda sabit değil).
+model SupportTicket {
+  id              String                @id @default(uuid()) @db.Uuid
+  businessId      String?               @map("business_id") @db.Uuid
+  reporterUserId  String?               @map("reporter_user_id") @db.Uuid
+  assigneeAdminId String?               @map("assignee_admin_id") @db.Uuid
+  subject         String
+  description     String
+  status          SupportTicketStatus   @default(OPEN)
+  priority        SupportTicketPriority @default(MEDIUM)
+  source          SupportTicketSource   @default(BUSINESS)
+  resolvedAt      DateTime?             @map("resolved_at")
+  createdAt       DateTime              @default(now()) @map("created_at")
+  updatedAt       DateTime              @updatedAt @map("updated_at")
+
+  business      Business?       @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  reporterUser  User?           @relation("SupportTicketReporter", fields: [reporterUserId], references: [id], onDelete: SetNull)
+  assigneeAdmin User?           @relation("SupportTicketAssignee", fields: [assigneeAdminId], references: [id], onDelete: SetNull)
+  notes         AdminNote[]
+  auditLogs     AdminAuditLog[]
+
+  @@index([businessId, status])
+  @@index([reporterUserId])
+  @@index([assigneeAdminId])
+  @@index([status, priority])
+  @@map("support_tickets")
+}
+
+model AdminNote {
+  id              String   @id @default(uuid()) @db.Uuid
+  businessId      String?  @map("business_id") @db.Uuid
+  supportTicketId String?  @map("support_ticket_id") @db.Uuid
+  authorId        String   @map("author_id") @db.Uuid
+  body            String
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  business      Business?      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  supportTicket SupportTicket? @relation(fields: [supportTicketId], references: [id], onDelete: Cascade)
+  author        User           @relation("AdminNoteAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, createdAt])
+  @@index([supportTicketId, createdAt])
+  @@index([authorId, createdAt])
+  @@map("admin_notes")
+}
+
+model AdminAuditLog {
+  id              String               @id @default(uuid()) @db.Uuid
+  actorAdminId    String?              @map("actor_admin_id") @db.Uuid
+  businessId      String?              @map("business_id") @db.Uuid
+  supportTicketId String?              @map("support_ticket_id") @db.Uuid
+  targetType      AdminAuditTargetType @map("target_type")
+  targetId        String               @map("target_id")
+  action          String
+  targetLabel     String?              @map("target_label")
+  metadata        Json?
+  createdAt       DateTime             @default(now()) @map("created_at")
+
+  actorAdmin    User?          @relation("AdminAuditActor", fields: [actorAdminId], references: [id], onDelete: SetNull)
+  business      Business?      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  supportTicket SupportTicket? @relation(fields: [supportTicketId], references: [id], onDelete: SetNull)
+
+  @@index([actorAdminId, createdAt])
+  @@index([businessId, createdAt])
+  @@index([supportTicketId, createdAt])
+  @@index([targetType, targetId, createdAt])
+  @@map("admin_audit_logs")
+}
+
+model MessageLog {
+  id                String                @id @default(uuid()) @db.Uuid
+  createdByAdminId  String?               @map("created_by_admin_id") @db.Uuid
+  recipientUserId   String?               @map("recipient_user_id") @db.Uuid
+  businessId        String?               @map("business_id") @db.Uuid
+  channel           MessageChannel
+  deliveryStatus    MessageDeliveryStatus @default(PENDING) @map("delivery_status")
+  subject           String?
+  body              String
+  provider          String?
+  providerMessageId String?               @map("provider_message_id")
+  errorMessage      String?               @map("error_message")
+  metadata          Json?
+  sentAt            DateTime?             @map("sent_at")
+  createdAt         DateTime              @default(now()) @map("created_at")
+
+  createdByAdmin User?     @relation("MessageLogCreator", fields: [createdByAdminId], references: [id], onDelete: SetNull)
+  recipientUser  User?     @relation("MessageLogRecipient", fields: [recipientUserId], references: [id], onDelete: SetNull)
+  business       Business? @relation(fields: [businessId], references: [id], onDelete: SetNull)
+
+  @@index([createdByAdminId, createdAt])
+  @@index([recipientUserId, createdAt])
+  @@index([businessId, createdAt])
+  @@index([channel, deliveryStatus, createdAt])
+  @@map("message_logs")
+}
+
+model AbuseReport {
+  id                String            @id @default(uuid()) @db.Uuid
+  reporterUserId    String?           @map("reporter_user_id") @db.Uuid
+  targetBusinessId  String            @map("target_business_id") @db.Uuid
+  reviewedByAdminId String?           @map("reviewed_by_admin_id") @db.Uuid
+  reason            String
+  details           String?
+  status            AbuseReportStatus @default(OPEN)
+  reviewedAt        DateTime?         @map("reviewed_at")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  reporterUser    User?    @relation("AbuseReportReporter", fields: [reporterUserId], references: [id], onDelete: SetNull)
+  targetBusiness  Business @relation(fields: [targetBusinessId], references: [id], onDelete: Cascade)
+  reviewedByAdmin User?    @relation("AbuseReportReviewer", fields: [reviewedByAdminId], references: [id], onDelete: SetNull)
+
+  @@index([reporterUserId, createdAt])
+  @@index([targetBusinessId, status])
+  @@index([reviewedByAdminId, createdAt])
+  @@index([status, createdAt])
+  @@map("abuse_reports")
+}
+
 model SubscriptionPlanConfig {
   id          String   @id @default(uuid()) @db.Uuid
   key         String   @unique // MONTHLY, QUARTERLY, BIANNUAL, ANNUAL
@@ -580,8 +777,8 @@ model ManualCustomer {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  linkedUser User?    @relation(fields: [linkedUserId], references: [id], onDelete: SetNull)
+  business   Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  linkedUser User?      @relation(fields: [linkedUserId], references: [id], onDelete: SetNull)
   checkouts  Checkout[]
 
   @@index([businessId])

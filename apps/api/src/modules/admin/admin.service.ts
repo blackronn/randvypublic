@@ -1,126 +1,57 @@
 import { randomBytes } from 'crypto';
 import { prisma } from '@appointly/database';
-import { AppointmentStatus, Prisma, UserRole } from '@prisma/client';
+import {
+  AbuseReportStatus,
+  AdminAuditTargetType,
+  AppointmentStatus,
+  MessageChannel,
+  MessageDeliveryStatus,
+  NotificationType,
+  PaymentMethod,
+  PaymentStatus,
+  Prisma,
+  SubscriptionPlan,
+  SubscriptionStatus,
+  SupportTicketPriority,
+  SupportTicketStatus,
+  UserRole,
+} from '@prisma/client';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { authService } from '../auth/auth.service.js';
 import { hashPassword } from '../../utils/hash.js';
 import { generateUniqueSlug } from '../../utils/slug.js';
 import { businessOwnerCredentialsSMS, sendSMSOrThrow } from '../../utils/sms.service.js';
+import { notificationsService } from '../notifications/notifications.service.js';
 
 function decimalToNumber(value: { toNumber(): number } | number): number {
   return typeof value === 'number' ? value : value.toNumber();
 }
 
+function addDays(date: Date, days: number) {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+function toNullableDate(date: Date | null | undefined) {
+  return date ?? null;
+}
+
 export class AdminService {
-  async getDashboard() {
-    const now = new Date();
-    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const in7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-
-    const [
-      totalBusinesses,
-      activeBusinesses,
-      expiredBusinesses,
-      noSubscriptionBusinesses,
-      expiringIn7Days,
-      revenueThisMonth,
-      revenueTotal,
-      newBusinessesThisWeek,
-      recentBusinesses,
-      businessesByCategory,
-      revenueByDay,
-    ] = await Promise.all([
-      prisma.business.count(),
-      prisma.business.count({ where: { isActive: true, subscription: { status: 'ACTIVE' } } }),
-      prisma.business.count({ where: { subscription: { status: 'EXPIRED' } } }),
-      prisma.business.count({ where: { subscription: null } }),
-      prisma.subscription.count({
-        where: { status: 'ACTIVE', endDate: { gte: now, lte: in7Days } },
-      }),
-      prisma.payment.aggregate({
-        where: { status: 'SUCCESS', createdAt: { gte: monthStart } },
-        _sum: { amount: true },
-      }),
-      prisma.payment.aggregate({
-        where: { status: 'SUCCESS' },
-        _sum: { amount: true },
-      }),
-      prisma.business.count({ where: { createdAt: { gte: weekAgo } } }),
-      prisma.business.findMany({
-        take: 10,
-        orderBy: { createdAt: 'desc' },
-        include: {
-          owner: { select: { firstName: true, lastName: true, email: true } },
-          category: { select: { name: true } },
-          subscription: { select: { status: true, endDate: true } },
-        },
-      }),
-      prisma.businessCategory.findMany({
-        where: { isActive: true, parentId: null },
-        include: { _count: { select: { businesses: true } } },
-        orderBy: { sortOrder: 'asc' },
-      }),
-      prisma.$queryRaw<{ day: Date; total: string }[]>`
-        SELECT DATE(created_at) as day, SUM(amount)::text as total
-        FROM payments
-        WHERE status = 'SUCCESS' AND created_at >= ${thirtyDaysAgo}
-        GROUP BY DATE(created_at)
-        ORDER BY day ASC
-      `,
-    ]);
-
-    return {
-      metrics: {
-        totalBusinesses,
-        activeBusinesses,
-        expiredBusinesses,
-        noSubscriptionBusinesses,
-        expiringIn7Days,
-        newBusinessesThisWeek,
-        revenueThisMonth: Number(revenueThisMonth._sum.amount ?? 0),
-        revenueTotal: Number(revenueTotal._sum.amount ?? 0),
-      },
-      charts: {
-        businessesByCategory: businessesByCategory.map((c) => ({
-          name: c.name,
-          value: c._count.businesses,
-        })),
-        revenueByDay: revenueByDay.map((r) => ({
-          date: r.day,
-          total: Number(r.total),
-        })),
-      },
-      recentBusinesses: recentBusinesses.map((b) => ({
-        id: b.id,
-        name: b.name,
-        slug: b.slug,
-        isVerified: b.isVerified,
-        isActive: b.isActive,
-        createdAt: b.createdAt,
-        ownerName: `${b.owner.firstName} ${b.owner.lastName}`,
-        ownerEmail: b.owner.email,
-        categoryName: b.category.name,
-        subscriptionStatus: b.subscription?.status ?? null,
-        subscriptionEndDate: b.subscription?.endDate ?? null,
-      })),
-    };
-  }
-
-  async listBusinesses(query: {
-    page?: number;
-    limit?: number;
-    search?: string;
-    status?: string;
-    categoryId?: string;
-    city?: string;
-  }) {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
-    const skip = (page - 1) * limit;
-
+  private buildBusinessListWhere(
+    query: {
+      search?: string;
+      status?: string;
+      categoryId?: string;
+      city?: string;
+      subscriptionStatus?: string;
+    },
+    options?: {
+      allowTrialing?: boolean;
+    },
+  ) {
     const where: Prisma.BusinessWhereInput = {};
+    const allowTrialing = options?.allowTrialing ?? true;
 
     if (query.search) {
       where.OR = [
@@ -149,43 +80,532 @@ export class AdminService {
       where.address = { city: { contains: query.city, mode: 'insensitive' } };
     }
 
-    const [items, total] = await Promise.all([
-      prisma.business.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { createdAt: 'desc' },
-        include: {
-          owner: { select: { id: true, firstName: true, lastName: true, email: true } },
-          category: { select: { id: true, name: true } },
-          address: { select: { city: true } },
-          _count: { select: { appointments: true } },
+    if (query.subscriptionStatus === 'trialing') {
+      if (allowTrialing) {
+        where.subscription = { status: SubscriptionStatus.TRIALING };
+      }
+    } else if (query.subscriptionStatus === 'active') {
+      where.subscription = { status: SubscriptionStatus.ACTIVE };
+    } else if (query.subscriptionStatus === 'cancelled') {
+      where.subscription = { status: SubscriptionStatus.CANCELLED };
+    } else if (query.subscriptionStatus === 'expired') {
+      where.subscription = { status: SubscriptionStatus.EXPIRED };
+    } else if (query.subscriptionStatus === 'none') {
+      where.subscription = null;
+    }
+
+    return where;
+  }
+
+  private buildSetupChecklist(input: {
+    hasAddress: boolean;
+    hoursCount: number;
+    serviceCount: number;
+    staffCount: number;
+    hasSubscription: boolean;
+    isApproved: boolean;
+    isVerified: boolean;
+  }) {
+    const items = [
+      { key: 'address', label: 'Adres', complete: input.hasAddress },
+      { key: 'hours', label: 'Çalışma saatleri', complete: input.hoursCount > 0 },
+      { key: 'services', label: 'Hizmetler', complete: input.serviceCount > 0 },
+      { key: 'staff', label: 'Personel', complete: input.staffCount > 0 },
+      { key: 'subscription', label: 'Abonelik', complete: input.hasSubscription },
+      { key: 'approved', label: 'Yayın onayı', complete: input.isApproved },
+      { key: 'verified', label: 'Doğrulama', complete: input.isVerified },
+    ];
+    const completed = items.filter((item) => item.complete).length;
+    return {
+      items,
+      completed,
+      total: items.length,
+      ratio: items.length > 0 ? completed / items.length : 0,
+      status:
+        completed === items.length
+          ? 'complete'
+          : completed >= Math.ceil(items.length / 2)
+            ? 'partial'
+            : 'incomplete',
+    };
+  }
+
+  private async recordAuditLog(input: {
+    actorAdminId?: string | null;
+    targetType: AdminAuditTargetType;
+    targetId: string;
+    action: string;
+    targetLabel?: string | null;
+    businessId?: string | null;
+    supportTicketId?: string | null;
+    metadata?: Prisma.InputJsonValue;
+  }) {
+    return prisma.adminAuditLog.create({
+      data: {
+        actorAdminId: input.actorAdminId ?? null,
+        targetType: input.targetType,
+        targetId: input.targetId,
+        action: input.action,
+        targetLabel: input.targetLabel ?? null,
+        businessId: input.businessId ?? null,
+        supportTicketId: input.supportTicketId ?? null,
+        metadata: input.metadata,
+      },
+    });
+  }
+
+  private serializeSubscription(
+    subscription: {
+      id: string;
+      plan: SubscriptionPlan;
+      status: SubscriptionStatus;
+      startDate: Date;
+      endDate: Date;
+      price: Prisma.Decimal | number;
+      isRecurring: boolean;
+      cancelledAt: Date | null;
+      trialStartDate: Date | null;
+      trialEndDate: Date | null;
+      nextChargeAt: Date | null;
+      renewalLockedUntil: Date | null;
+      payments?: Array<{
+        id: string;
+        amount: Prisma.Decimal | number;
+        refundAmount: Prisma.Decimal | number | null;
+        method: PaymentMethod;
+        status: PaymentStatus;
+        paidAt: Date | null;
+        refundedAt: Date | null;
+        failureReason: string | null;
+      }>;
+    } | null,
+  ) {
+    if (!subscription) return null;
+    return {
+      ...subscription,
+      price: decimalToNumber(subscription.price),
+      cancelledAt: toNullableDate(subscription.cancelledAt),
+      trialStartDate: toNullableDate(subscription.trialStartDate),
+      trialEndDate: toNullableDate(subscription.trialEndDate),
+      nextChargeAt: toNullableDate(subscription.nextChargeAt),
+      renewalLockedUntil: toNullableDate(subscription.renewalLockedUntil),
+      payments: (subscription.payments ?? []).map((payment) => ({
+        ...payment,
+        amount: decimalToNumber(payment.amount),
+        refundAmount: payment.refundAmount === null ? null : decimalToNumber(payment.refundAmount),
+        paidAt: toNullableDate(payment.paidAt),
+        refundedAt: toNullableDate(payment.refundedAt),
+      })),
+    };
+  }
+
+  async getDashboard() {
+    const now = new Date();
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const in7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const failedPaymentsSince = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
+
+    try {
+      const [
+        totalBusinesses,
+        activeBusinesses,
+        expiredBusinesses,
+        noSubscriptionBusinesses,
+        trialingBusinesses,
+        expiringIn7Days,
+        revenueThisMonth,
+        revenueTotal,
+        newBusinessesThisWeek,
+        failedPayments14d,
+        openSupportTickets,
+        openAbuseReports,
+        broadcasts7d,
+        recentBusinesses,
+        businessesByCategory,
+        revenueByDay,
+      ] = await Promise.all([
+        prisma.business.count(),
+        prisma.business.count({ where: { isActive: true, subscription: { status: SubscriptionStatus.ACTIVE } } }),
+        prisma.business.count({ where: { subscription: { status: SubscriptionStatus.EXPIRED } } }),
+        prisma.business.count({ where: { subscription: null } }),
+        prisma.subscription.count({ where: { status: SubscriptionStatus.TRIALING } }),
+        prisma.subscription.count({
+          where: {
+            status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.CANCELLED] },
+            endDate: { gte: now, lte: in7Days },
+          },
+        }),
+        prisma.payment.aggregate({
+          where: { status: PaymentStatus.SUCCESS, createdAt: { gte: monthStart } },
+          _sum: { amount: true },
+        }),
+        prisma.payment.aggregate({
+          where: { status: PaymentStatus.SUCCESS },
+          _sum: { amount: true },
+        }),
+        prisma.business.count({ where: { createdAt: { gte: weekAgo } } }),
+        prisma.payment.count({
+          where: { status: PaymentStatus.FAILED, createdAt: { gte: failedPaymentsSince } },
+        }),
+        prisma.supportTicket.count({
+          where: { status: { in: [SupportTicketStatus.OPEN, SupportTicketStatus.IN_PROGRESS] } },
+        }),
+        prisma.abuseReport.count({
+          where: { status: { in: [AbuseReportStatus.OPEN, AbuseReportStatus.REVIEWING] } },
+        }),
+        prisma.messageLog.count({
+          where: {
+            channel: MessageChannel.IN_APP,
+            createdAt: { gte: weekAgo },
+            metadata: { path: ['kind'], equals: 'admin-broadcast' },
+          },
+        }),
+        prisma.business.findMany({
+          take: 10,
+          orderBy: { createdAt: 'desc' },
+          include: {
+            owner: { select: { firstName: true, lastName: true, email: true } },
+            category: { select: { name: true } },
+            subscription: { select: { status: true, endDate: true, trialEndDate: true } },
+            _count: { select: { services: true, staff: true, supportTickets: true } },
+          },
+        }),
+        prisma.businessCategory.findMany({
+          where: { isActive: true, parentId: null },
+          include: { _count: { select: { businesses: true } } },
+          orderBy: { sortOrder: 'asc' },
+        }),
+        prisma.$queryRaw<{ day: Date; total: string }[]>`
+          SELECT DATE(created_at) as day, SUM(amount)::text as total
+          FROM payments
+          WHERE status = 'SUCCESS' AND created_at >= ${thirtyDaysAgo}
+          GROUP BY DATE(created_at)
+          ORDER BY day ASC
+        `,
+      ]);
+
+      return {
+        metrics: {
+          totalBusinesses,
+          activeBusinesses,
+          expiredBusinesses,
+          noSubscriptionBusinesses,
+          trialingBusinesses,
+          expiringIn7Days,
+          newBusinessesThisWeek,
+          failedPayments14d,
+          openSupportTickets,
+          openAbuseReports,
+          broadcasts7d,
+          revenueThisMonth: Number(revenueThisMonth._sum.amount ?? 0),
+          revenueTotal: Number(revenueTotal._sum.amount ?? 0),
         },
-      }),
-      prisma.business.count({ where }),
-    ]);
+        charts: {
+          businessesByCategory: businessesByCategory.map((c) => ({
+            name: c.name,
+            value: c._count.businesses,
+          })),
+          revenueByDay: revenueByDay.map((r) => ({
+            date: r.day,
+            total: Number(r.total),
+          })),
+        },
+        recentBusinesses: recentBusinesses.map((b) => ({
+          id: b.id,
+          name: b.name,
+          slug: b.slug,
+          isVerified: b.isVerified,
+          isActive: b.isActive,
+          createdAt: b.createdAt,
+          ownerName: `${b.owner.firstName} ${b.owner.lastName}`,
+          ownerEmail: b.owner.email,
+          categoryName: b.category.name,
+          subscriptionStatus: b.subscription?.status ?? null,
+          subscriptionEndDate: b.subscription?.endDate ?? null,
+          trialEndDate: b.subscription?.trialEndDate ?? null,
+          serviceCount: b._count.services,
+          staffCount: b._count.staff,
+          supportTicketCount: b._count.supportTickets,
+        })),
+      };
+    } catch (error) {
+      console.warn('[admin.getDashboard] Falling back to legacy-safe query set.', error);
+
+      const [
+        totalBusinesses,
+        activeBusinesses,
+        expiredBusinesses,
+        noSubscriptionBusinesses,
+        expiringIn7Days,
+        revenueThisMonth,
+        revenueTotal,
+        newBusinessesThisWeek,
+        recentBusinesses,
+        businessesByCategory,
+        revenueByDay,
+      ] = await Promise.all([
+        prisma.business.count(),
+        prisma.business.count({ where: { isActive: true, subscription: { status: SubscriptionStatus.ACTIVE } } }),
+        prisma.business.count({ where: { subscription: { status: SubscriptionStatus.EXPIRED } } }),
+        prisma.business.count({ where: { subscription: null } }),
+        prisma.subscription.count({
+          where: {
+            status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.CANCELLED] },
+            endDate: { gte: now, lte: in7Days },
+          },
+        }),
+        prisma.payment.aggregate({
+          where: { status: PaymentStatus.SUCCESS, createdAt: { gte: monthStart } },
+          _sum: { amount: true },
+        }),
+        prisma.payment.aggregate({
+          where: { status: PaymentStatus.SUCCESS },
+          _sum: { amount: true },
+        }),
+        prisma.business.count({ where: { createdAt: { gte: weekAgo } } }),
+        prisma.business.findMany({
+          take: 10,
+          orderBy: { createdAt: 'desc' },
+          include: {
+            owner: { select: { firstName: true, lastName: true, email: true } },
+            category: { select: { name: true } },
+            subscription: { select: { status: true, endDate: true } },
+            _count: { select: { services: true, staff: true } },
+          },
+        }),
+        prisma.businessCategory.findMany({
+          where: { isActive: true, parentId: null },
+          include: { _count: { select: { businesses: true } } },
+          orderBy: { sortOrder: 'asc' },
+        }),
+        prisma.$queryRaw<{ day: Date; total: string }[]>`
+          SELECT DATE(created_at) as day, SUM(amount)::text as total
+          FROM payments
+          WHERE status = 'SUCCESS' AND created_at >= ${thirtyDaysAgo}
+          GROUP BY DATE(created_at)
+          ORDER BY day ASC
+        `,
+      ]);
+
+      return {
+        metrics: {
+          totalBusinesses,
+          activeBusinesses,
+          expiredBusinesses,
+          noSubscriptionBusinesses,
+          trialingBusinesses: 0,
+          expiringIn7Days,
+          newBusinessesThisWeek,
+          failedPayments14d: 0,
+          openSupportTickets: 0,
+          openAbuseReports: 0,
+          broadcasts7d: 0,
+          revenueThisMonth: Number(revenueThisMonth._sum.amount ?? 0),
+          revenueTotal: Number(revenueTotal._sum.amount ?? 0),
+        },
+        charts: {
+          businessesByCategory: businessesByCategory.map((c) => ({
+            name: c.name,
+            value: c._count.businesses,
+          })),
+          revenueByDay: revenueByDay.map((r) => ({
+            date: r.day,
+            total: Number(r.total),
+          })),
+        },
+        recentBusinesses: recentBusinesses.map((b) => ({
+          id: b.id,
+          name: b.name,
+          slug: b.slug,
+          isVerified: b.isVerified,
+          isActive: b.isActive,
+          createdAt: b.createdAt,
+          ownerName: `${b.owner.firstName} ${b.owner.lastName}`,
+          ownerEmail: b.owner.email,
+          categoryName: b.category.name,
+          subscriptionStatus: b.subscription?.status ?? null,
+          subscriptionEndDate: b.subscription?.endDate ?? null,
+          trialEndDate: null,
+          serviceCount: b._count.services,
+          staffCount: b._count.staff,
+          supportTicketCount: 0,
+        })),
+      };
+    }
+  }
+
+  async listBusinesses(query: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    status?: string;
+    categoryId?: string;
+    city?: string;
+    subscriptionStatus?: string;
+    setupStatus?: string;
+  }) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const skip = (page - 1) * limit;
+    const where = this.buildBusinessListWhere(query);
+    let total = 0;
+    let rawItemCount = 0;
+    let serializedItems: Array<{
+      id: string;
+      name: string;
+      slug: string;
+      avatarUrl: string | null;
+      isVerified: boolean;
+      isActive: boolean;
+      isApproved: boolean;
+      avgRating: number;
+      reviewCount: number;
+      city: string | null;
+      category: { id: string; name: string };
+      owner: { id: string; firstName: string; lastName: string; email: string };
+      appointmentCount: number;
+      serviceCount: number;
+      staffCount: number;
+      supportTicketCount: number;
+      createdAt: Date;
+      subscription: { status: SubscriptionStatus; endDate: Date; trialEndDate?: Date | null } | null;
+      setup: ReturnType<AdminService['buildSetupChecklist']>;
+    }> = [];
+
+    try {
+      const [items, totalCount] = await Promise.all([
+        prisma.business.findMany({
+          where,
+          skip,
+          take: limit,
+          orderBy: { createdAt: 'desc' },
+          include: {
+            owner: { select: { id: true, firstName: true, lastName: true, email: true } },
+            category: { select: { id: true, name: true } },
+            address: { select: { city: true } },
+            subscription: {
+              select: {
+                status: true,
+                endDate: true,
+                trialEndDate: true,
+              },
+            },
+            hours: { select: { id: true }, take: 1 },
+            _count: { select: { appointments: true, services: true, staff: true, supportTickets: true } },
+          },
+        }),
+        prisma.business.count({ where }),
+      ]);
+
+      total = totalCount;
+      rawItemCount = items.length;
+      serializedItems = items.map((b) => {
+        const setup = this.buildSetupChecklist({
+          hasAddress: Boolean(b.address),
+          hoursCount: b.hours.length,
+          serviceCount: b._count.services,
+          staffCount: b._count.staff,
+          hasSubscription: Boolean(b.subscription),
+          isApproved: b.isApproved,
+          isVerified: b.isVerified,
+        });
+        return {
+          id: b.id,
+          name: b.name,
+          slug: b.slug,
+          avatarUrl: b.avatarUrl,
+          isVerified: b.isVerified,
+          isActive: b.isActive,
+          isApproved: b.isApproved,
+          avgRating: b.avgRating,
+          reviewCount: b.reviewCount,
+          city: b.address?.city ?? null,
+          category: b.category,
+          owner: b.owner,
+          appointmentCount: b._count.appointments,
+          serviceCount: b._count.services,
+          staffCount: b._count.staff,
+          supportTicketCount: b._count.supportTickets,
+          createdAt: b.createdAt,
+          subscription: b.subscription,
+          setup,
+        };
+      });
+    } catch (error) {
+      console.warn('[admin.listBusinesses] Falling back to legacy-safe query set.', error);
+
+      const legacyWhere = this.buildBusinessListWhere(query, { allowTrialing: false });
+      const [items, totalCount] = await Promise.all([
+        prisma.business.findMany({
+          where: legacyWhere,
+          skip,
+          take: limit,
+          orderBy: { createdAt: 'desc' },
+          include: {
+            owner: { select: { id: true, firstName: true, lastName: true, email: true } },
+            category: { select: { id: true, name: true } },
+            address: { select: { city: true } },
+            subscription: {
+              select: {
+                status: true,
+                endDate: true,
+              },
+            },
+            _count: { select: { appointments: true, services: true, staff: true } },
+          },
+        }),
+        prisma.business.count({ where: legacyWhere }),
+      ]);
+
+      total = totalCount;
+      rawItemCount = items.length;
+      serializedItems = items.map((b) => {
+        const setup = this.buildSetupChecklist({
+          hasAddress: Boolean(b.address),
+          hoursCount: 0,
+          serviceCount: b._count.services,
+          staffCount: b._count.staff,
+          hasSubscription: Boolean(b.subscription),
+          isApproved: b.isApproved,
+          isVerified: b.isVerified,
+        });
+        return {
+          id: b.id,
+          name: b.name,
+          slug: b.slug,
+          avatarUrl: b.avatarUrl,
+          isVerified: b.isVerified,
+          isActive: b.isActive,
+          isApproved: b.isApproved,
+          avgRating: b.avgRating,
+          reviewCount: b.reviewCount,
+          city: b.address?.city ?? null,
+          category: b.category,
+          owner: b.owner,
+          appointmentCount: b._count.appointments,
+          serviceCount: b._count.services,
+          staffCount: b._count.staff,
+          supportTicketCount: 0,
+          createdAt: b.createdAt,
+          subscription: b.subscription,
+          setup,
+        };
+      });
+    }
+
+    const filteredItems =
+      query.setupStatus && query.setupStatus !== ''
+        ? serializedItems.filter((item) => item.setup.status === query.setupStatus)
+        : serializedItems;
 
     return {
-      items: items.map((b) => ({
-        id: b.id,
-        name: b.name,
-        slug: b.slug,
-        avatarUrl: b.avatarUrl,
-        isVerified: b.isVerified,
-        isActive: b.isActive,
-        isApproved: b.isApproved,
-        avgRating: b.avgRating,
-        reviewCount: b.reviewCount,
-        city: b.address?.city ?? null,
-        category: b.category,
-        owner: b.owner,
-        appointmentCount: b._count.appointments,
-        createdAt: b.createdAt,
-      })),
-      total,
+      items: filteredItems,
+      total: query.setupStatus ? filteredItems.length : total,
       page,
       limit,
-      hasNext: skip + items.length < total,
+      hasNext: query.setupStatus ? false : skip + rawItemCount < total,
     };
   }
 
@@ -220,6 +640,52 @@ export class AdminService {
             customer: { select: { firstName: true, lastName: true } },
           },
         },
+        subscription: {
+          include: {
+            payments: {
+              take: 10,
+              orderBy: { createdAt: 'desc' },
+            },
+          },
+        },
+        supportTickets: {
+          take: 10,
+          orderBy: { createdAt: 'desc' },
+          include: {
+            reporterUser: { select: { firstName: true, lastName: true, email: true } },
+            assigneeAdmin: { select: { firstName: true, lastName: true, email: true } },
+          },
+        },
+        adminNotes: {
+          take: 10,
+          orderBy: { createdAt: 'desc' },
+          include: {
+            author: { select: { firstName: true, lastName: true, email: true } },
+          },
+        },
+        auditLogs: {
+          take: 20,
+          orderBy: { createdAt: 'desc' },
+          include: {
+            actorAdmin: { select: { firstName: true, lastName: true, email: true } },
+          },
+        },
+        messageLogs: {
+          take: 20,
+          orderBy: { createdAt: 'desc' },
+          include: {
+            createdByAdmin: { select: { firstName: true, lastName: true, email: true } },
+            recipientUser: { select: { firstName: true, lastName: true, email: true } },
+          },
+        },
+        abuseReports: {
+          take: 10,
+          orderBy: { createdAt: 'desc' },
+          include: {
+            reporterUser: { select: { firstName: true, lastName: true, email: true } },
+            reviewedByAdmin: { select: { firstName: true, lastName: true, email: true } },
+          },
+        },
       },
     });
 
@@ -227,12 +693,36 @@ export class AdminService {
       throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
     }
 
+    const setup = this.buildSetupChecklist({
+      hasAddress: Boolean(business.address),
+      hoursCount: business.hours.length,
+      serviceCount: business.services.length,
+      staffCount: business.staff.length,
+      hasSubscription: Boolean(business.subscription),
+      isApproved: business.isApproved,
+      isVerified: business.isVerified,
+    });
+
     return {
       ...business,
       services: business.services.map((s) => ({
         ...s,
         price: decimalToNumber(s.price),
       })),
+      subscription: this.serializeSubscription(business.subscription),
+      supportTickets: business.supportTickets.map((ticket) => ({
+        ...ticket,
+        resolvedAt: toNullableDate(ticket.resolvedAt),
+      })),
+      auditLogs: business.auditLogs.map((log) => ({
+        ...log,
+        createdAt: log.createdAt,
+      })),
+      messageLogs: business.messageLogs.map((log) => ({
+        ...log,
+        sentAt: toNullableDate(log.sentAt),
+      })),
+      setup,
     };
   }
 
@@ -258,6 +748,7 @@ export class AdminService {
         longitude?: number;
       };
     },
+    actorAdminId?: string,
   ) {
     const existing = await prisma.business.findUnique({
       where: { id },
@@ -322,6 +813,17 @@ export class AdminService {
         }),
       },
       include: { address: true, category: { select: { id: true, name: true } } },
+    });
+    await this.recordAuditLog({
+      actorAdminId,
+      targetType: AdminAuditTargetType.BUSINESS,
+      targetId: id,
+      targetLabel: business.name,
+      businessId: id,
+      action: 'business.updated',
+      metadata: {
+        changedFields: Object.keys(data),
+      },
     });
     return business;
   }
@@ -467,6 +969,454 @@ export class AdminService {
   }
 
   // ─── Yorum moderasyonu ──────────────────────────────────────────────────────
+  async listPayments(query: {
+    page?: number;
+    limit?: number;
+    status?: PaymentStatus;
+    businessId?: string;
+    method?: PaymentMethod;
+  }) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const skip = (page - 1) * limit;
+    const where: Prisma.PaymentWhereInput = {};
+    if (query.status) where.status = query.status;
+    if (query.method) where.method = query.method;
+    if (query.businessId) where.subscription = { businessId: query.businessId };
+
+    const [items, total] = await Promise.all([
+      prisma.payment.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          subscription: {
+            select: {
+              id: true,
+              plan: true,
+              status: true,
+              business: { select: { id: true, name: true, slug: true } },
+            },
+          },
+        },
+      }),
+      prisma.payment.count({ where }),
+    ]);
+
+    return {
+      items: items.map((item) => ({
+        ...item,
+        amount: decimalToNumber(item.amount),
+        refundAmount: item.refundAmount === null ? null : decimalToNumber(item.refundAmount),
+        refundedAt: toNullableDate(item.refundedAt),
+      })),
+      total,
+      page,
+      limit,
+      hasNext: skip + items.length < total,
+    };
+  }
+
+  async refundPayment(paymentId: string, actorAdminId?: string) {
+    const payment = await prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: {
+        subscription: { include: { business: { select: { id: true, name: true } } } },
+      },
+    });
+    if (!payment) throw new AppError('Odeme bulunamadi', 404, ErrorCodes.NOT_FOUND);
+    if (payment.status !== PaymentStatus.SUCCESS) {
+      throw new AppError('Sadece basarili odemeler iade edilebilir', 400, ErrorCodes.BAD_REQUEST);
+    }
+    if (payment.refundedAt) {
+      throw new AppError('Odeme zaten iade edilmis', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const updated = await prisma.payment.update({
+      where: { id: paymentId },
+      data: {
+        refundAmount: payment.amount,
+        refundedAt: new Date(),
+        metadata: {
+          ...(typeof payment.metadata === 'object' && payment.metadata && !Array.isArray(payment.metadata)
+            ? payment.metadata
+            : {}),
+          refundedByAdmin: actorAdminId ?? null,
+        },
+      },
+    });
+
+    await this.recordAuditLog({
+      actorAdminId,
+      targetType: AdminAuditTargetType.PAYMENT,
+      targetId: paymentId,
+      targetLabel: payment.subscription.business.name,
+      businessId: payment.subscription.business.id,
+      action: 'payment.refunded',
+      metadata: { amount: decimalToNumber(payment.amount) },
+    });
+
+    return {
+      ...updated,
+      amount: decimalToNumber(updated.amount),
+      refundAmount: updated.refundAmount === null ? null : decimalToNumber(updated.refundAmount),
+    };
+  }
+
+  async startTrial(
+    businessId: string,
+    input: { days: number; note?: string | null },
+    actorAdminId?: string,
+  ) {
+    const business = await prisma.business.findUnique({
+      where: { id: businessId },
+      include: { subscription: true },
+    });
+    if (!business) throw new AppError('Isletme bulunamadi', 404, ErrorCodes.NOT_FOUND);
+
+    const startDate = new Date();
+    const endDate = addDays(startDate, input.days);
+    const data = {
+      plan: SubscriptionPlan.CUSTOM,
+      status: SubscriptionStatus.TRIALING,
+      startDate,
+      endDate,
+      price: 0,
+      trialStartDate: startDate,
+      trialEndDate: endDate,
+      nextChargeAt: endDate,
+      renewalLockedUntil: addDays(endDate, -3),
+      cancelledAt: null,
+      isRecurring: false,
+    };
+
+    const subscription = business.subscription
+      ? await prisma.subscription.update({ where: { businessId }, data })
+      : await prisma.subscription.create({ data: { businessId, ...data } });
+
+    await this.recordAuditLog({
+      actorAdminId,
+      targetType: AdminAuditTargetType.SUBSCRIPTION,
+      targetId: subscription.id,
+      targetLabel: business.name,
+      businessId,
+      action: 'subscription.trial.started',
+      metadata: { days: input.days, note: input.note ?? null },
+    });
+
+    return this.serializeSubscription(subscription);
+  }
+
+  async extendTrial(
+    businessId: string,
+    input: { days: number; note?: string | null },
+    actorAdminId?: string,
+  ) {
+    const subscription = await prisma.subscription.findUnique({ where: { businessId } });
+    if (!subscription) throw new AppError('Abonelik bulunamadi', 404, ErrorCodes.NOT_FOUND);
+    if (subscription.status !== SubscriptionStatus.TRIALING) {
+      throw new AppError('Sadece deneme abonelikleri uzatilabilir', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const baseEnd = subscription.trialEndDate ?? subscription.endDate;
+    const nextEnd = addDays(baseEnd, input.days);
+    const updated = await prisma.subscription.update({
+      where: { businessId },
+      data: {
+        endDate: nextEnd,
+        trialEndDate: nextEnd,
+        nextChargeAt: nextEnd,
+        renewalLockedUntil: addDays(nextEnd, -3),
+      },
+    });
+
+    await this.recordAuditLog({
+      actorAdminId,
+      targetType: AdminAuditTargetType.SUBSCRIPTION,
+      targetId: updated.id,
+      businessId,
+      action: 'subscription.trial.extended',
+      metadata: { days: input.days, note: input.note ?? null },
+    });
+
+    return this.serializeSubscription(updated);
+  }
+
+  async endTrial(businessId: string, actorAdminId?: string) {
+    const subscription = await prisma.subscription.findUnique({ where: { businessId } });
+    if (!subscription) throw new AppError('Abonelik bulunamadi', 404, ErrorCodes.NOT_FOUND);
+    if (subscription.status !== SubscriptionStatus.TRIALING) {
+      throw new AppError('Isletme deneme surecinde degil', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const now = new Date();
+    const updated = await prisma.subscription.update({
+      where: { businessId },
+      data: {
+        status: SubscriptionStatus.EXPIRED,
+        endDate: now,
+        trialEndDate: now,
+        nextChargeAt: null,
+      },
+    });
+    await prisma.business.update({ where: { id: businessId }, data: { isActive: false } });
+    await this.recordAuditLog({
+      actorAdminId,
+      targetType: AdminAuditTargetType.SUBSCRIPTION,
+      targetId: updated.id,
+      businessId,
+      action: 'subscription.trial.ended',
+    });
+    return this.serializeSubscription(updated);
+  }
+
+  async listSupportTickets(query: {
+    page?: number;
+    limit?: number;
+    status?: SupportTicketStatus;
+    priority?: SupportTicketPriority;
+    businessId?: string;
+  }) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const skip = (page - 1) * limit;
+    const where: Prisma.SupportTicketWhereInput = {};
+    if (query.status) where.status = query.status;
+    if (query.priority) where.priority = query.priority;
+    if (query.businessId) where.businessId = query.businessId;
+
+    const [items, total] = await Promise.all([
+      prisma.supportTicket.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          business: { select: { id: true, name: true, slug: true } },
+          reporterUser: { select: { firstName: true, lastName: true, email: true } },
+          assigneeAdmin: { select: { firstName: true, lastName: true, email: true } },
+          notes: {
+            take: 3,
+            orderBy: { createdAt: 'desc' },
+            include: { author: { select: { firstName: true, lastName: true } } },
+          },
+        },
+      }),
+      prisma.supportTicket.count({ where }),
+    ]);
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      hasNext: skip + items.length < total,
+    };
+  }
+
+  async updateSupportTicket(
+    id: string,
+    data: {
+      status?: SupportTicketStatus;
+      priority?: SupportTicketPriority;
+      assigneeAdminId?: string | null;
+    },
+    actorAdminId?: string,
+  ) {
+    const ticket = await prisma.supportTicket.findUnique({ where: { id } });
+    if (!ticket) throw new AppError('Destek kaydi bulunamadi', 404, ErrorCodes.NOT_FOUND);
+
+    const updated = await prisma.supportTicket.update({
+      where: { id },
+      data: {
+        ...(data.status !== undefined && { status: data.status }),
+        ...(data.priority !== undefined && { priority: data.priority }),
+        ...(data.assigneeAdminId !== undefined && { assigneeAdminId: data.assigneeAdminId }),
+        ...(data.status === SupportTicketStatus.RESOLVED || data.status === SupportTicketStatus.CLOSED
+          ? { resolvedAt: new Date() }
+          : {}),
+      },
+      include: { business: { select: { name: true } } },
+    });
+
+    await this.recordAuditLog({
+      actorAdminId,
+      targetType: AdminAuditTargetType.SUPPORT_TICKET,
+      targetId: id,
+      targetLabel: updated.business?.name ?? updated.subject,
+      businessId: updated.businessId,
+      supportTicketId: id,
+      action: 'support-ticket.updated',
+      metadata: data,
+    });
+
+    return updated;
+  }
+
+  async listAbuseReports(query: { status?: AbuseReportStatus; businessId?: string }) {
+    const where: Prisma.AbuseReportWhereInput = {};
+    if (query.status) where.status = query.status;
+    if (query.businessId) where.targetBusinessId = query.businessId;
+
+    return prisma.abuseReport.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        targetBusiness: { select: { id: true, name: true, slug: true } },
+        reporterUser: { select: { firstName: true, lastName: true, email: true } },
+        reviewedByAdmin: { select: { firstName: true, lastName: true, email: true } },
+      },
+    });
+  }
+
+  async updateAbuseReport(id: string, status: AbuseReportStatus, actorAdminId?: string) {
+    const report = await prisma.abuseReport.findUnique({ where: { id } });
+    if (!report) throw new AppError('Sikayet kaydi bulunamadi', 404, ErrorCodes.NOT_FOUND);
+
+    const updated = await prisma.abuseReport.update({
+      where: { id },
+      data: {
+        status,
+        reviewedAt: new Date(),
+        reviewedByAdminId: actorAdminId ?? null,
+      },
+    });
+    await this.recordAuditLog({
+      actorAdminId,
+      targetType: AdminAuditTargetType.ABUSE_REPORT,
+      targetId: id,
+      businessId: updated.targetBusinessId,
+      action: 'abuse-report.updated',
+      metadata: { status },
+    });
+    return updated;
+  }
+
+  async listNotes(query: { businessId?: string; supportTicketId?: string }) {
+    return prisma.adminNote.findMany({
+      where: {
+        ...(query.businessId ? { businessId: query.businessId } : {}),
+        ...(query.supportTicketId ? { supportTicketId: query.supportTicketId } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        author: { select: { firstName: true, lastName: true, email: true } },
+      },
+    });
+  }
+
+  async createNote(
+    input: { businessId?: string; supportTicketId?: string; body: string },
+    actorAdminId: string,
+  ) {
+    const note = await prisma.adminNote.create({
+      data: {
+        businessId: input.businessId ?? null,
+        supportTicketId: input.supportTicketId ?? null,
+        body: input.body,
+        authorId: actorAdminId,
+      },
+      include: {
+        author: { select: { firstName: true, lastName: true, email: true } },
+      },
+    });
+    await this.recordAuditLog({
+      actorAdminId,
+      targetType: input.supportTicketId
+        ? AdminAuditTargetType.SUPPORT_TICKET
+        : AdminAuditTargetType.BUSINESS,
+      targetId: input.supportTicketId ?? input.businessId ?? note.id,
+      businessId: input.businessId ?? null,
+      supportTicketId: input.supportTicketId ?? null,
+      action: 'admin-note.created',
+    });
+    return note;
+  }
+
+  async listAuditLogs(query: { businessId?: string; supportTicketId?: string; limit?: number }) {
+    return prisma.adminAuditLog.findMany({
+      where: {
+        ...(query.businessId ? { businessId: query.businessId } : {}),
+        ...(query.supportTicketId ? { supportTicketId: query.supportTicketId } : {}),
+      },
+      take: query.limit ?? 100,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        actorAdmin: { select: { firstName: true, lastName: true, email: true } },
+      },
+    });
+  }
+
+  async listMessageLogs(query: { businessId?: string; channel?: MessageChannel; limit?: number }) {
+    return prisma.messageLog.findMany({
+      where: {
+        ...(query.businessId ? { businessId: query.businessId } : {}),
+        ...(query.channel ? { channel: query.channel } : {}),
+      },
+      take: query.limit ?? 100,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        createdByAdmin: { select: { firstName: true, lastName: true, email: true } },
+        recipientUser: { select: { firstName: true, lastName: true, email: true } },
+        business: { select: { id: true, name: true, slug: true } },
+      },
+    });
+  }
+
+  async sendBroadcast(
+    input: { title: string; body: string; targetRole?: UserRole | 'ALL'; sendPush?: boolean },
+    actorAdminId: string,
+  ) {
+    const users = await prisma.user.findMany({
+      where: input.targetRole && input.targetRole !== 'ALL' ? { role: input.targetRole } : undefined,
+      select: { id: true, role: true },
+    });
+
+    await Promise.all(
+      users.map(async (user) => {
+        const notification = await notificationsService.createNotification({
+          userId: user.id,
+          type: NotificationType.ADMIN_BROADCAST,
+          title: input.title,
+          body: input.body,
+          data: { kind: 'admin-broadcast', targetRole: input.targetRole ?? 'ALL' },
+          sendPush: input.sendPush !== false,
+        });
+
+        await prisma.messageLog.create({
+          data: {
+            createdByAdminId: actorAdminId,
+            recipientUserId: user.id,
+            channel: MessageChannel.IN_APP,
+            deliveryStatus: MessageDeliveryStatus.SENT,
+            subject: input.title,
+            body: input.body,
+            metadata: {
+              kind: 'admin-broadcast',
+              notificationId: notification.id,
+              targetRole: input.targetRole ?? 'ALL',
+            },
+            sentAt: new Date(),
+          },
+        });
+      }),
+    );
+
+    await this.recordAuditLog({
+      actorAdminId,
+      targetType: AdminAuditTargetType.NOTIFICATION,
+      targetId: 'broadcast',
+      action: 'notification.broadcast.sent',
+      metadata: {
+        recipients: users.length,
+        targetRole: input.targetRole ?? 'ALL',
+      },
+    });
+
+    return { recipientCount: users.length };
+  }
+
   async listReviews(query: {
     page?: number;
     limit?: number;
@@ -550,18 +1500,32 @@ export class AdminService {
 
   // ─── Abonelik (admin) ───────────────────────────────────────────────────────
   /** Bitiş tarihini elle ayarla (uzat/kısalt). Status EXPIRED ise ve tarih ileri alındıysa ACTIVE'e çek. */
-  async setSubscriptionEndDate(businessId: string, endDate: Date) {
+  async setSubscriptionEndDate(businessId: string, endDate: Date, actorAdminId?: string) {
     const sub = await prisma.subscription.findUnique({ where: { businessId } });
     if (!sub) throw new AppError('Abonelik bulunamadı', 404, ErrorCodes.NOT_FOUND);
 
     const now = new Date();
-    return prisma.subscription.update({
+    const updated = await prisma.subscription.update({
       where: { businessId },
       data: {
         endDate,
-        ...(sub.status === 'EXPIRED' && endDate > now && { status: 'ACTIVE' }),
+        ...(sub.status === SubscriptionStatus.EXPIRED && endDate > now && { status: SubscriptionStatus.ACTIVE }),
+        ...(sub.status === SubscriptionStatus.TRIALING && {
+          trialEndDate: endDate,
+          nextChargeAt: endDate,
+          renewalLockedUntil: addDays(endDate, -3),
+        }),
       },
     });
+    await this.recordAuditLog({
+      actorAdminId,
+      targetType: AdminAuditTargetType.SUBSCRIPTION,
+      targetId: updated.id,
+      businessId,
+      action: 'subscription.end-date.updated',
+      metadata: { endDate },
+    });
+    return updated;
   }
 
   // ─── Randevu (admin) ────────────────────────────────────────────────────────
