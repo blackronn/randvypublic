@@ -17,23 +17,25 @@ export class AdminController {
       status: req.query.status as string | undefined,
       categoryId: req.query.categoryId as string | undefined,
       city: req.query.city as string | undefined,
+      subscriptionStatus: req.query.subscriptionStatus as string | undefined,
+      setupStatus: req.query.setupStatus as string | undefined,
     });
     sendSuccess(res, result);
   });
 
   getBusiness = asyncHandler(async (req: Request, res: Response) => {
-    const business = await adminService.getBusiness(req.params.id);
+    const business = await adminService.getBusiness(req.params.id as string);
     sendSuccess(res, business);
   });
 
   updateBusiness = asyncHandler(async (req: Request, res: Response) => {
-    const business = await adminService.updateBusiness(req.params.id, req.body);
-    sendSuccess(res, business, 200, 'İşletme güncellendi');
+    const business = await adminService.updateBusiness(req.params.id as string, req.body, req.user?.userId);
+    sendSuccess(res, business, 200, 'Isletme guncellendi');
   });
 
   deleteBusiness = asyncHandler(async (req: Request, res: Response) => {
-    await adminService.deleteBusiness(req.params.id);
-    sendSuccess(res, null, 200, 'İşletme silindi');
+    await adminService.deleteBusiness(req.params.id as string);
+    sendSuccess(res, null, 200, 'Isletme silindi');
   });
 
   listUsers = asyncHandler(async (req: Request, res: Response) => {
@@ -47,17 +49,17 @@ export class AdminController {
   });
 
   updateUser = asyncHandler(async (req: Request, res: Response) => {
-    const user = await adminService.updateUser(req.params.id, req.body);
-    sendSuccess(res, user, 200, 'Kullanıcı güncellendi');
+    const user = await adminService.updateUser(req.params.id as string, req.body);
+    sendSuccess(res, user, 200, 'Kullanici guncellendi');
   });
 
   deleteUser = asyncHandler(async (req: Request, res: Response) => {
-    await adminService.deleteUser(req.params.id);
-    sendSuccess(res, null, 200, 'Kullanıcı silindi');
+    await adminService.deleteUser(req.params.id as string);
+    sendSuccess(res, null, 200, 'Kullanici silindi');
   });
 
   sendPasswordReset = asyncHandler(async (req: Request, res: Response) => {
-    const result = await adminService.sendPasswordResetEmail(req.params.id);
+    const result = await adminService.sendPasswordResetEmail(req.params.id as string);
     sendSuccess(res, result);
   });
 
@@ -80,22 +82,22 @@ export class AdminController {
 
   createCategory = asyncHandler(async (req: Request, res: Response) => {
     const category = await adminService.createCategory(req.body);
-    sendSuccess(res, category, 201, 'Kategori oluşturuldu');
+    sendSuccess(res, category, 201, 'Kategori olusturuldu');
   });
 
   updateCategory = asyncHandler(async (req: Request, res: Response) => {
-    const category = await adminService.updateCategory(req.params.id, req.body);
-    sendSuccess(res, category, 200, 'Kategori güncellendi');
+    const category = await adminService.updateCategory(req.params.id as string, req.body);
+    sendSuccess(res, category, 200, 'Kategori guncellendi');
   });
 
   deleteCategory = asyncHandler(async (req: Request, res: Response) => {
-    await adminService.deleteCategory(req.params.id);
+    await adminService.deleteCategory(req.params.id as string);
     sendSuccess(res, null, 200, 'Kategori silindi');
   });
 
   createBusiness = asyncHandler(async (req: Request, res: Response) => {
     const business = await adminService.createBusiness(req.body);
-    sendSuccess(res, business, 201, 'İşletme oluşturuldu');
+    sendSuccess(res, business, 201, 'Isletme olusturuldu');
   });
 }
 
