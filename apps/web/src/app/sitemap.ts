@@ -3,7 +3,7 @@ import axios from 'axios';
 import { API_URL, SITE_URL } from '@/lib/resolve-url';
 import { citySlug, fetchCategories } from '@/lib/seo-data';
 
-export const revalidate = 86400; // günde 1 yenile
+export const revalidate = 3600; // saatlik yenile
 
 interface BizRow {
   slug: string;
@@ -14,24 +14,33 @@ interface BizRow {
 
 async function fetchAllBusinesses(): Promise<BizRow[]> {
   const out: BizRow[] = [];
-  for (let page = 1; page <= 60; page++) {
+  const limit = 200;
+
+  for (let page = 1; page <= 150; page++) {
     try {
       const r = await axios.get(`${API_URL}/api/businesses`, {
-        params: { page, limit: 500 },
-        timeout: 15000,
+        params: { page, limit },
+        timeout: 20000,
       });
       const items = (r.data?.data?.items ?? r.data?.items ?? []) as BizRow[];
       out.push(...items);
-      if (items.length < 500) break;
+      if (items.length < limit) break;
     } catch {
       break;
     }
   }
-  return out;
+
+  const unique = new Map<string, BizRow>();
+  for (const business of out) {
+    if (!business.slug) continue;
+    unique.set(business.slug, business);
+  }
+
+  return [...unique.values()];
 }
 
-// Sayfa noindex eşiğiyle hizalı: arzı olan (>=1 işletme) kombinasyonlar sitemap'e girer.
-// (noindex URL'leri sitemap'e koymamak için — Search Console uyarısı önlenir.)
+// Sayfa noindex esigiyle hizali: arzi olan (>=1 isletme) kombinasyonlar sitemap'e girer.
+// (noindex URL'leri sitemap'e koymamak icin - Search Console uyarisi onlenir.)
 const MIN_FOR_SITEMAP = 1;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -46,7 +55,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/for-business`, changeFrequency: 'monthly', priority: 0.4, lastModified: now },
   ];
 
-  // Kategori ulusal hub'ları (içerik + iç link var → indexlenebilir).
   const catHubs: MetadataRoute.Sitemap = cats.map((c) => ({
     url: `${SITE_URL}/${c.slug}`,
     changeFrequency: 'weekly',
@@ -54,7 +62,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     lastModified: now,
   }));
 
-  // Gerçek arzdan kombinasyon sayıları (yalnız var olan kategori×şehir / kategori×şehir×ilçe).
   const cityCount = new Map<string, number>();
   const distCount = new Map<string, number>();
   for (const b of businesses) {

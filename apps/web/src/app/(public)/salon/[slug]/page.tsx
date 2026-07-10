@@ -7,78 +7,100 @@ import BusinessProfileClient from './BusinessProfileClient';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { absUrl, businessJsonLd, breadcrumbJsonLd } from '@/lib/seo';
 
-// İşletme verisi sık değişir + yeni işletmeler anında görünmeli → her istekte taze render.
-// (Aksi halde sayfa statik render edilip bayat bir 404 cache'lenebiliyor.)
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
   params: { slug: string };
 }
 
-async function fetchBusiness(slug: string): Promise<BusinessDetail | null> {
+class BusinessFetchNotFoundError extends Error {}
+
+async function fetchBusiness(slug: string): Promise<BusinessDetail> {
   try {
     const res = await axios.get<{ data: BusinessDetail }>(`${API_URL}/api/businesses/${slug}`, {
-      timeout: 8000,
+      timeout: 12000,
     });
     return res.data.data;
-  } catch {
-    return null;
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      throw new BusinessFetchNotFoundError('Business not found');
+    }
+    throw error;
   }
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const business = await fetchBusiness(params.slug);
-  if (!business) return { title: 'İşletme bulunamadı', robots: { index: false, follow: false } };
+  try {
+    const business = await fetchBusiness(params.slug);
+    const city = business.address?.city ?? '';
+    const district = business.address?.district ?? '';
+    const cat = business.category?.name ?? 'Randevu';
+    const loc = [district, city].filter(Boolean).join(', ');
+    const title = `${business.name} - ${cat}${city ? ` ${city}` : ''} Online Randevu`;
+    const description =
+      business.description?.trim()?.slice(0, 155) ||
+      `${business.name}${loc ? `, ${loc}` : ''} icin online randevu al. ${cat} hizmetleri, fiyatlari, calisma saatleri ve gercek yorumlar Randvy'de. Hemen ucretsiz randevu olustur.`;
+    const img = business.coverUrl || business.avatarUrl || business.images?.[0]?.url || undefined;
+    const url = absUrl(`/salon/${business.slug}`);
 
-  const city = business.address?.city ?? '';
-  const district = business.address?.district ?? '';
-  const cat = business.category?.name ?? 'Randevu';
-  const loc = [district, city].filter(Boolean).join(', ');
-  const title = `${business.name} — ${cat}${city ? ` ${city}` : ''} Online Randevu`;
-  const description =
-    business.description?.trim()?.slice(0, 155) ||
-    `${business.name}${loc ? `, ${loc}` : ''} için online randevu al. ${cat} hizmetleri, fiyatları, çalışma saatleri ve gerçek yorumlar Randvy'de. Hemen ücretsiz randevu oluştur.`;
-  const img = business.coverUrl || business.avatarUrl || business.images?.[0]?.url || undefined;
-  const url = absUrl(`/salon/${business.slug}`);
+    return {
+      title,
+      description,
+      alternates: { canonical: `/salon/${business.slug}` },
+      openGraph: {
+        type: 'website',
+        title: business.name,
+        description,
+        url,
+        ...(img ? { images: [img] } : {}),
+      },
+      twitter: {
+        card: 'summary_large_image',
+        title: business.name,
+        description,
+        ...(img ? { images: [img] } : {}),
+      },
+    };
+  } catch (error) {
+    if (error instanceof BusinessFetchNotFoundError) {
+      return {
+        title: 'Isletme bulunamadi',
+        robots: { index: false, follow: false },
+      };
+    }
 
-  return {
-    title,
-    description,
-    alternates: { canonical: `/salon/${business.slug}` },
-    openGraph: {
-      type: 'website',
-      title: business.name,
-      description,
-      url,
-      ...(img ? { images: [img] } : {}),
-    },
-    twitter: {
-      card: 'summary_large_image',
-      title: business.name,
-      description,
-      ...(img ? { images: [img] } : {}),
-    },
-  };
+    return {
+      title: 'Randvy Isletme Sayfasi',
+      description: 'Randvy uzerinden isletme detaylari, hizmetler ve uygun randevu saatlerini inceleyin.',
+      alternates: { canonical: `/salon/${params.slug}` },
+    };
+  }
 }
 
 export default async function Page({ params }: PageProps) {
-  const business = await fetchBusiness(params.slug);
-  if (!business) notFound();
+  try {
+    const business = await fetchBusiness(params.slug);
+    const city = business.address?.city;
 
-  const city = business.address?.city;
-  return (
-    <>
-      <JsonLd
-        data={[
-          businessJsonLd(business),
-          breadcrumbJsonLd([
-            { name: 'Anasayfa', path: '/' },
-            ...(city ? [{ name: city, path: `/search?city=${encodeURIComponent(city)}` }] : []),
-            { name: business.name, path: `/salon/${business.slug}` },
-          ]),
-        ]}
-      />
-      <BusinessProfileClient initial={business} />
-    </>
-  );
+    return (
+      <>
+        <JsonLd
+          data={[
+            businessJsonLd(business),
+            breadcrumbJsonLd([
+              { name: 'Anasayfa', path: '/' },
+              ...(city ? [{ name: city, path: `/search?city=${encodeURIComponent(city)}` }] : []),
+              { name: business.name, path: `/salon/${business.slug}` },
+            ]),
+          ]}
+        />
+        <BusinessProfileClient initial={business} />
+      </>
+    );
+  } catch (error) {
+    if (error instanceof BusinessFetchNotFoundError) {
+      notFound();
+    }
+    throw error;
+  }
 }

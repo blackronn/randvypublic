@@ -229,8 +229,8 @@ export class BusinessesService {
 
   async getBySlug(slugOrId: string) {
     const where = isUuid(slugOrId)
-      ? { id: slugOrId, isActive: true }
-      : { slug: slugOrId, isActive: true };
+      ? { id: slugOrId, isActive: true, isApproved: true }
+      : { slug: slugOrId, isActive: true, isApproved: true };
 
     const business = await prisma.business.findFirst({
       where,
