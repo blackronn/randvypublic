@@ -30,6 +30,13 @@ async function fetchBusiness(slug: string): Promise<BusinessDetail> {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  if (params.slug.startsWith('mock-')) {
+    return {
+      title: 'Isletme bulunamadi',
+      robots: { index: false, follow: false },
+    };
+  }
+
   try {
     const business = await fetchBusiness(params.slug);
     const city = business.address?.city ?? '';
@@ -78,6 +85,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 export default async function Page({ params }: PageProps) {
+  if (params.slug.startsWith('mock-')) {
+    notFound();
+  }
+
   try {
     const business = await fetchBusiness(params.slug);
     const city = business.address?.city;

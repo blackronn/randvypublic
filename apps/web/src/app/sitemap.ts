@@ -33,6 +33,7 @@ async function fetchAllBusinesses(): Promise<BizRow[]> {
   const unique = new Map<string, BizRow>();
   for (const business of out) {
     if (!business.slug) continue;
+    if (business.slug.startsWith('mock-')) continue;
     unique.set(business.slug, business);
   }
 
