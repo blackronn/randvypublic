@@ -53,6 +53,14 @@ interface Slot {
   isAvailable: boolean;
 }
 
+type TimePeriod = 'morning' | 'afternoon' | 'evening';
+
+const TIME_PERIODS: Array<{ key: TimePeriod; label: string }> = [
+  { key: 'morning', label: 'Sabah' },
+  { key: 'afternoon', label: 'Öğle' },
+  { key: 'evening', label: 'Akşam' },
+];
+
 export default function BookAppointmentScreen() {
   const { id: businessId } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -92,6 +100,7 @@ export default function BookAppointmentScreen() {
   // Fetch slots when date and staff/service selected
   const [slots, setSlots] = useState<Slot[]>([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
+  const [activePeriod, setActivePeriod] = useState<TimePeriod>('morning');
 
   // Filter staff who perform selected service
   const eligibleStaff = useMemo(() => {
@@ -124,16 +133,59 @@ export default function BookAppointmentScreen() {
         const res = await api.get<{ data: Slot[] }>(
           `/api/businesses/${businessId}/availability?staffId=${activeStaffId}&serviceId=${serviceId}&date=${selectedDate}`
         );
-        setSlots(res.data.data);
+        const nextSlots = res.data.data.filter((slot) => slot.isAvailable !== false);
+        setSlots(nextSlots);
+
+        const currentSlot = useBookingStore.getState().timeSlot;
+        if (
+          currentSlot &&
+          !nextSlots.some(
+            (slot) =>
+              slot.startTime === currentSlot.startTime && slot.endTime === currentSlot.endTime,
+          )
+        ) {
+          setTimeSlot(null);
+        }
       } catch {
         setSlots([]);
+        setTimeSlot(null);
       } finally {
         setSlotsLoading(false);
       }
     }
 
     void fetchSlots();
-  }, [businessId, selectedService, selectedDate, activeStaffId]);
+  }, [businessId, selectedService, selectedDate, activeStaffId, setTimeSlot]);
+
+  const calendarDates = useMemo(
+    () => Array.from({ length: 7 }, (_, index) => addDays(new Date(), index)),
+    [],
+  );
+
+  const groupedSlots = useMemo<Record<TimePeriod, Slot[]>>(
+    () => ({
+      morning: slots.filter((slot) => slot.startTime < '12:00'),
+      afternoon: slots.filter(
+        (slot) => slot.startTime >= '12:00' && slot.startTime < '17:00',
+      ),
+      evening: slots.filter((slot) => slot.startTime >= '17:00'),
+    }),
+    [slots],
+  );
+
+  const availablePeriods = useMemo(
+    () => TIME_PERIODS.filter((period) => groupedSlots[period.key].length > 0),
+    [groupedSlots],
+  );
+
+  useEffect(() => {
+    if (
+      availablePeriods.length > 0 &&
+      !availablePeriods.some((period) => period.key === activePeriod)
+    ) {
+      setActivePeriod(availablePeriods[0].key);
+    }
+  }, [activePeriod, availablePeriods]);
 
   // Appointment creation mutation
   const createAppointmentMutation = useApiMutation<{ id: string }, any>(
@@ -157,16 +209,6 @@ export default function BookAppointmentScreen() {
       </View>
     );
   }
-
-  // 7-day horizontal calendar dates starting from today
-  const calendarDates = Array.from({ length: 7 }, (_, i) => addDays(new Date(), i));
-
-  // Time slot grouping (Sabah < 12:00, Öğleden Sonra 12:00-17:00, Akşam >= 17:00)
-  const groupedSlots = {
-    morning: slots.filter((s) => s.startTime < '12:00'),
-    afternoon: slots.filter((s) => s.startTime >= '12:00' && s.startTime < '17:00'),
-    evening: slots.filter((s) => s.startTime >= '17:00'),
-  };
 
   const handleConfirmBooking = async () => {
     if (!selectedService || !selectedDate || !selectedSlot) return;
@@ -416,72 +458,63 @@ export default function BookAppointmentScreen() {
                   </View>
                 ) : (
                   <View style={styles.slotsContainer}>
-                    {/* Sabah Slots */}
-                    {groupedSlots.morning.length > 0 && (
-                      <View style={styles.slotGroup}>
-                        <Text style={styles.slotGroupTitle}>Sabah</Text>
-                        <View style={styles.slotGrid}>
-                          {groupedSlots.morning.map((slot, i) => {
-                            const isSelected = selectedSlot?.startTime === slot.startTime;
-                            return (
-                              <TouchableOpacity
-                                key={i}
-                                style={[styles.slotChip, isSelected && styles.slotChipSelected]}
-                                onPress={() => setTimeSlot({ startTime: slot.startTime, endTime: slot.endTime })}
+                    {availablePeriods.length > 1 && (
+                      <View style={styles.periodControl}>
+                        {availablePeriods.map((period) => {
+                          const isActive = activePeriod === period.key;
+                          return (
+                            <TouchableOpacity
+                              key={period.key}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: isActive }}
+                              style={[styles.periodButton, isActive && styles.periodButtonActive]}
+                              onPress={() => setActivePeriod(period.key)}
+                            >
+                              <Text
+                                style={[
+                                  styles.periodButtonText,
+                                  isActive && styles.periodButtonTextActive,
+                                ]}
                               >
-                                <Text style={[styles.slotText, isSelected && styles.slotTextSelected]}>
-                                  {slot.startTime}
-                                </Text>
-                              </TouchableOpacity>
-                            );
-                          })}
-                        </View>
+                                {period.label}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
                       </View>
                     )}
 
-                    {/* Öğleden Sonra Slots */}
-                    {groupedSlots.afternoon.length > 0 && (
-                      <View style={styles.slotGroup}>
-                        <Text style={styles.slotGroupTitle}>Öğleden Sonra</Text>
-                        <View style={styles.slotGrid}>
-                          {groupedSlots.afternoon.map((slot, i) => {
-                            const isSelected = selectedSlot?.startTime === slot.startTime;
-                            return (
-                              <TouchableOpacity
-                                key={i}
-                                style={[styles.slotChip, isSelected && styles.slotChipSelected]}
-                                onPress={() => setTimeSlot({ startTime: slot.startTime, endTime: slot.endTime })}
-                              >
-                                <Text style={[styles.slotText, isSelected && styles.slotTextSelected]}>
-                                  {slot.startTime}
-                                </Text>
-                              </TouchableOpacity>
-                            );
-                          })}
-                        </View>
-                      </View>
-                    )}
+                    <View style={styles.slotGrid}>
+                      {groupedSlots[activePeriod].map((slot) => {
+                        const isSelected =
+                          selectedSlot?.startTime === slot.startTime &&
+                          selectedSlot.endTime === slot.endTime;
+                        return (
+                          <TouchableOpacity
+                            key={slot.startTime}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: isSelected }}
+                            accessibilityLabel={`${slot.startTime} randevu saati`}
+                            style={[styles.slotChip, isSelected && styles.slotChipSelected]}
+                            onPress={() =>
+                              setTimeSlot({ startTime: slot.startTime, endTime: slot.endTime })
+                            }
+                          >
+                            <Text style={[styles.slotText, isSelected && styles.slotTextSelected]}>
+                              {slot.startTime}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
 
-                    {/* Akşam Slots */}
-                    {groupedSlots.evening.length > 0 && (
-                      <View style={styles.slotGroup}>
-                        <Text style={styles.slotGroupTitle}>Akşam</Text>
-                        <View style={styles.slotGrid}>
-                          {groupedSlots.evening.map((slot, i) => {
-                            const isSelected = selectedSlot?.startTime === slot.startTime;
-                            return (
-                              <TouchableOpacity
-                                key={i}
-                                style={[styles.slotChip, isSelected && styles.slotChipSelected]}
-                                onPress={() => setTimeSlot({ startTime: slot.startTime, endTime: slot.endTime })}
-                              >
-                                <Text style={[styles.slotText, isSelected && styles.slotTextSelected]}>
-                                  {slot.startTime}
-                                </Text>
-                              </TouchableOpacity>
-                            );
-                          })}
-                        </View>
+                    {selectedSlot && selectedService && (
+                      <View style={styles.selectedTimeSummary}>
+                        <Feather name="clock" size={16} color={colors.primary} />
+                        <Text style={styles.selectedTimeSummaryText}>
+                          {selectedSlot.startTime} - {selectedSlot.endTime} |{' '}
+                          {selectedService.durationMinutes} dk
+                        </Text>
                       </View>
                     )}
                   </View>
@@ -781,16 +814,16 @@ const styles = StyleSheet.create({
   dateScroll: {
     flexDirection: 'row',
     paddingVertical: spacing[2],
-    marginBottom: spacing[4],
+    marginBottom: spacing[2],
   },
   dateCard: {
     alignItems: 'center',
     justifyContent: 'center',
-    width: 60,
-    height: 80,
+    width: 56,
+    height: 68,
     backgroundColor: colors.surface,
     borderRadius: radius.md,
-    marginRight: spacing[3],
+    marginRight: spacing[2],
     borderWidth: 1,
     borderColor: colors.border,
   },
@@ -833,20 +866,33 @@ const styles = StyleSheet.create({
     marginTop: spacing[2],
   },
   slotsContainer: {
-    gap: spacing[4],
+    gap: spacing[3],
   },
-  slotGroup: {
-    backgroundColor: colors.surface,
+  periodControl: {
+    flexDirection: 'row',
+    padding: spacing[1],
+    backgroundColor: colors.surfaceContainer,
     borderRadius: radius.md,
-    padding: spacing[4],
-    borderWidth: 1,
-    borderColor: colors.border,
   },
-  slotGroupTitle: {
+  periodButton: {
+    flex: 1,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+  },
+  periodButtonActive: {
+    backgroundColor: colors.surfaceBright,
+    ...shadow.sm,
+  },
+  periodButtonText: {
     fontSize: fontSize.sm,
-    fontWeight: fontWeight.bold,
-    color: colors.textSecondary,
-    marginBottom: spacing[3],
+    fontWeight: fontWeight.medium,
+    color: colors.textTertiary,
+  },
+  periodButtonTextActive: {
+    color: colors.textPrimary,
+    fontWeight: fontWeight.semibold,
   },
   slotGrid: {
     flexDirection: 'row',
@@ -855,9 +901,9 @@ const styles = StyleSheet.create({
   },
   slotChip: {
     width: '23%',
-    height: 36,
+    height: 44,
     borderRadius: radius.sm,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surfaceContainerLow,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -874,6 +920,20 @@ const styles = StyleSheet.create({
   },
   slotTextSelected: {
     color: colors.white,
+  },
+  selectedTimeSummary: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing[2],
+    borderRadius: radius.md,
+    backgroundColor: colors.accentLight,
+  },
+  selectedTimeSummaryText: {
+    fontSize: fontSize.sm,
+    color: colors.primaryContainer,
+    fontWeight: fontWeight.semibold,
   },
   summaryCard: {
     padding: spacing[4],

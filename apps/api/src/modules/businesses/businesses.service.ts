@@ -4,6 +4,8 @@ import { assertBusinessMember, assertBusinessOwnerOrAdmin, getBusinessOrThrow } 
 import { haversineDistanceKm } from '../../utils/haversine.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { generateUniqueSlug, isUuid } from '../../utils/slug.js';
+import { getLocalDateString, getLocalMinutesFromDate } from '../../utils/time.js';
+import { generateAvailableSlots } from './availability-slots.js';
 
 export interface ListBusinessesQuery {
   category?: string;
@@ -46,12 +48,6 @@ export interface BusinessHourInput {
 function parseTimeToMinutes(time: string): number {
   const [h, m] = time.split(':').map(Number);
   return h * 60 + m;
-}
-
-function minutesToTime(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
 function decimalToNumber(value: { toNumber(): number } | number): number {
@@ -574,35 +570,19 @@ export class BusinessesService {
       select: { startTime: true, endTime: true },
     });
 
-    const toLocalDateTime = (time: string) => new Date(`${dateStr}T${time}:00`);
-
-    const slots: { startTime: string; endTime: string; isAvailable: boolean }[] = [];
     const now = new Date();
-    const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const isToday = dateStr === todayLocal;
+    const isToday = dateStr === getLocalDateString(now);
 
-    for (let start = openMin; start + duration <= closeMin; start += duration) {
-      const end = start + duration;
-      const startLabel = minutesToTime(start);
-      const endLabel = minutesToTime(end);
-      const slotStart = toLocalDateTime(startLabel);
-      const slotEnd = toLocalDateTime(endLabel);
-
-      const overlaps = appointments.some(
-        (a) => slotStart < a.endTime && slotEnd > a.startTime,
-      );
-      if (overlaps) continue;
-
-      if (isToday && slotStart <= now) continue;
-
-      slots.push({
-        startTime: startLabel,
-        endTime: endLabel,
-        isAvailable: true,
-      });
-    }
-
-    return slots;
+    return generateAvailableSlots({
+      openMinute: openMin,
+      closeMinute: closeMin,
+      durationMinutes: duration,
+      occupiedRanges: appointments.map((appointment: { startTime: Date; endTime: Date }) => ({
+        startMinute: getLocalMinutesFromDate(appointment.startTime),
+        endMinute: getLocalMinutesFromDate(appointment.endTime),
+      })),
+      earliestStartMinute: isToday ? getLocalMinutesFromDate(now) : undefined,
+    });
   }
 
   async getCustomers(businessId: string, userId: string, role: string, search?: string) {
