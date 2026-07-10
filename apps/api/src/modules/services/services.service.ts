@@ -55,17 +55,40 @@ export class ServicesService {
   async create(businessId: string, userId: string, role: string, data: CreateServiceInput) {
     await assertBusinessOwnerOrAdmin(businessId, userId, role);
 
-    const service = await prisma.service.create({
-      data: {
-        businessId,
-        name: data.name,
-        description: data.description,
-        durationMinutes: data.durationMinutes,
-        price: data.price,
-        currency: data.currency ?? 'TRY',
-        ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
-      },
-      include: { category: { select: { id: true, name: true, icon: true } } },
+    const service = await prisma.$transaction(async (tx) => {
+      const created = await tx.service.create({
+        data: {
+          businessId,
+          name: data.name,
+          description: data.description,
+          durationMinutes: data.durationMinutes,
+          price: data.price,
+          currency: data.currency ?? 'TRY',
+          ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
+        },
+        include: { category: { select: { id: true, name: true, icon: true } } },
+      });
+
+      const orphanStaff = await tx.staff.findMany({
+        where: {
+          businessId,
+          isActive: true,
+          staffServices: { none: {} },
+        },
+        select: { id: true },
+      });
+
+      if (orphanStaff.length > 0) {
+        await tx.staffService.createMany({
+          data: orphanStaff.map((member) => ({
+            staffId: member.id,
+            serviceId: created.id,
+          })),
+          skipDuplicates: true,
+        });
+      }
+
+      return created;
     });
 
     return { ...service, price: decimalToNumber(service.price) };

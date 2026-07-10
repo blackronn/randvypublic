@@ -545,7 +545,12 @@ export class BusinessesService {
       where: { staffId_serviceId: { staffId, serviceId } },
     });
     if (!staffService) {
-      throw new AppError('Bu personel seçilen hizmeti vermiyor', 400, ErrorCodes.BAD_REQUEST);
+      const staffServiceCount = await prisma.staffService.count({
+        where: { staffId },
+      });
+      if (staffServiceCount > 0) {
+        throw new AppError('Bu personel secilen hizmeti vermiyor', 400, ErrorCodes.BAD_REQUEST);
+      }
     }
 
     if (!dayHours || dayHours.isClosed) {
