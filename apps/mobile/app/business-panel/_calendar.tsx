@@ -35,8 +35,11 @@ import { Badge, Button, Input, LoadingSpinner } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import {
   exportAppointmentsToCalendar,
+  clearDefaultCalendar,
+  getSavedCalendar,
   getWritableCalendars,
   requestCalendarPermission,
+  saveDefaultCalendar,
   type WritableCalendar,
 } from '@/utils/google-calendar';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
@@ -367,7 +370,7 @@ export default function BusinessCalendarScreen() {
   // Owner takvimde tüm dükkânı görür ama Google'a aktarma SADECE kendi staff
   // profili üstüne atanmış randevuları aktarır. Diğer staff'in randevuları
   // owner'ın kişisel Google Takvim'ine düşmesin.
-  const handleGoogleSync = async () => {
+  const handleGoogleSync = async (forceChoose = false) => {
     if (syncing) return;
     const allAppts = appointments?.items ?? [];
     if (allAppts.length === 0) {
@@ -421,9 +424,14 @@ export default function BusinessCalendarScreen() {
     }
 
     setPendingAppts(myAppts);
-    // Birden çok takvim varsa (Google, Apple/iCloud...) kullanıcıya seçtir; tek/hiç ise doğrudan ekle
+    const savedCalendar = forceChoose ? null : await getSavedCalendar(cals);
+    if (savedCalendar) {
+      await doExportToCalendar(savedCalendar.id, myAppts, false);
+      return;
+    }
     if (cals.length <= 1) {
-      await doExportToCalendar(cals[0]?.id, myAppts);
+      if (cals[0]) await saveDefaultCalendar(cals[0].id);
+      await doExportToCalendar(cals[0]?.id, myAppts, false);
     } else {
       setCalendarChoices(cals);
       calendarSheetRef.current?.expand();
@@ -431,12 +439,13 @@ export default function BusinessCalendarScreen() {
   };
 
   // Seçilen cihaz takvimine (Google/Apple/...) randevuları aktar
-  const doExportToCalendar = async (calendarId: string | undefined, appts?: PanelAppointment[]) => {
+  const doExportToCalendar = async (calendarId: string | undefined, appts?: PanelAppointment[], remember = true) => {
     const toExport = appts ?? pendingAppts;
     calendarSheetRef.current?.close();
     if (toExport.length === 0) return;
     setSyncing(true);
     try {
+      if (calendarId && remember) await saveDefaultCalendar(calendarId);
       const result = await exportAppointmentsToCalendar(
         toExport,
         business?.name ?? 'Randvy',
@@ -633,6 +642,16 @@ export default function BusinessCalendarScreen() {
             <Feather name="calendar" size={15} color={colors.primary} />
           )}
           <Text style={styles.syncBtnText} numberOfLines={1}>Takvime Ekle</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.calendarTargetBtn}
+          onPress={() => {
+            void clearDefaultCalendar().then(() => handleGoogleSync(true));
+          }}
+          disabled={syncing}
+          accessibilityLabel="Hedef takvimi değiştir"
+        >
+          <Feather name="chevron-down" size={16} color={colors.primary} />
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.todayBtn}
@@ -1256,6 +1275,16 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xs,
     color: colors.primary,
     fontWeight: fontWeight.semibold as any,
+  },
+  calendarTargetBtn: {
+    width: 30,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.full,
+    backgroundColor: colors.primary + '12',
+    borderWidth: 1,
+    borderColor: colors.primary + '30',
   },
   todayBtnText: {
     fontSize: fontSize.xs,

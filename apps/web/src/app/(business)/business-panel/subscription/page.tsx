@@ -12,6 +12,7 @@ import { Modal } from '@/components/ui/Modal';
 import { cn } from '@/lib/utils';
 import { canRenewSubscription } from '@/lib/subscription-policy';
 import { LEGAL } from '@/lib/legal-info';
+import { LegalDocumentLink } from '@/components/legal/LegalDocumentLink';
 
 type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
 type PlanKey = 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
@@ -339,14 +340,13 @@ export default function SubscriptionPage() {
                     className="mt-0.5 h-4 w-4 accent-primary"
                   />
                   <span className="text-xs leading-relaxed text-ink-mid">
-                    <a
+                    <LegalDocumentLink
                       href="/legal/distance-sales"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-semibold text-primary hover:underline"
+                      title="İşletme Abonelik ve Mesafeli Hizmet Sözleşmesi"
+                      className="font-semibold"
                     >
                       İşletme Abonelik ve Mesafeli Hizmet Sözleşmesi
-                    </a>
+                    </LegalDocumentLink>
                     &apos;ni okudum ve kabul ediyorum.
                   </span>
                 </label>

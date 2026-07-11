@@ -87,7 +87,6 @@ export default function CustomersPage() {
         <div className="space-y-2">
           {customers.map((c) => {
             const lastVisit = c.lastAppointmentAt ?? c.lastVisitAt;
-            const apptCount = c.totalAppointments ?? c.appointmentCount;
             const email = c.email ?? c.linkedUser?.email;
             const subtitle = c.phone ?? email;
 
@@ -118,9 +117,6 @@ export default function CustomersPage() {
                 </div>
 
                 <div className="text-right shrink-0">
-                  {apptCount !== undefined && apptCount > 0 && (
-                    <p className="text-xs text-ink-dim">{apptCount} randevu</p>
-                  )}
                   {c.totalSpent !== undefined && c.totalSpent > 0 && (
                     <p className="text-sm font-semibold text-primary mt-0.5">
                       {formatPrice(c.totalSpent)}

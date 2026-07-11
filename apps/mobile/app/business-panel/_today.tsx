@@ -32,6 +32,7 @@ import { format, differenceInMinutes, isFuture, isPast, isWithinInterval } from 
 import { tr } from 'date-fns/locale';
 import { useRouter } from 'expo-router';
 import Swipeable from 'react-native-gesture-handler/Swipeable';
+import { appointmentActionRequest } from '@/utils/appointment-actions';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -169,10 +170,12 @@ function PendingCard({
   appt,
   onConfirm,
   onReject,
+  disabled,
 }: {
   appt: PanelAppointment;
   onConfirm: (id: string) => Promise<void>;
   onReject: (id: string) => void;
+  disabled: boolean;
 }) {
   const swRef = useRef<Swipeable>(null);
   const name = apptName(appt);
@@ -205,6 +208,7 @@ function PendingCard({
       friction={2}
       leftThreshold={60}
       rightThreshold={60}
+      enabled={!disabled}
       renderLeftActions={renderLeftActions}
       renderRightActions={renderRightActions}
       onSwipeableOpen={(direction) => {
@@ -256,6 +260,7 @@ export default function BugunScreen() {
   const qc = useQueryClient();
   const { businessId, business } = useOwnedBusiness();
   const [refreshing, setRefreshing] = useState(false);
+  const [pendingActionIds, setPendingActionIds] = useState<Set<string>>(new Set());
   const today = format(new Date(), 'yyyy-MM-dd');
 
   // ── Veriler ────────────────────────────────────────────────────────────────
@@ -351,14 +356,28 @@ export default function BugunScreen() {
 
   // ── İşlemler ──────────────────────────────────────────────────────────────
   const handleConfirm = async (id: string) => {
+    if (pendingActionIds.has(id)) return;
+    setPendingActionIds((current) => new Set(current).add(id));
     try {
-      await api.patch(`/api/businesses/${businessId}/appointments/${id}/status`, {
-        status: 'CONFIRMED',
-      });
+      await api.request(appointmentActionRequest(id, 'confirm'));
       Toast.show({ type: 'success', text1: '✓ Randevu onaylandı' });
-      void qc.invalidateQueries();
-    } catch {
-      Toast.show({ type: 'error', text1: 'İşlem başarısız' });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['biz-pending', businessId] }),
+        qc.invalidateQueries({ queryKey: ['biz-today', businessId] }),
+        qc.invalidateQueries({ queryKey: ['biz-stats', businessId] }),
+      ]);
+    } catch (error: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'İşlem başarısız',
+        text2: error?.response?.data?.message ?? 'Randevu onaylanamadı',
+      });
+    } finally {
+      setPendingActionIds((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
     }
   };
 
@@ -369,14 +388,27 @@ export default function BugunScreen() {
         text: 'Reddet',
         style: 'destructive',
         onPress: async () => {
+          if (pendingActionIds.has(id)) return;
+          setPendingActionIds((current) => new Set(current).add(id));
           try {
-            await api.patch(`/api/businesses/${businessId}/appointments/${id}/status`, {
-              status: 'CANCELLED_BY_BUSINESS',
-            });
+            await api.request(appointmentActionRequest(id, 'cancel', 'İşletme tarafından reddedildi'));
             Toast.show({ type: 'info', text1: 'Randevu reddedildi' });
-            void qc.invalidateQueries();
-          } catch {
-            Toast.show({ type: 'error', text1: 'İşlem başarısız' });
+            await Promise.all([
+              qc.invalidateQueries({ queryKey: ['biz-pending', businessId] }),
+              qc.invalidateQueries({ queryKey: ['biz-today', businessId] }),
+              qc.invalidateQueries({ queryKey: ['biz-stats', businessId] }),
+            ]);
+          } catch (error: any) {
+            Toast.show({
+              type: 'error', text1: 'İşlem başarısız',
+              text2: error?.response?.data?.message ?? 'Randevu reddedilemedi',
+            });
+          } finally {
+            setPendingActionIds((current) => {
+              const next = new Set(current);
+              next.delete(id);
+              return next;
+            });
           }
         },
       },
@@ -524,6 +556,7 @@ export default function BugunScreen() {
               appt={ap}
               onConfirm={handleConfirm}
               onReject={handleReject}
+              disabled={pendingActionIds.has(ap.id)}
             />
           ))}
         </View>

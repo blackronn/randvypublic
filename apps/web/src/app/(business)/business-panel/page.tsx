@@ -1,6 +1,7 @@
 'use client';
-import { useQuery } from '@tanstack/react-query';
-import { Calendar, DollarSign, Users, TrendingUp } from '@/components/icons';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Calendar, DollarSign, Users, TrendingUp, Check, X, Zap } from '@/components/icons';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -14,7 +15,11 @@ interface Stats {
 }
 
 export default function TodayPage() {
-  const { data: business, summary } = useOwnedBusiness();
+  const { data: business, summary, isOwner, staffId } = useOwnedBusiness();
+  const queryClient = useQueryClient();
+  const [autoConfirm, setAutoConfirm] = useState(false);
+  const [autoSaving, setAutoSaving] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   // mine=true → owner/staff sadece kendi randevu istatistiklerini görür.
   const { data: stats, isLoading } = useQuery({
@@ -22,6 +27,42 @@ export default function TodayPage() {
     queryFn: () => api.get<{ data: Stats }>(`/api/businesses/${business!.id}/stats?mine=true`).then(unwrap),
     enabled: !!business,
   });
+
+  const { data: staffProfiles } = useQuery({
+    queryKey: ['business-staff-autoconfirm', business?.id],
+    queryFn: () => api.get<{ data: Array<{ id: string; autoConfirmAppointments?: boolean }> }>(`/api/businesses/${business!.id}/staff/manage`).then(unwrap),
+    enabled: !!business && !isOwner,
+  });
+  const ownStaff = staffProfiles?.find((staff) => staff.id === staffId) ?? staffProfiles?.[0];
+
+  useEffect(() => {
+    const value = isOwner
+      ? business?.autoConfirmAppointments
+      : ownStaff?.autoConfirmAppointments;
+    if (value !== undefined) setAutoConfirm(Boolean(value));
+  }, [business, isOwner, ownStaff?.autoConfirmAppointments]);
+
+  const toggleAutoConfirm = async () => {
+    if (!business || (!isOwner && !ownStaff?.id)) return;
+    const next = !autoConfirm;
+    setAutoConfirm(next);
+    setAutoSaving(true);
+    setActionError('');
+    try {
+      if (isOwner) {
+        await api.put(`/api/businesses/${business.id}`, { autoConfirmAppointments: next });
+      } else {
+        await api.patch(`/api/businesses/${business.id}/staff/${ownStaff!.id}/auto-confirm`, { autoConfirmAppointments: next });
+      }
+      await queryClient.invalidateQueries({ queryKey: ['business-detail'] });
+      await queryClient.invalidateQueries({ queryKey: ['business-staff-autoconfirm'] });
+    } catch (error: any) {
+      setAutoConfirm(!next);
+      setActionError(error?.response?.data?.message ?? 'Otomatik onay güncellenemedi.');
+    } finally {
+      setAutoSaving(false);
+    }
+  };
 
   const today = new Date().toLocaleDateString('tr-TR', {
     weekday: 'long',
@@ -78,12 +119,69 @@ export default function TodayPage() {
         />
       </div>
 
+      <div className={`mb-6 flex items-center gap-4 rounded-xl border p-4 ${autoConfirm ? 'border-emerald-200 bg-emerald-50' : 'border-border-soft bg-white'}`}>
+        <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${autoConfirm ? 'bg-emerald-600 text-white' : 'bg-primary-100 text-primary'}`}><Zap size={18} /></div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold">{isOwner ? 'Otomatik Randevu Onayı' : 'Otomatik Onay (Bana Özel)'}</p>
+          <p className="mt-0.5 text-xs text-ink-dim">{autoConfirm ? 'Yeni randevular doğrudan onaylanıyor.' : 'Yeni randevular manuel onay bekliyor.'}</p>
+        </div>
+        <button type="button" role="switch" aria-checked={autoConfirm} disabled={autoSaving || (!isOwner && !ownStaff?.id)} onClick={() => void toggleAutoConfirm()} className={`relative h-6 w-11 rounded-full transition-colors disabled:opacity-50 ${autoConfirm ? 'bg-emerald-600' : 'bg-slate-300'}`}>
+          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${autoConfirm ? 'translate-x-5' : 'translate-x-0.5'}`} />
+        </button>
+      </div>
+      {actionError && <p className="mb-4 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700">{actionError}</p>}
+
+      <div className="mb-6 bg-white rounded-xl border border-border-soft p-6">
+        <h2 className="font-semibold mb-4">Onay Bekleyenler</h2>
+        <PendingAppointments businessId={business?.id} onError={setActionError} />
+      </div>
+
       <div className="bg-white rounded-xl border border-border-soft p-6">
         <h2 className="font-semibold mb-4">Yaklaşan Randevular</h2>
         <UpcomingAppointments businessId={business?.id} />
       </div>
     </div>
   );
+}
+
+function PendingAppointments({ businessId, onError }: { businessId?: string; onError: (message: string) => void }) {
+  const queryClient = useQueryClient();
+  const [processingId, setProcessingId] = useState<string | null>(null);
+  const { data, isLoading } = useQuery({
+    queryKey: ['business-pending', businessId, 'mine'],
+    queryFn: () => api.get<{ data: any }>(`/api/businesses/${businessId}/appointments`, { params: { status: 'PENDING', mine: 'true', limit: 10 } }).then(unwrap),
+    enabled: !!businessId,
+  });
+  const items = Array.isArray(data) ? data : data?.items ?? [];
+
+  const act = async (appointmentId: string, action: 'confirm' | 'cancel') => {
+    setProcessingId(appointmentId);
+    onError('');
+    try {
+      if (action === 'confirm') await api.put(`/api/appointments/${appointmentId}/confirm`);
+      else await api.put(`/api/appointments/${appointmentId}/cancel`, { cancellationReason: 'İşletme tarafından reddedildi' });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['business-pending', businessId] }),
+        queryClient.invalidateQueries({ queryKey: ['business-calendar', businessId] }),
+        queryClient.invalidateQueries({ queryKey: ['business-stats', businessId] }),
+      ]);
+    } catch (error: any) {
+      onError(error?.response?.data?.message ?? 'Randevu işlemi tamamlanamadı.');
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  if (isLoading) return <div className="space-y-2">{[...Array(2)].map((_, i) => <Skeleton key={i} className="h-16" />)}</div>;
+  if (!items.length) return <p className="text-sm text-ink-dim">Onay bekleyen randevu yok.</p>;
+  return <div className="divide-y divide-border-soft">{items.map((appointment: any) => (
+    <div key={appointment.id} className="flex flex-wrap items-center gap-3 py-3">
+      <div className="w-14 shrink-0 font-semibold text-primary">{new Date(appointment.startTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</div>
+      <div className="min-w-0 flex-1"><p className="text-sm font-medium">{appointment.customer?.firstName ?? appointment.walkInName ?? 'Müşteri'} {appointment.customer?.lastName ?? ''}</p><p className="text-xs text-ink-dim">{appointment.service?.name} · {appointment.staff?.firstName}</p></div>
+      <button title="Onayla" disabled={processingId === appointment.id} onClick={() => void act(appointment.id, 'confirm')} className="grid h-9 w-9 place-items-center rounded-lg bg-emerald-100 text-emerald-700 disabled:opacity-50"><Check size={17} /></button>
+      <button title="Reddet" disabled={processingId === appointment.id} onClick={() => void act(appointment.id, 'cancel')} className="grid h-9 w-9 place-items-center rounded-lg bg-rose-100 text-rose-700 disabled:opacity-50"><X size={17} /></button>
+    </div>
+  ))}</div>;
 }
 
 function StatCard({

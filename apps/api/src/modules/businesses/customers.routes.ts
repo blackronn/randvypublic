@@ -56,71 +56,43 @@ customersRouter.get(
 
     type Stat = { totalAppointments: number; totalSpent: number; lastAppointmentAt: Date | null };
 
-    // 1) linkedUser üzerinden gelen istatistikler (gerçek User hesabı bağlı)
     const linkedUserIds = customers
       .map((c) => c.linkedUser?.id)
       .filter((id): id is string => !!id);
-    const statsByUser = new Map<string, Stat>();
-
-    if (linkedUserIds.length > 0) {
-      const completed = await prisma.appointment.findMany({
-        where: {
-          businessId,
-          customerId: { in: linkedUserIds },
-          status: { in: ['COMPLETED', 'CONFIRMED', 'PENDING'] },
-        },
-        select: { customerId: true, totalPrice: true, startTime: true, status: true },
-      });
-      for (const a of completed) {
-        if (!a.customerId) continue;
-        const cur = statsByUser.get(a.customerId) ?? { totalAppointments: 0, totalSpent: 0, lastAppointmentAt: null };
-        cur.totalAppointments += 1;
-        if (a.status === 'COMPLETED') cur.totalSpent += Number(a.totalPrice ?? 0);
-        if (!cur.lastAppointmentAt || a.startTime > cur.lastAppointmentAt) {
-          cur.lastAppointmentAt = a.startTime;
-        }
-        statsByUser.set(a.customerId, cur);
-      }
-    }
-
-    // 2) walkInName eşleşmesi üzerinden gelen istatistikler (misafir randevuları)
-    //    ManualCustomer'a bağlı user yoksa, walkInName ile randevu eşleştirmesi yap
-    const statsByName = new Map<string, Stat>();
-    const allWalkIn = await prisma.appointment.findMany({
+    const statsByManualCustomer = new Map<string, Stat>();
+    const manualCustomerIds = customers.map((customer) => customer.id);
+    const customerIdByLinkedUser = new Map(
+      customers.flatMap((customer) => customer.linkedUser?.id ? [[customer.linkedUser.id, customer.id] as const] : []),
+    );
+    const relatedAppointments = await prisma.appointment.findMany({
       where: {
         businessId,
-        walkInName: { not: null },
+        OR: [
+          { manualCustomerId: { in: manualCustomerIds } },
+          ...(linkedUserIds.length ? [{ customerId: { in: linkedUserIds } }] : []),
+        ],
         status: { in: ['COMPLETED', 'CONFIRMED', 'PENDING'] },
       },
-      select: { walkInName: true, totalPrice: true, startTime: true, status: true },
+      select: { id: true, manualCustomerId: true, customerId: true, totalPrice: true, startTime: true, status: true },
     });
-    for (const a of allWalkIn) {
-      if (!a.walkInName) continue;
-      const key = a.walkInName.trim().toLocaleLowerCase('tr-TR');
-      const cur = statsByName.get(key) ?? { totalAppointments: 0, totalSpent: 0, lastAppointmentAt: null };
+    for (const a of relatedAppointments) {
+      const targetCustomerId = a.manualCustomerId ?? (a.customerId ? customerIdByLinkedUser.get(a.customerId) : undefined);
+      if (!targetCustomerId) continue;
+      const cur = statsByManualCustomer.get(targetCustomerId) ?? { totalAppointments: 0, totalSpent: 0, lastAppointmentAt: null };
       cur.totalAppointments += 1;
       if (a.status === 'COMPLETED') cur.totalSpent += Number(a.totalPrice ?? 0);
       if (!cur.lastAppointmentAt || a.startTime > cur.lastAppointmentAt) {
         cur.lastAppointmentAt = a.startTime;
       }
-      statsByName.set(key, cur);
+      statsByManualCustomer.set(targetCustomerId, cur);
     }
 
     const enriched = customers.map((c) => {
-      // Önce linkedUser istatistikleri
-      const userStat = c.linkedUser?.id ? statsByUser.get(c.linkedUser.id) : undefined;
-      // Sonra walkInName istatistikleri (TR-locale lowercase eşleştirme)
-      const fullName = `${c.firstName ?? ''} ${c.lastName ?? ''}`.trim().toLocaleLowerCase('tr-TR');
-      const nameStat = fullName ? statsByName.get(fullName) : undefined;
-
-      // İkisini birleştir (linkedUser + walkInName)
+      const sourceStat = statsByManualCustomer.get(c.id);
       const merged: Stat = {
-        totalAppointments: (userStat?.totalAppointments ?? 0) + (nameStat?.totalAppointments ?? 0),
-        totalSpent: (userStat?.totalSpent ?? 0) + (nameStat?.totalSpent ?? 0),
-        lastAppointmentAt:
-          userStat?.lastAppointmentAt && nameStat?.lastAppointmentAt
-            ? (userStat.lastAppointmentAt > nameStat.lastAppointmentAt ? userStat.lastAppointmentAt : nameStat.lastAppointmentAt)
-            : (userStat?.lastAppointmentAt ?? nameStat?.lastAppointmentAt ?? null),
+        totalAppointments: sourceStat?.totalAppointments ?? 0,
+        totalSpent: sourceStat?.totalSpent ?? 0,
+        lastAppointmentAt: sourceStat?.lastAppointmentAt ?? null,
       };
 
       return {

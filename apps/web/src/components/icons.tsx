@@ -54,6 +54,12 @@ export const Plus = (p: Props) => (
 export const Check = (p: Props) => (
   <Svg {...p}><path d="M20 6 9 17l-5-5" /></Svg>
 );
+export const Zap = (p: Props) => (
+  <Svg {...p}><path d="M4 14a1 1 0 0 1-.78-1.63l9-11a.5.5 0 0 1 .87.42l-1.68 6.53A1 1 0 0 0 12.38 9H20a1 1 0 0 1 .78 1.63l-9 11a.5.5 0 0 1-.87-.42l1.68-6.53A1 1 0 0 0 11.62 14z" /></Svg>
+);
+export const ExternalLink = (p: Props) => (
+  <Svg {...p}><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></Svg>
+);
 export const Pencil = (p: Props) => (
   <Svg {...p}><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /></Svg>
 );

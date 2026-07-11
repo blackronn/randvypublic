@@ -1,5 +1,7 @@
 'use client';
 
+import { LegalDocumentLink } from '@/components/legal/LegalDocumentLink';
+
 interface Props {
   checked: boolean;
   onChange: (v: boolean) => void;
@@ -17,21 +19,16 @@ type DocKey = keyof typeof DOCS;
 
 /**
  * Kayıt formlarında KVKK aydınlatma + sözleşme onay kutusu.
- * Yasal metinler POP-UP yerine YENİ SEKMEDE, A4 belge (sözleşme) sayfası olarak açılır.
- * Böylece kullanıcı formdaki bilgilerini kaybetmeden belgeyi tam sayfa okuyabilir.
+ * Yasal metinler form kaybolmadan küçük bir modal içinde açılır.
  */
 export function LegalConsent({ checked, onChange, error, business }: Props) {
-  // Yeni sekmede aç + checkbox'ın toggle olmasını engelle (label içinde tıklanıyor)
   const docLink = (key: DocKey, label: string) => (
-    <a
+    <LegalDocumentLink
       href={DOCS[key].href}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={(e) => e.stopPropagation()}
-      className="text-primary font-medium hover:underline"
+      title={DOCS[key].title}
     >
       {label}
-    </a>
+    </LegalDocumentLink>
   );
 
   return (

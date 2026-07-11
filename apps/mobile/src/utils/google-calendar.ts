@@ -4,11 +4,14 @@
  * Google Calendar, cihaza bağlıysa otomatik olarak sync eder.
  */
 import * as Calendar from 'expo-calendar';
+import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import type { PanelAppointment } from '@/types/business-panel';
 
 const CALENDAR_NAME = 'Randvy';
 const CALENDAR_COLOR = '#0c8a5c';
+const DEFAULT_CALENDAR_KEY = 'randvy_default_calendar_id';
+const SYSTEM_CALENDAR_PATTERN = /birthday|doğum|holiday|tatil|contact|kişi|task|görev|reminder|hatırlat/i;
 
 export interface WritableCalendar {
   id: string;
@@ -23,14 +26,52 @@ export interface WritableCalendar {
  */
 export async function getWritableCalendars(): Promise<WritableCalendar[]> {
   const all = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
-  return all
-    .filter((c) => c.allowsModifications)
-    .map((c) => ({
-      id: c.id,
-      title: c.title,
-      source: c.source?.name ?? (Platform.OS === 'ios' ? 'iOS' : 'Android'),
-      color: c.color,
-    }));
+  const candidates = all.filter((calendar) =>
+    calendar.allowsModifications && !SYSTEM_CALENDAR_PATTERN.test(calendar.title),
+  );
+  const grouped = new Map<string, typeof candidates[number]>();
+  for (const calendar of candidates) {
+    const source = calendar.ownerAccount ?? calendar.source?.name ?? (Platform.OS === 'ios' ? 'Apple' : 'Android');
+    const sourceType = String(calendar.source?.type ?? '').toLowerCase();
+    const provider = /icloud|caldav/.test(`${source} ${sourceType}`)
+      ? 'Apple/iCloud'
+      : /google|gmail/.test(`${source} ${sourceType}`)
+        ? 'Google Takvim'
+        : 'Cihaz Takvimi';
+    const key = `${provider}:${source}`.toLocaleLowerCase('tr-TR');
+    const current = grouped.get(key);
+    const score = Number(calendar.isPrimary) * 4 + Number(calendar.title === source) * 2 + Number(/calendar|takvim/i.test(calendar.title));
+    const currentScore = current
+      ? Number(current.isPrimary) * 4 + Number(current.title === source) * 2 + Number(/calendar|takvim/i.test(current.title))
+      : -1;
+    if (!current || score > currentScore) grouped.set(key, calendar);
+  }
+  return Array.from(grouped.values()).map((calendar) => {
+    const source = calendar.ownerAccount ?? calendar.source?.name ?? (Platform.OS === 'ios' ? 'Apple' : 'Android');
+    const sourceType = String(calendar.source?.type ?? '').toLowerCase();
+    const title = /icloud|caldav/.test(`${source} ${sourceType}`)
+      ? 'Apple/iCloud Takvim'
+      : /google|gmail/.test(`${source} ${sourceType}`)
+        ? 'Google Takvim'
+        : calendar.title;
+    return { id: calendar.id, title, source, color: calendar.color };
+  });
+}
+
+export async function getSavedCalendar(calendars: WritableCalendar[]): Promise<WritableCalendar | null> {
+  const savedId = await SecureStore.getItemAsync(DEFAULT_CALENDAR_KEY);
+  if (!savedId) return null;
+  const calendar = calendars.find((item) => item.id === savedId) ?? null;
+  if (!calendar) await SecureStore.deleteItemAsync(DEFAULT_CALENDAR_KEY);
+  return calendar;
+}
+
+export async function saveDefaultCalendar(calendarId: string): Promise<void> {
+  await SecureStore.setItemAsync(DEFAULT_CALENDAR_KEY, calendarId);
+}
+
+export async function clearDefaultCalendar(): Promise<void> {
+  await SecureStore.deleteItemAsync(DEFAULT_CALENDAR_KEY);
 }
 
 /** Cihazda "Randvy" adlı takvimi bul veya oluştur. */

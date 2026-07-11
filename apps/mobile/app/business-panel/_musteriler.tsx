@@ -168,9 +168,6 @@ export default function MusterilerScreen() {
               </View>
 
               <View style={s.right}>
-                {item.totalAppointments !== undefined && item.totalAppointments > 0 && (
-                  <Text style={s.apptCount}>{item.totalAppointments} randevu</Text>
-                )}
                 {item.totalSpent !== undefined && item.totalSpent > 0 && (
                   <Text style={[s.spent, { color }]}>₺{item.totalSpent.toLocaleString('tr-TR')}</Text>
                 )}
@@ -366,10 +363,8 @@ function CustomerDetailModal({ customer, onClose }: { customer: Customer | null;
             </View>
             <View style={{ flex: 1 }}>
               <Text style={d.name}>{customer.firstName} {customer.lastName ?? ''}</Text>
-              {customer.totalAppointments ? (
-                <Text style={d.metaSmall}>
-                  {customer.totalAppointments} randevu · ₺{(customer.totalSpent ?? 0).toLocaleString('tr-TR')}
-                </Text>
+              {(customer.totalSpent ?? 0) > 0 ? (
+                <Text style={d.metaSmall}>₺{(customer.totalSpent ?? 0).toLocaleString('tr-TR')} toplam harcama</Text>
               ) : null}
             </View>
             <TouchableOpacity onPress={onClose} style={m.closeBtn}>
