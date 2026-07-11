@@ -33,6 +33,8 @@ export default function StaffPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const [credModal, setCredModal] = useState<{ email: string; tempPassword: string } | null>(null);
 
   // /staff/manage → owner için tüm staff (isOwner flag + isActive + workHours dahil)
@@ -109,14 +111,20 @@ export default function StaffPage() {
       }
       if (editing) {
         await api.put(`/api/businesses/${business.id}/staff/${editing.id}`, body);
-        await qc.invalidateQueries({ queryKey: ['staff', business.id] });
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ['staff-manage', business.id] }),
+          qc.invalidateQueries({ queryKey: ['staff', business.id] }),
+        ]);
         setModalOpen(false);
       } else {
         const res = await api.post<{ data: { tempPassword?: string; email?: string } }>(
           `/api/businesses/${business.id}/staff`,
           body,
         );
-        await qc.invalidateQueries({ queryKey: ['staff', business.id] });
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ['staff-manage', business.id] }),
+          qc.invalidateQueries({ queryKey: ['staff', business.id] }),
+        ]);
         setModalOpen(false);
         const tp = res.data?.data?.tempPassword;
         const em = res.data?.data?.email;
@@ -131,13 +139,24 @@ export default function StaffPage() {
 
   const handleDelete = async (id: string) => {
     if (!business) return;
+    setDeleting(true);
+    setDeleteError('');
     try {
       await api.delete(`/api/businesses/${business.id}/staff/${id}`);
-      await qc.invalidateQueries({ queryKey: ['staff', business.id] });
-    } catch {
-      // silently ignore
-    } finally {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['staff-manage', business.id] }),
+        qc.invalidateQueries({ queryKey: ['staff', business.id] }),
+        qc.invalidateQueries({ queryKey: ['business-detail'] }),
+      ]);
       setDeleteId(null);
+    } catch (error: any) {
+      setDeleteError(
+        error?.response?.data?.message ??
+        error?.response?.data?.error ??
+        'Personel silinemedi.',
+      );
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -184,7 +203,10 @@ export default function StaffPage() {
                 {/* Owner kendi staff kaydını silemez — UI'da da gizle */}
                 {!s.isOwner && (
                   <button
-                    onClick={() => setDeleteId(s.id)}
+                    onClick={() => {
+                      setDeleteError('');
+                      setDeleteId(s.id);
+                    }}
                     className="p-2 rounded-lg border border-border-soft hover:bg-red-50 hover:border-red-200 text-ink-dim hover:text-danger"
                     title="Sil"
                   >
@@ -341,9 +363,14 @@ export default function StaffPage() {
       {/* Delete Confirm */}
       <Modal open={!!deleteId} onClose={() => setDeleteId(null)} title="Personeli Sil" size="sm">
         <p className="text-sm text-ink-mid mb-6">Bu personeli silmek istediğinize emin misiniz?</p>
+        {deleteError && (
+          <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-danger">
+            {deleteError}
+          </p>
+        )}
         <div className="flex gap-3">
-          <Button variant="ghost" onClick={() => setDeleteId(null)} className="flex-1">İptal</Button>
-          <Button variant="danger" onClick={() => deleteId && handleDelete(deleteId)} className="flex-1">Sil</Button>
+          <Button variant="ghost" disabled={deleting} onClick={() => setDeleteId(null)} className="flex-1">İptal</Button>
+          <Button variant="danger" loading={deleting} onClick={() => deleteId && handleDelete(deleteId)} className="flex-1">Sil</Button>
         </div>
       </Modal>
     </div>

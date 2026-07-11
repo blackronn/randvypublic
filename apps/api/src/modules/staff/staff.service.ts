@@ -149,7 +149,7 @@ export class StaffService {
     });
 
     const staff = await prisma.staff.findMany({
-      where: { businessId },
+      where: { businessId, isActive: true },
       include: {
         staffServices: {
           include: {
