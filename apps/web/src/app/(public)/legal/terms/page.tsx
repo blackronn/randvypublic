@@ -3,98 +3,91 @@ import Link from 'next/link';
 import { LEGAL } from '@/lib/legal-info';
 
 export const metadata: Metadata = {
-  title: 'Kullanım Koşulları',
-  description: `${LEGAL.brandName} kullanım koşulları ve üyelik sözleşmesi.`,
+  title: 'Kullanım Koşulları ve İşletme Üyelik Sözleşmesi',
+  description: `${LEGAL.brandName} müşteri kullanımı ve işletme üyelik koşulları.`,
 };
 
 export default function TermsPage() {
   return (
     <>
-      <h1>Kullanım Koşulları</h1>
+      <h1>Kullanım Koşulları ve İşletme Üyelik Sözleşmesi</h1>
       <p>
-        Bu Kullanım Koşulları, {LEGAL.brandName} platformunu ({LEGAL.siteUrl} ve mobil uygulamaları)
-        kullanımınıza ilişkin kuralları belirler. Platformu kullanarak bu koşulları kabul etmiş
-        sayılırsınız.
+        Bu koşullar, {LEGAL.companyName} tarafından {LEGAL.brandName} markasıyla sunulan web ve
+        mobil randevu platformunun müşteriler, işletme sahipleri ve personel tarafından kullanımını
+        düzenler. Sürüm: <strong>{LEGAL.versions.businessMembership}</strong>.
       </p>
 
-      <h2>1. Taraflar ve Tanımlar</h2>
+      <h2>1. Platformun Rolü</h2>
+      <p>
+        Randvy, müşteriler ile bağımsız hizmet sağlayan işletmeleri buluşturan ve randevu yönetimi
+        araçları sunan aracı teknoloji platformudur. Randevuya konu bakım, güzellik veya benzeri
+        hizmetin sağlayıcısı ilgili işletmedir; hizmetin niteliği, ruhsatı, fiyatı ve ifasından işletme sorumludur.
+      </p>
+
+      <h2>2. Hesap ve Üyelik</h2>
       <ul>
-        <li><strong>Platform:</strong> {LEGAL.brandName} tarafından işletilen randevu hizmeti.</li>
-        <li><strong>Kullanıcı:</strong> randevu almak için platformu kullanan kişi.</li>
-        <li><strong>İşletme:</strong> platform üzerinden hizmet ve randevu sunan işletme/yetkili.</li>
+        <li>Kullanıcı doğru, güncel ve kendisine ait bilgiler vermeli; hesabını başkasına kullandırmamalıdır.</li>
+        <li>Parola ve cihaz güvenliğinden kullanıcı sorumludur; şüpheli erişim derhâl bildirilmelidir.</li>
+        <li>İşletme sahibi, hesabına eklediği personelin yetkilerini ve platform kullanımını yönetir.</li>
+        <li>18 yaşından küçük kullanıcılar işlemleri yasal temsilci gözetiminde yapmalıdır.</li>
       </ul>
 
-      <h2>2. Hizmetin Tanımı</h2>
-      <p>
-        {LEGAL.brandName}, kullanıcılar ile hizmet sunan işletmeleri bir araya getiren bir{' '}
-        <strong>aracı randevu platformudur</strong>. Randevuya konu olan hizmet (saç, güzellik,
-        sağlık vb.) doğrudan ilgili işletme tarafından verilir. {LEGAL.brandName} bu hizmetlerin
-        sağlayıcısı değildir.
-      </p>
-
-      <h2>3. Üyelik ve Hesap Güvenliği</h2>
+      <h2>3. Müşteri Kuralları</h2>
       <ul>
-        <li>Üyelik sırasında verdiğiniz bilgilerin doğru ve güncel olması gerekir.</li>
-        <li>Hesap parolanızın gizliliğinden ve hesabınızla yapılan işlemlerden siz sorumlusunuz.</li>
-        <li>18 yaşından küçükler platformu yalnızca yasal temsilcilerinin izniyle kullanabilir.</li>
+        <li>Randevu bilgileri doğru girilmeli, gidilemeyecek randevu zamanında iptal edilmelidir.</li>
+        <li>Yorum ve puanlar gerçek deneyime dayanmalı; hakaret, tehdit, yanıltıcı içerik ve kişisel veri içermemelidir.</li>
+        <li>İşletmenin usulüne uygun bildirilen hizmet ve iptal kuralları dikkate alınmalıdır.</li>
       </ul>
 
-      <h2>4. Kullanıcı Yükümlülükleri</h2>
+      <h2>4. İşletme ve Personel Yükümlülükleri</h2>
       <ul>
-        <li>Aldığınız randevulara uymak veya zamanında iptal etmek,</li>
-        <li>Yanıltıcı, hakaret içeren veya gerçeğe aykırı yorum/değerlendirme yapmamak,</li>
-        <li>Platformu hukuka aykırı amaçlarla veya başkalarının haklarını ihlal edecek şekilde kullanmamak.</li>
+        <li>Unvan, iletişim, konum, çalışma saati, personel, hizmet, süre ve KDV dâhil fiyat bilgileri güncel tutulur.</li>
+        <li>Gerekli ruhsat, izin, mesleki yeterlilik, vergi ve tüketici yükümlülükleri işletmeye aittir.</li>
+        <li>Platformdan erişilen müşteri verileri yalnızca randevu ve ilgili hizmet amacıyla, KVKK&apos;ya uygun işlenir.</li>
+        <li>Müşteri listeleri, notlar ve iletişim bilgileri izinsiz pazarlama veya üçüncü kişilere aktarım için kullanılamaz.</li>
+        <li>İşletme, kendi çalışan ve müşterilerine karşı veri sorumlusu olduğu faaliyetler bakımından gerekli aydınlatmayı yapar.</li>
       </ul>
 
-      <h2>5. İşletme Yükümlülükleri</h2>
-      <ul>
-        <li>Sundukları hizmet, fiyat ve çalışma saatlerine ilişkin bilgileri doğru girmek,</li>
-        <li>Onaylanan randevuları sunmak ve müşterilerle nazik iletişim kurmak,</li>
-        <li>İlgili mevzuata (vergi, iş sağlığı, tüketici hakları vb.) uymak.</li>
-      </ul>
-
-      <h2>6. Değerlendirme ve İçerikler</h2>
+      <h2>5. İçerik ve Fikri Haklar</h2>
       <p>
-        Kullanıcı yorumları kullanıcıların kendi görüşleridir. {LEGAL.brandName}, hukuka aykırı veya
-        yanıltıcı içerikleri kaldırma hakkını saklı tutar.
+        Kullanıcı yüklediği görsel ve metinlerin haklarına sahip olduğunu kabul eder ve bunların
+        platformda gösterilmesi için hizmet süresince sınırlı kullanım izni verir. Randvy yazılımı,
+        tasarımı ve markası {LEGAL.companyName}&apos;a aittir; tersine mühendislik, yetkisiz kopyalama
+        ve otomatik veri çekme yasaktır.
       </p>
 
-      <h2>7. Fikri Mülkiyet</h2>
+      <h2>6. Yasak Kullanım ve Güvenlik</h2>
       <p>
-        Platformun tasarımı, yazılımı, markası ve içerikleri {LEGAL.companyName}&rsquo;a aittir; izinsiz
-        kullanılamaz, kopyalanamaz.
+        Sahte hesap, yetkisiz erişim, dolandırıcılık, zararlı yazılım, hizmet engelleme, başkasının
+        verisini izinsiz kullanma ve mevzuata aykırı içerik yasaktır. Randvy güvenlik veya ihlal
+        şüphesinde erişimi sınırlayabilir, içeriği kaldırabilir veya hesabı askıya alabilir.
       </p>
 
-      <h2>8. Sorumluluğun Sınırlandırılması</h2>
+      <h2>7. Hizmet Sürekliliği ve Sorumluluk</h2>
       <p>
-        {LEGAL.brandName} aracı konumunda olduğundan, işletmeler tarafından sunulan hizmetlerin
-        niteliğinden, gecikmesinden veya iptalinden doğrudan sorumlu değildir. Platform
-        &ldquo;olduğu gibi&rdquo; sunulur; kesintisiz veya hatasız olacağı garanti edilmez.
+        Bakım, sağlayıcı kesintisi, mücbir sebep veya güvenlik gereği geçici kesinti olabilir.
+        Emredici hukuk saklı kalmak üzere Randvy, bağımsız işletmenin sunduğu hizmetin sonucundan,
+        işletme-müşteri uyuşmazlığından veya kullanıcının hatalı bilgisinden doğan zarardan sorumlu değildir.
       </p>
 
-      <h2>9. Abonelik ve Ödemeler</h2>
+      <h2>8. Abonelik</h2>
       <p>
-        İşletmelere yönelik abonelik paketlerine ilişkin satış koşulları{' '}
-        <Link href="/legal/distance-sales">Mesafeli Satış Sözleşmesi</Link>&rsquo;nde düzenlenmiştir.
+        İşletme panelinin ücretli özellikleri için seçilen plan ve ödeme türüne göre ayrıca{' '}
+        <Link href="/legal/distance-sales">İşletme Abonelik ve Mesafeli Hizmet Sözleşmesi</Link>{' '}
+        ödeme öncesinde kabul edilir. İşletme hesabı açmak tek başına ücretli abonelik başlatmaz.
       </p>
 
-      <h2>10. Fesih</h2>
+      <h2>9. Sona Erme ve Değişiklik</h2>
       <p>
-        Kullanıcı dilediği zaman hesabını kapatabilir. {LEGAL.brandName}, bu koşulları ihlal eden
-        hesapları askıya alma veya kapatma hakkını saklı tutar.
+        Kullanıcı hesabını kapatabilir; hukuki saklama yükümlülükleri devam eder. Esaslı sözleşme
+        değişikliklerinde yeni sürüm kullanıcıya sunulur ve gerektiğinde yeniden kabul alınır.
       </p>
 
-      <h2>11. Uygulanacak Hukuk ve Yetki</h2>
+      <h2>10. Hukuk, Bildirim ve İletişim</h2>
       <p>
-        Bu koşullara Türkiye Cumhuriyeti hukuku uygulanır. Uyuşmazlıklarda tüketiciler için ilgili
-        Tüketici Hakem Heyetleri ve Tüketici Mahkemeleri; diğer hâllerde {LEGAL.companyName}&rsquo;ın
-        bulunduğu yer mahkemeleri ve icra daireleri yetkilidir.
-      </p>
-
-      <h2>12. Değişiklikler ve İletişim</h2>
-      <p>
-        Bu koşullar güncellenebilir; güncel sürüm bu sayfada yayımlanır. Sorularınız için{' '}
-        <strong>{LEGAL.email}</strong> adresinden bize ulaşabilirsiniz.
+        Türkiye Cumhuriyeti hukuku uygulanır. Emredici yetki kuralları ve uygulanması gereken dava
+        şartı arabuluculuk hükümleri saklıdır. Bildirimler hesap e-postası veya platform üzerinden
+        yapılabilir. İletişim: {LEGAL.email}, {LEGAL.phone}, {LEGAL.address}.
       </p>
     </>
   );

@@ -13,6 +13,8 @@ export interface RegisterPayload {
   lastName: string;
   phone?: string;
   role?: 'CUSTOMER' | 'BUSINESS_OWNER';
+  termsAccepted: boolean;
+  termsVersion: string;
 }
 
 export interface AuthTokensResponse {

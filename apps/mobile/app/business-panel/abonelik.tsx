@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -18,6 +18,7 @@ import { tr } from 'date-fns/locale';
 // ─── Tipler ───────────────────────────────────────────────────────────────────
 type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
 type PlanKey   = 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
+const BUSINESS_SUBSCRIPTION_VERSION = '2026-07-10';
 
 interface Payment {
   id: string;
@@ -123,6 +124,11 @@ export default function AbonelikScreen() {
   const [paying, setPaying]             = useState(false);
   const [cancelling, setCancelling]     = useState(false);
   const [reactivating, setReactivating] = useState(false);
+  const [agreementAccepted, setAgreementAccepted] = useState(false);
+
+  useEffect(() => {
+    setAgreementAccepted(false);
+  }, [selectedPlan, billingType]);
 
   const { data: sub, isLoading, error: subError, refetch: refetchSub } = useApiQuery<Subscription | null>(
     ['business-subscription', businessId],
@@ -210,6 +216,10 @@ export default function AbonelikScreen() {
 
   const handlePay = async () => {
     if (!businessId || paying) return;
+    if (!agreementAccepted) {
+      Toast.show({ type: 'error', text1: 'Abonelik sözleşmesini kabul etmelisiniz' });
+      return;
+    }
     setPaying(true);
     try {
       // Expo Go'da exp://..., production'da appointly:// — ortama göre otomatik
@@ -223,6 +233,8 @@ export default function AbonelikScreen() {
         {
           plan: payPlan,
           billingType,
+          agreementAccepted: true,
+          agreementVersion: BUSINESS_SUBSCRIPTION_VERSION,
           successUrl: `${successBase}?session_id={CHECKOUT_SESSION_ID}&plan=${payPlan}`,
           cancelUrl,
         },
@@ -494,10 +506,37 @@ export default function AbonelikScreen() {
               </>
               )}
 
+              <View style={s.agreementBox}>
+                <Text style={s.providerText}>
+                  Tutar KDV dâhildir. Ödeme Tami / Garanti Ödeme ve Elektronik Para Hizmetleri A.Ş. altyapısıyla alınır.
+                </Text>
+                <TouchableOpacity
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: agreementAccepted }}
+                  style={s.agreementRow}
+                  onPress={() => setAgreementAccepted((value) => !value)}
+                >
+                  <Feather
+                    name={agreementAccepted ? 'check-square' : 'square'}
+                    size={20}
+                    color={agreementAccepted ? colors.primary : colors.textTertiary}
+                  />
+                  <Text style={s.agreementText}>
+                    <Text
+                      style={s.agreementLink}
+                      onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/distance-sales')}
+                    >
+                      İşletme Abonelik ve Mesafeli Hizmet Sözleşmesi
+                    </Text>
+                    &apos;ni okudum ve kabul ediyorum.
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
               <TouchableOpacity
-                style={[s.payBtn, paying && s.payBtnDisabled]}
+                style={[s.payBtn, (paying || !agreementAccepted) && s.payBtnDisabled]}
                 onPress={handlePay}
-                disabled={paying}
+                disabled={paying || !agreementAccepted}
                 activeOpacity={0.85}
               >
                 {paying ? (
@@ -507,15 +546,15 @@ export default function AbonelikScreen() {
                     <Feather name="credit-card" size={17} color="#fff" />
                     <Text style={s.payBtnText}>
                       {billingType === 'recurring'
-                        ? `${fmtTL(monthlyKurus)}/ay · Başlat`
-                        : `${fmtTL(plans.find((p) => p.key === selectedPlan)?.amountKurus ?? 0)} · Ödemeye Geç`}
+                        ? `${fmtTL(monthlyKurus)}/ay · Öde ve Başlat`
+                        : `${fmtTL(plans.find((p) => p.key === selectedPlan)?.amountKurus ?? 0)} · Öde ve Başlat`}
                     </Text>
                   </>
                 )}
               </TouchableOpacity>
 
               <Text style={s.payNote}>
-                🔒 Güvenli ödeme · Stripe ile korunmaktadır · Hiçbir gün kaybolmaz
+                Güvenli ödeme · Tami altyapısı · Hiçbir gün kaybolmaz
               </Text>
             </View>
           )}
@@ -694,6 +733,14 @@ const s = StyleSheet.create({
   payBtnDisabled: { opacity: 0.7 },
   payBtnText: { color: '#fff', fontSize: fontSize.md, fontWeight: fontWeight.bold as any },
   payNote: { textAlign: 'center', fontSize: fontSize.xs, color: colors.textSecondary },
+  agreementBox: {
+    gap: spacing[2], padding: spacing[3], borderRadius: radius.lg,
+    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
+  },
+  providerText: { fontSize: fontSize.xs, lineHeight: 18, color: colors.textSecondary },
+  agreementRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing[2] },
+  agreementText: { flex: 1, fontSize: fontSize.xs, lineHeight: 18, color: colors.textSecondary },
+  agreementLink: { color: colors.primary, fontWeight: fontWeight.semibold as any },
 
   // Ödeme geçmişi
   section: { gap: spacing[2] },

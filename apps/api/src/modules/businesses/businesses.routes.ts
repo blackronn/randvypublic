@@ -34,6 +34,7 @@ import { StripePaymentProvider } from '../../lib/payment/stripe.provider.js';
 import { assertBusinessOwnerOrAdmin, assertBusinessMember } from '../../lib/business-access.js';
 import { prisma } from '@appointly/database';
 import { body } from 'express-validator';
+import { requireCurrentLegalAcceptance } from '../legal/legal-policy.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 
 export const businessesRouter = Router();
@@ -267,6 +268,10 @@ businessesRouter.post(
     param('id').isUUID(),
     body('plan').isIn(['MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL']),
     body('billingType').optional().isIn(['one_time', 'recurring']),
+    body('agreementAccepted')
+      .custom((value) => value === true)
+      .withMessage('Abonelik sözleşmesinin kabul edilmesi zorunludur'),
+    body('agreementVersion').isString().trim().notEmpty(),
     body('successUrl').isString().notEmpty(),
     body('cancelUrl').isString().notEmpty(),
   ],
@@ -283,6 +288,21 @@ businessesRouter.post(
     const effectivePlan = billingType === 'recurring' ? 'MONTHLY' : plan;
     const planDef = await subscriptionsService.getPlanConfig(effectivePlan);
     if (!planDef) throw new AppError('Geçersiz plan', 400, ErrorCodes.BAD_REQUEST);
+
+    let legalAcceptance: ReturnType<typeof requireCurrentLegalAcceptance>;
+    try {
+      legalAcceptance = requireCurrentLegalAcceptance({
+        documentKey: 'BUSINESS_SUBSCRIPTION',
+        accepted: req.body.agreementAccepted === true,
+        version: req.body.agreementVersion,
+      });
+    } catch (error) {
+      throw new AppError(
+        error instanceof Error ? error.message : 'Güncel abonelik sözleşmesi zorunludur',
+        422,
+        ErrorCodes.VALIDATION_ERROR,
+      );
+    }
 
     const business = await prisma.business.findUnique({
       where: { id: businessId },
@@ -311,6 +331,25 @@ businessesRouter.post(
       successUrl: wrapMobileUrl(successUrl, 'success'),
       cancelUrl:  wrapMobileUrl(cancelUrl,  'cancel'),
       customerEmail: business.owner?.email,
+    });
+
+    await prisma.legalAcceptance.create({
+      data: {
+        userId: req.user!.userId,
+        businessId,
+        documentKey: legalAcceptance.documentKey,
+        documentVersion: legalAcceptance.documentVersion,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        planKey: effectivePlan,
+        amountKurus: planDef.amountKurus,
+        currency: 'TRY',
+        billingType,
+        paymentReference: result.sessionId,
+        context: {
+          kdvIncluded: true,
+        },
+      },
     });
 
     sendSuccess(res, result);

@@ -28,6 +28,8 @@ export function useRegister() {
       lastName: string;
       phone?: string;
       role?: 'CUSTOMER' | 'BUSINESS_OWNER';
+      termsAccepted: boolean;
+      termsVersion: string;
     }) => api.post('/api/auth/register', data).then((r) => r.data),
   });
 }

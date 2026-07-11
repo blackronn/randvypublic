@@ -24,6 +24,10 @@ export const registerValidator = [
     .optional()
     .isIn(ALLOWED_REGISTER_ROLES)
     .withMessage(`Rol yalnızca ${ALLOWED_REGISTER_ROLES.join(' veya ')} olabilir`),
+  body('termsAccepted')
+    .custom((value) => value === true)
+    .withMessage('Güncel üyelik sözleşmesinin kabul edilmesi zorunludur'),
+  body('termsVersion').isString().trim().notEmpty().withMessage('Sözleşme sürümü zorunludur'),
 ];
 
 export const loginValidator = [

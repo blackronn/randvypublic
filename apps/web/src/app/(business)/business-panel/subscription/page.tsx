@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Modal } from '@/components/ui/Modal';
 import { cn } from '@/lib/utils';
 import { canRenewSubscription } from '@/lib/subscription-policy';
+import { LEGAL } from '@/lib/legal-info';
 
 type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
 type PlanKey = 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
@@ -80,6 +81,13 @@ export default function SubscriptionPage() {
   const [cancelling, setCancelling] = useState(false);
   const [reactivating, setReactivating] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [agreementAccepted, setAgreementAccepted] = useState(false);
+  const [agreementError, setAgreementError] = useState('');
+
+  useEffect(() => {
+    setAgreementAccepted(false);
+    setAgreementError('');
+  }, [selectedPlan, billingType]);
 
   const { data: sub, isLoading } = useQuery({
     queryKey: ['business-subscription', business?.id],
@@ -154,6 +162,10 @@ export default function SubscriptionPage() {
 
   const handlePay = async () => {
     if (!business || paying) return;
+    if (!agreementAccepted) {
+      setAgreementError('Ödeme için abonelik sözleşmesini kabul etmelisiniz.');
+      return;
+    }
     // Recurring (aylık otomatik) her zaman AYLIK plandan çekilir; tek seferlikte seçilen plan
     const payPlan = billingType === 'recurring' ? 'MONTHLY' : selectedPlan;
     setPaying(true);
@@ -163,6 +175,8 @@ export default function SubscriptionPage() {
         {
           plan: payPlan,
           billingType,
+          agreementAccepted: true,
+          agreementVersion: LEGAL.versions.businessSubscription,
           successUrl: `${window.location.origin}/business-panel/subscription?success=1&session_id={CHECKOUT_SESSION_ID}`,
           cancelUrl: `${window.location.origin}/business-panel/subscription?cancelled=1`,
         },
@@ -310,6 +324,35 @@ export default function SubscriptionPage() {
                 </button>
               </div>
 
+              <div className="mb-5 rounded-lg border border-border-soft bg-surface-low p-3">
+                <p className="mb-2 text-xs leading-relaxed text-ink-mid">
+                  Seçilen tutar KDV dâhildir. Ödeme {LEGAL.paymentProvider} altyapısı üzerinden alınır.
+                </p>
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={agreementAccepted}
+                    onChange={(event) => {
+                      setAgreementAccepted(event.target.checked);
+                      if (event.target.checked) setAgreementError('');
+                    }}
+                    className="mt-0.5 h-4 w-4 accent-primary"
+                  />
+                  <span className="text-xs leading-relaxed text-ink-mid">
+                    <a
+                      href="/legal/distance-sales"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-primary hover:underline"
+                    >
+                      İşletme Abonelik ve Mesafeli Hizmet Sözleşmesi
+                    </a>
+                    &apos;ni okudum ve kabul ediyorum.
+                  </span>
+                </label>
+                {agreementError && <p className="mt-1.5 text-xs text-danger">{agreementError}</p>}
+              </div>
+
               {billingType === 'one_time' ? (
               <>
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
@@ -354,9 +397,9 @@ export default function SubscriptionPage() {
                 })}
               </div>
 
-              <Button onClick={handlePay} loading={paying} fullWidth size="lg">
+              <Button onClick={handlePay} loading={paying} disabled={!agreementAccepted} fullWidth size="lg">
                 <CreditCard size={16} />
-                {fmtTL(plans.find((p) => p.key === selectedPlan)?.amountKurus ?? 0)} · Peşin Öde
+                {fmtTL(plans.find((p) => p.key === selectedPlan)?.amountKurus ?? 0)} · Öde ve Aboneliği Başlat
               </Button>
               </>
               ) : (
@@ -370,14 +413,14 @@ export default function SubscriptionPage() {
                   Her ay otomatik çekilir, istediğin zaman iptal edebilirsin. İptal edersen ödediğin dönem sonuna kadar erişimin devam eder.
                 </p>
               </div>
-              <Button onClick={handlePay} loading={paying} fullWidth size="lg">
+              <Button onClick={handlePay} loading={paying} disabled={!agreementAccepted} fullWidth size="lg">
                 <CreditCard size={16} />
-                {fmtTL(monthlyKurus)}/ay · Aboneliği Başlat
+                {fmtTL(monthlyKurus)}/ay · Öde ve Aboneliği Başlat
               </Button>
               </>
               )}
               <p className="text-center text-xs text-ink-dim mt-3">
-                Güvenli ödeme · Stripe ile korunmaktadır
+                Güvenli ödeme · Tami / Garanti Ödeme ve Elektronik Para Hizmetleri A.Ş.
               </p>
             </div>
           )}

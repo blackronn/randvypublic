@@ -19,6 +19,11 @@ export class AuthController {
       lastName: req.body.lastName,
       phone: req.body.phone,
       role: req.body.role as UserRole | undefined,
+      termsAccepted: req.body.termsAccepted === true,
+      termsVersion: req.body.termsVersion,
+    }, {
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent'),
     });
 
     sendSuccess(res, user, 201, 'Kayıt başarılı. E-postanıza doğrulama kodu gönderildi.');

@@ -17,6 +17,7 @@ import {
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
+import * as WebBrowser from 'expo-web-browser';
 import { Button } from '@/components/ui';
 import { authService } from '@/services/auth.service';
 import { api } from '@/services/api';
@@ -137,6 +138,7 @@ export default function RegisterBusinessScreen() {
 
   const [apiError, setApiError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
 
   // ── Categories ──
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
@@ -246,6 +248,7 @@ export default function RegisterBusinessScreen() {
     if (!bizCatId) e.cat = 'Kategori seçin';
     const ph = bizPhone.replace(/\D/g, '');
     if (!ph || ph.length < 10) e.phone = 'Geçerli telefon girin (10 hane)';
+    if (!termsAccepted) e.terms = 'İşletme Üyelik Sözleşmesi kabul edilmelidir.';
 
     setErrs(e);
     return Object.keys(e).length === 0;
@@ -282,6 +285,8 @@ export default function RegisterBusinessScreen() {
           password: ownerPass,
           phone: `+90${(ownerPhone.replace(/\D/g, '') || bizPhone.replace(/\D/g, '')).slice(-10)}`,
           role: 'BUSINESS_OWNER',
+          termsAccepted: true,
+          termsVersion: '2026-07-10',
         });
         router.push({ pathname: '/(auth)/verify-email', params: { email: ownerEmail.trim() } });
       }
@@ -617,11 +622,48 @@ export default function RegisterBusinessScreen() {
 
           {/* ── Submit ── */}
           <View style={{ paddingHorizontal: spacing[1], paddingTop: spacing[2] }}>
+            <View style={s.legalBlock}>
+              <Text style={s.legalText}>
+                Kişisel veri işlemleri için{' '}
+                <Text
+                  style={s.legalLink}
+                  onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/privacy')}
+                >
+                  KVKK Aydınlatma Metni
+                </Text>
+                &apos;ni inceleyebilirsiniz.
+              </Text>
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: termsAccepted }}
+                style={s.termsRow}
+                onPress={() => {
+                  setTermsAccepted((value) => !value);
+                  setErrs((current) => ({ ...current, terms: '' }));
+                }}
+              >
+                <Feather
+                  name={termsAccepted ? 'check-square' : 'square'}
+                  size={20}
+                  color={termsAccepted ? colors.primary : colors.textTertiary}
+                />
+                <Text style={s.legalText}>
+                  <Text
+                    style={s.legalLink}
+                    onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/terms')}
+                  >
+                    İşletme Üyelik Sözleşmesi
+                  </Text>
+                  &apos;ni okudum ve kabul ediyorum.
+                </Text>
+              </Pressable>
+              {errs.terms ? <Text style={s.errText}>{errs.terms}</Text> : null}
+            </View>
             <Button
               title={submitting ? 'Kaydediliyor…' : isLoggedIn ? 'İşletmemi Oluştur' : 'Hesap Aç & İşletmeyi Kaydet'}
               onPress={handleSubmit}
               loading={submitting}
-              disabled={submitting}
+              disabled={submitting || !termsAccepted}
               fullWidth
               size="lg"
             />
@@ -675,6 +717,10 @@ const s = StyleSheet.create({
 
   errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FEE2E2', padding: spacing[3], borderRadius: radius.md, marginBottom: spacing[3] },
   apiError: { color: colors.error, fontSize: fontSize.sm, flex: 1 },
+  legalBlock: { gap: spacing[2], marginBottom: spacing[3] },
+  termsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing[2] },
+  legalText: { flex: 1, fontSize: fontSize.xs, lineHeight: 18, color: colors.textSecondary },
+  legalLink: { color: colors.primary, fontWeight: fontWeight.semibold },
 
   // Section card
   section: {

@@ -8,6 +8,10 @@ import {
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { comparePassword, hashPassword } from '../../utils/hash.js';
 import { generateTokens, revokeRefreshToken, verifyRefreshToken } from '../../utils/jwt.js';
+import {
+  registrationDocumentForRole,
+  requireCurrentLegalAcceptance,
+} from '../legal/legal-policy.js';
 
 const EMAIL_VERIFICATION_HOURS = 1;
 const PASSWORD_RESET_HOURS = 1;
@@ -46,6 +50,13 @@ export interface RegisterInput {
   lastName: string;
   phone?: string;
   role?: UserRole;
+  termsAccepted: boolean;
+  termsVersion: string;
+}
+
+export interface LegalRequestContext {
+  ipAddress?: string;
+  userAgent?: string;
 }
 
 export interface UpdateMeInput {
@@ -77,7 +88,7 @@ function hashToken(token: string): string {
 const DUMMY_PASSWORD_HASH = '$2b$12$dM5xfbFWsaLupmf/mkzpDelSz6.ZqPcgiI6m/fggYiJ9pQ3G9XsFG';
 
 export class AuthService {
-  async register(data: RegisterInput) {
+  async register(data: RegisterInput, requestContext: LegalRequestContext = {}) {
     const existing = await prisma.user.findUnique({ where: { email: data.email } });
     if (existing) {
       throw new AppError('Bu e-posta adresi zaten kayıtlı', 409, ErrorCodes.CONFLICT);
@@ -93,27 +104,57 @@ export class AuthService {
     const passwordHash = await hashPassword(data.password);
     const role = data.role ?? UserRole.CUSTOMER;
 
-    const user = await prisma.user.create({
-      data: {
-        email: data.email,
-        passwordHash,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        phone: data.phone,
-        role,
-      },
-      select: publicUserSelect,
-    });
+    let legalAcceptance: ReturnType<typeof requireCurrentLegalAcceptance>;
+    try {
+      legalAcceptance = requireCurrentLegalAcceptance({
+        documentKey: registrationDocumentForRole(role),
+        accepted: data.termsAccepted,
+        version: data.termsVersion,
+      });
+    } catch (error) {
+      throw new AppError(
+        error instanceof Error ? error.message : 'Güncel sözleşmenin kabul edilmesi zorunludur',
+        422,
+        ErrorCodes.VALIDATION_ERROR,
+      );
+    }
 
     const otp = generateOtp();
     const expiresAt = new Date(Date.now() + EMAIL_VERIFICATION_HOURS * 60 * 60 * 1000);
 
-    await prisma.emailVerification.create({
-      data: {
-        userId: user.id,
-        token: otp,
-        expiresAt,
-      },
+    const user = await prisma.$transaction(async (tx) => {
+      const createdUser = await tx.user.create({
+        data: {
+          email: data.email,
+          passwordHash,
+          firstName: data.firstName,
+          lastName: data.lastName,
+          phone: data.phone,
+          role,
+        },
+        select: publicUserSelect,
+      });
+
+      await tx.legalAcceptance.create({
+        data: {
+          userId: createdUser.id,
+          documentKey: legalAcceptance.documentKey,
+          documentVersion: legalAcceptance.documentVersion,
+          ipAddress: requestContext.ipAddress,
+          userAgent: requestContext.userAgent,
+          context: { role },
+        },
+      });
+
+      await tx.emailVerification.create({
+        data: {
+          userId: createdUser.id,
+          token: otp,
+          expiresAt,
+        },
+      });
+
+      return createdUser;
     });
 
     const appUrl = WEB_APP_URL;

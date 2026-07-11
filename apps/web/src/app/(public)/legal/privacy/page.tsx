@@ -3,130 +3,117 @@ import Link from 'next/link';
 import { LEGAL } from '@/lib/legal-info';
 
 export const metadata: Metadata = {
-  title: 'Gizlilik Politikası ve KVKK Aydınlatma Metni',
-  description: `${LEGAL.brandName} kişisel verilerin korunması ve gizlilik politikası.`,
+  title: 'KVKK Aydınlatma Metni ve Gizlilik Politikası',
+  description: `${LEGAL.brandName} kişisel verilerin işlenmesi ve korunması hakkında aydınlatma metni.`,
 };
 
 export default function PrivacyPage() {
   return (
     <>
-      <h1>Gizlilik Politikası ve KVKK Aydınlatma Metni</h1>
+      <h1>KVKK Aydınlatma Metni ve Gizlilik Politikası</h1>
       <p>
-        Bu metin, 6698 sayılı Kişisel Verilerin Korunması Kanunu (&ldquo;KVKK&rdquo;) kapsamında,{' '}
-        {LEGAL.brandName} platformunu kullanan ziyaretçi, üye, müşteri ve işletme yetkililerinin
-        kişisel verilerinin nasıl işlendiğini açıklar.
+        Bu metin; ziyaretçiler, üyeler, misafir randevu sahipleri, işletme sahipleri, personel ve
+        işletmelerce sisteme kaydedilen müşteriler için 6698 sayılı Kişisel Verilerin Korunması
+        Kanunu&apos;nun 10. maddesi kapsamında hazırlanmıştır.
       </p>
 
       <h2>1. Veri Sorumlusu</h2>
-      <p>
-        Kişisel verileriniz, veri sorumlusu sıfatıyla aşağıdaki kişi/kuruluş tarafından işlenmektedir:
-      </p>
       <ul>
-        <li><strong>Unvan:</strong> {LEGAL.companyName}</li>
+        <li><strong>Veri sorumlusu:</strong> {LEGAL.companyName} ({LEGAL.legalForm})</li>
+        <li><strong>Marka:</strong> {LEGAL.brandName}</li>
         <li><strong>Adres:</strong> {LEGAL.address}</li>
+        <li><strong>Vergi dairesi:</strong> {LEGAL.taxOffice}</li>
         <li><strong>E-posta:</strong> {LEGAL.email}</li>
         <li><strong>Telefon:</strong> {LEGAL.phone}</li>
-        <li><strong>MERSİS / Vergi:</strong> {LEGAL.mersis} · {LEGAL.taxOffice} · {LEGAL.taxNo}</li>
-        <li><strong>{LEGAL.verbis}</strong></li>
       </ul>
 
-      <h2>2. İşlenen Kişisel Veriler</h2>
-      <p>Platformu kullanım şeklinize göre aşağıdaki veri kategorileri işlenebilir:</p>
+      <h2>2. İşlenen Veri Kategorileri</h2>
       <ul>
-        <li><strong>Kimlik:</strong> ad, soyad.</li>
-        <li><strong>İletişim:</strong> e-posta adresi, telefon numarası.</li>
-        <li><strong>Müşteri işlem:</strong> randevu geçmişi, seçilen hizmetler, değerlendirme ve yorumlar.</li>
-        <li><strong>İşletme bilgileri (işletme üyeleri için):</strong> işletme adı, adresi, çalışma saatleri, personel ve hizmet bilgileri.</li>
-        <li><strong>Finansal / ödeme:</strong> abonelik ödemeleri ödeme kuruluşu (Stripe) üzerinden alınır. Kart bilgileriniz tarafımızca <strong>saklanmaz</strong>; yalnızca ödemenin durumu ve tutarı işlenir.</li>
-        <li><strong>İşlem güvenliği:</strong> giriş kayıtları, oturum (token) bilgileri, IP adresi.</li>
+        <li><strong>Kimlik ve iletişim:</strong> ad, soyad, e-posta, telefon.</li>
+        <li><strong>Hesap ve güvenlik:</strong> parola özeti, oturum ve yenileme anahtarları, IP adresi, cihaz/tarayıcı bilgisi, giriş ve güvenlik kayıtları.</li>
+        <li><strong>Randevu ve müşteri işlemleri:</strong> işletme, hizmet, personel, tarih/saat, durum, notlar, geçmiş, yorum, puan ve favoriler.</li>
+        <li><strong>İşletme yönetimi:</strong> işletme profili, adres ve koordinatlar, çalışma saatleri, hizmet/fiyat, personel, müşteri notları ve etiketleri, kasa/checkout kayıtları ve sosyal bağlantılar.</li>
+        <li><strong>Görsel veriler:</strong> profil, personel, kapak ve galeri görselleri.</li>
+        <li><strong>Konum:</strong> izin verilmesi hâlinde yaklaşık veya hassas cihaz konumu ile işletme koordinatları.</li>
+        <li><strong>Bildirim:</strong> cihaz push tokenı, bildirim içeriği, gönderim ve teslim kayıtları.</li>
+        <li><strong>Finans ve abonelik:</strong> plan, KDV dâhil tutar, para birimi, ödeme/abonelik durumu, işlem referansı, yenileme ve iptal bilgileri. Kart numarası ve güvenlik kodu Randvy tarafından saklanmaz.</li>
+        <li><strong>Hukuki işlem ve destek:</strong> sözleşme kabul sürümü/zamanı, talep ve şikâyetler, yönetici işlem ve denetim kayıtları.</li>
       </ul>
-      <p>
-        Reklam, profilleme veya üçüncü taraf takip amacıyla veri toplamıyoruz. Bu konudaki çerez
-        kullanımı için <Link href="/legal/cookies">Çerez Politikası</Link>&rsquo;na bakınız.
-      </p>
 
-      <h2>3. Kişisel Verilerin İşlenme Amaçları</h2>
+      <h2>3. İşleme Amaçları ve Hukuki Sebepler</h2>
       <ul>
-        <li>Üyelik oluşturulması ve hesabın yönetilmesi,</li>
-        <li>Randevu hizmetinin sunulması, randevuların oluşturulması ve takibi,</li>
-        <li>İşletmeler ile müşteriler arasındaki iletişimin ve organizasyonun sağlanması,</li>
-        <li>Abonelik satışı ve ödeme süreçlerinin yürütülmesi,</li>
-        <li>Bilgilendirme ve işlem (randevu onayı/hatırlatma) bildirimlerinin gönderilmesi,</li>
-        <li>Yasal yükümlülüklerin yerine getirilmesi ve hukuki taleplerin karşılanması,</li>
-        <li>Platform güvenliğinin ve hizmet kalitesinin sağlanması.</li>
+        <li><strong>Sözleşmenin kurulması ve ifası:</strong> üyelik, randevu, işletme yönetimi, abonelik, ödeme ve destek hizmetlerinin sunulması.</li>
+        <li><strong>Hukuki yükümlülük:</strong> mali, ödeme, tüketici, elektronik ticaret ve yetkili kurum taleplerinin karşılanması.</li>
+        <li><strong>Bir hakkın tesisi, kullanılması veya korunması:</strong> sözleşme ve ödeme delillerinin, uyuşmazlık ve kötüye kullanım kayıtlarının tutulması.</li>
+        <li><strong>Meşru menfaat:</strong> güvenlik, dolandırıcılığın önlenmesi, hata giderme, hizmet kalitesi ve operasyon raporlaması.</li>
+        <li><strong>Açık rıza:</strong> yalnızca mevzuatın ayrıca rıza aradığı isteğe bağlı pazarlama veya cihaz özelliği gibi işlemlerde alınır.</li>
       </ul>
 
-      <h2>4. İşlemenin Hukuki Sebepleri</h2>
-      <p>Kişisel verileriniz KVKK m.5 uyarınca aşağıdaki hukuki sebeplere dayanılarak işlenir:</p>
+      <h2>4. Toplama Yöntemleri</h2>
+      <p>
+        Veriler; web ve mobil formları, üyelik ve randevu işlemleri, işletme/personel girişleri,
+        ödeme ekranları, destek kanalları, cihaz izinleri, zorunlu depolama teknolojileri ve sunucu
+        güvenlik kayıtları üzerinden otomatik veya kısmen otomatik yollarla toplanır.
+      </p>
+
+      <h2>5. Aktarım Yapılan Alıcı Grupları</h2>
       <ul>
-        <li><strong>Sözleşmenin kurulması/ifası:</strong> üyelik, randevu ve abonelik hizmetlerinin sunulması (m.5/2-c).</li>
-        <li><strong>Hukuki yükümlülük:</strong> vergi, ticaret ve tüketici mevzuatından doğan yükümlülükler (m.5/2-ç).</li>
-        <li><strong>Meşru menfaat:</strong> platform güvenliği ve hizmetin iyileştirilmesi (m.5/2-f).</li>
-        <li><strong>Açık rıza:</strong> yalnızca rıza gerektiren hâllerde (örn. ticari elektronik ileti tercihleri) talep edilir.</li>
+        <li><strong>Randevu alınan işletme ve yetkili personel:</strong> hizmetin planlanması ve iletişim için kimlik, iletişim ve randevu verileri.</li>
+        <li><strong>Altyapı, barındırma ve depolama sağlayıcıları:</strong> uygulamanın çalışması, yedekleme, görsel sunumu ve güvenlik için gerekli veriler.</li>
+        <li><strong>{LEGAL.paymentProvider}:</strong> ödeme alınması, dolandırıcılığın önlenmesi ve ödeme mevzuatındaki yükümlülükler için işlem ve müşteri bilgileri.</li>
+        <li><strong>E-posta, SMS ve WhatsApp sağlayıcıları:</strong> doğrulama, parola, randevu ve işlem bildirimlerinin iletilmesi için iletişim ve mesaj verileri.</li>
+        <li><strong>Expo/Firebase veya eşdeğer push altyapısı:</strong> cihaz bildirimlerinin iletilmesi için cihaz tokenı ve bildirim içeriği.</li>
+        <li><strong>Google hizmetleri:</strong> kullanıcı tercih ettiğinde adres/harita araması ve cihaz takvimine aktarım için gerekli veriler.</li>
+        <li><strong>Danışmanlar ve yetkili kurumlar:</strong> hukuki yükümlülük, denetim ve uyuşmazlıkların yürütülmesi için gerekli bilgiler.</li>
       </ul>
 
-      <h2>5. Kişisel Verilerin Toplanma Yöntemi</h2>
+      <h2>6. Yurt Dışına Aktarım</h2>
       <p>
-        Verileriniz; üyelik ve randevu formları, işletme kayıt süreci, platform üzerinden yaptığınız
-        işlemler ve otomatik sistemler (sunucu kayıtları, zorunlu çerezler) aracılığıyla elektronik
-        ortamda toplanır.
+        Bazı altyapı, bildirim, iletişim veya harita sağlayıcılarının sistemleri yurt dışında olabilir.
+        Yurt dışına aktarım gereken hâllerde işlem, KVKK&apos;nın 9. maddesinde izin verilen yeterlilik
+        kararı, uygun güvence veya arızi aktarım şartlarından uygulanabilir olanına dayanılarak ve
+        gerekli teknik/idari tedbirler alınarak gerçekleştirilir. Kullanılan sağlayıcı ve aktarım
+        mekanizması değişirse bu metin güncellenir.
       </p>
 
-      <h2>6. Kişisel Verilerin Aktarılması</h2>
-      <p>
-        Verileriniz, yalnızca hizmetin sunulması için gerekli olduğu ölçüde aşağıdaki taraflarla
-        paylaşılabilir:
-      </p>
+      <h2>7. Saklama ve İmha</h2>
       <ul>
-        <li><strong>Randevu alınan işletmeler:</strong> randevunuzun gerçekleştirilebilmesi için ad/soyad, iletişim ve randevu bilgileri ilgili işletmeyle paylaşılır.</li>
-        <li><strong>Hizmet sağlayıcılar:</strong> barındırma (hosting), altyapı ve ödeme hizmeti sağlayıcıları (örn. ödeme için Stripe).</li>
-        <li><strong>Yetkili kurumlar:</strong> hukuken yetkili kamu kurum ve kuruluşları talep ettiğinde.</li>
+        <li>Hesap ve işletme verileri hesap/üyelik sürdüğü ve hukuki talepler için gerekli olduğu sürece,</li>
+        <li>Randevu ve müşteri işlem kayıtları hizmet, uyuşmazlık ve ispat ihtiyacı devam ettiği sürece,</li>
+        <li>Ödeme, sözleşme kabulü ve mali kayıtlar ilgili kanuni saklama süreleri boyunca,</li>
+        <li>Güvenlik kayıtları risk ve zamanaşımı ihtiyaçlarıyla ölçülü süre boyunca,</li>
+        <li>Görseller ve cihaz tokenları ilgili profil/cihaz bağlantısı sona erene kadar</li>
       </ul>
-      <p>
-        <strong>Yurt dışına aktarım:</strong> Kullanılan ödeme ve bulut/barındırma altyapıları
-        yurt dışında bulunan sunucuları kullanabilir. Bu aktarımlar KVKK m.9 hükümleri çerçevesinde
-        ve gerekli güvenlik tedbirleri alınarak gerçekleştirilir.
-      </p>
-
-      <h2>7. Saklama Süreleri</h2>
-      <p>
-        Kişisel verileriniz, işleme amacının gerektirdiği süre ve ilgili mevzuatta öngörülen yasal
-        saklama süreleri (örn. ticari ve mali kayıtlar için ilgili mevzuat süreleri) boyunca saklanır.
-        Süre sonunda veriler silinir, yok edilir veya anonim hâle getirilir.
-      </p>
+      <p>saklanır; süre sonunda silinir, yok edilir veya anonim hâle getirilir.</p>
 
       <h2>8. Veri Güvenliği</h2>
       <p>
-        Verilerinizin güvenliği için yetkilendirme, şifreli iletişim (HTTPS), parolaların geri
-        döndürülemez biçimde saklanması ve erişim sınırlandırması gibi idari ve teknik tedbirler
-        uygulanır.
+        HTTPS, parola özetleme, rol ve işletme bazlı yetkilendirme, erişim sınırlandırması, işlem
+        kayıtları, yedekleme ve sağlayıcı güvenlik kontrolleri gibi ölçülü teknik ve idari tedbirler
+        uygulanır. Güvenlik şüphesi {LEGAL.email} adresine bildirilebilir.
       </p>
 
-      <h2>9. İlgili Kişinin Hakları (KVKK m.11)</h2>
-      <p>KVKK kapsamında her zaman aşağıdaki haklara sahipsiniz:</p>
-      <ul>
-        <li>Kişisel verinizin işlenip işlenmediğini öğrenme,</li>
-        <li>İşlenmişse buna ilişkin bilgi talep etme,</li>
-        <li>İşlenme amacını ve amacına uygun kullanılıp kullanılmadığını öğrenme,</li>
-        <li>Yurt içinde/dışında aktarıldığı üçüncü kişileri bilme,</li>
-        <li>Eksik/yanlış işlenmişse düzeltilmesini isteme,</li>
-        <li>Şartlar oluştuğunda silinmesini/yok edilmesini isteme,</li>
-        <li>Düzeltme/silme işlemlerinin aktarıldığı kişilere bildirilmesini isteme,</li>
-        <li>Otomatik analiz sonucu aleyhinize bir sonuç çıkmasına itiraz etme,</li>
-        <li>Kanuna aykırı işleme nedeniyle zarara uğramanız hâlinde zararın giderilmesini talep etme.</li>
-      </ul>
-
-      <h2>10. Başvuru Yöntemi</h2>
+      <h2>9. KVKK Kapsamındaki Haklarınız</h2>
       <p>
-        Haklarınıza ilişkin taleplerinizi <strong>{LEGAL.kvkkEmail}</strong> e-posta adresine veya{' '}
-        {LEGAL.address} adresine yazılı olarak iletebilirsiniz. Başvurularınız, talebin niteliğine
-        göre en geç 30 gün içinde sonuçlandırılır.
+        KVKK&apos;nın 11. maddesi kapsamında verinizin işlenip işlenmediğini öğrenme; bilgi,
+        düzeltme, şartları varsa silme/yok etme ve aktarılanlara bildirim isteme; otomatik analiz
+        sonucuna itiraz etme ve hukuka aykırı işleme nedeniyle zararın giderilmesini talep etme
+        haklarına sahipsiniz.
       </p>
 
-      <h2>11. Değişiklikler</h2>
+      <h2>10. Başvuru Usulü</h2>
       <p>
-        Bu metin, mevzuat değişiklikleri veya hizmetlerimizdeki güncellemeler doğrultusunda
-        güncellenebilir. Güncel sürüm her zaman bu sayfada yayımlanır.
+        Başvurunuzu {LEGAL.address} adresine yazılı olarak veya hesabınızda daha önce kayıtlı
+        e-posta adresinizden <strong>{LEGAL.email}</strong> adresine iletebilirsiniz. Başvuruda ad,
+        soyad, iletişim bilgisi, talebin konusu ve kimliği doğrulamaya yeterli bilgiler bulunmalıdır.
+        Başvurular en kısa sürede ve en geç 30 gün içinde sonuçlandırılır.
+      </p>
+
+      <h2>11. Çerezler ve Güncellemeler</h2>
+      <p>
+        Tarayıcı depolama teknolojileri için <Link href="/legal/cookies">Çerez Politikası</Link>&apos;nı
+        inceleyebilirsiniz. Bu metin hizmet veya mevzuat değiştiğinde güncellenir. Son güncelleme:{' '}
+        <strong>{LEGAL.lastUpdated}</strong>.
       </p>
     </>
   );

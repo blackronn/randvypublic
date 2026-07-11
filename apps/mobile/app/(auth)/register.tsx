@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
+import * as WebBrowser from 'expo-web-browser';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { AuthScreenHeader } from '@/components/auth/AuthScreenHeader';
 import { PasswordStrength } from '@/components/auth/PasswordStrength';
@@ -13,6 +14,8 @@ import { Button, Input } from '@/components/ui';
 import { authService } from '@/services/auth.service';
 import { getApiError } from '@/utils/api-error';
 import { colors, fontSize, fontWeight, spacing } from '@/constants/theme';
+
+const CUSTOMER_TERMS_VERSION = '2026-07-10';
 
 // TODO: i18n
 const registerSchema = z
@@ -55,6 +58,7 @@ function toE164(phone: string | undefined): string | undefined {
 
 export default function RegisterScreen() {
   const [apiError, setApiError] = useState<string | null>(null);
+  const [termsAccepted, setTermsAccepted] = useState(false);
 
   const {
     control,
@@ -78,6 +82,10 @@ export default function RegisterScreen() {
 
   const onSubmit = async (data: RegisterForm) => {
     setApiError(null);
+    if (!termsAccepted) {
+      setApiError('Kullanım Koşulları kabul edilmelidir.');
+      return;
+    }
     try {
       await authService.register({
         firstName: data.firstName,
@@ -86,6 +94,8 @@ export default function RegisterScreen() {
         password: data.password,
         phone: toE164(data.phone),
         role: 'CUSTOMER',
+        termsAccepted: true,
+        termsVersion: CUSTOMER_TERMS_VERSION,
       });
       router.push({
         pathname: '/(auth)/verify-email',
@@ -110,7 +120,7 @@ export default function RegisterScreen() {
             title="Kayıt Ol"
             onPress={handleSubmit(onSubmit)}
             loading={isSubmitting}
-            disabled={isSubmitting}
+            disabled={isSubmitting || !termsAccepted}
             fullWidth
             size="lg"
           />
@@ -217,6 +227,40 @@ export default function RegisterScreen() {
           />
         </View>
 
+        <View style={styles.legalBlock}>
+          <Text style={styles.legalNotice}>
+            Kişisel verileriniz için{' '}
+            <Text
+              style={styles.legalLink}
+              onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/privacy')}
+            >
+              KVKK Aydınlatma Metni
+            </Text>
+            &apos;ni inceleyebilirsiniz.
+          </Text>
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: termsAccepted }}
+            style={styles.termsRow}
+            onPress={() => setTermsAccepted((value) => !value)}
+          >
+            <Feather
+              name={termsAccepted ? 'check-square' : 'square'}
+              size={20}
+              color={termsAccepted ? colors.primary : colors.textTertiary}
+            />
+            <Text style={styles.termsText}>
+              <Text
+                style={styles.legalLink}
+                onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/terms')}
+              >
+                Kullanım Koşulları
+              </Text>
+              &apos;nı okudum ve kabul ediyorum.
+            </Text>
+          </Pressable>
+        </View>
+
         {/* İşletme kayıt linki */}
         <Pressable
           onPress={() => router.push('/(auth)/register-business' as any)}
@@ -239,6 +283,11 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   scroll: { paddingHorizontal: spacing[4], paddingBottom: spacing[4] },
+  legalBlock: { gap: spacing[2], marginTop: spacing[4] },
+  legalNotice: { fontSize: fontSize.xs, color: colors.textSecondary, lineHeight: 18 },
+  legalLink: { color: colors.primary, fontWeight: fontWeight.semibold },
+  termsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing[2] },
+  termsText: { flex: 1, fontSize: fontSize.xs, color: colors.textSecondary, lineHeight: 18 },
   form: { gap: spacing[4] },
   prefix: { fontSize: fontSize.md, color: colors.textSecondary, fontWeight: '500' },
   apiError: {

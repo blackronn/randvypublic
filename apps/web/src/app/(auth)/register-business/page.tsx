@@ -9,6 +9,7 @@ import { Search, MapPin, ChevronDown, ChevronLeft } from '@/components/icons';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { LegalConsent } from '@/components/auth/LegalConsent';
+import { LEGAL } from '@/lib/legal-info';
 import { api, unwrap } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { cn } from '@/lib/utils';
@@ -222,6 +223,8 @@ export default function RegisterBusinessPage() {
         password:  accountData.password,
         phone:     `+90${phone.replace(/\D/g, '').slice(-10)}`,
         role:      'BUSINESS_OWNER',
+        termsAccepted: true,
+        termsVersion: LEGAL.versions.businessMembership,
       });
 
       // 2. İşletme verisini sakla (localStorage = sekme değişse/yenilense de korunur).

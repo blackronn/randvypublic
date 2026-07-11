@@ -579,6 +579,28 @@ model Payment {
   @@map("payments")
 }
 
+model LegalAcceptance {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  businessId       String?  @map("business_id") @db.Uuid
+  documentKey      String   @map("document_key")
+  documentVersion  String   @map("document_version")
+  acceptedAt       DateTime @default(now()) @map("accepted_at")
+  ipAddress        String?  @map("ip_address")
+  userAgent        String?  @map("user_agent")
+  planKey          String?  @map("plan_key")
+  amountKurus      Int?     @map("amount_kurus")
+  currency         String?
+  billingType      String?  @map("billing_type")
+  paymentReference String?  @map("payment_reference")
+  context          Json?
+
+  @@index([userId, documentKey])
+  @@index([businessId, documentKey])
+  @@index([acceptedAt])
+  @@map("legal_acceptances")
+}
+
 /// Abonelik plan fiyatları — admin panelinden düzenlenebilir (kodda sabit değil).
 model SupportTicket {
   id              String                @id @default(uuid()) @db.Uuid

@@ -14,6 +14,7 @@ export default function AboutScreen() {
     { icon: 'globe', label: 'Web Sitesi', url: 'https://randvy.com' },
     { icon: 'shield', label: 'Gizlilik Politikası', url: 'https://randvy.com/legal/privacy' },
     { icon: 'file-text', label: 'Kullanım Koşulları', url: 'https://randvy.com/legal/terms' },
+    { icon: 'credit-card', label: 'İşletme Abonelik Sözleşmesi', url: 'https://randvy.com/legal/distance-sales' },
   ];
 
   return (

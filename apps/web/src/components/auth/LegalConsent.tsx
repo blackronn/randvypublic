@@ -4,14 +4,13 @@ interface Props {
   checked: boolean;
   onChange: (v: boolean) => void;
   error?: string;
-  /** İşletme kaydında Mesafeli Satış Sözleşmesi de eklenir. */
+  /** İşletme kaydında işletme üyelik sözleşmesi gösterilir. */
   business?: boolean;
 }
 
 const DOCS = {
   privacy: { href: '/legal/privacy', title: 'KVKK Aydınlatma Metni' },
   terms: { href: '/legal/terms', title: 'Kullanım Koşulları' },
-  distance: { href: '/legal/distance-sales', title: 'Mesafeli Satış Sözleşmesi' },
 } as const;
 
 type DocKey = keyof typeof DOCS;
@@ -36,7 +35,12 @@ export function LegalConsent({ checked, onChange, error, business }: Props) {
   );
 
   return (
-    <div>
+    <div className="space-y-2.5">
+      <p className="text-xs text-ink-mid leading-relaxed">
+        Kişisel verilerinizin işlenmesine ilişkin{' '}
+        {docLink('privacy', 'KVKK Aydınlatma Metni')}
+        &apos;ni inceleyebilirsiniz.
+      </p>
       <label className="flex items-start gap-2.5 cursor-pointer select-none">
         <input
           type="checkbox"
@@ -45,16 +49,8 @@ export function LegalConsent({ checked, onChange, error, business }: Props) {
           className="mt-0.5 h-4 w-4 shrink-0 rounded border-2 border-border-soft accent-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
         />
         <span className="text-xs text-ink-mid leading-relaxed">
-          {docLink('privacy', 'KVKK Aydınlatma Metni')}
-          &apos;ni okudum;{' '}
-          {docLink('terms', 'Kullanım Koşulları')}
-          &apos;nı
-          {business && (
-            <>
-              {' '}ve {docLink('distance', 'Mesafeli Satış Sözleşmesi')}&apos;ni
-            </>
-          )}
-          {' '}kabul ediyorum.
+          {docLink('terms', business ? 'İşletme Üyelik Sözleşmesi' : 'Kullanım Koşulları')}
+          &apos;nı okudum ve kabul ediyorum.
         </span>
       </label>
       {error && <p className="mt-1.5 text-xs text-danger">{error}</p>}

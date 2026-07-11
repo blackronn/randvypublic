@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { LegalConsent } from '@/components/auth/LegalConsent';
 import { useRegister } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
+import { LEGAL } from '@/lib/legal-info';
 
 const schema = z
   .object({
@@ -77,7 +78,13 @@ export default function RegisterPage() {
     try {
       // Telefon zorunlu: rakamları al, son 10 haneyi +90 ile E.164'e çevir.
       const phone = `+90${data.phone.replace(/\D/g, '').slice(-10)}`;
-      await reg.mutateAsync({ ...data, phone, role: 'CUSTOMER' });
+      await reg.mutateAsync({
+        ...data,
+        phone,
+        role: 'CUSTOMER',
+        termsAccepted: true,
+        termsVersion: LEGAL.versions.customerTerms,
+      });
       router.push(`/verify-email?email=${encodeURIComponent(data.email)}`);
     } catch (e: any) {
       setApiError(e.response?.data?.message ?? e.response?.data?.error ?? 'Kayıt başarısız');

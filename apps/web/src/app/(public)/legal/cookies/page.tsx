@@ -3,98 +3,58 @@ import Link from 'next/link';
 import { LEGAL } from '@/lib/legal-info';
 
 export const metadata: Metadata = {
-  title: 'Çerez Politikası',
-  description: `${LEGAL.brandName} çerez politikası ve kullanılan çerezler.`,
+  title: 'Çerez ve Yerel Depolama Politikası',
+  description: `${LEGAL.brandName} zorunlu çerez ve tarayıcı depolama politikası.`,
 };
 
 export default function CookiesPage() {
   return (
     <>
-      <h1>Çerez Politikası</h1>
+      <h1>Çerez ve Yerel Depolama Politikası</h1>
       <p>
-        Bu politika, {LEGAL.brandName} platformunda hangi çerezlerin ve benzeri yerel depolama
-        teknolojilerinin kullanıldığını açıklar.
+        Bu politika, {LEGAL.siteUrl} üzerinde kullanılan çerez ve tarayıcı depolama teknolojilerini
+        açıklar. Son güncelleme: <strong>{LEGAL.lastUpdated}</strong>.
       </p>
 
-      <h2>1. Çerez Nedir?</h2>
+      <h2>1. Kullanım Amacı</h2>
       <p>
-        Çerezler (cookies), bir web sitesini ziyaret ettiğinizde tarayıcınıza kaydedilen küçük metin
-        dosyalarıdır. &ldquo;Yerel depolama&rdquo; (localStorage) ise verinin tarayıcınızda saklandığı
-        benzer bir teknolojidir. Her ikisi de sitenin düzgün çalışması için kullanılabilir.
+        Randvy hâlihazırda oturum, güvenlik, kayıt akışının devamı ve bilgilendirme tercihinin
+        hatırlanması için zorunlu teknolojiler kullanır. Kaynak kodda etkin reklam, davranışsal
+        profilleme, Google Analytics veya Meta Pixel entegrasyonu bulunmamaktadır.
       </p>
 
-      <h2>2. Yalnızca Zorunlu Çerez Kullanıyoruz</h2>
-      <p>
-        {LEGAL.brandName} <strong>yalnızca zorunlu (işlevsel) çerezleri</strong> kullanır.
-        <strong> Reklam, pazarlama, profilleme veya üçüncü taraf takip (Google Analytics, Meta Pixel
-        vb.) çerezleri kullanılmamaktadır.</strong> Zorunlu çerezler, sitenin temel işlevleri (giriş
-        yapma, oturumun açık kalması, güvenlik) için gerekli olduğundan mevzuat gereği açık rıza
-        gerektirmez.
-      </p>
-
-      <h2>3. Kullanılan Çerezler ve Yerel Depolama</h2>
+      <h2>2. Kullanılan Kayıtlar</h2>
       <table>
-        <thead>
-          <tr>
-            <th>Ad</th>
-            <th>Tür</th>
-            <th>Amaç</th>
-            <th>Süre</th>
-          </tr>
-        </thead>
+        <thead><tr><th>Ad</th><th>Teknoloji</th><th>Amaç</th><th>Süre</th></tr></thead>
         <tbody>
-          <tr>
-            <td>appointly_token</td>
-            <td>Çerez + Yerel depolama (Zorunlu)</td>
-            <td>Oturumu açık tutmak ve sayfa erişim güvenliğini sağlamak (giriş anahtarı)</td>
-            <td>7 gün</td>
-          </tr>
-          <tr>
-            <td>appointly_refresh_token</td>
-            <td>Yerel depolama (Zorunlu)</td>
-            <td>Oturumun güvenli şekilde yenilenmesi</td>
-            <td>Çıkış yapılana kadar</td>
-          </tr>
-          <tr>
-            <td>appointly_user</td>
-            <td>Yerel depolama (Zorunlu)</td>
-            <td>Giriş yapan kullanıcının temel bilgilerini hatırlama</td>
-            <td>Çıkış yapılana kadar</td>
-          </tr>
-          <tr>
-            <td>pendingBusiness</td>
-            <td>Yerel depolama (Zorunlu / geçici)</td>
-            <td>İşletme kaydı sırasında verilerin geçici tutulması</td>
-            <td>Kayıt tamamlanınca silinir</td>
-          </tr>
-          <tr>
-            <td>randvy_cookie_notice_v1</td>
-            <td>Yerel depolama (Zorunlu)</td>
-            <td>Çerez bilgilendirme şeridinin tekrar gösterilmemesi</td>
-            <td>Kalıcı (siz silene kadar)</td>
-          </tr>
+          <tr><td>appointly_token</td><td>Çerez ve localStorage</td><td>Oturum ve korunan sayfa erişimi</td><td>Çerez en çok 7 gün; yerel kayıt oturum sona erene kadar</td></tr>
+          <tr><td>appointly_refresh_token</td><td>localStorage</td><td>Oturum anahtarını güvenli şekilde yenileme</td><td>Çıkışa, iptale veya süresinin dolmasına kadar</td></tr>
+          <tr><td>appointly_user</td><td>localStorage</td><td>Giriş yapan kullanıcının temel arayüz bilgileri</td><td>Çıkış yapılana kadar</td></tr>
+          <tr><td>appointly-auth</td><td>localStorage</td><td>Kimlik doğrulama durumunun istemcide sürdürülmesi</td><td>Çıkış yapılana kadar</td></tr>
+          <tr><td>pendingBusiness</td><td>localStorage</td><td>E-posta doğrulaması sırasında işletme kayıt formunu geçici koruma</td><td>İşletme oluşturulunca veya kullanıcı silinceye kadar</td></tr>
+          <tr><td>randvy_cookie_notice_v1</td><td>localStorage</td><td>Bu bilgilendirmenin kapatıldığını hatırlama</td><td>Tarayıcı kaydı silinene kadar</td></tr>
         </tbody>
       </table>
 
-      <h2>4. Ödeme Hizmeti Sağlayıcısı</h2>
+      <h2>3. Tami Ödeme Sayfası</h2>
       <p>
-        Abonelik ödemeleri, ödeme kuruluşu Stripe üzerinden alınır. Ödeme adımında, işlemin güvenliği
-        için Stripe&rsquo;ın kendi zorunlu çerezleri kullanılabilir. Kart bilgileriniz tarafımızca
-        saklanmaz.
+        Ödeme sırasında {LEGAL.paymentProvider} tarafından barındırılan sayfaya yönlendirilebilirsiniz.
+        Bu sayfada ödeme güvenliği, dolandırıcılığın önlenmesi ve mevzuat yükümlülükleri için
+        Tami&apos;nin zorunlu çerezleri kullanılabilir. Bu kayıtlar Tami&apos;nin kendi politikalarına tabidir.
       </p>
 
-      <h2>5. Çerezleri Yönetme</h2>
+      <h2>4. Yönetim</h2>
       <p>
-        Tarayıcınızın ayarlarından çerezleri ve yerel depolamayı silebilir veya engelleyebilirsiniz.
-        Ancak zorunlu çerezleri engellerseniz giriş yapma ve oturumun açık kalması gibi temel
-        işlevler çalışmayabilir.
+        Tarayıcı ayarlarından çerez ve yerel depolamayı silebilir veya engelleyebilirsiniz. Zorunlu
+        kayıtların engellenmesi giriş, işletme kaydı ve ödeme dönüşü gibi işlevleri bozabilir.
+        Zorunlu olmayan analiz veya reklam teknolojisi ileride eklenirse, kullanılmadan önce ayrı
+        tercih/izin mekanizması sunulacaktır.
       </p>
 
-      <h2>6. Diğer Bilgiler</h2>
+      <h2>5. İletişim</h2>
       <p>
-        Kişisel verilerinizin işlenmesi hakkında ayrıntılı bilgi için{' '}
-        <Link href="/legal/privacy">Gizlilik Politikası ve KVKK Aydınlatma Metni</Link>&rsquo;ni
-        inceleyebilirsiniz.
+        Sorularınız için <strong>{LEGAL.email}</strong> adresine ulaşabilir; kişisel veri işleme
+        ayrıntıları için <Link href="/legal/privacy">KVKK Aydınlatma Metni</Link>&apos;ni inceleyebilirsiniz.
       </p>
     </>
   );
