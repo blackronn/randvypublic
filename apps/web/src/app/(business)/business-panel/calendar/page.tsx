@@ -74,6 +74,7 @@ interface ManualForm {
   // Mobildeki tek akıllı arama modeli:
   walkInName: string;     // yazılan isim (kapıdan) VEYA seçilen hesapsız müşterinin adı
   customerId: string;     // seçilen müşterinin BAĞLI User id'si (uygulama hesabı varsa), yoksa ''
+  manualCustomerId: string;
   customerLabel: string;  // seçilen müşterinin görünen adı ('' = seçim yok → arama kutusu göster)
   serviceId: string;
   serviceIds: string[];
@@ -87,6 +88,7 @@ interface ManualForm {
 const EMPTY_FORM: ManualForm = {
   walkInName: '',
   customerId: '',
+  manualCustomerId: '',
   customerLabel: '',
   serviceId: '',
   serviceIds: [],
@@ -341,6 +343,7 @@ export default function CalendarPage() {
     setForm((prev) => ({
       ...prev,
       customerId: c.linkedUser?.id ?? '',
+      manualCustomerId: c.id,
       walkInName: c.linkedUser?.id ? '' : name,
       customerLabel: name,
     }));
@@ -348,7 +351,7 @@ export default function CalendarPage() {
     setCustomerSearch('');
   };
   const clearCustomer = () => {
-    setForm((prev) => ({ ...prev, customerId: '', walkInName: '', customerLabel: '' }));
+    setForm((prev) => ({ ...prev, customerId: '', manualCustomerId: '', walkInName: '', customerLabel: '' }));
     setCustomerSearch('');
     setShowCustomerDropdown(false);
   };
@@ -421,6 +424,7 @@ export default function CalendarPage() {
         // Bağlı uygulama hesabı varsa customerId gönderilir (müşterinin uygulamasında da görünür);
         // yoksa yazılan/seçilen isimle (kapıdan) randevu açılır.
         customerId: form.customerId || undefined,
+        manualCustomerId: form.manualCustomerId || undefined,
         walkInName: form.customerId ? undefined : (form.walkInName.trim() || undefined),
         notes: form.notes.trim() || undefined,
         durationMinutes: Number(form.durationMinutes) || undefined,
@@ -1219,7 +1223,7 @@ export default function CalendarPage() {
                       setCustomerSearch(t);
                       setShowCustomerDropdown(true);
                       // Yazılan metin, eşleşme seçilmezse "kapıdan müşteri" adı olur
-                      setForm((prev) => ({ ...prev, walkInName: t, customerId: '' }));
+                      setForm((prev) => ({ ...prev, walkInName: t, customerId: '', manualCustomerId: '' }));
                     }}
                     onFocus={() => setShowCustomerDropdown(true)}
                     autoComplete="off"

@@ -101,6 +101,7 @@ export interface CreateManualAppointmentInput {
   serviceId: string;
   startTime: string;
   customerId?: string;
+  manualCustomerId?: string;
   walkInName?: string;
   notes?: string;
   /** İşletme/staff bilerek çakışan saate randevu ekleyebilir (manuel override). */
@@ -447,6 +448,7 @@ export class AppointmentsService {
             endTime,
             notes: data.notes,
             walkInName: fullName,
+            manualCustomerId: manualCustomer.id,
             isManual: false, // online kanaldan ama misafir
             totalPrice: service.price,
             currency: service.currency,
@@ -560,6 +562,15 @@ export class AppointmentsService {
     if (data.customerId && !(await isBusinessCustomer(data.customerId, businessId))) {
       throw new AppError('Seçilen müşteri bu işletmeye ait değil', 403, ErrorCodes.FORBIDDEN);
     }
+    if (data.manualCustomerId) {
+      const manualCustomer = await prisma.manualCustomer.findFirst({
+        where: { id: data.manualCustomerId, businessId, isActive: true },
+        select: { id: true },
+      });
+      if (!manualCustomer) {
+        throw new AppError('Seçilen müşteri bu işletmeye ait değil', 403, ErrorCodes.FORBIDDEN);
+      }
+    }
 
     const [service, staff, staffService] = await Promise.all([
       prisma.service.findFirst({
@@ -621,6 +632,7 @@ export class AppointmentsService {
             currency: service.currency,
             status: AppointmentStatus.CONFIRMED,
             ...(data.customerId ? { customerId: data.customerId } : {}),
+            ...(data.manualCustomerId ? { manualCustomerId: data.manualCustomerId } : {}),
           },
           include: appointmentInclude,
         });

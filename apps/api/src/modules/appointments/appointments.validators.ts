@@ -48,6 +48,7 @@ export const createManualAppointmentValidator = [
   body('serviceId').isUUID().withMessage('Geçerli bir hizmet ID girin'),
   body('startTime').isISO8601().withMessage('startTime ISO 8601 formatında olmalıdır'),
   body('customerId').optional({ values: 'null' }).isUUID(),
+  body('manualCustomerId').optional({ values: 'null' }).isUUID(),
   body('walkInName').optional({ values: 'null' }).isString().isLength({ max: 100 }),
   body('notes').optional({ values: 'null' }).isString().isLength({ max: 500 }),
   body('allowOverlap').optional().isBoolean(),

@@ -350,6 +350,7 @@ model StaffService {
 model Appointment {
   id                 String            @id @default(uuid()) @db.Uuid
   customerId         String?           @map("customer_id") @db.Uuid
+  manualCustomerId   String?           @map("manual_customer_id") @db.Uuid
   businessId         String            @map("business_id") @db.Uuid
   staffId            String            @map("staff_id") @db.Uuid
   serviceId          String            @map("service_id") @db.Uuid
@@ -367,6 +368,7 @@ model Appointment {
   updatedAt          DateTime          @updatedAt @map("updated_at")
 
   customer User?     @relation("CustomerAppointments", fields: [customerId], references: [id])
+  manualCustomer ManualCustomer? @relation(fields: [manualCustomerId], references: [id], onDelete: SetNull)
   business Business  @relation(fields: [businessId], references: [id])
   staff    Staff     @relation(fields: [staffId], references: [id])
   service  Service   @relation(fields: [serviceId], references: [id])
@@ -376,6 +378,7 @@ model Appointment {
   @@index([startTime])
   @@index([businessId])
   @@index([customerId])
+  @@index([manualCustomerId])
   @@index([staffId])
   @@index([businessId, startTime])
   @@index([status])
@@ -802,6 +805,7 @@ model ManualCustomer {
   business   Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
   linkedUser User?      @relation(fields: [linkedUserId], references: [id], onDelete: SetNull)
   checkouts  Checkout[]
+  appointments Appointment[]
 
   @@index([businessId])
   @@index([linkedUserId])

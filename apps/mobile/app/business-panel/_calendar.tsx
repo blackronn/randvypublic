@@ -568,7 +568,7 @@ export default function BusinessCalendarScreen() {
         staffId: manualStaffId,
         serviceId: manualServiceId,
         startTime,
-        customerId: manualCustomerId ?? undefined,
+        manualCustomerId: manualCustomerId ?? undefined,
         walkInName: manualCustomerId ? undefined : (manualWalkInName.trim() || undefined),
         allowOverlap,
       });

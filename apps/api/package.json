@@ -5,6 +5,7 @@
   "description": "Express API sunucusu",
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "prebuild": "pnpm --filter @appointly/database db:generate",
     "build": "tsc",
     "start": "tsx src/index.ts",
     "lint": "eslint src/",
