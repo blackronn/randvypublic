@@ -53,7 +53,7 @@ export default function BusinessProfilePage() {
 
       {/* QR & Online Randevu Linki */}
       {business?.slug && (
-        <QRShareCard businessId={business.id} slug={business.slug} name={business.name} />
+        <QRShareCard slug={business.slug} name={business.name} />
       )}
 
       <form onSubmit={handleSubmit(onSubmit)} className="bg-white rounded-xl border border-border-soft p-6 space-y-4">

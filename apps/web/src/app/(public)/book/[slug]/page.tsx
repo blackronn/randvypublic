@@ -22,7 +22,7 @@ export default function BookingPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialServiceId = searchParams.get('serviceId');
-  const entryMode = getBookingEntryMode(initialServiceId, searchParams.get('fresh'));
+  const entryMode = getBookingEntryMode(initialServiceId);
 
   const { user } = useAuthStore();
   const { data: business, isLoading } = useBusiness(slug);
@@ -58,7 +58,6 @@ export default function BookingPage() {
         businessName: business.name,
       });
       setStep('service');
-      router.replace(`/book/${business.slug}`, { scroll: false });
       return;
     }
     if (initialServiceId && business?.services && !booking.service) {

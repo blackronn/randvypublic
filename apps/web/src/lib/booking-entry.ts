@@ -1,7 +1,6 @@
-export type BookingEntryMode = 'fresh' | 'service' | 'resume';
+export type BookingEntryMode = 'fresh' | 'service';
 
-export function getBookingEntryMode(serviceId: string | null, fresh: string | null): BookingEntryMode {
-  if (fresh === '1') return 'fresh';
+export function getBookingEntryMode(serviceId: string | null): BookingEntryMode {
   if (serviceId) return 'service';
-  return 'resume';
+  return 'fresh';
 }
