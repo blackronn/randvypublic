@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/Button';
 import { Avatar } from '@/components/ui/Avatar';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { formatPrice, formatDuration, cn } from '@/lib/utils';
+import { getBookingEntryMode } from '@/lib/booking-entry';
 import type { BusinessService, BusinessStaff } from '@/types';
 
 type Step = 'service' | 'staff' | 'datetime' | 'confirm';
@@ -21,6 +22,7 @@ export default function BookingPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialServiceId = searchParams.get('serviceId');
+  const entryMode = getBookingEntryMode(initialServiceId, searchParams.get('fresh'));
 
   const { user } = useAuthStore();
   const { data: business, isLoading } = useBusiness(slug);
@@ -49,6 +51,16 @@ export default function BookingPage() {
   }>(null);
 
   useEffect(() => {
+    if (entryMode === 'fresh' && business) {
+      booking.startBooking({
+        businessId: business.id,
+        businessSlug: business.slug,
+        businessName: business.name,
+      });
+      setStep('service');
+      router.replace(`/book/${business.slug}`, { scroll: false });
+      return;
+    }
     if (initialServiceId && business?.services && !booking.service) {
       const s = business.services.find((x) => x.id === initialServiceId);
       if (s) {
@@ -64,7 +76,7 @@ export default function BookingPage() {
       setStep('staff');
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialServiceId, business]);
+  }, [initialServiceId, entryMode, business, router]);
 
   if (isLoading || !business) {
     return (

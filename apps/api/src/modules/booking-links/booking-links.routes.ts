@@ -51,6 +51,6 @@ bookingLinksRouter.get(
       where: { id: link.id },
       data: { clickCount: { increment: 1 }, lastClickAt: new Date() },
     });
-    sendSuccess(res, { target: `/book/${link.business.slug}` });
+    sendSuccess(res, { target: `/book/${link.business.slug}?fresh=1` });
   }),
 );
