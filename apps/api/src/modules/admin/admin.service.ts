@@ -3,25 +3,27 @@ import { prisma } from '@appointly/database';
 import {
   AbuseReportStatus,
   AdminAuditTargetType,
-  AppointmentStatus,
   MessageChannel,
   MessageDeliveryStatus,
   NotificationType,
-  PaymentMethod,
   PaymentStatus,
-  Prisma,
   SubscriptionPlan,
   SubscriptionStatus,
-  SupportTicketPriority,
   SupportTicketStatus,
   UserRole,
 } from '@prisma/client';
+import type { AppointmentStatus, PaymentMethod, Prisma, SupportTicketPriority } from '@prisma/client';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { authService } from '../auth/auth.service.js';
 import { hashPassword } from '../../utils/hash.js';
 import { generateUniqueSlug } from '../../utils/slug.js';
 import { businessOwnerCredentialsSMS, sendSMSOrThrow } from '../../utils/sms.service.js';
 import { notificationsService } from '../notifications/notifications.service.js';
+import {
+  calculateAdjustedEndDate,
+  calculateGrantPeriod,
+  subscriptionPlanForMonths,
+} from './manual-subscription.js';
 
 function decimalToNumber(value: { toNumber(): number } | number): number {
   return typeof value === 'number' ? value : value.toNumber();
@@ -1499,33 +1501,196 @@ export class AdminService {
   }
 
   // ─── Abonelik (admin) ───────────────────────────────────────────────────────
-  /** Bitiş tarihini elle ayarla (uzat/kısalt). Status EXPIRED ise ve tarih ileri alındıysa ACTIVE'e çek. */
-  async setSubscriptionEndDate(businessId: string, endDate: Date, actorAdminId?: string) {
-    const sub = await prisma.subscription.findUnique({ where: { businessId } });
-    if (!sub) throw new AppError('Abonelik bulunamadı', 404, ErrorCodes.NOT_FOUND);
+  async grantManualSubscription(
+    businessId: string,
+    input: { months: number; amount: number; paymentMethod: PaymentMethod; isFree: boolean; note: string },
+    actorAdminId?: string,
+  ) {
+    return prisma.$transaction(async (tx) => {
+      const business = await tx.business.findUnique({
+        where: { id: businessId },
+        include: { subscription: true },
+      });
+      if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+      if (business.subscription?.isRecurring && business.subscription.stripeSubscriptionId) {
+        throw new AppError(
+          'Manuel süre tanımlamadan önce otomatik yenilenen aboneliği iptal edin',
+          400,
+          ErrorCodes.BAD_REQUEST,
+        );
+      }
 
-    const now = new Date();
-    const updated = await prisma.subscription.update({
-      where: { businessId },
-      data: {
-        endDate,
-        ...(sub.status === SubscriptionStatus.EXPIRED && endDate > now && { status: SubscriptionStatus.ACTIVE }),
-        ...(sub.status === SubscriptionStatus.TRIALING && {
-          trialEndDate: endDate,
+      const now = new Date();
+      const period = calculateGrantPeriod(business.subscription?.endDate, input.months, now);
+      const amount = input.isFree ? 0 : input.amount;
+      const data = {
+        plan: subscriptionPlanForMonths(input.months),
+        status: SubscriptionStatus.ACTIVE,
+        startDate: business.subscription?.endDate && business.subscription.endDate > now
+          ? business.subscription.startDate
+          : period.startDate,
+        endDate: period.endDate,
+        price: amount,
+        isRecurring: false,
+        stripeSubscriptionId: null,
+        stripeCustomerId: null,
+        cancelledAt: null,
+        trialStartDate: null,
+        trialEndDate: null,
+        nextChargeAt: period.endDate,
+        renewalLockedUntil: addDays(period.endDate, -3),
+      };
+      const subscription = business.subscription
+        ? await tx.subscription.update({ where: { businessId }, data })
+        : await tx.subscription.create({ data: { businessId, ...data } });
+
+      if (!input.isFree) {
+        await tx.payment.create({
+          data: {
+            subscriptionId: subscription.id,
+            amount,
+            currency: 'try',
+            method: input.paymentMethod,
+            status: PaymentStatus.SUCCESS,
+            paidAt: now,
+            metadata: { source: 'ADMIN_MANUAL', kdvIncluded: true, note: input.note },
+          },
+        });
+      }
+      await tx.business.update({ where: { id: businessId }, data: { isActive: true } });
+      await tx.adminAuditLog.create({
+        data: {
+          actorAdminId,
+          businessId,
+          targetType: AdminAuditTargetType.SUBSCRIPTION,
+          targetId: subscription.id,
+          targetLabel: business.name,
+          action: 'subscription.manual.granted',
+          metadata: {
+            months: input.months,
+            amount,
+            paymentMethod: input.isFree ? 'FREE' : input.paymentMethod,
+            previousEndDate: business.subscription?.endDate ?? null,
+            endDate: period.endDate,
+            note: input.note,
+          },
+        },
+      });
+      return subscription;
+    });
+  }
+
+  async setSubscriptionEndDate(
+    businessId: string,
+    endDate: Date,
+    note: string,
+    actorAdminId?: string,
+  ) {
+    return prisma.$transaction(async (tx) => {
+      const sub = await tx.subscription.findUnique({
+        where: { businessId },
+        include: { business: { select: { name: true } } },
+      });
+      if (!sub) throw new AppError('Abonelik bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+      const isExpired = endDate <= new Date();
+      const status = isExpired
+        ? SubscriptionStatus.EXPIRED
+        : sub.status === SubscriptionStatus.CANCELLED
+          ? SubscriptionStatus.CANCELLED
+          : sub.status === SubscriptionStatus.TRIALING
+            ? SubscriptionStatus.TRIALING
+            : SubscriptionStatus.ACTIVE;
+      const updated = await tx.subscription.update({
+        where: { businessId },
+        data: {
+          endDate,
+          status,
           nextChargeAt: endDate,
           renewalLockedUntil: addDays(endDate, -3),
-        }),
-      },
+          ...(sub.status === SubscriptionStatus.TRIALING && { trialEndDate: endDate }),
+        },
+      });
+      await tx.business.update({ where: { id: businessId }, data: { isActive: !isExpired } });
+      await tx.adminAuditLog.create({
+        data: {
+          actorAdminId,
+          businessId,
+          targetType: AdminAuditTargetType.SUBSCRIPTION,
+          targetId: updated.id,
+          targetLabel: sub.business.name,
+          action: 'subscription.end-date.updated',
+          metadata: { previousEndDate: sub.endDate, endDate, note },
+        },
+      });
+      return updated;
     });
+  }
+
+  async adjustSubscriptionDuration(
+    businessId: string,
+    unit: 'DAYS' | 'MONTHS',
+    value: number,
+    note: string,
+    actorAdminId?: string,
+  ) {
+    const sub = await prisma.subscription.findUnique({ where: { businessId } });
+    if (!sub) throw new AppError('Abonelik bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    return this.setSubscriptionEndDate(
+      businessId,
+      calculateAdjustedEndDate(sub.endDate, unit, value),
+      note,
+      actorAdminId,
+    );
+  }
+
+  async recordSubscriptionLifecycleAction(
+    businessId: string,
+    subscriptionId: string,
+    action: 'subscription.cancelled.by-admin' | 'subscription.reactivated.by-admin',
+    note: string,
+    actorAdminId?: string,
+  ) {
+    const business = await prisma.business.findUnique({
+      where: { id: businessId }, select: { name: true, subscription: { select: { endDate: true } } },
+    });
+    if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
     await this.recordAuditLog({
       actorAdminId,
-      targetType: AdminAuditTargetType.SUBSCRIPTION,
-      targetId: updated.id,
       businessId,
-      action: 'subscription.end-date.updated',
-      metadata: { endDate },
+      targetType: AdminAuditTargetType.SUBSCRIPTION,
+      targetId: subscriptionId,
+      targetLabel: business.name,
+      action,
+      metadata: { endDate: business.subscription?.endDate ?? null, note },
     });
-    return updated;
+  }
+
+  async terminateManagedSubscription(businessId: string, note: string, actorAdminId?: string) {
+    return prisma.$transaction(async (tx) => {
+      const sub = await tx.subscription.findUnique({
+        where: { businessId }, include: { business: { select: { name: true } } },
+      });
+      if (!sub) throw new AppError('Abonelik bulunamadı', 404, ErrorCodes.NOT_FOUND);
+      const now = new Date();
+      const updated = await tx.subscription.update({
+        where: { businessId },
+        data: {
+          status: SubscriptionStatus.EXPIRED, endDate: now, nextChargeAt: null,
+          renewalLockedUntil: null, cancelledAt: now, isRecurring: false,
+        },
+      });
+      await tx.business.update({ where: { id: businessId }, data: { isActive: false } });
+      await tx.adminAuditLog.create({
+        data: {
+          actorAdminId, businessId, targetType: AdminAuditTargetType.SUBSCRIPTION,
+          targetId: updated.id, targetLabel: sub.business.name,
+          action: 'subscription.terminated.by-admin',
+          metadata: { previousEndDate: sub.endDate, terminatedAt: now, note },
+        },
+      });
+      return updated;
+    });
   }
 
   // ─── Randevu (admin) ────────────────────────────────────────────────────────

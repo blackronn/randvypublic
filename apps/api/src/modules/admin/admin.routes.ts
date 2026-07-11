@@ -4,7 +4,7 @@ import { prisma } from '@appointly/database';
 import { adminController } from './admin.controller.js';
 import { adminService } from './admin.service.js';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
-import { asyncHandler, sendSuccess } from '../../utils/errors.js';
+import { AppError, asyncHandler, ErrorCodes, sendSuccess } from '../../utils/errors.js';
 import { subscriptionsService } from '../subscriptions/subscriptions.service.js';
 import { qrService } from '../qr/qr.service.js';
 import { getSystemHealth } from './system-health.service.js';
@@ -160,35 +160,113 @@ adminRouter.delete('/businesses/:id', param('id').isUUID(), validateRequest, adm
 
 adminRouter.post(
   '/businesses/:id/subscription/cancel',
-  param('id').isUUID(),
+  [param('id').isUUID(), body('note').trim().isLength({ min: 3, max: 500 })],
   validateRequest,
   asyncHandler(async (req, res) => {
-    const sub = await subscriptionsService.cancel(req.params.id as string);
+    const businessId = req.params.id as string;
+    const sub = await subscriptionsService.cancel(businessId);
+    await adminService.recordSubscriptionLifecycleAction(
+      businessId, sub.id, 'subscription.cancelled.by-admin', req.body.note, req.user!.userId,
+    );
     sendSuccess(res, sub, 200, 'Abonelik iptal edildi');
   }),
 );
 
 adminRouter.post(
   '/businesses/:id/subscription/reactivate',
-  param('id').isUUID(),
+  [param('id').isUUID(), body('note').trim().isLength({ min: 3, max: 500 })],
   validateRequest,
   asyncHandler(async (req, res) => {
-    const sub = await subscriptionsService.reactivate(req.params.id as string);
+    const businessId = req.params.id as string;
+    const sub = await subscriptionsService.reactivate(businessId);
+    await adminService.recordSubscriptionLifecycleAction(
+      businessId, sub.id, 'subscription.reactivated.by-admin', req.body.note, req.user!.userId,
+    );
     sendSuccess(res, sub, 200, 'Abonelik yeniden aktiflesti');
+  }),
+);
+
+adminRouter.post(
+  '/businesses/:id/subscription/manual-grant',
+  [
+    param('id').isUUID(),
+    body('months').isInt().custom((value) => [1, 3, 6, 12].includes(Number(value))),
+    body('amount').isFloat({ min: 0, max: 10_000_000 }),
+    body('paymentMethod').isIn(['CASH', 'ONLINE', 'OTHER']),
+    body('isFree').isBoolean(),
+    body('note').trim().isLength({ min: 3, max: 500 }),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    if (!req.body.isFree && Number(req.body.amount) <= 0) {
+      throw new AppError('Ücretli abonelikte tahsil edilen tutar sıfırdan büyük olmalıdır', 400, ErrorCodes.BAD_REQUEST);
+    }
+    const sub = await adminService.grantManualSubscription(
+      req.params.id as string,
+      {
+        months: Number(req.body.months),
+        amount: Number(req.body.amount),
+        paymentMethod: req.body.paymentMethod,
+        isFree: req.body.isFree,
+        note: req.body.note,
+      },
+      req.user!.userId,
+    );
+    sendSuccess(res, sub, 201, 'Manuel abonelik tanımlandı');
   }),
 );
 
 adminRouter.patch(
   '/businesses/:id/subscription',
-  [param('id').isUUID(), body('endDate').isISO8601()],
+  [
+    param('id').isUUID(),
+    body('endDate').isISO8601(),
+    body('note').trim().isLength({ min: 3, max: 500 }),
+  ],
   validateRequest,
   asyncHandler(async (req, res) => {
     const sub = await adminService.setSubscriptionEndDate(
       req.params.id as string,
       new Date(req.body.endDate),
+      req.body.note,
       req.user!.userId,
     );
     sendSuccess(res, sub, 200, 'Abonelik bitis tarihi guncellendi');
+  }),
+);
+
+adminRouter.post(
+  '/businesses/:id/subscription/adjust',
+  [
+    param('id').isUUID(),
+    body('unit').isIn(['DAYS', 'MONTHS']),
+    body('value').isInt({ min: -3650, max: 3650 }).custom((value) => Number(value) !== 0),
+    body('note').trim().isLength({ min: 3, max: 500 }),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const sub = await adminService.adjustSubscriptionDuration(
+      req.params.id as string,
+      req.body.unit,
+      Number(req.body.value),
+      req.body.note,
+      req.user!.userId,
+    );
+    sendSuccess(res, sub, 200, 'Abonelik süresi güncellendi');
+  }),
+);
+
+adminRouter.post(
+  '/businesses/:id/subscription/terminate',
+  [param('id').isUUID(), body('note').trim().isLength({ min: 3, max: 500 })],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const sub = await adminService.terminateManagedSubscription(
+      req.params.id as string,
+      req.body.note,
+      req.user!.userId,
+    );
+    sendSuccess(res, sub, 200, 'Abonelik hemen sonlandırıldı');
   }),
 );
 

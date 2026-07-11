@@ -11,6 +11,18 @@ const mockPrisma = vi.hoisted(() => {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
       create: vi.fn(),
+      update: vi.fn(),
+    },
+    subscription: {
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+    },
+    payment: {
+      create: vi.fn(),
+    },
+    adminAuditLog: {
+      create: vi.fn(),
     },
     staff: {
       create: vi.fn(),
@@ -62,6 +74,15 @@ vi.mock('@appointly/database', () => ({ prisma: mockPrisma.prisma }));
 vi.mock('@prisma/client', () => ({
   AppointmentStatus: {},
   Prisma: {},
+  AdminAuditTargetType: { SUBSCRIPTION: 'SUBSCRIPTION' },
+  PaymentMethod: { CASH: 'CASH', ONLINE: 'ONLINE', OTHER: 'OTHER' },
+  PaymentStatus: { SUCCESS: 'SUCCESS' },
+  SubscriptionStatus: {
+    TRIALING: 'TRIALING',
+    ACTIVE: 'ACTIVE',
+    EXPIRED: 'EXPIRED',
+    CANCELLED: 'CANCELLED',
+  },
   UserRole: {
     BUSINESS_OWNER: 'BUSINESS_OWNER',
     CUSTOMER: 'CUSTOMER',
@@ -243,5 +264,103 @@ describe('AdminService.createBusiness owner credentials', () => {
         data: expect.objectContaining({ ownerId: 'owner-1' }),
       }),
     );
+  });
+});
+
+describe('AdminService manual subscription management', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPrisma.transactionCommitted = false;
+  });
+
+  it('creates a paid manual subscription, payment, activation and audit in one transaction', async () => {
+    mockPrisma.tx.business.findUnique.mockResolvedValue({
+      id: 'business-1',
+      name: 'Test Business',
+      subscription: null,
+    });
+    mockPrisma.tx.subscription.create.mockResolvedValue({ id: 'subscription-1' });
+    mockPrisma.tx.payment.create.mockResolvedValue({ id: 'payment-1' });
+    mockPrisma.tx.business.update.mockResolvedValue({ id: 'business-1', isActive: true });
+    mockPrisma.tx.adminAuditLog.create.mockResolvedValue({ id: 'audit-1' });
+
+    await new AdminService().grantManualSubscription(
+      'business-1',
+      { months: 3, amount: 1000, paymentMethod: 'CASH' as never, isFree: false, note: 'Elden tahsil edildi' },
+      'admin-1',
+    );
+
+    expect(mockPrisma.tx.subscription.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        businessId: 'business-1',
+        plan: 'QUARTERLY',
+        status: 'ACTIVE',
+        price: 1000,
+        isRecurring: false,
+      }),
+    });
+    expect(mockPrisma.tx.payment.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        subscriptionId: 'subscription-1',
+        amount: 1000,
+        method: 'CASH',
+        status: 'SUCCESS',
+      }),
+    });
+    expect(mockPrisma.tx.business.update).toHaveBeenCalledWith({
+      where: { id: 'business-1' },
+      data: { isActive: true },
+    });
+    expect(mockPrisma.tx.adminAuditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'subscription.manual.granted' }),
+    });
+    expect(mockPrisma.transactionCommitted).toBe(true);
+  });
+
+  it('does not create a payment for a free grant', async () => {
+    mockPrisma.tx.business.findUnique.mockResolvedValue({
+      id: 'business-1', name: 'Test Business', subscription: null,
+    });
+    mockPrisma.tx.subscription.create.mockResolvedValue({ id: 'subscription-1' });
+    mockPrisma.tx.business.update.mockResolvedValue({ id: 'business-1' });
+    mockPrisma.tx.adminAuditLog.create.mockResolvedValue({ id: 'audit-1' });
+
+    await new AdminService().grantManualSubscription(
+      'business-1',
+      { months: 1, amount: 500, paymentMethod: 'OTHER' as never, isFree: true, note: 'Hediye abonelik' },
+      'admin-1',
+    );
+
+    expect(mockPrisma.tx.payment.create).not.toHaveBeenCalled();
+    expect(mockPrisma.tx.subscription.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ price: 0 }),
+    });
+  });
+
+  it('immediately terminates access and records the previous end date', async () => {
+    const previousEndDate = new Date('2026-12-01T00:00:00.000Z');
+    mockPrisma.tx.subscription.findUnique.mockResolvedValue({
+      id: 'subscription-1', businessId: 'business-1', endDate: previousEndDate,
+      business: { name: 'Test Business' },
+    });
+    mockPrisma.tx.subscription.update.mockResolvedValue({ id: 'subscription-1', status: 'EXPIRED' });
+    mockPrisma.tx.business.update.mockResolvedValue({ id: 'business-1', isActive: false });
+    mockPrisma.tx.adminAuditLog.create.mockResolvedValue({ id: 'audit-1' });
+
+    await new AdminService().terminateManagedSubscription('business-1', 'Sözleşme sona erdi', 'admin-1');
+
+    expect(mockPrisma.tx.subscription.update).toHaveBeenCalledWith({
+      where: { businessId: 'business-1' },
+      data: expect.objectContaining({ status: 'EXPIRED', isRecurring: false }),
+    });
+    expect(mockPrisma.tx.business.update).toHaveBeenCalledWith({
+      where: { id: 'business-1' }, data: { isActive: false },
+    });
+    expect(mockPrisma.tx.adminAuditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'subscription.terminated.by-admin',
+        metadata: expect.objectContaining({ previousEndDate }),
+      }),
+    });
   });
 });
