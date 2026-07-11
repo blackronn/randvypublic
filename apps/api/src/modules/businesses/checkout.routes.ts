@@ -4,6 +4,7 @@ import { prisma } from '@appointly/database';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 import { assertBusinessMember, isBusinessCustomer } from '../../lib/business-access.js';
+import { resolveCheckoutStaffScope } from './checkout-scope.js';
 
 export const checkoutRouter = Router({ mergeParams: true });
 
@@ -44,7 +45,8 @@ checkoutRouter.get(
       const ownStaff = await prisma.staff.findFirst({
         where: { businessId, userId: req.user!.userId, isActive: true },
       });
-      if (!ownStaff) {
+      const scope = resolveCheckoutStaffScope(req.user!.role, mine, ownStaff?.id);
+      if (scope.empty) {
         sendSuccess(res, {
           total: 0,
           checkouts: [],
@@ -52,7 +54,7 @@ checkoutRouter.get(
         });
         return;
       }
-      staffId = ownStaff.id;
+      staffId = scope.staffId;
     }
 
     const where = {
@@ -158,7 +160,7 @@ checkoutRouter.post(
     const toUuid = (v?: string) => (v && v.trim() ? v.trim() : undefined);
 
     const appointmentId    = toUuid(raw.appointmentId);
-    const staffId          = toUuid(raw.staffId);
+    let staffId            = toUuid(raw.staffId);
     const customerId       = toUuid(raw.customerId);
     const manualCustomerId = toUuid(raw.manualCustomerId);
     const tipStaffId       = toUuid(raw.tipStaffId);
@@ -168,6 +170,17 @@ checkoutRouter.post(
     const paymentMethod    = raw.paymentMethod;
     const notes            = raw.notes;
     const serviceName      = raw.serviceName;
+
+    if (req.user!.role === 'STAFF' || !staffId) {
+      const ownStaff = await prisma.staff.findFirst({
+        where: { businessId, userId: req.user!.userId, isActive: true },
+        select: { id: true },
+      });
+      if (req.user!.role === 'STAFF' && !ownStaff) {
+        throw new AppError('Aktif personel profiliniz bulunamadı', 403, ErrorCodes.FORBIDDEN);
+      }
+      if (ownStaff) staffId = ownStaff.id;
+    }
 
     const total = subtotal - discount + tipAmount;
 

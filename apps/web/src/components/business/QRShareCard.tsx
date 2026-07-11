@@ -1,9 +1,12 @@
 'use client';
 import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Copy, Share2 } from '@/components/icons';
 import { SITE_URL } from '@/lib/resolve-url';
+import { api, unwrap } from '@/lib/api';
 
 interface Props {
+  businessId: string;
   slug: string;
   name: string;
 }
@@ -14,21 +17,31 @@ interface Props {
  * QR kod görüntüsünü quickchart.io üzerinden alır (zero-dep).
  * Linki kopyalama + indirme + sosyal medya paylaşma desteği.
  */
-export function QRShareCard({ slug, name }: Props) {
+export function QRShareCard({ businessId, slug, name }: Props) {
   const [copied, setCopied] = useState(false);
+  const { data: shortLink, isLoading, isError } = useQuery({
+    queryKey: ['business-booking-link', businessId],
+    queryFn: () => api.get<{ data: { code: string; clickCount: number } }>(`/api/booking-links/business/${businessId}`).then(unwrap),
+    enabled: !!businessId,
+    staleTime: Infinity,
+  });
 
   // Önce window.location varsa (client-side), sonra SITE_URL'e düş
   const bookingUrl = useMemo(() => {
     if (typeof window !== 'undefined') {
-      return `${window.location.origin}/salon/${slug}`;
+      return shortLink?.code
+        ? `${window.location.origin}/r/${shortLink.code}`
+        : `${window.location.origin}/book/${slug}`;
     }
-    return `${SITE_URL}/salon/${slug}`;
-  }, [slug]);
+    return shortLink?.code ? `${SITE_URL}/r/${shortLink.code}` : `${SITE_URL}/book/${slug}`;
+  }, [shortLink?.code, slug]);
 
   const qrUrl = `https://quickchart.io/qr?text=${encodeURIComponent(bookingUrl)}&size=320&margin=2&ecLevel=Q`;
   const qrDownloadUrl = `${qrUrl}&format=png`;
+  const shortLinkReady = Boolean(shortLink?.code);
 
   const copyLink = async () => {
+    if (!shortLinkReady) return;
     try {
       await navigator.clipboard.writeText(bookingUrl);
       setCopied(true);
@@ -37,6 +50,7 @@ export function QRShareCard({ slug, name }: Props) {
   };
 
   const shareNative = async () => {
+    if (!shortLinkReady) return;
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({
@@ -51,6 +65,7 @@ export function QRShareCard({ slug, name }: Props) {
   };
 
   const shareSocial = (target: 'whatsapp' | 'instagram' | 'twitter' | 'facebook') => {
+    if (!shortLinkReady) return;
     const text = `${name} ile online randevu al: ${bookingUrl}`;
     let href = '';
     switch (target) {
@@ -85,14 +100,20 @@ export function QRShareCard({ slug, name }: Props) {
       <div className="grid sm:grid-cols-[auto_1fr] gap-5 items-start">
         {/* QR */}
         <div className="bg-white border-2 border-border-soft rounded-xl p-3 shrink-0 self-start">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={qrUrl}
-            alt={`${name} QR kodu`}
-            width={180}
-            height={180}
-            className="block"
-          />
+          {shortLinkReady ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={qrUrl}
+              alt={`${name} QR kodu`}
+              width={180}
+              height={180}
+              className="block"
+            />
+          ) : (
+            <div className="grid h-[180px] w-[180px] place-items-center bg-surface-low text-center text-sm text-ink-dim">
+              {isError ? 'Kısa link oluşturulamadı' : 'Kısa link hazırlanıyor...'}
+            </div>
+          )}
         </div>
 
         {/* Link + actions */}
@@ -100,11 +121,12 @@ export function QRShareCard({ slug, name }: Props) {
           {/* URL preview */}
           <div className="flex items-center gap-2 bg-surface-low rounded-lg px-3 py-2.5 border border-border-soft">
             <span className="text-sm text-ink-mid truncate flex-1" title={bookingUrl}>
-              {bookingUrl}
+              {isError ? 'Kısa link oluşturulamadı' : isLoading ? 'Kısa link hazırlanıyor...' : bookingUrl}
             </span>
             <button
               onClick={copyLink}
-              className="h-8 px-3 rounded-md border border-border-soft hover:bg-white text-xs font-medium shrink-0 inline-flex items-center gap-1.5"
+              disabled={!shortLinkReady}
+              className="h-8 px-3 rounded-md border border-border-soft hover:bg-white text-xs font-medium shrink-0 inline-flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Copy size={12} />
               {copied ? 'Kopyalandı ✓' : 'Kopyala'}
@@ -115,7 +137,8 @@ export function QRShareCard({ slug, name }: Props) {
           <div className="flex flex-wrap gap-2">
             <button
               onClick={shareNative}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-primary text-white font-medium text-sm hover:bg-primary/90"
+              disabled={!shortLinkReady}
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-primary text-white font-medium text-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Share2 size={14} />
               Paylaş
@@ -123,28 +146,36 @@ export function QRShareCard({ slug, name }: Props) {
             <a
               href={qrDownloadUrl}
               download={`${slug}-qr.png`}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-border-soft hover:bg-surface-low text-sm font-medium"
+              aria-disabled={!shortLinkReady}
+              onClick={(event) => { if (!shortLinkReady) event.preventDefault(); }}
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-border-soft hover:bg-surface-low text-sm font-medium aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               📥 QR&apos;ı İndir
             </a>
             <a
-              href={`/salon/${slug}`}
+              href={bookingUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-border-soft hover:bg-surface-low text-sm font-medium"
+              aria-disabled={!shortLinkReady}
+              onClick={(event) => { if (!shortLinkReady) event.preventDefault(); }}
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-border-soft hover:bg-surface-low text-sm font-medium aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               🔗 Sayfayı Aç
             </a>
           </div>
 
+          {shortLink && (
+            <p className="text-xs text-ink-dim">Bu bağlantı {shortLink.clickCount} kez açıldı.</p>
+          )}
+
           {/* Social */}
           <div>
             <p className="text-xs text-ink-dim mb-2">Hızlı paylaş:</p>
             <div className="flex flex-wrap gap-2">
-              <SocialBtn label="WhatsApp" emoji="💬" color="#25D366" onClick={() => shareSocial('whatsapp')} />
-              <SocialBtn label="Instagram" emoji="📷" color="#E1306C" onClick={() => shareSocial('instagram')} />
-              <SocialBtn label="X (Twitter)" emoji="🐦" color="#000" onClick={() => shareSocial('twitter')} />
-              <SocialBtn label="Facebook" emoji="📘" color="#1877F2" onClick={() => shareSocial('facebook')} />
+              <SocialBtn disabled={!shortLinkReady} label="WhatsApp" emoji="💬" color="#25D366" onClick={() => shareSocial('whatsapp')} />
+              <SocialBtn disabled={!shortLinkReady} label="Instagram" emoji="📷" color="#E1306C" onClick={() => shareSocial('instagram')} />
+              <SocialBtn disabled={!shortLinkReady} label="X (Twitter)" emoji="🐦" color="#000" onClick={() => shareSocial('twitter')} />
+              <SocialBtn disabled={!shortLinkReady} label="Facebook" emoji="📘" color="#1877F2" onClick={() => shareSocial('facebook')} />
             </div>
           </div>
         </div>
@@ -158,16 +189,19 @@ function SocialBtn({
   emoji,
   color,
   onClick,
+  disabled,
 }: {
   label: string;
   emoji: string;
   color: string;
   onClick: () => void;
+  disabled?: boolean;
 }) {
   return (
     <button
       onClick={onClick}
-      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium text-white hover:opacity-90 transition-opacity"
+      disabled={disabled}
+      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-medium text-white hover:opacity-90 transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
       style={{ backgroundColor: color }}
     >
       <span>{emoji}</span>

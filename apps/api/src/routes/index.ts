@@ -18,6 +18,7 @@ import { subscriptionReturnRouter } from '../modules/businesses/subscription-ret
 import { planMonthsForKey } from '../modules/subscriptions/subscription-policy.js';
 import { favoritesRouter } from '../modules/businesses/favorites.routes.js';
 import { qrRouter } from '../modules/qr/qr.routes.js';
+import { bookingLinksRouter } from '../modules/booking-links/booking-links.routes.js';
 
 export const router = Router();
 
@@ -71,3 +72,4 @@ router.use('/api/webhooks/stripe', webhookRouter);
 router.use('/api/subscription-return', subscriptionReturnRouter);
 router.use('/api/favorites', favoritesRouter);
 router.use('/api/qr', qrRouter);
+router.use('/api/booking-links', bookingLinksRouter);
