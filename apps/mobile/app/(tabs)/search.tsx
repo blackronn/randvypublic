@@ -346,7 +346,6 @@ export default function SearchScreen() {
                   <FlashList
                     data={businesses}
                     keyExtractor={(item) => item.id}
-                    estimatedItemSize={120}
                     renderItem={({ item }) => <BusinessResultCard business={item} />}
                     contentContainerStyle={styles.list}
                     onScroll={handleScroll}

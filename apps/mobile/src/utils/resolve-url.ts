@@ -1,4 +1,5 @@
 import { API_URL } from '@/services/api';
+import { proxyRandvyR2Image } from './image-proxy-url';
 
 /**
  * Relative path'leri (/uploads/...) absolute URL'e çevirir.
@@ -15,7 +16,7 @@ export function resolveImageUrl(url?: string | null): string {
       // localhost URL'ini mevcut API_URL ile değiştir
       return `${API_URL}${localhostMatch[3]}`;
     }
-    return url;
+    return proxyRandvyR2Image(url);
   }
 
   // Relative path → absolute URL

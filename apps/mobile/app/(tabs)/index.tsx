@@ -52,7 +52,7 @@ interface BusinessListResponse {
 
 // Kategori kareleri — gerçek kategori slug'larına + kendi R2 görsellerimize bağlı.
 const catImg = (slug: string) =>
-  `https://pub-840686c5749c4f27bc453384ff3aeebb.r2.dev/categories/${slug}.jpg`;
+  resolveImageUrl(`https://pub-840686c5749c4f27bc453384ff3aeebb.r2.dev/categories/${slug}.jpg`);
 const CATEGORY_TILES: { label: string; img: string; slug: string }[] = [
   { label: 'Kuaför', slug: 'kuafor', img: catImg('kuafor') },
   { label: 'Güzellik Merkezi', slug: 'guzellik-merkezi', img: catImg('guzellik-merkezi') },
