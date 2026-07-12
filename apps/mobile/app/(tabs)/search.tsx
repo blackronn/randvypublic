@@ -27,6 +27,7 @@ import { getSecureItem, setSecureItem } from '@/utils/secure-storage';
 import * as Location from 'expo-location';
 import { SearchScreenHeader } from '@/components/discovery/SearchScreenHeader';
 import { ServicePills } from '@/components/discovery/ServicePills';
+import { buildBusinessSearchQuery, countActiveSearchFilters } from '@/utils/search-policy';
 
 interface Business {
   id: string;
@@ -55,15 +56,22 @@ interface LocationData {
   count: number;
 }
 
+interface CategoryData {
+  id: string;
+  name: string;
+  slug: string;
+}
+
 export default function SearchScreen() {
   const [searchText, setSearchText] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [filterCity, setFilterCity] = useState('');
   const [filterDistrict, setFilterDistrict] = useState('');
-  const [headerCity, setHeaderCity] = useState('');
   const [appliedCity, setAppliedCity] = useState('');
   const [appliedDistrict, setAppliedDistrict] = useState('');
+  const [filterCategory, setFilterCategory] = useState('');
+  const [appliedCategory, setAppliedCategory] = useState('');
   const [locationStep, setLocationStep] = useState<'cities' | 'districts'>('cities');
   const [locationFilter, setLocationFilter] = useState('');
   const [selectedPillLabel, setSelectedPillLabel] = useState<string | undefined>();
@@ -74,7 +82,6 @@ export default function SearchScreen() {
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
 
   const bottomSheetRef = useRef<GorhomBottomSheet>(null);
-  const whenSheetRef = useRef<GorhomBottomSheet>(null);
 
   // Anasayfadaki konum satırına tıklanınca (openLocation param'ı) → şehir/ilçe seçicisini aç
   const { openLocation } = useLocalSearchParams<{ openLocation?: string }>();
@@ -125,14 +132,6 @@ export default function SearchScreen() {
     return () => clearTimeout(handler);
   }, [searchText]);
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      const trimmed = headerCity.trim();
-      if (trimmed.length >= 2 || trimmed === '') setAppliedCity(trimmed);
-    }, 500);
-    return () => clearTimeout(t);
-  }, [headerCity]);
-
   const saveRecentSearch = async (term: string) => {
     const updated = [term, ...recentSearches.filter((s) => s !== term)].slice(0, 5);
     setRecentSearches(updated);
@@ -150,21 +149,23 @@ export default function SearchScreen() {
   const showResults =
     effectiveSearch.length > 0 ||
     Boolean(appliedCity) ||
+    Boolean(appliedCategory) ||
     Boolean(filterDate) ||
     viewMode === 'map'; // harita açıkken (aramasız bile) sonuç/harita göster
 
-  let queryUrl = '/api/businesses?limit=50&';
-  if (effectiveSearch) queryUrl += `search=${encodeURIComponent(effectiveSearch)}&`;
-  if (appliedCity) queryUrl += `city=${encodeURIComponent(appliedCity)}&`;
-  if (appliedDistrict) queryUrl += `district=${encodeURIComponent(appliedDistrict)}&`;
-  if (filterDate) queryUrl += `date=${format(filterDate, 'yyyy-MM-dd')}&`;
-  if (filterTime) queryUrl += `time=${filterTime}&`;
-  if (coords && sortBy === 'proximity') {
-    queryUrl += `lat=${coords.latitude}&lng=${coords.longitude}&radius=150&`;
-  }
+  const queryUrl = buildBusinessSearchQuery({
+    search: effectiveSearch,
+    city: appliedCity,
+    district: appliedDistrict,
+    category: appliedCategory,
+    date: filterDate ? format(filterDate, 'yyyy-MM-dd') : undefined,
+    time: filterTime,
+    sortBy,
+    coords,
+  });
 
   const { data: searchResultsData, isLoading: searchResultsLoading } = useApiQuery<{ items: Business[] }>(
-    ['search-results', effectiveSearch, appliedCity, appliedDistrict, filterDate, filterTime, coords, sortBy],
+    ['search-results', effectiveSearch, appliedCity, appliedDistrict, appliedCategory, filterDate, filterTime, coords, sortBy],
     queryUrl,
     { enabled: showResults },
   );
@@ -177,6 +178,11 @@ export default function SearchScreen() {
   );
   const allLocations = locationsData?.locations ?? [];
   const filterCityData = allLocations.find((l) => l.city === filterCity);
+  const { data: categories = [] } = useApiQuery<CategoryData[]>(
+    ['categories'],
+    '/api/categories',
+    { staleTime: 10 * 60 * 1000 },
+  );
 
   let businesses = searchResultsData?.items || [];
 
@@ -186,8 +192,15 @@ export default function SearchScreen() {
     businesses = [...businesses].sort((a, b) => b.reviewCount - a.reviewCount);
   }
 
-  const filtersActive =
-    Boolean(appliedCity) || Boolean(appliedDistrict) || sortBy !== 'rating' || Boolean(filterDate);
+  const activeFilterCount = countActiveSearchFilters({
+    city: appliedCity,
+    district: appliedDistrict,
+    category: appliedCategory,
+    date: filterDate ? format(filterDate, 'yyyy-MM-dd') : undefined,
+    time: filterTime,
+    sortBy,
+  });
+  const filtersActive = activeFilterCount > 0;
 
   // Harita/Liste yüzen butonu: başlangıçta (aramasız) da görünür → çevredekileri haritada aç.
   const showMapFab =
@@ -206,23 +219,20 @@ export default function SearchScreen() {
     bottomSheetRef.current?.expand();
   };
 
-  const handleOpenWhen = () => {
-    Keyboard.dismiss();
-    whenSheetRef.current?.expand();
-  };
-
   const handleApplyFilters = () => {
     setAppliedCity(filterCity);
     setAppliedDistrict(filterDistrict);
+    setAppliedCategory(filterCategory);
     bottomSheetRef.current?.close();
   };
 
   const handleClearFilters = () => {
     setFilterCity('');
     setFilterDistrict('');
-    setHeaderCity('');
     setAppliedCity('');
     setAppliedDistrict('');
+    setFilterCategory('');
+    setAppliedCategory('');
     setSortBy('rating');
     setSelectedPillLabel(undefined);
     setFilterDate(null);
@@ -231,7 +241,6 @@ export default function SearchScreen() {
     setLocationStep('cities');
     setLocationFilter('');
     bottomSheetRef.current?.close();
-    whenSheetRef.current?.close();
   };
 
   // Şehir seçilince → ilçe ekranına geç, ilçe filtresini sıfırla
@@ -268,13 +277,8 @@ export default function SearchScreen() {
           setSearchText(t);
           if (t) setSelectedPillLabel(undefined);
         }}
-        city={headerCity}
-        onCityChange={setHeaderCity}
         onFilterPress={handleOpenFilters}
-        onWhenPress={handleOpenWhen}
-        filtersActive={filtersActive}
-        whenActive={Boolean(filterDate)}
-        scrollY={scrollY}
+        activeFilterCount={activeFilterCount}
       />
 
       <View style={styles.whiteBody}>
@@ -283,33 +287,40 @@ export default function SearchScreen() {
           <View style={styles.resultsContainer}>
             {/* Sabit yükseklikte üst alan: pill + tarih göstergesi + toolbar */}
             <View style={styles.resultsHeader2}>
-              <Text style={styles.sectionTitle}>Popüler hizmetler</Text>
-              <ServicePills selectedLabel={selectedPillLabel} onSelect={(label) => handleServiceSelect(label)} />
+              <ServicePills
+                selectedLabel={selectedPillLabel}
+                onSelect={(label) => handleServiceSelect(label)}
+                onClear={() => setSelectedPillLabel(undefined)}
+              />
 
-              {filterDate ? (
-                <View style={styles.dateFilterPill}>
-                  <Feather name="calendar" size={13} color={colors.primary} />
-                  <Text style={styles.dateFilterText}>
-                    {format(filterDate, 'dd MMM')}{filterTime ? `, ${filterTime}` : ''} için uygun işletmeler
-                  </Text>
-                  <TouchableOpacity onPress={() => { setFilterDate(null); setFilterTime(''); }}>
-                    <Feather name="x" size={13} color={colors.textSecondary} />
-                  </TouchableOpacity>
-                </View>
+              {filtersActive ? (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.activeFilters}>
+                  {appliedCity ? (
+                    <ActiveFilter label={appliedDistrict || appliedCity} onRemove={() => {
+                      setFilterCity(''); setFilterDistrict(''); setAppliedCity(''); setAppliedDistrict('');
+                    }} />
+                  ) : null}
+                  {appliedCategory ? (
+                    <ActiveFilter
+                      label={categories.find((c) => c.slug === appliedCategory)?.name ?? appliedCategory}
+                      onRemove={() => { setFilterCategory(''); setAppliedCategory(''); }}
+                    />
+                  ) : null}
+                  {filterDate ? (
+                    <ActiveFilter
+                      label={`${format(filterDate, 'dd MMM')}${filterTime ? `, ${filterTime}` : ''}`}
+                      onRemove={() => { setFilterDate(null); setFilterTime(''); }}
+                    />
+                  ) : null}
+                </ScrollView>
               ) : null}
 
               <View style={styles.toolbar}>
-                <View style={styles.toolbarLeft}>
-                  <TouchableOpacity style={styles.chip} activeOpacity={0.8} onPress={handleOpenFilters}>
-                    <Feather name="sliders" size={15} color={colors.textPrimary} />
-                    <Text style={styles.chipText}>Filtreler</Text>
-                    {filtersActive ? <View style={styles.chipDot} /> : null}
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.chip} activeOpacity={0.8} onPress={cycleSort}>
-                    <Text style={styles.chipText}>{SORT_LABELS[sortBy]}</Text>
-                    <Feather name="chevron-down" size={14} color={colors.textTertiary} />
-                  </TouchableOpacity>
-                </View>
+                <Text style={styles.resultsTitle}>{businesses.length} sonuç</Text>
+                <TouchableOpacity style={styles.sortControl} activeOpacity={0.8} onPress={cycleSort}>
+                  <Text style={styles.sortControlText}>{SORT_LABELS[sortBy]}</Text>
+                  <Feather name="chevron-down" size={14} color={colors.textSecondary} />
+                </TouchableOpacity>
               </View>
             </View>
 
@@ -338,11 +349,6 @@ export default function SearchScreen() {
                 <BusinessMapView businesses={businesses} userCoords={coords} />
               ) : (
                 <>
-                  <View style={styles.resultsCount}>
-                    <Text style={styles.resultsTitle}>
-                      Sonuçlar ({businesses.length})
-                    </Text>
-                  </View>
                   <FlashList
                     data={businesses}
                     keyExtractor={(item) => item.id}
@@ -362,8 +368,11 @@ export default function SearchScreen() {
             onScroll={handleScroll}
             scrollEventThrottle={16}
           >
-            <Text style={styles.sectionTitle}>Popüler hizmetler</Text>
-            <ServicePills selectedLabel={selectedPillLabel} onSelect={(label) => handleServiceSelect(label)} />
+            <ServicePills
+              selectedLabel={selectedPillLabel}
+              onSelect={(label) => handleServiceSelect(label)}
+              onClear={() => setSelectedPillLabel(undefined)}
+            />
 
             {recentSearches.length > 0 ? (
               <View style={styles.recentBlock}>
@@ -417,8 +426,8 @@ export default function SearchScreen() {
         snapPoints={['85%']}
         footer={
           <View style={styles.filterActions}>
-            <Button title="Temizle" variant="outline" style={{ flex: 1 }} onPress={handleClearFilters} />
-            <Button title="Uygula" variant="primary" style={{ flex: 2 }} onPress={handleApplyFilters} />
+            <Button title="Sıfırla" variant="outline" style={{ flex: 1 }} onPress={handleClearFilters} />
+            <Button title="Sonuçları göster" variant="primary" style={{ flex: 2 }} onPress={handleApplyFilters} />
           </View>
         }
       >
@@ -511,6 +520,27 @@ export default function SearchScreen() {
             )}
           </ScrollView>
 
+          <Text style={[styles.filterLabel, { marginTop: spacing[4] }]}>Kategori</Text>
+          <View style={styles.categoryGrid}>
+            <TouchableOpacity
+              style={[styles.sortChip, !filterCategory && styles.sortChipOn]}
+              onPress={() => setFilterCategory('')}
+            >
+              <Text style={[styles.sortChipText, !filterCategory && styles.sortChipTextOn]}>Tümü</Text>
+            </TouchableOpacity>
+            {categories.map((category) => (
+              <TouchableOpacity
+                key={category.id}
+                style={[styles.sortChip, filterCategory === category.slug && styles.sortChipOn]}
+                onPress={() => setFilterCategory(category.slug)}
+              >
+                <Text style={[styles.sortChipText, filterCategory === category.slug && styles.sortChipTextOn]}>
+                  {category.name}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
           <Text style={[styles.filterLabel, { marginTop: spacing[4] }]}>Sıralama</Text>
           <View style={styles.sortRow}>
             {(
@@ -529,13 +559,8 @@ export default function SearchScreen() {
               </TouchableOpacity>
             ))}
           </View>
-        </View>
-      </AppBottomSheet>
 
-      {/* ── Ne zaman? sheet (tarih + saat) ── */}
-      <AppBottomSheet ref={whenSheetRef} title="Ne zaman?" snapPoints={['70%']}>
-        <View style={styles.filterForm}>
-          <Text style={styles.filterLabel}>Tarih seç</Text>
+          <Text style={[styles.filterLabel, { marginTop: spacing[4] }]}>Tarih ve saat</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dateRow}>
             {Array.from({ length: 7 }, (_, i) => addDays(new Date(), i)).map((day, i) => {
               const isSelected = filterDate
@@ -558,7 +583,7 @@ export default function SearchScreen() {
 
           {filterDate ? (
             <>
-              <Text style={[styles.filterLabel, { marginTop: spacing[3] }]}>Saat seç</Text>
+              <Text style={[styles.filterLabel, { marginTop: spacing[3] }]}>Saat</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dateRow}>
                 {Array.from({ length: 28 }, (_, i) => {
                   const totalMin = 8 * 60 + i * 30;
@@ -580,23 +605,19 @@ export default function SearchScreen() {
               </ScrollView>
             </>
           ) : null}
-
-          <View style={[styles.filterActions, { marginTop: spacing[4] }]}>
-            <Button
-              title="Temizle"
-              variant="outline"
-              style={{ flex: 1 }}
-              onPress={() => { setFilterDate(null); setFilterTime(''); }}
-            />
-            <Button
-              title="Uygula"
-              variant="primary"
-              style={{ flex: 2 }}
-              onPress={() => whenSheetRef.current?.close()}
-            />
-          </View>
         </View>
       </AppBottomSheet>
+    </View>
+  );
+}
+
+function ActiveFilter({ label, onRemove }: { label: string; onRemove: () => void }) {
+  return (
+    <View style={styles.activeFilterChip}>
+      <Text style={styles.activeFilterText} numberOfLines={1}>{label}</Text>
+      <TouchableOpacity onPress={onRemove} hitSlop={8}>
+        <Feather name="x" size={13} color={colors.textSecondary} />
+      </TouchableOpacity>
     </View>
   );
 }
@@ -604,14 +625,11 @@ export default function SearchScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.heroDark,
+    backgroundColor: colors.background,
   },
   whiteBody: {
     flex: 1,
     backgroundColor: colors.background,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    marginTop: -spacing[2],
     overflow: 'hidden',
   },
   sectionTitle: {
@@ -628,7 +646,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing[4],
-    paddingVertical: spacing[3],
+    paddingVertical: spacing[2],
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
   },
   toolbarLeft: {
     flexDirection: 'row',
@@ -690,6 +710,7 @@ const styles = StyleSheet.create({
   // Pill + tarih göstergesi + toolbar — sabit yükseklik, büyümez
   resultsHeader2: {
     flexShrink: 0,
+    backgroundColor: colors.white,
   },
   // FlashList için sınırlı alan — kalan tüm yüksekliği alır
   listContainer: {
@@ -702,14 +723,31 @@ const styles = StyleSheet.create({
     paddingBottom: spacing[2],
   },
   resultsTitle: {
-    fontSize: fontSize.lg,
-    fontWeight: fontWeight.bold,
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
     color: colors.textPrimary,
   },
   list: {
     paddingHorizontal: spacing[4],
+    paddingTop: spacing[2],
     paddingBottom: spacing[8],
   },
+  activeFilters: { paddingHorizontal: spacing[4], paddingBottom: spacing[2], gap: spacing[2] },
+  activeFilterChip: {
+    maxWidth: 180,
+    height: 34,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: spacing[3],
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    backgroundColor: colors.accentLight,
+  },
+  activeFilterText: { maxWidth: 140, fontSize: fontSize.xs, color: colors.primary, fontWeight: fontWeight.semibold },
+  sortControl: { height: 34, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: spacing[3] },
+  sortControlText: { fontSize: fontSize.xs, color: colors.textSecondary, fontWeight: fontWeight.semibold },
   centered: {
     flex: 1,
     alignItems: 'center',
@@ -772,6 +810,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: spacing[2],
   },
+  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] },
   sortChip: {
     paddingHorizontal: spacing[3],
     paddingVertical: spacing[2],

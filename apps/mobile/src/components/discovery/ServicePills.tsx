@@ -21,12 +21,14 @@ export const DEFAULT_SERVICES: ServiceItem[] = [
 interface ServicePillsProps {
   selectedLabel?: string;
   onSelect: (label: string) => void;
+  onClear?: () => void;
   services?: ServiceItem[];
 }
 
 export function ServicePills({
   selectedLabel,
   onSelect,
+  onClear,
   services = DEFAULT_SERVICES,
 }: ServicePillsProps) {
   return (
@@ -36,6 +38,14 @@ export function ServicePills({
       contentContainerStyle={styles.scroll}
       style={styles.scrollWrap}
     >
+      <TouchableOpacity
+        onPress={onClear}
+        disabled={!onClear}
+        style={[styles.pill, !selectedLabel && styles.pillActive]}
+        activeOpacity={0.8}
+      >
+        <Text style={[styles.pillText, !selectedLabel && styles.pillTextActive]}>Tümü</Text>
+      </TouchableOpacity>
       {services.map((item) => {
         const active = selectedLabel === item.label;
         return (
@@ -70,12 +80,13 @@ const styles = StyleSheet.create({
   },
   scroll: {
     paddingHorizontal: spacing[4],
-    paddingVertical: spacing[3],
+    paddingVertical: spacing[2],
     gap: spacing[2],
   },
   pill: {
     paddingHorizontal: spacing[3],
-    paddingVertical: spacing[2],
+    height: 36,
+    justifyContent: 'center',
     borderRadius: radius.full,
     borderWidth: 1,
     borderColor: colors.border,
