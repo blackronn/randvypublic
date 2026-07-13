@@ -612,84 +612,163 @@ export class AdminService {
   }
 
   async getBusiness(id: string) {
-    const business = await prisma.business.findUnique({
-      where: { id },
-      include: {
-        owner: {
-          select: { id: true, firstName: true, lastName: true, email: true, phone: true },
-        },
-        category: true,
-        address: true,
-        hours: { orderBy: { dayOfWeek: 'asc' } },
-        services: { orderBy: { name: 'asc' } },
-        staff: {
-          include: {
-            staffServices: { include: { service: { select: { id: true, name: true } } } },
+    let business: any;
+    try {
+      business = await prisma.business.findUnique({
+        where: { id },
+        include: {
+          owner: {
+            select: { id: true, firstName: true, lastName: true, email: true, phone: true },
           },
-        },
-        appointments: {
-          take: 5,
-          orderBy: { startTime: 'desc' },
-          include: {
-            customer: { select: { firstName: true, lastName: true } },
-            service: { select: { name: true } },
+          category: true,
+          address: true,
+          hours: { orderBy: { dayOfWeek: 'asc' } },
+          services: { orderBy: { name: 'asc' } },
+          staff: {
+            include: {
+              staffServices: { include: { service: { select: { id: true, name: true } } } },
+            },
           },
-        },
-        reviews: {
-          take: 5,
-          orderBy: { createdAt: 'desc' },
-          include: {
-            customer: { select: { firstName: true, lastName: true } },
+          appointments: {
+            take: 5,
+            orderBy: { startTime: 'desc' },
+            include: {
+              customer: { select: { firstName: true, lastName: true } },
+              service: { select: { name: true } },
+            },
           },
-        },
-        subscription: {
-          include: {
-            payments: {
-              take: 10,
-              orderBy: { createdAt: 'desc' },
+          reviews: {
+            take: 5,
+            orderBy: { createdAt: 'desc' },
+            include: {
+              customer: { select: { firstName: true, lastName: true } },
+            },
+          },
+          subscription: {
+            include: {
+              payments: {
+                take: 10,
+                orderBy: { createdAt: 'desc' },
+              },
+            },
+          },
+          supportTickets: {
+            take: 10,
+            orderBy: { createdAt: 'desc' },
+            include: {
+              reporterUser: { select: { firstName: true, lastName: true, email: true } },
+              assigneeAdmin: { select: { firstName: true, lastName: true, email: true } },
+            },
+          },
+          adminNotes: {
+            take: 10,
+            orderBy: { createdAt: 'desc' },
+            include: {
+              author: { select: { firstName: true, lastName: true, email: true } },
+            },
+          },
+          auditLogs: {
+            take: 20,
+            orderBy: { createdAt: 'desc' },
+            include: {
+              actorAdmin: { select: { firstName: true, lastName: true, email: true } },
+            },
+          },
+          messageLogs: {
+            take: 20,
+            orderBy: { createdAt: 'desc' },
+            include: {
+              createdByAdmin: { select: { firstName: true, lastName: true, email: true } },
+              recipientUser: { select: { firstName: true, lastName: true, email: true } },
+            },
+          },
+          abuseReports: {
+            take: 10,
+            orderBy: { createdAt: 'desc' },
+            include: {
+              reporterUser: { select: { firstName: true, lastName: true, email: true } },
+              reviewedByAdmin: { select: { firstName: true, lastName: true, email: true } },
             },
           },
         },
-        supportTickets: {
-          take: 10,
-          orderBy: { createdAt: 'desc' },
-          include: {
-            reporterUser: { select: { firstName: true, lastName: true, email: true } },
-            assigneeAdmin: { select: { firstName: true, lastName: true, email: true } },
+      });
+    } catch (error) {
+      console.warn('[admin.getBusiness] Falling back to legacy-safe detail query.', error);
+      business = await prisma.business.findUnique({
+        where: { id },
+        include: {
+          owner: {
+            select: { id: true, firstName: true, lastName: true, email: true, phone: true },
+          },
+          category: true,
+          address: true,
+          hours: { orderBy: { dayOfWeek: 'asc' } },
+          services: { orderBy: { name: 'asc' } },
+          staff: {
+            include: {
+              staffServices: { include: { service: { select: { id: true, name: true } } } },
+            },
+          },
+          appointments: {
+            take: 5,
+            orderBy: { startTime: 'desc' },
+            include: {
+              customer: { select: { firstName: true, lastName: true } },
+              service: { select: { name: true } },
+            },
+          },
+          reviews: {
+            take: 5,
+            orderBy: { createdAt: 'desc' },
+            include: {
+              customer: { select: { firstName: true, lastName: true } },
+            },
+          },
+          subscription: {
+            select: {
+              id: true,
+              plan: true,
+              status: true,
+              startDate: true,
+              endDate: true,
+              price: true,
+              isRecurring: true,
+              cancelledAt: true,
+              payments: {
+                take: 10,
+                orderBy: { createdAt: 'desc' },
+                select: {
+                  id: true,
+                  amount: true,
+                  method: true,
+                  status: true,
+                  paidAt: true,
+                },
+              },
+            },
           },
         },
-        adminNotes: {
-          take: 10,
-          orderBy: { createdAt: 'desc' },
-          include: {
-            author: { select: { firstName: true, lastName: true, email: true } },
-          },
-        },
-        auditLogs: {
-          take: 20,
-          orderBy: { createdAt: 'desc' },
-          include: {
-            actorAdmin: { select: { firstName: true, lastName: true, email: true } },
-          },
-        },
-        messageLogs: {
-          take: 20,
-          orderBy: { createdAt: 'desc' },
-          include: {
-            createdByAdmin: { select: { firstName: true, lastName: true, email: true } },
-            recipientUser: { select: { firstName: true, lastName: true, email: true } },
-          },
-        },
-        abuseReports: {
-          take: 10,
-          orderBy: { createdAt: 'desc' },
-          include: {
-            reporterUser: { select: { firstName: true, lastName: true, email: true } },
-            reviewedByAdmin: { select: { firstName: true, lastName: true, email: true } },
-          },
-        },
-      },
-    });
+      });
+      if (business) {
+        business.supportTickets = [];
+        business.adminNotes = [];
+        business.auditLogs = [];
+        business.messageLogs = [];
+        business.abuseReports = [];
+        if (business.subscription) {
+          business.subscription.trialStartDate = null;
+          business.subscription.trialEndDate = null;
+          business.subscription.nextChargeAt = null;
+          business.subscription.renewalLockedUntil = null;
+          business.subscription.payments = (business.subscription.payments ?? []).map((payment: any) => ({
+            ...payment,
+            refundAmount: null,
+            refundedAt: null,
+            failureReason: null,
+          }));
+        }
+      }
+    }
 
     if (!business) {
       throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
@@ -712,18 +791,20 @@ export class AdminService {
         price: decimalToNumber(s.price),
       })),
       subscription: this.serializeSubscription(business.subscription),
-      supportTickets: business.supportTickets.map((ticket) => ({
+      supportTickets: (business.supportTickets ?? []).map((ticket: any) => ({
         ...ticket,
         resolvedAt: toNullableDate(ticket.resolvedAt),
       })),
-      auditLogs: business.auditLogs.map((log) => ({
+      adminNotes: business.adminNotes ?? [],
+      auditLogs: (business.auditLogs ?? []).map((log: any) => ({
         ...log,
         createdAt: log.createdAt,
       })),
-      messageLogs: business.messageLogs.map((log) => ({
+      messageLogs: (business.messageLogs ?? []).map((log: any) => ({
         ...log,
         sentAt: toNullableDate(log.sentAt),
       })),
+      abuseReports: business.abuseReports ?? [],
       setup,
     };
   }

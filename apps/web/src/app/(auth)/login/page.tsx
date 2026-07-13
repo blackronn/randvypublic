@@ -69,12 +69,14 @@ function LoginInner() {
         <Input
           label="E-posta"
           type="email"
+          autoComplete="email"
           {...register('email')}
           error={errors.email?.message}
         />
         <Input
           label="Şifre"
           type="password"
+          autoComplete="current-password"
           {...register('password')}
           error={errors.password?.message}
         />

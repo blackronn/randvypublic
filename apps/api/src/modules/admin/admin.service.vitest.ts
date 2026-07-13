@@ -364,3 +364,44 @@ describe('AdminService manual subscription management', () => {
     });
   });
 });
+
+describe('AdminService.getBusiness legacy fallback', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns a basic business detail when extended admin relations are unavailable', async () => {
+    mockPrisma.prisma.business.findUnique
+      .mockRejectedValueOnce(new Error('relation "support_tickets" does not exist'))
+      .mockResolvedValueOnce({
+        id: 'business-1',
+        name: 'Legacy Business',
+        isApproved: true,
+        isVerified: true,
+        address: { city: 'Istanbul' },
+        hours: [{ id: 'hour-1' }],
+        services: [{ id: 'service-1', name: 'Kesim', price: 500, durationMinutes: 30 }],
+        staff: [{ id: 'staff-1', firstName: 'Ali', lastName: 'Veli' }],
+        subscription: null,
+        owner: { id: 'owner-1', firstName: 'Owner', lastName: 'User', email: 'owner@example.com', phone: null },
+        category: { id: 'category-1', name: 'Kuafor' },
+        appointments: [],
+        reviews: [],
+      });
+
+    const result = await new AdminService().getBusiness('business-1');
+
+    expect(mockPrisma.prisma.business.findUnique).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({
+      id: 'business-1',
+      name: 'Legacy Business',
+      supportTickets: [],
+      adminNotes: [],
+      auditLogs: [],
+      messageLogs: [],
+      abuseReports: [],
+      setup: { completed: 6, total: 7 },
+    });
+    expect(result.services[0].price).toBe(500);
+  });
+});
