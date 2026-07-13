@@ -160,7 +160,30 @@ export default function ForBusinessPage() {
             Tum ozellikler ayni pakette acik gelir. Sadece abonelik suresini secersin; fiyat buna gore degisir.
           </p>
 
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+          <div className="rounded-3xl border border-primary/15 bg-white p-5 sm:p-6 shadow-soft mb-6">
+            <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+              <div className="max-w-2xl">
+                <span className="inline-flex rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white">
+                  Tum Isletme Paneli
+                </span>
+                <p className="mt-4 text-sm leading-relaxed text-ink-mid">
+                  Randevu akisindan musteri takibine, personel yonetiminden rapor ekranlarina kadar kullandigimiz tum
+                  araclar tek abonelik icinde gelir.
+                </p>
+              </div>
+              <div className="w-full lg:w-[280px] rounded-2xl border border-border-soft bg-primary-50/40 p-4 shrink-0">
+                <p className="text-sm font-semibold text-ink">Ilk 45 gun sadece 1 TL</p>
+                <p className="mt-1 text-xs leading-relaxed text-ink-dim">
+                  Isletmeni kur, hizmetlerini ekle, takvimini ac ve tum sistemi gercek kullanimla dene.
+                </p>
+                <Link href="/register-business" className="mt-4 block">
+                  <Button fullWidth>45 Gun 1 TL ile Basla</Button>
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)]">
             <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
               {plans.map((plan) => {
                 const featured = plan.key === 'QUARTERLY';
@@ -191,23 +214,8 @@ export default function ForBusinessPage() {
               })}
             </div>
 
-            <div className="rounded-3xl border border-primary/15 bg-white p-6 sm:p-8 shadow-soft">
-              <span className="inline-flex rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white">
-                Tek Paket
-              </span>
-              <h3 className="mt-4 text-3xl font-extrabold tracking-tight text-ink">Tum isletme paneli</h3>
-              <p className="mt-3 text-sm leading-relaxed text-ink-mid">
-                Randevu akisindan musteri takibine, personel yonetiminden rapor ekranlarina kadar kullandigimiz tum
-                araclar tek abonelik icinde gelir.
-              </p>
-              <div className="mt-5 rounded-2xl border border-border-soft bg-primary-50/40 p-4">
-                <p className="text-sm font-semibold text-ink">Ilk 45 gun sadece 1 TL</p>
-                <p className="mt-1 text-xs leading-relaxed text-ink-dim">
-                  Isletmeni kur, hizmetlerini ekle, takvimini ac ve tum sistemi gercek kullanimla dene.
-                </p>
-              </div>
-
-              <div className="mt-6">
+            <div className="rounded-3xl border border-border-soft bg-white p-5 sm:p-6 shadow-soft self-start">
+              <div>
                 <p className="text-sm font-semibold text-ink mb-4">Pakete dahil olanlar</p>
                 <div className="grid sm:grid-cols-2 gap-x-8 gap-y-3">
                   {PACKAGE_FEATURES.map((feature) => (
@@ -218,10 +226,6 @@ export default function ForBusinessPage() {
                   ))}
                 </div>
               </div>
-
-              <Link href="/register-business" className="mt-6 block">
-                <Button fullWidth>45 Gun 1 TL ile Basla</Button>
-              </Link>
             </div>
           </div>
         </div>
