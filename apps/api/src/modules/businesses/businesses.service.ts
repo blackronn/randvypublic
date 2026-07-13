@@ -45,6 +45,12 @@ export interface BusinessHourInput {
   isClosed: boolean;
 }
 
+export const SELF_SERVE_TRIAL_DAYS = 45;
+
+export function createSelfServeTrialEndDate(from: Date = new Date()) {
+  return new Date(from.getTime() + SELF_SERVE_TRIAL_DAYS * 24 * 60 * 60 * 1000);
+}
+
 function parseTimeToMinutes(time: string): number {
   const [h, m] = time.split(':').map(Number);
   return h * 60 + m;
@@ -398,15 +404,15 @@ export class BusinessesService {
         });
       }
 
-      // 30 günlük ücretsiz deneme aboneliği — listede gözükmesi için ACTIVE
-      const trialEnd = new Date();
-      trialEnd.setDate(trialEnd.getDate() + 30);
+      // Website üzerinden kendi hesabını açan işletmeler için ücretsiz deneme.
+      const trialStart = new Date();
+      const trialEnd = createSelfServeTrialEndDate(trialStart);
       await tx.subscription.create({
         data: {
           businessId: business.id,
           plan: 'MONTHLY',
           status: 'ACTIVE',
-          startDate: new Date(),
+          startDate: trialStart,
           endDate: trialEnd,
           price: 0,
           isRecurring: false,

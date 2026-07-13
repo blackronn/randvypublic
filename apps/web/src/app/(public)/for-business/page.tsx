@@ -1,55 +1,10 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
 import { Check, Calendar, Users, BarChart3, CreditCard, Smartphone, Sparkles } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
-import { API_URL } from '@/lib/resolve-url';
-
-interface Plan {
-  key: string;
-  label: string;
-  months: number;
-  amountKurus: number;
-}
-
-// API gelmezse gösterilecek varsayılan (admin DB ile aynı başlangıç değerleri).
-const FALLBACK_PLANS: Plan[] = [
-  { key: 'MONTHLY', label: 'Aylık', months: 1, amountKurus: 49900 },
-  { key: 'QUARTERLY', label: '3 Aylık', months: 3, amountKurus: 129900 },
-  { key: 'BIANNUAL', label: '6 Aylık', months: 6, amountKurus: 239900 },
-  { key: 'ANNUAL', label: 'Yıllık', months: 12, amountKurus: 399900 },
-];
-
-function periodLabel(months: number): string {
-  if (months === 1) return 'ay';
-  if (months === 12) return 'yıl';
-  return `${months} ay`;
-}
-
-function formatPrice(kurus: number): string {
-  return (kurus / 100).toLocaleString('tr-TR');
-}
 
 export default function ForBusinessPage() {
-  const [plans, setPlans] = useState<Plan[]>(FALLBACK_PLANS);
-
-  useEffect(() => {
-    let active = true;
-    fetch(`${API_URL}/api/subscription-plans`)
-      .then((r) => r.json())
-      .then((d) => {
-        const list: Plan[] | undefined = d?.data?.plans ?? d?.plans;
-        if (active && Array.isArray(list) && list.length > 0) setPlans(list);
-      })
-      .catch(() => {
-        /* sessizce fallback'te kal */
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   return (
     <>
       {/* Hero */}
@@ -71,7 +26,7 @@ export default function ForBusinessPage() {
               <div className="flex flex-wrap gap-3">
                 <Link href="/register-business">
                   <Button size="lg" className="bg-white text-primary hover:bg-primary-100 font-semibold">
-                    30 Gün Ücretsiz Dene
+                    45 Gün Ücretsiz Dene
                   </Button>
                 </Link>
                 <Link href="#pricing">
@@ -150,59 +105,51 @@ export default function ForBusinessPage() {
         </div>
       </section>
 
-      {/* Pricing */}
+      {/* Package */}
       <section id="pricing" className="bg-surface-low py-20">
         <div className="max-w-container mx-auto px-4 sm:px-6">
-          <h2 className="text-2xl sm:text-3xl font-bold mb-2">Basit fiyatlandırma</h2>
-          <p className="text-ink-dim mb-12 text-sm">İhtiyacına göre seç. İstediğin zaman iptal et.</p>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 max-w-5xl">
-            {plans.map((p) => {
-              const featured = p.months === 6;
-              return (
-                <div
-                  key={p.key}
-                  className={cn(
-                    'rounded-2xl p-6 flex flex-col transition-transform',
-                    featured
-                      ? 'bg-primary text-white shadow-lift lg:-translate-y-2 ring-1 ring-primary/20'
-                      : 'bg-white border border-border-soft'
-                  )}
-                >
-                  {featured && (
-                    <span className="inline-flex self-start items-center rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold text-white mb-3">
-                      En Popüler
-                    </span>
-                  )}
-                  <h3 className={cn('font-semibold mb-3', !featured && 'mt-[22px]')}>
-                    {p.label}
-                  </h3>
-                  <p className="text-3xl font-bold tracking-tight">₺{formatPrice(p.amountKurus)}</p>
-                  <p className={cn('text-xs mb-5 mt-0.5', featured ? 'text-white/70' : 'text-ink-dim')}>
-                    / {periodLabel(p.months)}
+          <h2 className="text-2xl sm:text-3xl font-bold mb-2">Tek paket, tüm işletme araçları dahil</h2>
+          <p className="text-ink-dim mb-12 text-sm">
+            Özellikler bölünmez. Süre ve ödeme tercihini kayıt sonrası seçersin, tüm araçlar tek pakette açık gelir.
+          </p>
+          <div className="max-w-5xl rounded-3xl border border-border-soft bg-white p-6 sm:p-8 lg:p-10 shadow-soft">
+            <div className="grid gap-8 lg:grid-cols-[320px_1fr] lg:items-start">
+              <div className="rounded-2xl border border-primary/15 bg-primary-50/40 p-6">
+                <span className="inline-flex rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white">
+                  Tek Paket
+                </span>
+                <h3 className="mt-4 text-3xl font-extrabold tracking-tight text-ink">
+                  Tüm işletme paneli
+                </h3>
+                <p className="mt-3 text-sm leading-relaxed text-ink-mid">
+                  Randevu akışından müşteri takibine, personel yönetiminden rapor ekranlarına kadar
+                  aktif kullandığımız tüm araçlar tek abonelik içinde gelir.
+                </p>
+                <div className="mt-5 rounded-2xl border border-border-soft bg-white p-4">
+                  <p className="text-sm font-semibold text-ink">İlk 45 gün ücretsiz</p>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-dim">
+                    Kart istemeden başla, işletmeni kur, ekibini ve hizmetlerini ekle; gerçek kullanımını sonra karar ver.
                   </p>
-                  <ul className="space-y-2.5 text-sm mb-6 flex-1">
-                    {PLAN_FEATURES.map((f) => (
-                      <li key={f} className="flex items-center gap-2">
-                        <Check
-                          size={14}
-                          className={featured ? 'text-primary-100 shrink-0' : 'text-success shrink-0'}
-                        />
-                        <span className={featured ? 'text-white/90' : 'text-ink-mid'}>{f}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <Link href="/register-business">
-                    <Button
-                      fullWidth
-                      variant={featured ? 'secondary' : 'outline'}
-                      className={featured ? '' : 'border-border-DEFAULT'}
-                    >
-                      Başla
-                    </Button>
-                  </Link>
                 </div>
-              );
-            })}
+                <Link href="/register-business" className="mt-6 block">
+                  <Button fullWidth>
+                    45 Gün Ücretsiz Başla
+                  </Button>
+                </Link>
+              </div>
+
+              <div>
+                <p className="text-sm font-semibold text-ink mb-4">Pakete dahil olanlar</p>
+                <div className="grid sm:grid-cols-2 gap-x-8 gap-y-3">
+                  {PACKAGE_FEATURES.map((feature) => (
+                    <div key={feature} className="flex items-start gap-2.5">
+                      <Check size={15} className="text-success mt-0.5 shrink-0" />
+                      <span className="text-sm leading-relaxed text-ink-mid">{feature}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -249,9 +196,17 @@ const FEATURES = [
   },
 ];
 
-const PLAN_FEATURES = [
-  'Sınırsız randevu',
-  'Tüm raporlar',
-  'Personel yönetimi',
-  'Online ödeme',
+const PACKAGE_FEATURES = [
+  'Online randevu alma sayfası ve kısa rezervasyon linki',
+  'Takvim görünümü, bekleyen/onaylı randevu yönetimi',
+  'Hizmet, kategori ve süre/fiyat tanımlama',
+  'Personel ekleme, çalışma saatleri ve izin günü yönetimi',
+  'Müşteri listesi, notlar ve geçmiş randevu takibi',
+  'Galeri, sosyal medya linkleri ve işletme profil sayfası',
+  'Gelir, randevu ve performans raporları',
+  'Checkout / tahsilat ve ödeme geçmişi ekranları',
+  'Push, e-posta ve işlem bildirim altyapısı',
+  'Mobil uygulama + web işletme paneli erişimi',
+  'QR ve paylaşılabilir rezervasyon yönlendirmeleri',
+  'Temel ayarlar, otomatik onay ve işletme düzenleme araçları',
 ];
