@@ -50,14 +50,20 @@ interface BusinessListResponse {
   total: number;
 }
 
+const CATEGORY_IMAGE_OVERRIDES: Record<string, string> = {
+  kuafor: 'https://images.pexels.com/photos/7755513/pexels-photo-7755513.jpeg?cs=srgb&dl=pexels-rdne-7755513.jpg&fm=jpg',
+  'tirnak-bakimi': 'https://images.pexels.com/photos/7446914/pexels-photo-7446914.jpeg?cs=srgb&dl=pexels-gustavo-fring-7446914.jpg&fm=jpg',
+};
+
 // Kategori kareleri — gerçek kategori slug'larına + kendi R2 görsellerimize bağlı.
 const catImg = (slug: string) =>
+  CATEGORY_IMAGE_OVERRIDES[slug] ??
   resolveImageUrl(`https://pub-840686c5749c4f27bc453384ff3aeebb.r2.dev/categories/${slug}.jpg`);
 const CATEGORY_TILES: { label: string; img: string; slug: string }[] = [
   { label: 'Kuaför', slug: 'kuafor', img: catImg('kuafor') },
   { label: 'Güzellik Merkezi', slug: 'guzellik-merkezi', img: catImg('guzellik-merkezi') },
   { label: 'Masaj & Spa', slug: 'masaj-spa', img: catImg('masaj-spa') },
-  { label: 'Tırnak Bakımı', slug: 'tirnak-bakimi', img: catImg('tirnak-bakimi') },
+  { label: 'Tırnak Salonu', slug: 'tirnak-bakimi', img: catImg('tirnak-bakimi') },
   { label: 'Berber', slug: 'erkek-berberi', img: catImg('erkek-berberi') },
   { label: 'Dişçi', slug: 'disci', img: catImg('disci') },
   { label: 'Kişisel Antrenör', slug: 'kisiselantrenor', img: catImg('kisiselantrenor') },
@@ -146,7 +152,7 @@ export default function ExploreScreen() {
     if (categoriesData && categoriesData.length) {
       return categoriesData
         .filter((c) => c.slug)
-        .map((c) => ({ label: c.name, slug: c.slug, img: CAT_IMG[c.slug] ?? c.iconUrl ?? null }));
+        .map((c) => ({ label: categoryLabel(c.slug, c.name), slug: c.slug, img: CAT_IMG[c.slug] ?? c.iconUrl ?? null }));
     }
     return CATEGORY_TILES.map((t) => ({ label: t.label, slug: t.slug, img: t.img as string | null }));
   }, [categoriesData]);
@@ -335,6 +341,11 @@ export default function ExploreScreen() {
       </ScrollView>
     </View>
   );
+}
+
+function categoryLabel(slug?: string | null, name?: string | null) {
+  if (slug === 'tirnak-bakimi') return 'Tırnak Salonu';
+  return name ?? '';
 }
 
 function SectionHead({ title, action = 'Tümü', onAction }: { title: string; action?: string; onAction?: () => void }) {

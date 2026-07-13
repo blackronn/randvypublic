@@ -76,7 +76,7 @@ const fmtAmount = (amount: number, currency: string) => {
   return `${sym}${amount.toLocaleString('tr-TR')}`;
 };
 const daysBetween = (a: Date, b: Date) =>
-  Math.floor((a.getTime() - b.getTime()) / (1000 * 60 * 60 * 24));
+  Math.ceil((a.getTime() - b.getTime()) / (1000 * 60 * 60 * 24));
 
 export default function SubscriptionPage() {
   const { data: business } = useOwnedBusiness();
@@ -139,7 +139,8 @@ export default function SubscriptionPage() {
   }, [business, sp, qc, router]);
 
   const daysLeft = sub ? daysBetween(new Date(sub.endDate), new Date()) : 0;
-  const isExpiring = sub?.status === 'ACTIVE' && daysLeft <= 3 && daysLeft >= 0;
+  const hasActiveAccess = !!sub && (sub.status === 'ACTIVE' || sub.status === 'TRIAL' || (sub.status === 'CANCELLED' && daysLeft > 0));
+  const isExpiring = hasActiveAccess && daysLeft <= 3 && daysLeft >= 0;
   // Satın alma güvenliği backend'de de uygulanır; bu yalnızca anlık UI geri bildirimidir.
   const showRenew = canRenewSubscription(sub);
 
@@ -226,7 +227,21 @@ export default function SubscriptionPage() {
                 </span>
               </div>
 
-              {(sub.status === 'ACTIVE' || (sub.status === 'CANCELLED' && daysLeft > 0)) && (
+              {hasActiveAccess && (
+                <div className="mb-4 rounded-xl border border-primary/15 bg-primary-50/40 p-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-primary">Kalan abonelik süresi</p>
+                  <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
+                    <p className={cn('text-3xl font-extrabold text-ink', daysLeft <= 3 && 'text-danger')}>
+                      {daysLeft <= 0 ? 'Bugün bitiyor' : `${daysLeft} gün`}
+                    </p>
+                    <p className="text-sm text-ink-dim">
+                      Bitiş: <span className="font-semibold text-ink">{fmtDate(sub.endDate)}</span>
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {hasActiveAccess && (
                 <div className="grid grid-cols-3 gap-2 text-center bg-surface-low rounded-lg p-3 mb-4">
                   <div>
                     <p className="text-xs text-ink-dim">Başlangıç</p>
@@ -242,7 +257,7 @@ export default function SubscriptionPage() {
                       'text-sm font-semibold mt-0.5',
                       (isExpiring || sub.status === 'CANCELLED') && 'text-danger',
                     )}>
-                      {daysLeft < 0 ? '—' : `${daysLeft} gün`}
+                      {daysLeft <= 0 ? 'Bugün' : `${daysLeft} gün`}
                     </p>
                   </div>
                 </div>

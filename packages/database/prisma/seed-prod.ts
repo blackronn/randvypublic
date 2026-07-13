@@ -27,7 +27,7 @@ const CATEGORIES = [
   { name: 'Kuaför', slug: 'kuafor', sortOrder: 1 },
   { name: 'Güzellik Merkezi', slug: 'guzellik-merkezi', sortOrder: 2 },
   { name: 'Masaj & Spa', slug: 'masaj-spa', sortOrder: 3 },
-  { name: 'Tırnak Bakımı', slug: 'tirnak-bakimi', sortOrder: 4 },
+  { name: 'Tırnak Salonu', slug: 'tirnak-bakimi', sortOrder: 4 },
   { name: 'Berber', slug: 'erkek-berberi', sortOrder: 5 },
   { name: 'Dişçi', slug: 'disci', sortOrder: 6 },
   { name: 'Kişisel Antrenör', slug: 'kisiselantrenor', sortOrder: 7 },

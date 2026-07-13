@@ -49,7 +49,7 @@ const CATEGORIES = [
     services: [['Cilt Bakımı', 60, 700], ['Ağda', 45, 400], ['Kaş Dizaynı', 20, 150], ['Makyaj', 60, 900]] },
   { name: 'Masaj & Spa',       slug: 'masaj-spa',         sortOrder: 3,
     services: [['İsveç Masajı', 60, 1000], ['Aromaterapi', 60, 1100], ['Sıcak Taş Masajı', 75, 1300], ['Refleksoloji', 45, 800]] },
-  { name: 'Tırnak Bakımı',     slug: 'tirnak-bakimi',     sortOrder: 4,
+  { name: 'Tırnak Salonu',     slug: 'tirnak-bakimi',     sortOrder: 4,
     services: [['Manikür', 40, 350], ['Pedikür', 50, 450], ['Kalıcı Oje', 60, 550], ['Protez Tırnak', 90, 900]] },
   { name: 'Berber',            slug: 'erkek-berberi',     sortOrder: 5,
     services: [['Saç Kesimi', 30, 200], ['Sakal Tıraşı', 20, 150], ['Saç + Sakal', 45, 300], ['Cilt Bakımı', 30, 250]] },

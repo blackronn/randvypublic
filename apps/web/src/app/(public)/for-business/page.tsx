@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Check, Calendar, Users, BarChart3, CreditCard, Smartphone, Sparkles } from '@/components/icons';
+import { Check } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 
@@ -108,32 +108,6 @@ export default function ForBusinessPage() {
         </div>
       </section>
 
-      <section className="max-w-container mx-auto px-4 sm:px-6 py-20">
-        <h2 className="text-2xl sm:text-3xl font-bold mb-3">Tüm özellikler dahil</h2>
-        <p className="text-ink-dim mb-12 text-sm">Ek ücret yok. Kurulum gerektirmez.</p>
-        <div className="grid sm:grid-cols-2 gap-0">
-          {FEATURES.map((f, i) => (
-            <div
-              key={f.title}
-              className={cn(
-                'flex gap-4 py-8',
-                i % 2 === 0 ? 'sm:pr-12' : 'sm:pl-12',
-                i % 2 === 0 && i < FEATURES.length - 1 && 'sm:border-r border-border-soft',
-                i < FEATURES.length - 2 && 'border-b border-border-soft',
-              )}
-            >
-              <div className="w-10 h-10 rounded-xl bg-primary-50 text-primary grid place-items-center shrink-0 mt-0.5">
-                <f.icon size={20} />
-              </div>
-              <div>
-                <h3 className="font-semibold mb-1.5">{f.title}</h3>
-                <p className="text-sm text-ink-dim leading-relaxed">{f.desc}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
       <section id="pricing" className="bg-surface-low py-20">
         <div className="max-w-container mx-auto px-4 sm:px-6">
           <h2 className="text-2xl sm:text-3xl font-bold mb-2">Tek paket, tüm işletme araçları dahil</h2>
@@ -226,39 +200,6 @@ const PANEL_PREVIEW = [
   { name: 'Selin Arslan', time: '10:00', service: 'Kesim', confirmed: true },
   { name: 'Emre Yıldız', time: '11:30', service: 'Boyama', confirmed: true },
   { name: 'Aylin Kaya', time: '13:00', service: 'Fön', confirmed: false },
-];
-
-const FEATURES = [
-  {
-    icon: Calendar,
-    title: 'Online Randevu Sistemi',
-    desc: 'Müşterilerin 7/24 randevu alabilsin. Çakışma yok, kayıp yok.',
-  },
-  {
-    icon: Users,
-    title: 'Müşteri Yönetimi',
-    desc: 'Müşteri geçmişi, notlar ve istatistikler tek panelde.',
-  },
-  {
-    icon: BarChart3,
-    title: 'Detaylı Raporlar',
-    desc: 'Gelir, popüler hizmetler ve doluluk oranını anlık gör.',
-  },
-  {
-    icon: CreditCard,
-    title: 'Online Ödeme',
-    desc: 'Kart, kapora ya da yerinde ödeme. Esnek seçenekler.',
-  },
-  {
-    icon: Smartphone,
-    title: 'Mobil Uygulama',
-    desc: 'Hem iOS hem Android, her yerden yönet.',
-  },
-  {
-    icon: Sparkles,
-    title: 'Otomatik Hatırlatmalar',
-    desc: 'WhatsApp, SMS ve push bildirim ile no-show oranını düşür.',
-  },
 ];
 
 const PACKAGE_FEATURES = [

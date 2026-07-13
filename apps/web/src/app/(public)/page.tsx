@@ -25,7 +25,7 @@ export default function HomePage() {
   const categories = useMemo(
     () =>
       catData && catData.length
-        ? catData.map((c) => ({ slug: c.slug ?? '', label: c.name })).filter((c) => c.slug)
+        ? catData.map((c) => ({ slug: c.slug ?? '', label: categoryLabel(c.slug, c.name) })).filter((c) => c.slug)
         : CATEGORIES,
     [catData],
   );
@@ -335,11 +335,16 @@ const CATEGORIES = [
   { label: 'Kuaför', slug: 'kuafor' },
   { label: 'Güzellik Merkezi', slug: 'guzellik-merkezi' },
   { label: 'Masaj & Spa', slug: 'masaj-spa' },
-  { label: 'Tırnak Bakımı', slug: 'tirnak-bakimi' },
+  { label: 'Tırnak Salonu', slug: 'tirnak-bakimi' },
   { label: 'Berber', slug: 'erkek-berberi' },
   { label: 'Dişçi', slug: 'disci' },
   { label: 'Kişisel Antrenör', slug: 'kisiselantrenor' },
 ];
+
+function categoryLabel(slug?: string | null, name?: string | null) {
+  if (slug === 'tirnak-bakimi') return 'Tırnak Salonu';
+  return name ?? '';
+}
 
 const STEPS = [
   {

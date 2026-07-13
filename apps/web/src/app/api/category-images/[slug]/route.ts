@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 
 const R2_ORIGIN = 'https://pub-840686c5749c4f27bc453384ff3aeebb.r2.dev';
+const IMAGE_OVERRIDES: Record<string, string> = {
+  kuafor: 'https://images.pexels.com/photos/7755513/pexels-photo-7755513.jpeg?cs=srgb&dl=pexels-rdne-7755513.jpg&fm=jpg',
+  'tirnak-bakimi': 'https://images.pexels.com/photos/7446914/pexels-photo-7446914.jpeg?cs=srgb&dl=pexels-gustavo-fring-7446914.jpg&fm=jpg',
+};
 const ALLOWED_SLUGS = new Set([
   'kuafor',
   'guzellik-merkezi',
@@ -22,7 +26,7 @@ export async function GET(
   }
 
   const upstream = await fetch(
-    `${R2_ORIGIN}/categories/${encodeURIComponent(params.slug)}.jpg`,
+    IMAGE_OVERRIDES[params.slug] ?? `${R2_ORIGIN}/categories/${encodeURIComponent(params.slug)}.jpg`,
     { next: { revalidate: 86400 } },
   );
 
