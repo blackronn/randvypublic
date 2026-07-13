@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import { canRenewSubscription } from '@/lib/subscription-policy';
 import { LEGAL } from '@/lib/legal-info';
 import { LegalDocumentLink } from '@/components/legal/LegalDocumentLink';
+import { PaymentTrustBar } from '@/components/legal/PaymentTrustBar';
 import { canUseRecurring, parsePaymentReturn, type PaymentCapabilities } from '@/lib/payment-checkout';
 
 type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
@@ -427,9 +428,7 @@ export default function SubscriptionPage() {
               </Button>
               </>
               )}
-              <p className="text-center text-xs text-ink-dim mt-3">
-                Güvenli ödeme · Tami / Garanti Ödeme ve Elektronik Para Hizmetleri A.Ş.
-              </p>
+              <PaymentTrustBar compact className="mt-4" />
             </div>
           )}
 

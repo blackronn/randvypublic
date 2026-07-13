@@ -36,11 +36,11 @@ export default function CookiesPage() {
         </tbody>
       </table>
 
-      <h2>3. Tami Ödeme Sayfası</h2>
+      <h2>3. iyzico Ödeme Sayfası</h2>
       <p>
         Ödeme sırasında {LEGAL.paymentProvider} tarafından barındırılan sayfaya yönlendirilebilirsiniz.
         Bu sayfada ödeme güvenliği, dolandırıcılığın önlenmesi ve mevzuat yükümlülükleri için
-        Tami&apos;nin zorunlu çerezleri kullanılabilir. Bu kayıtlar Tami&apos;nin kendi politikalarına tabidir.
+        iyzico&apos;nun zorunlu çerezleri kullanılabilir. Bu kayıtlar ilgili ödeme kuruluşunun kendi politikalarına tabidir.
       </p>
 
       <h2>4. Yönetim</h2>

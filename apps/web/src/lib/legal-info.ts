@@ -8,9 +8,8 @@ export const LEGAL = {
   email: 'destek@randvy.com',
   phone: '+90 532 399 99 97',
   taxOffice: 'Küçükyalı Vergi Dairesi',
-  paymentProvider:
-    'Tami markasıyla hizmet veren Garanti Ödeme ve Elektronik Para Hizmetleri A.Ş.',
-  lastUpdated: '10 Temmuz 2026',
+  paymentProvider: 'iyzico Ödeme ve Elektronik Para Hizmetleri A.Ş.',
+  lastUpdated: '13 Temmuz 2026',
   versions: {
     customerTerms: '2026-07-10',
     businessMembership: '2026-07-10',
@@ -23,4 +22,5 @@ export const LEGAL_PAGES = [
   { href: '/legal/cookies', label: 'Çerez Politikası' },
   { href: '/legal/terms', label: 'Kullanım ve Üyelik Koşulları' },
   { href: '/legal/distance-sales', label: 'İşletme Abonelik Sözleşmesi' },
+  { href: '/legal/delivery-returns', label: 'Teslimat ve İade Şartları' },
 ] as const;
