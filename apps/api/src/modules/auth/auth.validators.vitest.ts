@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { validationResult } from 'express-validator';
+import { registerValidator, updateMeValidator } from './auth.validators.js';
+
+async function collectErrors(validators: typeof registerValidator, body: Record<string, unknown>) {
+  const req = { body } as any;
+  for (const validator of validators) {
+    await validator.run(req);
+  }
+  return validationResult(req).array();
+}
+
+describe('auth phone validation', () => {
+  it('accepts landline-style business phone numbers during registration', async () => {
+    const errors = await collectErrors(registerValidator, {
+      firstName: 'Test',
+      lastName: 'Owner',
+      email: 'test@example.com',
+      password: 'Test1234',
+      phone: '+90 312 555 44 33',
+      role: 'BUSINESS_OWNER',
+      termsAccepted: true,
+      termsVersion: '2026-07-10',
+    });
+
+    expect(errors).toEqual([]);
+  });
+
+  it('accepts formatted non-mobile phone numbers on profile update', async () => {
+    const errors = await collectErrors(updateMeValidator, {
+      phone: '+90 232 444 55 66',
+    });
+
+    expect(errors).toEqual([]);
+  });
+});

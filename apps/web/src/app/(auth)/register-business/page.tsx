@@ -252,7 +252,8 @@ export default function RegisterBusinessPage() {
       // 3. Doğrulama sayfasına yönlendir (kod gir → otomatik giriş → işletme oluşturulur)
       router.push(`/verify-email?email=${encodeURIComponent(accountData.email)}&next=business`);
     } catch (e: any) {
-      const msg = e.response?.data?.message ?? e.response?.data?.error ?? 'Kayıt başarısız';
+      const detailMsg = e.response?.data?.details?.[0]?.message;
+      const msg = detailMsg ?? e.response?.data?.message ?? e.response?.data?.error ?? 'Kayıt başarısız';
       if (e.response?.status === 409) {
         setApiError('Bu e-posta adresi zaten kayıtlı.');
       } else {
@@ -298,12 +299,12 @@ export default function RegisterBusinessPage() {
             <Input label="Ad" placeholder="Adınız" {...register('firstName')} error={errors.firstName?.message} />
             <Input label="Soyad" placeholder="Soyadınız" {...register('lastName')} error={errors.lastName?.message} />
           </div>
-          <Input label="E-posta" type="email" placeholder="ornek@email.com" {...register('email')} error={errors.email?.message} />
+          <Input label="E-posta" type="email" placeholder="ornek@email.com" autoComplete="email" {...register('email')} error={errors.email?.message} />
           <div>
-            <Input label="Şifre" type="password" placeholder="••••••••" {...register('password')} error={errors.password?.message} />
+            <Input label="Şifre" type="password" placeholder="••••••••" autoComplete="new-password" {...register('password')} error={errors.password?.message} />
             <PasswordStrength pw={password} />
           </div>
-          <Input label="Şifre tekrar" type="password" placeholder="••••••••" {...register('passwordConfirm')} error={errors.passwordConfirm?.message} />
+          <Input label="Şifre tekrar" type="password" placeholder="••••••••" autoComplete="new-password" {...register('passwordConfirm')} error={errors.passwordConfirm?.message} />
           <Button type="submit" fullWidth size="lg" className="mt-2">
             İleri
           </Button>

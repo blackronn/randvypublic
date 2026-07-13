@@ -3,50 +3,61 @@ import { UserRole } from '@prisma/client';
 
 const ALLOWED_REGISTER_ROLES = [UserRole.CUSTOMER, UserRole.BUSINESS_OWNER] as const;
 
+function isValidPhone(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  const digits = trimmed.replace(/\D/g, '');
+  return digits.length >= 10 && digits.length <= 15;
+}
+
 const passwordRules = body('password')
   .isString()
   .isLength({ min: 8 })
-  .withMessage('Şifre en az 8 karakter olmalıdır')
+  .withMessage('Sifre en az 8 karakter olmalidir')
   .matches(/[A-Z]/)
-  .withMessage('Şifre en az bir büyük harf içermelidir')
+  .withMessage('Sifre en az bir buyuk harf icermelidir')
   .matches(/[a-z]/)
-  .withMessage('Şifre en az bir küçük harf içermelidir')
+  .withMessage('Sifre en az bir kucuk harf icermelidir')
   .matches(/\d/)
-  .withMessage('Şifre en az bir rakam içermelidir');
+  .withMessage('Sifre en az bir rakam icermelidir');
 
 export const registerValidator = [
-  body('email').isEmail().withMessage('Geçerli bir e-posta adresi girin').normalizeEmail(),
+  body('email').isEmail().withMessage('Gecerli bir e-posta adresi girin').normalizeEmail(),
   passwordRules,
   body('firstName').trim().notEmpty().withMessage('Ad zorunludur').isLength({ max: 100 }),
   body('lastName').trim().notEmpty().withMessage('Soyad zorunludur').isLength({ max: 100 }),
-  body('phone').trim().notEmpty().withMessage('Telefon zorunludur').isMobilePhone('any').withMessage('Geçerli bir telefon girin'),
+  body('phone')
+    .trim()
+    .notEmpty()
+    .withMessage('Telefon zorunludur')
+    .custom(isValidPhone)
+    .withMessage('Gecerli bir telefon girin'),
   body('role')
     .optional()
     .isIn(ALLOWED_REGISTER_ROLES)
-    .withMessage(`Rol yalnızca ${ALLOWED_REGISTER_ROLES.join(' veya ')} olabilir`),
+    .withMessage(`Rol yalnizca ${ALLOWED_REGISTER_ROLES.join(' veya ')} olabilir`),
   body('termsAccepted')
     .custom((value) => value === true)
-    .withMessage('Güncel üyelik sözleşmesinin kabul edilmesi zorunludur'),
-  body('termsVersion').isString().trim().notEmpty().withMessage('Sözleşme sürümü zorunludur'),
+    .withMessage('Guncel uyelik sozlesmesinin kabul edilmesi zorunludur'),
+  body('termsVersion').isString().trim().notEmpty().withMessage('Sozlesme surumu zorunludur'),
 ];
 
 export const loginValidator = [
-  body('email').isEmail().withMessage('Geçerli bir e-posta adresi girin').normalizeEmail(),
-  body('password').notEmpty().withMessage('Şifre zorunludur'),
+  body('email').isEmail().withMessage('Gecerli bir e-posta adresi girin').normalizeEmail(),
+  body('password').notEmpty().withMessage('Sifre zorunludur'),
 ];
 
 export const verifyEmailValidator = [
-  // GÜVENLİK: OTP'yi hesaba bağlamak için email zorunlu. Aksi halde 6 haneli kod
-  // global aranıyordu → herhangi bir geçerli kodu tahmin eden, o hesabın oturumunu alırdı.
-  body('email').isEmail().withMessage('Geçerli bir e-posta adresi girin').normalizeEmail(),
+  body('email').isEmail().withMessage('Gecerli bir e-posta adresi girin').normalizeEmail(),
   body('token')
     .trim()
     .notEmpty()
-    .withMessage('Doğrulama kodu zorunludur')
+    .withMessage('Dogrulama kodu zorunludur')
     .isLength({ min: 6, max: 6 })
-    .withMessage('Doğrulama kodu 6 haneli olmalıdır')
+    .withMessage('Dogrulama kodu 6 haneli olmalidir')
     .isNumeric()
-    .withMessage('Doğrulama kodu yalnızca rakam içermelidir'),
+    .withMessage('Dogrulama kodu yalnizca rakam icermelidir'),
 ];
 
 export const refreshTokenValidator = [
@@ -54,40 +65,43 @@ export const refreshTokenValidator = [
 ];
 
 export const forgotPasswordValidator = [
-  body('email').isEmail().withMessage('Geçerli bir e-posta adresi girin').normalizeEmail(),
+  body('email').isEmail().withMessage('Gecerli bir e-posta adresi girin').normalizeEmail(),
 ];
 
 export const resetPasswordValidator = [
-  body('token').trim().notEmpty().withMessage('Sıfırlama token\'ı zorunludur'),
+  body('token').trim().notEmpty().withMessage("Sifirlama token'i zorunludur"),
   body('newPassword')
     .isString()
     .isLength({ min: 8 })
-    .withMessage('Yeni şifre en az 8 karakter olmalıdır')
+    .withMessage('Yeni sifre en az 8 karakter olmalidir')
     .matches(/[A-Z]/)
-    .withMessage('Yeni şifre en az bir büyük harf içermelidir')
+    .withMessage('Yeni sifre en az bir buyuk harf icermelidir')
     .matches(/[a-z]/)
-    .withMessage('Yeni şifre en az bir küçük harf içermelidir')
+    .withMessage('Yeni sifre en az bir kucuk harf icermelidir')
     .matches(/\d/)
-    .withMessage('Yeni şifre en az bir rakam içermelidir'),
+    .withMessage('Yeni sifre en az bir rakam icermelidir'),
 ];
 
 export const changePasswordValidator = [
-  body('currentPassword').isString().notEmpty().withMessage('Mevcut şifre zorunludur'),
+  body('currentPassword').isString().notEmpty().withMessage('Mevcut sifre zorunludur'),
   body('newPassword')
     .isString()
     .isLength({ min: 8 })
-    .withMessage('Yeni şifre en az 8 karakter olmalıdır')
+    .withMessage('Yeni sifre en az 8 karakter olmalidir')
     .matches(/[A-Z]/)
-    .withMessage('Yeni şifre en az bir büyük harf içermelidir')
+    .withMessage('Yeni sifre en az bir buyuk harf icermelidir')
     .matches(/[a-z]/)
-    .withMessage('Yeni şifre en az bir küçük harf içermelidir')
+    .withMessage('Yeni sifre en az bir kucuk harf icermelidir')
     .matches(/\d/)
-    .withMessage('Yeni şifre en az bir rakam içermelidir'),
+    .withMessage('Yeni sifre en az bir rakam icermelidir'),
 ];
 
 export const updateMeValidator = [
   body('firstName').optional().trim().notEmpty().isLength({ max: 100 }),
   body('lastName').optional().trim().notEmpty().isLength({ max: 100 }),
-  body('phone').optional({ values: 'falsy' }).isMobilePhone('any'),
-  body('avatarUrl').optional({ values: 'null' }).isURL().withMessage('Geçerli bir avatar URL girin'),
+  body('phone')
+    .optional({ values: 'falsy' })
+    .custom(isValidPhone)
+    .withMessage('Gecerli bir telefon girin'),
+  body('avatarUrl').optional({ values: 'null' }).isURL().withMessage('Gecerli bir avatar URL girin'),
 ];
