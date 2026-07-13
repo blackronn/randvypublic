@@ -1,0 +1,271 @@
+import crypto from 'node:crypto';
+import { Router } from 'express';
+import { body } from 'express-validator';
+import { Prisma, PaymentProvider as PrismaPaymentProvider, PaymentAttemptStatus, SubscriptionPlan } from '@prisma/client';
+import { prisma } from '@appointly/database';
+import { getPaymentProvider, getSelectedPaymentCapabilities, getSelectedPaymentProviderName } from '../../lib/payment/index.js';
+import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { AppError, asyncHandler, ErrorCodes, sendSuccess } from '../../utils/errors.js';
+import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
+import { requireCurrentLegalAcceptance } from '../legal/legal-policy.js';
+import { SubscriptionPurchaseService } from './subscription-purchase.service.js';
+import { subscriptionsService } from './subscriptions.service.js';
+import { createSubscriptionReturnState } from './subscription-return-state.js';
+import type { PaymentAttemptRecord } from './subscription-purchase.service.js';
+
+function getApiBaseUrl(req: { protocol: string; get(name: string): string | undefined }) {
+  return process.env.API_URL || `${req.protocol}://${req.get('host')}`;
+}
+
+function toAttemptRecord(record: {
+  id: string;
+  businessId: string;
+  userId: string;
+  provider: PrismaPaymentProvider;
+  externalOrderId: string;
+  plan: SubscriptionPlan;
+  amountKurus: number;
+  currency: string;
+  status: PaymentAttemptStatus;
+  returnTarget: string;
+  providerPayload: Prisma.JsonValue | null;
+  expiresAt: Date;
+  verifiedAt: Date | null;
+  processedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): PaymentAttemptRecord {
+  return {
+    ...record,
+    provider: record.provider,
+    plan: record.plan,
+    status: record.status,
+    providerPayload: (record.providerPayload as Record<string, unknown> | null) ?? null,
+  };
+}
+
+function toAttemptCreateInput(input: PaymentAttemptRecord): Prisma.PaymentAttemptUncheckedCreateInput {
+  return {
+    id: input.id,
+    businessId: input.businessId,
+    userId: input.userId,
+    provider: input.provider,
+    externalOrderId: input.externalOrderId,
+    plan: input.plan,
+    amountKurus: input.amountKurus,
+    currency: input.currency,
+    status: input.status,
+    returnTarget: input.returnTarget,
+    providerPayload: input.providerPayload
+      ? (input.providerPayload as Prisma.InputJsonValue)
+      : Prisma.JsonNull,
+    expiresAt: input.expiresAt,
+    verifiedAt: input.verifiedAt,
+    processedAt: input.processedAt,
+    createdAt: input.createdAt,
+    updatedAt: input.updatedAt,
+  };
+}
+
+function toAttemptUpdateInput(data: Partial<PaymentAttemptRecord>): Prisma.PaymentAttemptUncheckedUpdateInput {
+  const update: Prisma.PaymentAttemptUncheckedUpdateInput = {};
+
+  if (data.provider) update.provider = data.provider;
+  if (data.externalOrderId) update.externalOrderId = data.externalOrderId;
+  if (data.plan) update.plan = data.plan;
+  if (typeof data.amountKurus === 'number') update.amountKurus = data.amountKurus;
+  if (data.currency) update.currency = data.currency;
+  if (data.status) update.status = data.status;
+  if (data.returnTarget) update.returnTarget = data.returnTarget;
+  if ('providerPayload' in data) {
+    update.providerPayload = data.providerPayload
+      ? (data.providerPayload as Prisma.InputJsonValue)
+      : Prisma.JsonNull;
+  }
+  if ('expiresAt' in data) update.expiresAt = data.expiresAt ?? undefined;
+  if ('verifiedAt' in data) update.verifiedAt = data.verifiedAt ?? null;
+  if ('processedAt' in data) update.processedAt = data.processedAt ?? null;
+
+  return update;
+}
+
+export function buildSubscriptionPurchaseService() {
+  return new SubscriptionPurchaseService({
+    providerName: getSelectedPaymentProviderName(),
+    provider: getPaymentProvider(),
+    attempts: {
+      async create(input) {
+        return toAttemptRecord(await prisma.paymentAttempt.create({ data: toAttemptCreateInput(input) }));
+      },
+      async findById(id) {
+        const record = await prisma.paymentAttempt.findUnique({ where: { id } });
+        return record ? toAttemptRecord(record) : null;
+      },
+      async update(id, data) {
+        return toAttemptRecord(await prisma.paymentAttempt.update({ where: { id }, data: toAttemptUpdateInput(data) }));
+      },
+      async markSucceededIfPending(id, data) {
+        const result = await prisma.paymentAttempt.updateMany({
+          where: { id, status: 'PENDING' },
+          data: {
+            ...toAttemptUpdateInput(data),
+            status: 'SUCCEEDED',
+          },
+        });
+        return result.count > 0;
+      },
+    },
+    plans: {
+      async getPlanConfig(plan) {
+        return subscriptionsService.getPlanConfig(plan);
+      },
+    },
+    businesses: {
+      async getById(businessId) {
+        const business = await prisma.business.findUnique({
+          where: { id: businessId },
+          include: {
+            owner: { select: { email: true } },
+            subscription: { select: { status: true, endDate: true } },
+          },
+        });
+        if (!business) return null;
+        return {
+          id: business.id,
+          phone: business.phone,
+          ownerEmail: business.owner?.email ?? null,
+          subscription: business.subscription,
+        };
+      },
+    },
+    subscriptions: {
+      async create(input) {
+        return subscriptionsService.create({
+          businessId: input.businessId,
+          plan: input.plan,
+          price: input.price,
+          method: input.method,
+          provider: input.provider === 'TAMI' ? PrismaPaymentProvider.TAMI : PrismaPaymentProvider.STRIPE,
+          providerPaymentId: input.providerPaymentId,
+        });
+      },
+      async getByBusiness(businessId) {
+        return subscriptionsService.getByBusiness(businessId);
+      },
+    },
+    clock: () => new Date(),
+    idFactory: () => crypto.randomUUID(),
+  });
+}
+
+export const subscriptionPurchaseRouter: Router = Router({ mergeParams: true });
+
+subscriptionPurchaseRouter.get(
+  '/plans',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  asyncHandler(async (req, res) => {
+    const businessId = req.params.id as string;
+    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    const plans = await subscriptionsService.getPlanConfigs();
+    sendSuccess(res, {
+      plans,
+      provider: getSelectedPaymentProviderName(),
+      capabilities: getSelectedPaymentCapabilities(),
+    });
+  }),
+);
+
+subscriptionPurchaseRouter.post(
+  '/checkout',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  [
+    body('plan').isIn(['MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL']),
+    body('billingType').optional().isIn(['one_time', 'recurring']),
+    body('agreementAccepted').custom((value) => value === true),
+    body('agreementVersion').isString().trim().notEmpty(),
+    body('returnTarget').isString().trim().notEmpty(),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const businessId = req.params.id as string;
+    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+
+    const capabilities = getSelectedPaymentCapabilities();
+    if (req.body.billingType === 'recurring' && !capabilities.recurring) {
+      throw new AppError('Bu odeme saglayicisinda otomatik yenileme desteklenmiyor', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const legalAcceptance = requireCurrentLegalAcceptance({
+      documentKey: 'BUSINESS_SUBSCRIPTION',
+      accepted: req.body.agreementAccepted === true,
+      version: req.body.agreementVersion,
+    });
+
+    const purchaseService = buildSubscriptionPurchaseService();
+    const result = await purchaseService.startCheckout({
+      businessId,
+      userId: req.user!.userId,
+      plan: req.body.plan,
+      returnTarget: req.body.returnTarget,
+      successCallbackUrl: (attemptId) => {
+        const state = createSubscriptionReturnState({
+          attemptId,
+          returnTarget: req.body.returnTarget,
+        });
+        return `${getApiBaseUrl(req)}/api/subscription-return/tami?state=${encodeURIComponent(state)}`;
+      },
+    });
+
+    const planDef = await subscriptionsService.getPlanConfig(req.body.plan);
+    await prisma.legalAcceptance.create({
+      data: {
+        userId: req.user!.userId,
+        businessId,
+        documentKey: legalAcceptance.documentKey,
+        documentVersion: legalAcceptance.documentVersion,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        planKey: req.body.plan,
+        amountKurus: planDef?.amountKurus ?? null,
+        currency: 'TRY',
+        billingType: 'one_time',
+        paymentReference: result.attemptId,
+        context: { provider: result.provider, kdvIncluded: true },
+      },
+    });
+
+    sendSuccess(res, {
+      ...result,
+      sessionId: result.attemptId,
+      capabilities,
+    });
+  }),
+);
+
+subscriptionPurchaseRouter.post(
+  '/verify',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  [body('attemptId').optional().isString().notEmpty(), body('sessionId').optional().isString().notEmpty()],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const businessId = req.params.id as string;
+    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+
+    const attemptId = (req.body.attemptId ?? req.body.sessionId) as string | undefined;
+    if (!attemptId) {
+      throw new AppError('attemptId gerekli', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const purchaseService = buildSubscriptionPurchaseService();
+    const result = await purchaseService.verifyAttempt({
+      attemptId,
+      businessId,
+      userId: req.user!.userId,
+    });
+
+    sendSuccess(res, result, 200, result.status === 'paid' ? 'Abonelik aktiflesti' : null);
+  }),
+);

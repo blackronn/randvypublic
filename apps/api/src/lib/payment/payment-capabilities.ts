@@ -1,0 +1,15 @@
+export type PaymentProviderName = 'stripe' | 'tami';
+
+export interface PaymentCapabilities {
+  oneTime: boolean;
+  recurring: boolean;
+}
+
+const CAPABILITIES: Record<PaymentProviderName, PaymentCapabilities> = {
+  stripe: { oneTime: true, recurring: true },
+  tami: { oneTime: true, recurring: false },
+};
+
+export function getPaymentCapabilities(provider: PaymentProviderName): PaymentCapabilities {
+  return CAPABILITIES[provider];
+}

@@ -30,6 +30,7 @@ import {
   canPurchaseSubscription,
   resolveCheckoutMetadata,
 } from '../subscriptions/subscription-policy.js';
+import { subscriptionPurchaseRouter } from '../subscriptions/subscription-purchase.routes.js';
 import { StripePaymentProvider } from '../../lib/payment/stripe.provider.js';
 import { assertBusinessOwnerOrAdmin, assertBusinessMember } from '../../lib/business-access.js';
 import { prisma } from '@appointly/database';
@@ -216,6 +217,7 @@ businessesRouter.get(
     sendSuccess(res, sub ?? null);
   }),
 );
+businessesRouter.use('/:id/subscription', subscriptionPurchaseRouter);
 
 businessesRouter.get(
   '/:id/subscription/plans',
@@ -345,7 +347,7 @@ businessesRouter.post(
         amountKurus: planDef.amountKurus,
         currency: 'TRY',
         billingType,
-        paymentReference: result.sessionId,
+        paymentReference: result.externalId,
         context: {
           kdvIncluded: true,
         },
@@ -417,7 +419,7 @@ businessesRouter.post(
 
     // Çapraz doğrulama: Stripe'tan dönen tutar bizim plan tutarımızla eşleşmeli
     // (kullanıcı body'de plan='ANNUAL' yazıp ucuz session ile bypass edemesin)
-    const stripeAmountKurus = Math.round((result.amountPaid ?? 0) * 100);
+    const stripeAmountKurus = result.amountPaidKurus;
     if (stripeAmountKurus !== planDef.amountKurus) {
       throw new AppError(
         `Ödenen tutar (${stripeAmountKurus / 100}₺) plan tutarıyla uyuşmuyor (${planDef.amountKurus / 100}₺)`,

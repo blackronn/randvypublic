@@ -13,6 +13,8 @@
 import { prisma } from '@appointly/database';
 import { S3Client, HeadBucketCommand } from '@aws-sdk/client-s3';
 import { isStripeConfigured, getStripe } from '../../lib/payment/stripe.client.js';
+import { getSelectedPaymentProviderName } from '../../lib/payment/index.js';
+import { getTamiConfig } from '../../lib/payment/tami.config.js';
 
 export type HealthStatus = 'ok' | 'degraded' | 'down' | 'unconfigured';
 
@@ -75,6 +77,24 @@ async function checkStripe() {
   }
   await getStripe().balance.retrieve();
   return { message: 'API anahtarı geçerli, Stripe erişilebilir' };
+}
+
+function checkPaymentProvider() {
+  const provider = getSelectedPaymentProviderName();
+  if (provider === 'stripe') {
+    return Promise.resolve(
+      isStripeConfigured()
+        ? { message: 'Stripe seçili ve API anahtarı tanımlı' }
+        : { status: 'unconfigured' as const, message: 'Stripe seçili ama STRIPE_SECRET_KEY tanımlı değil' },
+    );
+  }
+
+  try {
+    getTamiConfig();
+    return Promise.resolve({ message: 'Tami seçili ve gerekli env ayarları tanımlı' });
+  } catch {
+    return Promise.resolve({ status: 'unconfigured' as const, message: 'Tami seçili ama env ayarları eksik' });
+  }
 }
 
 async function checkResend() {
@@ -151,6 +171,7 @@ async function checkStatusPage(url: string) {
 export async function getSystemHealth() {
   const checks = await Promise.all([
     runCheck('database', 'Veritabanı (Neon)', checkDatabase),
+    runCheck('payment-provider', 'Ödeme Sağlayıcısı', checkPaymentProvider),
     runCheck('stripe', 'Ödeme (Stripe)', checkStripe),
     runCheck('email', 'E-posta (Resend)', checkResend),
     runCheck('storage', 'Dosya Depolama (Cloudflare R2)', checkR2),
@@ -170,6 +191,7 @@ export async function getSystemHealth() {
       uptimeSec: Math.round(process.uptime()),
       node: process.version,
       env: process.env.NODE_ENV ?? 'development',
+      paymentProvider: getSelectedPaymentProviderName(),
     },
     checks,
   };

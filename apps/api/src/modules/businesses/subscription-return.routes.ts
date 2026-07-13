@@ -20,6 +20,8 @@
  *  - Tüm interpolasyonlar HTML/script bağlamına göre kaçışlanır.
  */
 import { Router } from 'express';
+import { buildSubscriptionPurchaseService } from '../subscriptions/subscription-purchase.routes.js';
+import { verifySubscriptionReturnState } from '../subscriptions/subscription-return-state.js';
 
 export const subscriptionReturnRouter = Router();
 
@@ -139,6 +141,56 @@ function renderRedirectHtml(deepLink: string, label: 'success' | 'cancel', messa
 </body>
 </html>`;
 }
+
+function appendQueryParams(target: string, params: Record<string, string>) {
+  if (/^(randvy|appointly|exp):/i.test(target) || /^exp\+/i.test(target)) {
+    const separator = target.includes('?') ? '&' : '?';
+    const query = new URLSearchParams(params).toString();
+    return `${target}${separator}${query}`;
+  }
+
+  const url = new URL(target);
+  for (const [key, value] of Object.entries(params)) {
+    url.searchParams.set(key, value);
+  }
+  return url.toString();
+}
+
+subscriptionReturnRouter.get('/tami', async (req, res, next) => {
+  try {
+    const state = req.query.state as string | undefined;
+    if (!state) {
+      res.status(400).send('Eksik state');
+      return;
+    }
+
+    const decoded = verifySubscriptionReturnState(state);
+    const purchaseService = buildSubscriptionPurchaseService();
+    const result = await purchaseService.verifyAttempt({ attemptId: decoded.attemptId });
+    const deepLink = appendQueryParams(decoded.returnTarget, {
+      attempt_id: decoded.attemptId,
+      payment_status: result.status,
+    });
+
+    if (/^https?:\/\//i.test(decoded.returnTarget)) {
+      res.redirect(302, deepLink);
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderRedirectHtml(
+      deepLink,
+      result.status === 'paid' ? 'success' : 'cancel',
+      result.status === 'paid'
+        ? 'Odeme dogrulandi. Uygulamaya yonlendiriliyorsunuz.'
+        : result.status === 'pending'
+          ? 'Odeme sonucu bekleniyor. Uygulamada durum guncellenecek.'
+          : 'Odeme tamamlanamadi. Uygulamaya geri yonlendiriliyorsunuz.',
+    ));
+  } catch (error) {
+    next(error);
+  }
+});
 
 subscriptionReturnRouter.get('/success', (req, res) => {
   const appUrl = req.query.app_url as string | undefined;

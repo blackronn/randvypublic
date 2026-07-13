@@ -10,6 +10,8 @@ interface PaymentRow {
   amount: number;
   status: string;
   method: string;
+  provider: string;
+  providerPaymentId: string | null;
   paidAt: string | null;
   refundedAt: string | null;
   subscription: { business: { name: string }; plan: string };
@@ -58,6 +60,7 @@ export default function PaymentsPage() {
               <th className="px-4 py-3">Tutar</th>
               <th className="px-4 py-3">Durum</th>
               <th className="px-4 py-3">Yontem</th>
+              <th className="px-4 py-3">Saglayici</th>
               <th className="px-4 py-3">Tarih</th>
               <th className="px-4 py-3" />
             </tr>
@@ -72,9 +75,13 @@ export default function PaymentsPage() {
                   <td className="px-4 py-3">₺{payment.amount.toFixed(2)}</td>
                   <td className="px-4 py-3">{payment.status}</td>
                   <td className="px-4 py-3">{payment.method}</td>
+                  <td className="px-4 py-3">
+                    <div className="font-medium">{payment.provider}</div>
+                    <div className="text-xs text-slate-400">{payment.providerPaymentId ?? '-'}</div>
+                  </td>
                   <td className="px-4 py-3">{payment.paidAt ? new Date(payment.paidAt).toLocaleString('tr-TR') : 'Yok'}</td>
                   <td className="px-4 py-3 text-right">
-                    {payment.status === 'SUCCESS' && !payment.refundedAt && (
+                    {payment.status === 'SUCCESS' && !payment.refundedAt && payment.provider !== 'TAMI' && (
                       <button type="button" onClick={() => void refund(payment.id)} className="text-xs font-medium text-rose-600">
                         Iade et
                       </button>

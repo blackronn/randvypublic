@@ -12,20 +12,19 @@ export default function SubscriptionSuccessScreen() {
   const router = useRouter();
   const qc = useQueryClient();
   const { businessId } = useOwnedBusiness();
-  const params = useLocalSearchParams<{ session_id?: string; plan?: string }>();
+  const params = useLocalSearchParams<{ attempt_id?: string; payment_status?: string }>();
   const [status, setStatus] = useState<'verifying' | 'success' | 'error'>('verifying');
   const [errorMsg, setErrorMsg] = useState('');
   const didVerify = useRef(false);
 
   useEffect(() => {
-    if (!businessId || !params.session_id || !params.plan || didVerify.current) return;
+    if (!businessId || !params.attempt_id || didVerify.current) return;
     didVerify.current = true;
 
     const verify = async () => {
       try {
         await api.post(`/api/businesses/${businessId}/subscription/verify`, {
-          sessionId: params.session_id,
-          plan: params.plan,
+          attemptId: params.attempt_id,
         });
         await qc.invalidateQueries({ queryKey: ['business-subscription', businessId] });
         setStatus('success');
@@ -47,7 +46,7 @@ export default function SubscriptionSuccessScreen() {
     };
 
     void verify();
-  }, [businessId, params.session_id, params.plan]);
+  }, [businessId, params.attempt_id]);
 
   return (
     <View style={s.container}>

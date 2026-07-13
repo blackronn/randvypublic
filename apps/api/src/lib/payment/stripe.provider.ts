@@ -42,14 +42,28 @@ export class StripePaymentProvider implements PaymentProvider {
       payment_method_types: ['card'],
     });
 
-    return { checkoutUrl: session.url!, sessionId: session.id };
+    return {
+      checkoutUrl: session.url!,
+      externalId: session.id,
+      expiresAt: session.expires_at ? new Date(session.expires_at * 1000) : undefined,
+    };
   }
 
-  async verifyCheckout(sessionId: string): Promise<VerifyResult> {
-    const session = await this.stripe.checkout.sessions.retrieve(sessionId);
+  async verifyCheckout(externalId: string): Promise<VerifyResult> {
+    const session = await this.stripe.checkout.sessions.retrieve(externalId);
+    const status: VerifyResult['status'] =
+      session.status === 'expired'
+        ? 'expired'
+        : session.payment_status === 'paid' || session.payment_status === 'no_payment_required'
+          ? 'paid'
+          : session.status === 'open'
+            ? 'pending'
+            : 'failed';
+
     return {
-      status: session.payment_status as VerifyResult['status'],
-      amountPaid: (session.amount_total ?? 0) / 100,
+      status,
+      externalId: session.id,
+      amountPaidKurus: session.amount_total ?? 0,
       currency: session.currency ?? 'try',
       metadata: session.metadata as Record<string, string>,
       mode: session.mode,

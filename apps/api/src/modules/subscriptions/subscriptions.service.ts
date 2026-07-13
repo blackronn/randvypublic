@@ -39,7 +39,13 @@
  */
 import Stripe from 'stripe';
 import { prisma } from '@appointly/database';
-import { SubscriptionPlan, SubscriptionStatus, PaymentMethod, PaymentStatus } from '@prisma/client';
+import {
+  SubscriptionPlan,
+  SubscriptionStatus,
+  PaymentMethod,
+  PaymentStatus,
+  PaymentProvider,
+} from '@prisma/client';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 type _StripeInvoice = Stripe.Invoice;
 import { AppError, ErrorCodes } from '../../utils/errors.js';
@@ -52,6 +58,8 @@ export interface CreateSubscriptionInput {
   price: number;
   method: PaymentMethod;
   customMonths?: number;
+  provider?: PaymentProvider;
+  providerPaymentId?: string;
   /**
    * Stripe PaymentIntent ID — sadece intent ile çalışan akışlarda kullan.
    * Bu varsa create() bir kez daha Stripe'tan retrieve ile doğrular.
@@ -122,6 +130,8 @@ export class SubscriptionsService {
     const endDate = addCalendarMonths(baseDate, months);
 
     let stripePaymentId: string | undefined;
+    const paymentProvider = input.provider ?? PaymentProvider.STRIPE;
+    const providerPaymentId = input.providerPaymentId ?? input.stripeSessionId ?? input.stripePaymentIntentId;
 
     if (input.method === PaymentMethod.CARD && input.stripePaymentIntentId) {
       // PaymentIntent yolu — retrieve ile doğrula
@@ -158,6 +168,8 @@ export class SubscriptionsService {
               amount: input.price,
               currency: 'try',
               method: input.method,
+              provider: paymentProvider,
+              providerPaymentId,
               status: PaymentStatus.SUCCESS,
               stripePaymentId,
               paidAt: new Date(),
@@ -185,6 +197,8 @@ export class SubscriptionsService {
             amount: input.price,
             currency: 'try',
             method: input.method,
+            provider: paymentProvider,
+            providerPaymentId,
             status: PaymentStatus.SUCCESS,
             stripePaymentId,
             paidAt: new Date(),

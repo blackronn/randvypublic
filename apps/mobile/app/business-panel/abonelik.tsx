@@ -14,6 +14,7 @@ import { LoadingSpinner } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { differenceInDays, format } from 'date-fns';
 import { tr } from 'date-fns/locale';
+import { resolveAttemptId, supportsRecurring } from '@/utils/payment-checkout';
 
 // ─── Tipler ───────────────────────────────────────────────────────────────────
 type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
@@ -46,6 +47,12 @@ interface Plan {
   label: string;
   months: number;
   amountKurus: number;
+}
+
+interface PlanResponse {
+  plans: Plan[];
+  provider: 'stripe' | 'tami';
+  capabilities?: { oneTime: boolean; recurring: boolean };
 }
 
 // ─── Yardımcılar ──────────────────────────────────────────────────────────────
@@ -136,7 +143,7 @@ export default function AbonelikScreen() {
     { enabled: !!businessId },
   );
 
-  const { data: plansData, isLoading: plansLoading, refetch: refetchPlans } = useApiQuery<{ plans: Plan[] }>(
+  const { data: plansData, isLoading: plansLoading, refetch: refetchPlans } = useApiQuery<PlanResponse>(
     ['subscription-plans', businessId],
     `/api/businesses/${businessId}/subscription/plans`,
     { enabled: !!businessId },
@@ -150,6 +157,7 @@ export default function AbonelikScreen() {
     { key: 'ANNUAL',    label: 'Yıllık',   months: 12, amountKurus: 399900 },
   ];
   const plans    = (plansData?.plans?.length ?? 0) > 0 ? plansData!.plans : FALLBACK_PLANS;
+  const recurringSupported = supportsRecurring(plansData?.capabilities);
   const monthlyKurus = plans.find((p) => p.key === 'MONTHLY')?.amountKurus ?? 49900;
   const daysLeft = sub ? differenceInDays(new Date(sub.endDate), new Date()) : 0;
   const isExpiring = sub?.status === 'ACTIVE' && daysLeft <= 7 && daysLeft >= 0;
@@ -204,11 +212,9 @@ export default function AbonelikScreen() {
     }
   };
 
-  const verifyAndActivate = async (sessionId: string) => {
-    const payPlan = billingType === 'recurring' ? 'MONTHLY' : selectedPlan;
+  const verifyAndActivate = async (attemptId: string) => {
     await api.post(`/api/businesses/${businessId}/subscription/verify`, {
-      sessionId,
-      plan: payPlan,
+      attemptId,
     });
     await qc.invalidateQueries({ queryKey: ['business-subscription', businessId] });
     Toast.show({ type: 'success', text1: '✓ Ödeme tamamlandı', text2: 'Aboneliğiniz aktifleştirildi' });
@@ -224,37 +230,35 @@ export default function AbonelikScreen() {
     try {
       // Expo Go'da exp://..., production'da appointly:// — ortama göre otomatik
       const successBase = Linking.createURL('subscription/success');
-      const cancelUrl   = Linking.createURL('subscription/cancel');
 
       // 1. Backend'den checkout URL al
-      const payPlan = billingType === 'recurring' ? 'MONTHLY' : selectedPlan;
-      const res = await api.post<{ data: { checkoutUrl: string; sessionId: string } }>(
+      const payPlan = recurringSupported && billingType === 'recurring' ? 'MONTHLY' : selectedPlan;
+      const res = await api.post<{ data: { checkoutUrl: string; attemptId: string; sessionId: string } }>(
         `/api/businesses/${businessId}/subscription/checkout`,
         {
           plan: payPlan,
-          billingType,
+          billingType: recurringSupported ? billingType : 'one_time',
           agreementAccepted: true,
           agreementVersion: BUSINESS_SUBSCRIPTION_VERSION,
-          successUrl: `${successBase}?session_id={CHECKOUT_SESSION_ID}&plan=${payPlan}`,
-          cancelUrl,
+          returnTarget: successBase,
         },
       );
-      const { checkoutUrl, sessionId } = res.data.data;
+      const { checkoutUrl, attemptId } = res.data.data;
 
       // 2. Sistem tarayıcısında Stripe Checkout aç
       const result = await WebBrowser.openAuthSessionAsync(checkoutUrl, successBase);
 
       if (result.type === 'success') {
         // URL'den session_id parse et (yoksa checkout'tan geleni kullan)
-        const returnedSessionId = result.url
-          ? (new URL(result.url).searchParams.get('session_id') ?? sessionId)
-          : sessionId;
-        await verifyAndActivate(returnedSessionId);
+        await verifyAndActivate(resolveAttemptId({
+          callbackUrl: result.url,
+          checkoutAttemptId: attemptId,
+        }));
 
       } else if (result.type === 'cancel' || result.type === 'dismiss') {
         // Tarayıcı kapandı ama ödeme gerçekleşmiş olabilir — Stripe'a sor
         try {
-          await verifyAndActivate(sessionId);
+          await verifyAndActivate(attemptId);
         } catch {
           // Gerçekten iptal edildi
           Toast.show({ type: 'info', text1: 'Ödeme tamamlanmadı veya iptal edildi' });
@@ -447,27 +451,28 @@ export default function AbonelikScreen() {
                 </View>
               )}
 
-              {/* Ödeme tipi: tek seferlik (peşin) / aylık otomatik */}
-              <View style={s.billingToggle}>
-                <TouchableOpacity
-                  style={[s.billingTab, billingType === 'one_time' && s.billingTabActive]}
-                  onPress={() => setBillingType('one_time')}
-                  activeOpacity={0.8}
-                >
-                  <Text style={[s.billingTabText, billingType === 'one_time' && s.billingTabTextActive]}>
-                    Tek Seferlik
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[s.billingTab, billingType === 'recurring' && s.billingTabActive]}
-                  onPress={() => setBillingType('recurring')}
-                  activeOpacity={0.8}
-                >
-                  <Text style={[s.billingTabText, billingType === 'recurring' && s.billingTabTextActive]}>
-                    Aylık Otomatik
-                  </Text>
-                </TouchableOpacity>
-              </View>
+              {recurringSupported && (
+                <View style={s.billingToggle}>
+                  <TouchableOpacity
+                    style={[s.billingTab, billingType === 'one_time' && s.billingTabActive]}
+                    onPress={() => setBillingType('one_time')}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[s.billingTabText, billingType === 'one_time' && s.billingTabTextActive]}>
+                      Tek Seferlik
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[s.billingTab, billingType === 'recurring' && s.billingTabActive]}
+                    onPress={() => setBillingType('recurring')}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[s.billingTabText, billingType === 'recurring' && s.billingTabTextActive]}>
+                      Aylık Otomatik
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
 
               {billingType === 'recurring' ? (
                 <View style={s.recurringCard}>

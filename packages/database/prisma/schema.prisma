@@ -89,6 +89,7 @@ model User {
   receivedMessageLogs    MessageLog[]        @relation("MessageLogRecipient")
   createdAbuseReports    AbuseReport[]       @relation("AbuseReportReporter")
   reviewedAbuseReports   AbuseReport[]       @relation("AbuseReportReviewer")
+  paymentAttempts        PaymentAttempt[]
 
   @@map("users")
 }
@@ -190,6 +191,7 @@ model Business {
   abuseReports      AbuseReport[]
   auditLogs         AdminAuditLog[]
   messageLogs       MessageLog[]
+  paymentAttempts   PaymentAttempt[]
 
   @@index([categoryId])
   @@index([isActive, isVerified])
@@ -479,6 +481,18 @@ enum PaymentStatus {
   PENDING
 }
 
+enum PaymentProvider {
+  STRIPE
+  TAMI
+}
+
+enum PaymentAttemptStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  EXPIRED
+}
+
 enum SupportTicketStatus {
   OPEN
   IN_PROGRESS
@@ -561,25 +575,55 @@ model Subscription {
 }
 
 model Payment {
-  id              String        @id @default(uuid()) @db.Uuid
-  subscriptionId  String        @map("subscription_id") @db.Uuid
-  stripePaymentId String?       @map("stripe_payment_id")
-  stripeRefundId  String?       @map("stripe_refund_id")
-  amount          Decimal       @db.Decimal(10, 2)
-  refundAmount    Decimal?      @map("refund_amount") @db.Decimal(10, 2)
-  currency        String        @default("try")
-  method          PaymentMethod
-  status          PaymentStatus @default(PENDING)
-  failureReason   String?       @map("failure_reason")
-  metadata        Json?
-  paidAt          DateTime?     @map("paid_at")
-  refundedAt      DateTime?     @map("refunded_at")
-  createdAt       DateTime      @default(now()) @map("created_at")
+  id                String          @id @default(uuid()) @db.Uuid
+  subscriptionId    String          @map("subscription_id") @db.Uuid
+  provider          PaymentProvider @default(STRIPE)
+  providerPaymentId String?         @map("provider_payment_id")
+  stripePaymentId   String?         @map("stripe_payment_id")
+  stripeRefundId    String?         @map("stripe_refund_id")
+  amount            Decimal         @db.Decimal(10, 2)
+  refundAmount      Decimal?        @map("refund_amount") @db.Decimal(10, 2)
+  currency          String          @default("try")
+  method            PaymentMethod
+  status            PaymentStatus   @default(PENDING)
+  failureReason     String?         @map("failure_reason")
+  metadata          Json?
+  paidAt            DateTime?       @map("paid_at")
+  refundedAt        DateTime?       @map("refunded_at")
+  createdAt         DateTime        @default(now()) @map("created_at")
 
   subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
 
   @@index([subscriptionId])
+  @@unique([provider, providerPaymentId])
   @@map("payments")
+}
+
+model PaymentAttempt {
+  id              String               @id @default(uuid()) @db.Uuid
+  businessId      String               @map("business_id") @db.Uuid
+  userId          String               @map("user_id") @db.Uuid
+  provider        PaymentProvider
+  externalOrderId String               @map("external_order_id") @db.VarChar(36)
+  plan            SubscriptionPlan
+  amountKurus     Int                  @map("amount_kurus")
+  currency        String               @default("TRY")
+  status          PaymentAttemptStatus @default(PENDING)
+  returnTarget    String               @map("return_target")
+  providerPayload Json?                @map("provider_payload")
+  expiresAt       DateTime             @map("expires_at")
+  verifiedAt      DateTime?            @map("verified_at")
+  processedAt     DateTime?            @map("processed_at")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, externalOrderId])
+  @@index([businessId, status])
+  @@index([expiresAt])
+  @@map("payment_attempts")
 }
 
 model LegalAcceptance {

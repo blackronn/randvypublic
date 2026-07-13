@@ -1,19 +1,29 @@
 import { StripePaymentProvider } from './stripe.provider.js';
+import { TamiPaymentProvider } from './tami.provider.js';
+import { getPaymentCapabilities, type PaymentProviderName } from './payment-capabilities.js';
 import type { PaymentProvider } from './payment.provider.js';
+import { AppError, ErrorCodes } from '../../utils/errors.js';
+
+export function getSelectedPaymentProviderName(env: NodeJS.ProcessEnv = process.env): PaymentProviderName {
+  const provider = (env.PAYMENT_PROVIDER ?? 'stripe').trim().toLowerCase();
+  if (provider === 'stripe' || provider === 'tami') {
+    return provider;
+  }
+
+  throw new AppError('Gecersiz payment provider ayari', 503, ErrorCodes.SERVICE_UNAVAILABLE);
+}
 
 export function getPaymentProvider(): PaymentProvider {
-  const provider = process.env.PAYMENT_PROVIDER ?? 'stripe';
-
-  switch (provider) {
+  switch (getSelectedPaymentProviderName()) {
     case 'stripe':
       return new StripePaymentProvider();
-    // case 'iyzico':
-    //   return new IyzicoPaymentProvider();
-    // case 'paytr':
-    //   return new PayTRPaymentProvider();
-    default:
-      throw new Error(`Bilinmeyen payment provider: ${provider}`);
+    case 'tami':
+      return new TamiPaymentProvider();
   }
+}
+
+export function getSelectedPaymentCapabilities(env: NodeJS.ProcessEnv = process.env) {
+  return getPaymentCapabilities(getSelectedPaymentProviderName(env));
 }
 
 export type { PaymentProvider, CheckoutResult, VerifyResult } from './payment.provider.js';

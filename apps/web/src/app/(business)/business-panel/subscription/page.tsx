@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import { canRenewSubscription } from '@/lib/subscription-policy';
 import { LEGAL } from '@/lib/legal-info';
 import { LegalDocumentLink } from '@/components/legal/LegalDocumentLink';
+import { canUseRecurring, parsePaymentReturn, type PaymentCapabilities } from '@/lib/payment-checkout';
 
 type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
 type PlanKey = 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
@@ -43,6 +44,12 @@ interface Plan {
   label: string;
   months: number;
   amountKurus: number;
+}
+
+interface PlansResponse {
+  plans: Plan[];
+  provider: 'stripe' | 'tami';
+  capabilities?: PaymentCapabilities;
 }
 
 const STATUS_LABEL: Record<SubStatus, { label: string; cls: string }> = {
@@ -103,22 +110,23 @@ export default function SubscriptionPage() {
     queryKey: ['subscription-plans', business?.id],
     queryFn: () =>
       api
-        .get<{ data: { plans: Plan[] } }>(`/api/businesses/${business!.id}/subscription/plans`)
+        .get<{ data: PlansResponse }>(`/api/businesses/${business!.id}/subscription/plans`)
         .then(unwrap),
     enabled: !!business,
   });
 
   const plans = plansData?.plans ?? [];
+  const capabilities = plansData?.capabilities ?? { oneTime: true, recurring: false };
+  const recurringSupported = canUseRecurring(capabilities);
 
   // Stripe success callback — verify edip aboneliği aktifleştir, sonra param'ları temizle
   useEffect(() => {
     if (!business) return;
-    const success = sp.get('success');
-    const sessionId = sp.get('session_id');
-    if (success === '1' && sessionId) {
+    const parsed = parsePaymentReturn(`?${sp.toString()}`);
+    if (parsed?.attemptId) {
       (async () => {
         try {
-          await api.post(`/api/businesses/${business.id}/subscription/verify`, { sessionId });
+          await api.post(`/api/businesses/${business.id}/subscription/verify`, { attemptId: parsed.attemptId });
           await qc.invalidateQueries({ queryKey: ['business-subscription', business.id] });
         } catch {
           // sessiz
@@ -168,21 +176,20 @@ export default function SubscriptionPage() {
       return;
     }
     // Recurring (aylık otomatik) her zaman AYLIK plandan çekilir; tek seferlikte seçilen plan
-    const payPlan = billingType === 'recurring' ? 'MONTHLY' : selectedPlan;
+    const payPlan = recurringSupported && billingType === 'recurring' ? 'MONTHLY' : selectedPlan;
     setPaying(true);
     try {
       const res = await api.post<{ data: { checkoutUrl: string } }>(
         `/api/businesses/${business.id}/subscription/checkout`,
         {
           plan: payPlan,
-          billingType,
+          billingType: recurringSupported ? billingType : 'one_time',
           agreementAccepted: true,
           agreementVersion: LEGAL.versions.businessSubscription,
-          successUrl: `${window.location.origin}/business-panel/subscription?success=1&session_id={CHECKOUT_SESSION_ID}`,
-          cancelUrl: `${window.location.origin}/business-panel/subscription?cancelled=1`,
+          returnTarget: `${window.location.origin}/business-panel/subscription`,
         },
       );
-      window.location.href = res.data.data.checkoutUrl;
+      window.location.assign(res.data.data.checkoutUrl);
     } catch {
       setPaying(false);
     }
@@ -307,23 +314,24 @@ export default function SubscriptionPage() {
                 {sub?.status === 'ACTIVE' ? 'Aboneliği Uzat' : 'Plan Seç'}
               </h3>
 
-              {/* Ödeme tipi: tek seferlik (peşin) / aylık otomatik */}
-              <div className="flex gap-1 mb-5 bg-surface-low rounded-lg p-1">
-                <button
-                  onClick={() => setBillingType('one_time')}
-                  className={cn('flex-1 h-10 rounded-md text-sm font-semibold transition-colors',
-                    billingType === 'one_time' ? 'bg-white text-primary shadow-soft' : 'text-ink-mid')}
-                >
-                  Tek Seferlik (Peşin)
-                </button>
-                <button
-                  onClick={() => setBillingType('recurring')}
-                  className={cn('flex-1 h-10 rounded-md text-sm font-semibold transition-colors',
-                    billingType === 'recurring' ? 'bg-white text-primary shadow-soft' : 'text-ink-mid')}
-                >
-                  Aylık Otomatik
-                </button>
-              </div>
+              {recurringSupported && (
+                <div className="flex gap-1 mb-5 bg-surface-low rounded-lg p-1">
+                  <button
+                    onClick={() => setBillingType('one_time')}
+                    className={cn('flex-1 h-10 rounded-md text-sm font-semibold transition-colors',
+                      billingType === 'one_time' ? 'bg-white text-primary shadow-soft' : 'text-ink-mid')}
+                  >
+                    Tek Seferlik (Peşin)
+                  </button>
+                  <button
+                    onClick={() => setBillingType('recurring')}
+                    className={cn('flex-1 h-10 rounded-md text-sm font-semibold transition-colors',
+                      billingType === 'recurring' ? 'bg-white text-primary shadow-soft' : 'text-ink-mid')}
+                  >
+                    Aylık Otomatik
+                  </button>
+                </div>
+              )}
 
               <div className="mb-5 rounded-lg border border-border-soft bg-surface-low p-3">
                 <p className="mb-2 text-xs leading-relaxed text-ink-mid">
@@ -353,7 +361,7 @@ export default function SubscriptionPage() {
                 {agreementError && <p className="mt-1.5 text-xs text-danger">{agreementError}</p>}
               </div>
 
-              {billingType === 'one_time' ? (
+              {!recurringSupported || billingType === 'one_time' ? (
               <>
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
                 {plans.map((p) => {

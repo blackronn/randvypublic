@@ -1034,6 +1034,9 @@ export class AdminService {
     if (payment.refundedAt) {
       throw new AppError('Odeme zaten iade edilmis', 400, ErrorCodes.BAD_REQUEST);
     }
+    if (payment.provider === 'TAMI') {
+      throw new AppError('Tami iadeleri sandbox portalinden yonetilmelidir', 422, ErrorCodes.BAD_REQUEST);
+    }
 
     const updated = await prisma.payment.update({
       where: { id: paymentId },
