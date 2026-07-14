@@ -25,7 +25,9 @@ export default function HomePage() {
   const categories = useMemo(
     () =>
       catData && catData.length
-        ? catData.map((c) => ({ slug: c.slug ?? '', label: categoryLabel(c.slug, c.name) })).filter((c) => c.slug)
+        ? catData
+            .map((c) => ({ slug: c.slug ?? '', label: categoryLabel(c.slug, c.name), iconUrl: c.iconUrl ?? null }))
+            .filter((c) => c.slug)
         : CATEGORIES,
     [catData],
   );
@@ -189,7 +191,7 @@ export default function HomePage() {
             className="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory -mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 pb-1"
           >
           {categories.map((cat) => {
-            const img = categoryImage(cat.slug);
+            const img = categoryImage(cat.slug, cat.iconUrl);
             return (
               <Link
                 key={cat.slug}
@@ -332,13 +334,13 @@ export default function HomePage() {
 }
 
 const CATEGORIES = [
-  { label: 'Kuaför', slug: 'kuafor' },
-  { label: 'Güzellik Merkezi', slug: 'guzellik-merkezi' },
-  { label: 'Masaj & Spa', slug: 'masaj-spa' },
-  { label: 'Tırnak Salonu', slug: 'tirnak-bakimi' },
-  { label: 'Berber', slug: 'erkek-berberi' },
-  { label: 'Dişçi', slug: 'disci' },
-  { label: 'Kişisel Antrenör', slug: 'kisiselantrenor' },
+  { label: 'Kuaför', slug: 'kuafor', iconUrl: null },
+  { label: 'Güzellik Merkezi', slug: 'guzellik-merkezi', iconUrl: null },
+  { label: 'Masaj & Spa', slug: 'masaj-spa', iconUrl: null },
+  { label: 'Tırnak Salonu', slug: 'tirnak-bakimi', iconUrl: null },
+  { label: 'Berber', slug: 'erkek-berberi', iconUrl: null },
+  { label: 'Dişçi', slug: 'disci', iconUrl: null },
+  { label: 'Kişisel Antrenör', slug: 'kisiselantrenor', iconUrl: null },
 ];
 
 function categoryLabel(slug?: string | null, name?: string | null) {

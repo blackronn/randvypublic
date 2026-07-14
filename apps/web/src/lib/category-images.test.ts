@@ -1,11 +1,20 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import { describe, expect, it } from 'vitest';
 import { categoryImage } from './category-images';
 
-test('category images use the same-origin proxy', () => {
-  assert.equal(categoryImage('kuafor'), '/api/category-images/kuafor');
-});
+describe('categoryImage', () => {
+  it('uses the same-origin proxy for fallback category images', () => {
+    expect(categoryImage('kuafor')).toBe('/api/category-images/kuafor');
+  });
 
-test('unknown categories do not produce an image URL', () => {
-  assert.equal(categoryImage('bilinmeyen'), undefined);
+  it('prefers the admin category image URL over the fallback proxy', () => {
+    expect(categoryImage('kuafor', 'https://cdn.example.com/admin-kuafor.jpg')).toBe('https://cdn.example.com/admin-kuafor.jpg');
+  });
+
+  it('falls back to the proxy when the admin category image URL is blank', () => {
+    expect(categoryImage('kuafor', '  ')).toBe('/api/category-images/kuafor');
+  });
+
+  it('does not produce an image URL for unknown categories', () => {
+    expect(categoryImage('bilinmeyen')).toBeUndefined();
+  });
 });

@@ -152,7 +152,7 @@ export default function ExploreScreen() {
     if (categoriesData && categoriesData.length) {
       return categoriesData
         .filter((c) => c.slug)
-        .map((c) => ({ label: categoryLabel(c.slug, c.name), slug: c.slug, img: CAT_IMG[c.slug] ?? c.iconUrl ?? null }));
+        .map((c) => ({ label: categoryLabel(c.slug, c.name), slug: c.slug, img: c.iconUrl ?? CAT_IMG[c.slug] ?? null }));
     }
     return CATEGORY_TILES.map((t) => ({ label: t.label, slug: t.slug, img: t.img as string | null }));
   }, [categoriesData]);

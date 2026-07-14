@@ -20,7 +20,9 @@ export const CATEGORY_IMAGES: Record<string, string> = {
   berber: categoryProxy('erkek-berberi'),
 };
 
-export function categoryImage(slug?: string | null): string | undefined {
+export function categoryImage(slug?: string | null, iconUrl?: string | null): string | undefined {
+  const adminImage = iconUrl?.trim();
+  if (adminImage) return adminImage;
   if (!slug) return undefined;
   return CATEGORY_IMAGES[slug];
 }
