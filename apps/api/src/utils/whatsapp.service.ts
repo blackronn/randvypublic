@@ -1,9 +1,3 @@
-/**
- * WhatsApp bildirim katmanı — UYKUDA: env yapılandırılmamışsa hiç ağ denemesi
- * yapmadan false döner (sms.service / push.service deseni). Sağlayıcı-bağımsız:
- * gönderim bu dosyada kapsüllenir; sağlayıcı değişirse yalnızca fetch gövdesi değişir.
- * Varsayılan gövde Meta WhatsApp Cloud API şablon-mesaj formatındadır.
- */
 export interface WhatsAppConfirmationParams {
   toPhoneE164: string;
   customerName: string;
@@ -16,69 +10,125 @@ export interface WhatsAppConfirmationParams {
   businessPhone: string;
 }
 
+export interface WhatsAppReminderParams {
+  toPhoneE164: string;
+  customerName: string;
+  businessName: string;
+  dateStr: string;
+  timeStr: string;
+  businessPhone: string | null;
+}
+
+function cleanBaseUrl(url: string): string {
+  return url.replace(/\/+$/, '');
+}
+
+function normalizeWhatsAppNumber(phone: string): string {
+  return phone.replace(/\D/g, '');
+}
+
+function getEvolutionConfig():
+  | { apiUrl: string; apiKey: string; instanceName: string }
+  | null {
+  const apiUrl = process.env.EVOLUTION_API_URL?.trim();
+  const apiKey = process.env.EVOLUTION_API_KEY?.trim();
+  const instanceName = process.env.EVOLUTION_INSTANCE_NAME?.trim();
+
+  if (!apiUrl || !apiKey || !instanceName) return null;
+  return { apiUrl: cleanBaseUrl(apiUrl), apiKey, instanceName };
+}
+
 export function isWhatsAppConfigured(): boolean {
-  return Boolean(
-    process.env.WHATSAPP_API_URL &&
-      process.env.WHATSAPP_TOKEN &&
-      process.env.WHATSAPP_PHONE_NUMBER_ID,
-  );
+  return getEvolutionConfig() !== null;
+}
+
+async function sendEvolutionTextMessage(
+  toPhoneE164: string,
+  text: string,
+  options: { linkPreview?: boolean } = {},
+): Promise<boolean> {
+  const config = getEvolutionConfig();
+  if (!config) {
+    console.log('[whatsapp] Yapilandirilmamis, atlaniyor:', toPhoneE164);
+    return false;
+  }
+
+  const number = normalizeWhatsAppNumber(toPhoneE164);
+  if (!number) {
+    console.warn('[whatsapp] Telefon numarasi yok, atlaniyor');
+    return false;
+  }
+
+  try {
+    const res = await fetch(
+      `${config.apiUrl}/message/sendText/${encodeURIComponent(config.instanceName)}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: config.apiKey,
+        },
+        body: JSON.stringify({
+          number,
+          text,
+          linkPreview: options.linkPreview ?? false,
+        }),
+      },
+    );
+
+    if (!res.ok) {
+      console.error('[whatsapp] Gonderim reddedildi:', res.status, await res.text());
+      return false;
+    }
+
+    console.log('[whatsapp] Gonderildi:', number);
+    return true;
+  } catch (err) {
+    console.error('[whatsapp] Gonderim hatasi:', err);
+    return false;
+  }
+}
+
+export async function sendWhatsAppText(
+  toPhoneE164: string,
+  text: string,
+  options: { linkPreview?: boolean } = {},
+): Promise<boolean> {
+  return sendEvolutionTextMessage(toPhoneE164, text, options);
+}
+
+export async function sendVerificationCodeWhatsApp(
+  toPhoneE164: string,
+  code: string,
+): Promise<boolean> {
+  return sendEvolutionTextMessage(toPhoneE164, `Randvy dogrulama kodunuz: ${code}`);
 }
 
 export async function sendAppointmentConfirmationWhatsApp(
   params: WhatsAppConfirmationParams,
 ): Promise<boolean> {
-  if (!isWhatsAppConfigured()) {
-    console.log('[whatsapp] Yapılandırılmamış, atlanıyor:', params.toPhoneE164);
-    return false;
-  }
+  const parts = [
+    `Merhaba ${params.customerName}, randevunuz onaylandi.`,
+    `Isletme: ${params.businessName}`,
+    `Hizmet: ${params.serviceName}`,
+    `Tarih: ${params.dateStr} ${params.timeStr}`,
+    params.addressText ? `Adres: ${params.addressText}` : '',
+    params.mapsUrl ? `Konum: ${params.mapsUrl}` : '',
+    params.businessPhone ? `Isletme telefonu: ${params.businessPhone}` : '',
+  ].filter(Boolean);
 
-  const templateName = process.env.WHATSAPP_TEMPLATE_APPT_CONFIRMED ?? 'appointment_confirmed_tr';
-  const lang = process.env.WHATSAPP_LANG ?? 'tr';
+  return sendEvolutionTextMessage(params.toPhoneE164, parts.join('\n'), { linkPreview: true });
+}
 
-  const orderedParams = [
-    params.customerName,
-    params.businessName,
-    params.dateStr,
-    params.timeStr,
-    params.serviceName,
-    params.addressText,
-    params.mapsUrl,
-    params.businessPhone,
-  ];
+export async function sendAppointmentReminderWhatsApp(
+  params: WhatsAppReminderParams,
+): Promise<boolean> {
+  const parts = [
+    `Merhaba ${params.customerName}, yarin randevunuz var.`,
+    `Isletme: ${params.businessName}`,
+    `Tarih: ${params.dateStr} ${params.timeStr}`,
+    params.businessPhone ? `Isletme telefonu: ${params.businessPhone}` : '',
+  ].filter(Boolean);
 
-  const body = {
-    messaging_product: 'whatsapp',
-    to: params.toPhoneE164.replace(/^\+/, ''),
-    type: 'template',
-    template: {
-      name: templateName,
-      language: { code: lang },
-      components: [
-        { type: 'body', parameters: orderedParams.map((text) => ({ type: 'text', text })) },
-      ],
-    },
-  };
-
-  try {
-    const res = await fetch(
-      `${process.env.WHATSAPP_API_URL}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-      },
-    );
-    if (!res.ok) {
-      console.error('[whatsapp] Gönderim reddedildi:', res.status, await res.text());
-      return false;
-    }
-    console.log('[whatsapp] Gönderildi:', params.toPhoneE164);
-    return true;
-  } catch (err) {
-    console.error('[whatsapp] Gönderim hatası:', err);
-    return false;
-  }
+  return sendEvolutionTextMessage(params.toPhoneE164, parts.join('\n'));
 }

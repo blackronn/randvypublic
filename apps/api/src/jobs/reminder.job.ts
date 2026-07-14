@@ -3,6 +3,7 @@ import { prisma } from '@appointly/database';
 import { AppointmentStatus } from '@prisma/client';
 import { appointmentReminderEmail, sendEmail } from '../utils/email.service.js';
 import { appointmentReminderSMS, sendSMS } from '../utils/sms.service.js';
+import { sendAppointmentReminderWhatsApp } from '../utils/whatsapp.service.js';
 import { sendPushNotification } from '../utils/push.service.js';
 import { notificationsService } from '../modules/notifications/notifications.service.js';
 
@@ -52,9 +53,15 @@ async function sendReminders(): Promise<void> {
 
   for (const appointment of appointments) {
     try {
+      const customer = appointment.customer;
+      if (!customer) {
+        console.log('[reminder-job] Musterisi olmayan randevu atlandi:', appointment.id);
+        continue;
+      }
+
       const dateStr = formatDateTR(appointment.startTime);
       const timeStr = formatTimeTR(appointment.startTime);
-      const customerName = appointment.customer.firstName;
+      const customerName = customer.firstName;
 
       const emailTpl = appointmentReminderEmail(
         customerName,
@@ -65,27 +72,38 @@ async function sendReminders(): Promise<void> {
       );
 
       void sendEmail({
-        to: appointment.customer.email,
+        to: customer.email,
         subject: emailTpl.subject,
         html: emailTpl.html,
       });
 
-      if (appointment.customer.phone) {
-        void sendSMS(
-          appointment.customer.phone,
-          appointmentReminderSMS(appointment.business.name, dateStr, timeStr),
-        );
+      if (customer.phone) {
+        const sentViaWhatsApp = await sendAppointmentReminderWhatsApp({
+          toPhoneE164: customer.phone,
+          customerName,
+          businessName: appointment.business.name,
+          dateStr,
+          timeStr,
+          businessPhone: appointment.business.phone,
+        });
+
+        if (!sentViaWhatsApp) {
+          void sendSMS(
+            customer.phone,
+            appointmentReminderSMS(appointment.business.name, dateStr, timeStr),
+          );
+        }
       }
 
       void sendPushNotification(
-        appointment.customer.id,
+        customer.id,
         'Yarın randevunuz var',
         `${appointment.business.name} — ${dateStr} ${timeStr}`,
         { appointmentId: appointment.id },
       );
 
       notificationsService.dispatchAsync({
-        userId: appointment.customer.id,
+        userId: customer.id,
         type: 'APPOINTMENT_REMINDER',
         title: 'Yarın randevunuz var',
         body: `${appointment.business.name} — ${dateStr} ${timeStr}`,

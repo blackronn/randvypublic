@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
-import { isWhatsAppConfigured, sendAppointmentConfirmationWhatsApp } from './whatsapp.service.js';
+import {
+  isWhatsAppConfigured,
+  sendAppointmentConfirmationWhatsApp,
+  sendVerificationCodeWhatsApp,
+} from './whatsapp.service.js';
 
 (async () => {
-  delete process.env.WHATSAPP_API_URL;
-  delete process.env.WHATSAPP_TOKEN;
-  delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+  delete process.env.EVOLUTION_API_URL;
+  delete process.env.EVOLUTION_API_KEY;
+  delete process.env.EVOLUTION_INSTANCE_NAME;
 
-  assert.equal(isWhatsAppConfigured(), false, 'env yokken false olmalı');
+  assert.equal(isWhatsAppConfigured(), false, 'Evolution env yokken false olmali');
 
   const ok = await sendAppointmentConfirmationWhatsApp({
     toPhoneE164: '+905551112233', customerName: 'Test', businessName: 'Salon',
@@ -14,6 +18,34 @@ import { isWhatsAppConfigured, sendAppointmentConfirmationWhatsApp } from './wha
     addressText: 'Örnek Sk, Kadıköy, İstanbul', mapsUrl: 'https://maps.google.com/?q=41,29',
     businessPhone: '+902161112233',
   });
-  assert.equal(ok, false, 'uykuda → ağ denemesi yapmadan false');
-  console.log('PASS whatsapp.service unconfigured → false');
+  assert.equal(ok, false, 'uykuda ag denemesi yapmadan false');
+
+  process.env.EVOLUTION_API_URL = 'https://evo.example.test';
+  process.env.EVOLUTION_API_KEY = 'test-key';
+  process.env.EVOLUTION_INSTANCE_NAME = 'main';
+
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), init: init ?? {} });
+    return new Response(JSON.stringify({ status: 'PENDING' }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    assert.equal(isWhatsAppConfigured(), true, 'Evolution env varken true olmali');
+    const sent = await sendVerificationCodeWhatsApp('+90 (555) 111 22 33', '123456');
+    assert.equal(sent, true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.url, 'https://evo.example.test/message/sendText/main');
+    assert.equal((calls[0]?.init.headers as Record<string, string>).apikey, 'test-key');
+    assert.deepEqual(JSON.parse(String(calls[0]?.init.body)), {
+      number: '905551112233',
+      text: 'Randvy dogrulama kodunuz: 123456',
+      linkPreview: false,
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  console.log('PASS whatsapp.service Evolution API');
 })();

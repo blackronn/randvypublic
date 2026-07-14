@@ -5,6 +5,7 @@ import {
   notifyPasswordResetEmail,
   notifyWelcomeEmail,
 } from '../../utils/notify.helpers.js';
+import { sendVerificationCodeWhatsApp } from '../../utils/whatsapp.service.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { comparePassword, hashPassword } from '../../utils/hash.js';
 import { generateTokens, revokeRefreshToken, verifyRefreshToken } from '../../utils/jwt.js';
@@ -27,6 +28,22 @@ function resolveWebAppUrl(): string {
   return raw;
 }
 const WEB_APP_URL = resolveWebAppUrl();
+
+async function notifyVerificationCode(params: {
+  email: string;
+  phone: string | null;
+  firstName: string;
+  verificationLink: string;
+  otp: string;
+}): Promise<void> {
+  const sentViaWhatsApp = params.phone
+    ? await sendVerificationCodeWhatsApp(params.phone, params.otp)
+    : false;
+
+  if (!sentViaWhatsApp) {
+    await notifyWelcomeEmail(params.email, params.firstName, params.verificationLink, params.otp);
+  }
+}
 
 const publicUserSelect = {
   id: true,
@@ -159,7 +176,13 @@ export class AuthService {
 
     const appUrl = WEB_APP_URL;
     const verificationLink = `${appUrl}/verify-email?token=${otp}&email=${encodeURIComponent(user.email)}`;
-    void notifyWelcomeEmail(user.email, user.firstName, verificationLink, otp);
+    void notifyVerificationCode({
+      email: user.email,
+      phone: user.phone,
+      firstName: user.firstName,
+      verificationLink,
+      otp,
+    });
 
     return user;
   }
@@ -225,7 +248,13 @@ export class AuthService {
       ]);
       const appUrl = WEB_APP_URL;
       const verificationLink = `${appUrl}/verify-email?token=${otp}&email=${encodeURIComponent(user.email)}`;
-      void notifyWelcomeEmail(user.email, user.firstName, verificationLink, otp);
+      void notifyVerificationCode({
+        email: user.email,
+        phone: user.phone,
+        firstName: user.firstName,
+        verificationLink,
+        otp,
+      });
     }
     return {
       message:
