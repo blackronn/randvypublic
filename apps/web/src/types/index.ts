@@ -42,6 +42,7 @@ export interface ServiceCategory {
   id: string;
   name: string;
   slug?: string;
+  iconUrl?: string | null;
 }
 
 export interface BusinessService {

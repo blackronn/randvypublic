@@ -181,7 +181,7 @@ export default function SearchScreen() {
   const { data: categories = [] } = useApiQuery<CategoryData[]>(
     ['categories'],
     '/api/categories',
-    { staleTime: 10 * 60 * 1000 },
+    { staleTime: 60 * 1000 },
   );
 
   let businesses = searchResultsData?.items || [];

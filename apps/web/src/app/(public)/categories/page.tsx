@@ -28,8 +28,9 @@ export default function CategoriesPage() {
         <p className="text-center text-ink-dim py-16">Henüz kategori yok.</p>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-          {categories.map((c: { id?: string; name: string; slug?: string }) => {
-            const img = categoryImage(c.slug);
+          {categories.map((c) => {
+            const label = categoryLabel(c.slug, c.name);
+            const img = categoryImage(c.slug, c.iconUrl);
             return (
               <Link
                 key={c.id ?? c.slug ?? c.name}
@@ -40,7 +41,7 @@ export default function CategoriesPage() {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={img}
-                    alt={c.name}
+                    alt={label}
                     loading="lazy"
                     decoding="async"
                     className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -52,7 +53,7 @@ export default function CategoriesPage() {
                 )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
                 <span className="absolute bottom-3 inset-x-3 text-white font-bold text-center drop-shadow-sm">
-                  {c.name}
+                  {label}
                 </span>
               </Link>
             );
@@ -61,4 +62,9 @@ export default function CategoriesPage() {
       )}
     </div>
   );
+}
+
+function categoryLabel(slug?: string | null, name?: string | null) {
+  if (slug === 'tirnak-bakimi') return 'Tırnak Salonu';
+  return name ?? '';
 }

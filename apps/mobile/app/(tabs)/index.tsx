@@ -152,7 +152,7 @@ export default function ExploreScreen() {
     if (categoriesData && categoriesData.length) {
       return categoriesData
         .filter((c) => c.slug)
-        .map((c) => ({ label: categoryLabel(c.slug, c.name), slug: c.slug, img: c.iconUrl ?? CAT_IMG[c.slug] ?? null }));
+        .map((c) => ({ label: categoryLabel(c.slug, c.name), slug: c.slug, img: categoryImage(c.slug, c.iconUrl) }));
     }
     return CATEGORY_TILES.map((t) => ({ label: t.label, slug: t.slug, img: t.img as string | null }));
   }, [categoriesData]);
@@ -346,6 +346,12 @@ export default function ExploreScreen() {
 function categoryLabel(slug?: string | null, name?: string | null) {
   if (slug === 'tirnak-bakimi') return 'Tırnak Salonu';
   return name ?? '';
+}
+
+function categoryImage(slug?: string | null, iconUrl?: string | null) {
+  const adminImage = iconUrl?.trim();
+  if (adminImage) return adminImage;
+  return slug ? CAT_IMG[slug] ?? null : null;
 }
 
 function SectionHead({ title, action = 'Tümü', onAction }: { title: string; action?: string; onAction?: () => void }) {
