@@ -79,6 +79,8 @@ export async function deliverAppointmentConfirmation(
       addressText,
       mapsUrl,
       businessPhone: input.businessPhone ?? '',
+      latitude: address?.latitude,
+      longitude: address?.longitude,
     });
   };
 

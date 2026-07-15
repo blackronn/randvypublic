@@ -43,6 +43,35 @@ import {
       text: 'Randvy dogrulama kodunuz: 123456',
       linkPreview: false,
     });
+
+    calls.length = 0;
+    const confirmationSent = await sendAppointmentConfirmationWhatsApp({
+      toPhoneE164: '+905551112233',
+      customerName: 'Test',
+      businessName: 'Salon',
+      dateStr: '12 Temmuz Cumartesi',
+      timeStr: '14:30',
+      serviceName: 'Sac Kesimi',
+      addressText: 'Ornek Sk, Kadikoy, Istanbul',
+      mapsUrl: '',
+      businessPhone: '+902161112233',
+      latitude: 41,
+      longitude: 29,
+    });
+    assert.equal(confirmationSent, true);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0]?.url, 'https://evo.example.test/message/sendLocation/main');
+    assert.deepEqual(JSON.parse(String(calls[0]?.init.body)), {
+      number: '905551112233',
+      name: 'Salon',
+      address: 'Ornek Sk, Kadikoy, Istanbul',
+      latitude: 41,
+      longitude: 29,
+    });
+    assert.equal(calls[1]?.url, 'https://evo.example.test/message/sendText/main');
+    const confirmationBody = JSON.parse(String(calls[1]?.init.body));
+    assert.equal(confirmationBody.linkPreview, false);
+    assert.equal(String(confirmationBody.text).includes('https://maps.google.com'), false);
   } finally {
     globalThis.fetch = originalFetch;
   }
