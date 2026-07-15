@@ -4,6 +4,7 @@ import {
   Prisma,
   type Appointment,
 } from '@prisma/client';
+import { randomInt } from 'crypto';
 import {
   assertBusinessMemberOrAssignedStaff,
   assertAssignedStaffOrAdmin,
@@ -28,6 +29,7 @@ import {
 } from '../../utils/time.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { normalizePhone, phoneVariants, upsertManualCustomerForUser } from '../../utils/phone.js';
+import { sendGuestAppointmentVerificationWhatsApp } from '../../utils/whatsapp.service.js';
 
 const ACTIVE_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.PENDING,
@@ -122,6 +124,15 @@ export interface CreateGuestAppointmentInput {
   phone: string;
   email?: string;
   notes?: string;
+}
+
+export interface ConfirmGuestAppointmentInput {
+  verificationId: string;
+  token: string;
+}
+
+function generateGuestOtp(): string {
+  return String(randomInt(100000, 999999));
 }
 
 export class AppointmentsService {
@@ -338,6 +349,72 @@ export class AppointmentsService {
    * Hesap yok → ad/soyad/telefon ile randevu açılır.
    * Backend manualCustomer kaydı oluşturur ve appointment.walkInName set eder.
    */
+  async requestGuestOtp(data: CreateGuestAppointmentInput) {
+    if (!data.firstName?.trim()) {
+      throw new AppError('Ad zorunlu', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const phone = normalizePhone(data.phone) ?? data.phone?.trim();
+    if (!phone || phone.replace(/\D/g, '').length < 10) {
+      throw new AppError('Gecerli telefon zorunlu (en az 10 hane)', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const otp = generateGuestOtp();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const payload = {
+      ...data,
+      phone,
+      firstName: data.firstName.trim(),
+      lastName: data.lastName?.trim() || undefined,
+      email: data.email?.trim() || undefined,
+      notes: data.notes?.trim() || undefined,
+    } satisfies CreateGuestAppointmentInput;
+
+    const sent = await sendGuestAppointmentVerificationWhatsApp(phone, otp);
+    if (!sent) {
+      throw new AppError('WhatsApp dogrulama kodu gonderilemedi', 502, ErrorCodes.SERVICE_UNAVAILABLE);
+    }
+
+    await prisma.guestAppointmentVerification.updateMany({
+      where: { phone, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+
+    const verification = await prisma.guestAppointmentVerification.create({
+      data: {
+        phone,
+        token: otp,
+        payload: payload as unknown as Prisma.InputJsonValue,
+        expiresAt,
+      },
+      select: { id: true, phone: true, expiresAt: true },
+    });
+
+    return { verification };
+  }
+
+  async confirmGuestOtp(data: ConfirmGuestAppointmentInput) {
+    const verification = await prisma.guestAppointmentVerification.findFirst({
+      where: {
+        id: data.verificationId,
+        token: data.token,
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+    });
+
+    if (!verification) {
+      throw new AppError('Gecersiz veya suresi dolmus dogrulama kodu', 400, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    await prisma.guestAppointmentVerification.update({
+      where: { id: verification.id },
+      data: { usedAt: new Date() },
+    });
+
+    return this.createGuest(verification.payload as unknown as CreateGuestAppointmentInput);
+  }
+
   async createGuest(data: CreateGuestAppointmentInput) {
     const startTime = new Date(data.startTime);
     if (Number.isNaN(startTime.getTime())) {

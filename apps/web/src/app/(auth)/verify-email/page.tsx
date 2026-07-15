@@ -95,17 +95,17 @@ function VerifyEmailInner() {
           <path d="m3 7 9 6 9-6" />
         </svg>
       </div>
-      <h1 className="text-2xl font-bold mb-2">E-postanı doğrula</h1>
+      <h1 className="text-2xl font-bold mb-2">Hesabini dogrula</h1>
       <p className="text-ink-dim text-sm mb-6 leading-relaxed">
         {email ? (
           <>
-            <span className="font-medium text-ink">{email}</span> adresine
+            <span className="font-medium text-ink">{email}</span> hesabin icin
           </>
         ) : (
-          'E-postana'
+          'Hesabin icin'
         )}{' '}
-        6 haneli bir doğrulama kodu gönderdik. Kodu aşağıya gir ya da e-postadaki{' '}
-        <span className="font-medium text-ink">&quot;E-postamı Doğrula&quot;</span> butonuna tıkla.
+        6 haneli bir dogrulama kodu gonderdik. WhatsApp mesajlarini ve e-posta gelen kutunu kontrol et.
+        Kodu asagiya gir ya da e-postadaki dogrulama butonuna tikla.
       </p>
 
       {apiError && (
@@ -141,7 +141,7 @@ function VerifyEmailInner() {
       </form>
 
       <p className="mt-5 text-sm text-ink-dim">
-        Gelmedi mi? <span className="text-ink-mid">Spam / Önemsiz</span> klasörünü kontrol et.
+        Gelmedi mi? WhatsApp mesajlarini ve <span className="text-ink-mid">Spam / Onemsiz</span> klasorunu kontrol et.
       </p>
       <p className="mt-3 text-sm text-ink-dim">
         <Link href="/login" className="text-primary font-medium hover:underline">

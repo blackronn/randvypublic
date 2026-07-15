@@ -17,6 +17,18 @@ import type { BusinessService, BusinessStaff } from '@/types';
 
 type Step = 'service' | 'staff' | 'datetime' | 'confirm';
 
+function normalizeGuestPhone(phone: string): string | null {
+  const trimmed = phone.trim();
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length < 10) return null;
+  if (trimmed.startsWith('+')) return `+${digits}`;
+  if (digits.startsWith('00') && digits.length > 11) return `+${digits.slice(2)}`;
+  if (digits.startsWith('90') && digits.length === 12) return `+${digits}`;
+  if (digits.startsWith('0') && digits.length === 11) return `+90${digits.slice(1)}`;
+  if (digits.length === 10) return `+90${digits}`;
+  return `+${digits}`;
+}
+
 export default function BookingPage() {
   const { slug } = useParams<{ slug: string }>();
   const router = useRouter();
@@ -38,6 +50,8 @@ export default function BookingPage() {
   const [guestLastName, setGuestLastName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
   const [guestEmail, setGuestEmail] = useState('');
+  const [guestOtp, setGuestOtp] = useState('');
+  const [guestVerificationId, setGuestVerificationId] = useState<string | null>(null);
   const [guestSubmitting, setGuestSubmitting] = useState(false);
 
   // Misafir randevu başarı ekranı (giriş yapmadan alındığında onay göster)
@@ -103,8 +117,8 @@ export default function BookingPage() {
         </div>
         <h1 className="text-2xl font-bold mb-2">Randevunuz alındı!</h1>
         <p className="text-ink-mid leading-relaxed mb-1">
-          Randevu bilgileriniz <strong className="text-ink">{done.phone}</strong> numarasına SMS ile
-          gönderilecek.
+          Randevu bilgileriniz <strong className="text-ink">{done.phone}</strong> numarasina WhatsApp ile
+          gonderilecek.
         </p>
         {done.hasEmail && (
           <p className="text-ink-dim text-sm mb-1">E-posta adresine de bilgilendirme gönderilecek.</p>
@@ -220,11 +234,18 @@ export default function BookingPage() {
             guestLastName={guestLastName}
             guestPhone={guestPhone}
             guestEmail={guestEmail}
+            guestOtp={guestOtp}
+            guestOtpSent={!!guestVerificationId}
             onGuestChange={(field, value) => {
               if (field === 'firstName') setGuestFirstName(value);
               if (field === 'lastName') setGuestLastName(value);
-              if (field === 'phone') setGuestPhone(value);
+              if (field === 'phone') {
+                setGuestPhone(value);
+                setGuestVerificationId(null);
+                setGuestOtp('');
+              }
               if (field === 'email') setGuestEmail(value);
+              if (field === 'otp') setGuestOtp(value.replace(/\D/g, '').slice(0, 6));
             }}
             onConfirm={async () => {
               setError(null);
@@ -232,27 +253,43 @@ export default function BookingPage() {
               // Misafir akışı
               if (!user && guestMode) {
                 if (!guestFirstName.trim()) { setError('Ad zorunlu'); return; }
-                const digits = guestPhone.replace(/\D/g, '');
-                if (digits.length < 10) { setError('Geçerli telefon numarası girin (en az 10 hane)'); return; }
+                const phone = normalizeGuestPhone(guestPhone);
+                if (!phone) { setError('Gecerli telefon numarasi girin (en az 10 hane)'); return; }
                 setGuestSubmitting(true);
                 try {
-                  await api.post('/api/appointments/guest', {
+                  const payload = {
                     businessId: business.id,
                     staffId: booking.staff!.id,
                     serviceId: booking.service!.id,
                     startTime: booking.startTime!,
                     firstName: guestFirstName.trim(),
                     lastName: guestLastName.trim() || undefined,
-                    phone: `+90${digits.slice(-10)}`,
+                    phone,
                     email: guestEmail.trim() || undefined,
                     notes: booking.notes || undefined,
+                  };
+
+                  if (!guestVerificationId) {
+                    const { data } = await api.post('/api/appointments/guest/request-otp', payload);
+                    setGuestVerificationId(data.data.verification.id);
+                    return;
+                  }
+
+                  if (guestOtp.length !== 6) {
+                    setError('WhatsApp ile gelen 6 haneli kodu girin');
+                    return;
+                  }
+
+                  await api.post('/api/appointments/guest/confirm', {
+                    verificationId: guestVerificationId,
+                    token: guestOtp,
                   });
                   setDone({
                     serviceName: booking.service!.name,
                     staffName: `${booking.staff!.firstName} ${booking.staff!.lastName}`.trim(),
                     startTime: booking.startTime!,
                     businessName: business.name,
-                    phone: `+90${digits.slice(-10)}`,
+                    phone,
                     hasEmail: !!guestEmail.trim(),
                   });
                   booking.reset();
@@ -501,7 +538,7 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
 function ConfirmStep({
   business, service, staff, startTime, notes, onNotesChange, onBack, onConfirm, loading, error,
   isLoggedIn, guestMode, onToggleGuest,
-  guestFirstName, guestLastName, guestPhone, guestEmail, onGuestChange,
+  guestFirstName, guestLastName, guestPhone, guestEmail, guestOtp, guestOtpSent, onGuestChange,
 }: {
   business: { name: string };
   service: BusinessService;
@@ -520,7 +557,9 @@ function ConfirmStep({
   guestLastName: string;
   guestPhone: string;
   guestEmail: string;
-  onGuestChange: (field: 'firstName' | 'lastName' | 'phone' | 'email', value: string) => void;
+  guestOtp: string;
+  guestOtpSent: boolean;
+  onGuestChange: (field: 'firstName' | 'lastName' | 'phone' | 'email' | 'otp', value: string) => void;
 }) {
   const start = new Date(startTime);
   return (
@@ -593,16 +632,27 @@ function ConfirmStep({
                 />
               </div>
               <div className="flex items-center bg-white border border-border-soft rounded-md focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
-                <span className="px-3 text-sm text-ink-dim font-medium">+90</span>
-                <span className="w-px h-5 bg-border-soft" />
                 <input
-                  placeholder="5XX XXX XX XX"
+                  placeholder="+90 5XX XXX XX XX"
                   value={guestPhone}
                   onChange={(e) => onGuestChange('phone', e.target.value)}
                   inputMode="tel"
                   className="flex-1 p-2.5 text-sm bg-transparent focus:outline-none"
                 />
               </div>
+              {guestOtpSent && (
+                <div className="space-y-2">
+                  <p className="text-xs text-ink-dim">WhatsApp ile gelen 6 haneli kodu gir.</p>
+                  <input
+                    placeholder="WhatsApp kodu"
+                    value={guestOtp}
+                    onChange={(e) => onGuestChange('otp', e.target.value)}
+                    inputMode="numeric"
+                    maxLength={6}
+                    className="w-full p-2.5 rounded-md border border-border-soft text-sm tracking-[0.35em] text-center font-semibold focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  />
+                </div>
+              )}
               <input
                 placeholder="E-posta (opsiyonel)"
                 value={guestEmail}
@@ -632,6 +682,8 @@ function ConfirmStep({
         <Button fullWidth size="lg" loading={loading} onClick={onConfirm}>
           {!isLoggedIn && !guestMode
             ? 'Giriş Yap ve Onayla'
+            : !isLoggedIn && guestMode && !guestOtpSent
+              ? 'WhatsApp Kodu Gonder'
             : `Randevuyu Onayla · ${formatPrice(service.price)}`}
         </Button>
       </div>

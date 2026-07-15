@@ -10,6 +10,16 @@ export class AppointmentsController {
   });
 
   // Misafir randevu — auth gerekmez, sadece ad/soyad/telefon ile
+  requestGuestOtp = asyncHandler(async (req: Request, res: Response) => {
+    const result = await appointmentsService.requestGuestOtp(req.body);
+    sendSuccess(res, result, 200, 'Dogrulama kodu gonderildi');
+  });
+
+  confirmGuestOtp = asyncHandler(async (req: Request, res: Response) => {
+    const result = await appointmentsService.confirmGuestOtp(req.body);
+    sendSuccess(res, result, 201, 'Randevu olusturuldu');
+  });
+
   createGuest = asyncHandler(async (req: Request, res: Response) => {
     const result = await appointmentsService.createGuest(req.body);
     sendSuccess(res, result, 201, 'Randevu oluşturuldu');

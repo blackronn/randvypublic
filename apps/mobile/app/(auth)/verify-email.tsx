@@ -24,7 +24,7 @@ const RESEND_COOLDOWN = 60;
 
 export default function VerifyEmailScreen() {
   const { email } = useLocalSearchParams<{ email: string }>();
-  const displayEmail = email ?? 'e-posta adresinize';
+  const displayEmail = email ?? 'hesabiniz';
 
   const [otp, setOtp] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -116,11 +116,11 @@ export default function VerifyEmailScreen() {
           showsVerticalScrollIndicator={false}
         >
           <AuthScreenHeader
-            title="E-posta Doğrula"
-            subtitle="Hesabını aktifleştirmek için kodu gir"
+            title="Hesabini Dogrula"
+            subtitle="Hesabini aktiflestirmek icin kodu gir"
           />
           <Text style={styles.info}>
-            <Text style={styles.emailBold}>{displayEmail}</Text> adresine doğrulama kodu gönderdik.
+            <Text style={styles.emailBold}>{displayEmail}</Text> icin dogrulama kodu gonderdik. WhatsApp mesajlarini ve e-posta gelen kutunu kontrol et.
           </Text>
 
           <OtpInput value={otp} onChange={setOtp} error={error ?? undefined} />

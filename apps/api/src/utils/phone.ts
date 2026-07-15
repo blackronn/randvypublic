@@ -10,20 +10,24 @@ import { prisma } from '@appointly/database';
  */
 export function normalizePhone(phone?: string | null): string | null {
   if (!phone) return null;
-  let digits = phone.replace(/\D/g, '');
+  const trimmed = phone.trim();
+  let digits = trimmed.replace(/\D/g, '');
   if (!digits) return null;
+  if (trimmed.startsWith('+')) return '+' + digits;
+  if (digits.startsWith('00') && digits.length > 11) return '+' + digits.slice(2);
   if (digits.startsWith('0')) digits = digits.slice(1);
-  if (!digits.startsWith('90')) digits = '90' + digits;
+  if (digits.length === 10) digits = '90' + digits;
   return '+' + digits;
 }
 
 /** Karşılaştırma için: prefix yok, sadece son 10 rakam */
 export function bareDigits(phone?: string | null): string {
   if (!phone) return '';
-  let d = phone.replace(/\D/g, '');
-  if (d.startsWith('0')) d = d.slice(1);
-  if (d.startsWith('90')) d = d.slice(2);
-  return d;
+  const normalized = normalizePhone(phone);
+  if (!normalized) return '';
+  const digits = normalized.replace(/\D/g, '');
+  if (digits.startsWith('90') && digits.length === 12) return digits.slice(2);
+  return digits;
 }
 
 /**
@@ -34,13 +38,15 @@ export function phoneVariants(phone?: string | null): string[] {
   if (!phone) return [];
   const bare = bareDigits(phone);
   if (!bare) return [];
-  return [
-    '+90' + bare,
-    '90' + bare,
-    '0' + bare,
-    bare,
-    phone,
-  ];
+  const normalized = normalizePhone(phone);
+  const variants = new Set<string>([bare, phone]);
+  if (normalized) variants.add(normalized);
+  if (bare.length === 10) {
+    variants.add('+90' + bare);
+    variants.add('90' + bare);
+    variants.add('0' + bare);
+  }
+  return [...variants];
 }
 
 /**

@@ -104,6 +104,16 @@ export async function sendVerificationCodeWhatsApp(
   return sendEvolutionTextMessage(toPhoneE164, `Randvy dogrulama kodunuz: ${code}`);
 }
 
+export async function sendGuestAppointmentVerificationWhatsApp(
+  toPhoneE164: string,
+  code: string,
+): Promise<boolean> {
+  return sendEvolutionTextMessage(
+    toPhoneE164,
+    `Randvy misafir randevu dogrulama kodunuz: ${code}`,
+  );
+}
+
 export async function sendAppointmentConfirmationWhatsApp(
   params: WhatsAppConfirmationParams,
 ): Promise<boolean> {
@@ -126,6 +136,19 @@ export async function sendAppointmentReminderWhatsApp(
   const parts = [
     `Merhaba ${params.customerName}, yarin randevunuz var.`,
     `Isletme: ${params.businessName}`,
+    `Tarih: ${params.dateStr} ${params.timeStr}`,
+    params.businessPhone ? `Isletme telefonu: ${params.businessPhone}` : '',
+  ].filter(Boolean);
+
+  return sendEvolutionTextMessage(params.toPhoneE164, parts.join('\n'));
+}
+
+export async function sendTwoHourAppointmentReminderWhatsApp(
+  params: WhatsAppReminderParams,
+): Promise<boolean> {
+  const parts = [
+    `Merhaba ${params.customerName}, randevunuzu hatirlatiriz.`,
+    `Yaklasik 2 saat sonra ${params.businessName} randevunuz var.`,
     `Tarih: ${params.dateStr} ${params.timeStr}`,
     params.businessPhone ? `Isletme telefonu: ${params.businessPhone}` : '',
   ].filter(Boolean);
