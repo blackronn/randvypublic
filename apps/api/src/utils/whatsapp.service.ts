@@ -40,8 +40,27 @@ function getEvolutionConfig():
   return { apiUrl: cleanBaseUrl(apiUrl), apiKey, instanceName };
 }
 
+function getWahaConfig():
+  | { apiUrl: string; apiKey: string; session: string }
+  | null {
+  const apiUrl = process.env.WAHA_API_URL?.trim();
+  const apiKey = process.env.WAHA_API_KEY?.trim();
+  const session = process.env.WAHA_SESSION?.trim() || 'default';
+
+  if (!apiUrl || !apiKey || !session) return null;
+  return { apiUrl: cleanBaseUrl(apiUrl), apiKey, session };
+}
+
+function getWhatsAppProvider(): 'evolution' | 'waha' {
+  return process.env.WHATSAPP_PROVIDER?.trim().toLowerCase() === 'waha'
+    ? 'waha'
+    : 'evolution';
+}
+
 export function isWhatsAppConfigured(): boolean {
-  return getEvolutionConfig() !== null;
+  return getWhatsAppProvider() === 'waha'
+    ? getWahaConfig() !== null
+    : getEvolutionConfig() !== null;
 }
 
 async function sendEvolutionTextMessage(
@@ -142,11 +161,102 @@ async function sendEvolutionLocationMessage(params: {
   }
 }
 
+async function sendWahaTextMessage(toPhoneE164: string, text: string): Promise<boolean> {
+  const config = getWahaConfig();
+  if (!config) {
+    console.log('[whatsapp] WAHA yapilandirilmamis, atlaniyor:', toPhoneE164);
+    return false;
+  }
+
+  const number = normalizeWhatsAppNumber(toPhoneE164);
+  if (!number) {
+    console.warn('[whatsapp] WAHA telefon numarasi yok, atlaniyor');
+    return false;
+  }
+
+  try {
+    const res = await fetch(`${config.apiUrl}/api/sendText`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Api-Key': config.apiKey,
+      },
+      body: JSON.stringify({
+        session: config.session,
+        chatId: `${number}@c.us`,
+        text,
+      }),
+    });
+
+    if (!res.ok) {
+      console.error('[whatsapp] WAHA gonderim reddedildi:', res.status, await res.text());
+      return false;
+    }
+
+    console.log('[whatsapp] WAHA gonderildi:', number);
+    return true;
+  } catch (err) {
+    console.error('[whatsapp] WAHA gonderim hatasi:', err);
+    return false;
+  }
+}
+
+async function sendWahaLocationMessage(params: {
+  toPhoneE164: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+}): Promise<boolean> {
+  const config = getWahaConfig();
+  if (!config) {
+    console.log('[whatsapp] WAHA yapilandirilmamis, konum atlaniyor:', params.toPhoneE164);
+    return false;
+  }
+
+  const number = normalizeWhatsAppNumber(params.toPhoneE164);
+  if (!number) {
+    console.warn('[whatsapp] WAHA konum icin telefon numarasi yok, atlaniyor');
+    return false;
+  }
+
+  try {
+    const res = await fetch(`${config.apiUrl}/api/sendLocation`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Api-Key': config.apiKey,
+      },
+      body: JSON.stringify({
+        session: config.session,
+        chatId: `${number}@c.us`,
+        latitude: params.latitude,
+        longitude: params.longitude,
+        title: params.name,
+      }),
+    });
+
+    if (!res.ok) {
+      console.error('[whatsapp] WAHA konum gonderimi reddedildi:', res.status, await res.text());
+      return false;
+    }
+
+    console.log('[whatsapp] WAHA konum gonderildi:', number);
+    return true;
+  } catch (err) {
+    console.error('[whatsapp] WAHA konum gonderim hatasi:', err);
+    return false;
+  }
+}
+
 export async function sendWhatsAppText(
   toPhoneE164: string,
   text: string,
   options: { linkPreview?: boolean } = {},
 ): Promise<boolean> {
+  if (getWhatsAppProvider() === 'waha') {
+    return sendWahaTextMessage(toPhoneE164, text);
+  }
+
   return sendEvolutionTextMessage(toPhoneE164, text, options);
 }
 
@@ -154,14 +264,14 @@ export async function sendVerificationCodeWhatsApp(
   toPhoneE164: string,
   code: string,
 ): Promise<boolean> {
-  return sendEvolutionTextMessage(toPhoneE164, `Randvy dogrulama kodunuz: ${code}`);
+  return sendWhatsAppText(toPhoneE164, `Randvy dogrulama kodunuz: ${code}`);
 }
 
 export async function sendGuestAppointmentVerificationWhatsApp(
   toPhoneE164: string,
   code: string,
 ): Promise<boolean> {
-  return sendEvolutionTextMessage(
+  return sendWhatsAppText(
     toPhoneE164,
     `Randvy misafir randevu dogrulama kodunuz: ${code}`,
   );
@@ -176,13 +286,20 @@ export async function sendAppointmentConfirmationWhatsApp(
     typeof params.longitude === 'number' &&
     params.addressText
   ) {
-    locationOk = await sendEvolutionLocationMessage({
-      toPhoneE164: params.toPhoneE164,
-      name: params.businessName,
-      address: params.addressText,
-      latitude: params.latitude,
-      longitude: params.longitude,
-    });
+    locationOk = getWhatsAppProvider() === 'waha'
+      ? await sendWahaLocationMessage({
+          toPhoneE164: params.toPhoneE164,
+          name: params.businessName,
+          latitude: params.latitude,
+          longitude: params.longitude,
+        })
+      : await sendEvolutionLocationMessage({
+          toPhoneE164: params.toPhoneE164,
+          name: params.businessName,
+          address: params.addressText,
+          latitude: params.latitude,
+          longitude: params.longitude,
+        });
   }
 
   const parts = [
@@ -194,7 +311,7 @@ export async function sendAppointmentConfirmationWhatsApp(
     params.businessPhone ? `Isletme telefonu: ${params.businessPhone}` : '',
   ].filter(Boolean);
 
-  const textOk = await sendEvolutionTextMessage(params.toPhoneE164, parts.join('\n'));
+  const textOk = await sendWhatsAppText(params.toPhoneE164, parts.join('\n'));
   return locationOk && textOk;
 }
 
@@ -208,7 +325,7 @@ export async function sendAppointmentReminderWhatsApp(
     params.businessPhone ? `Isletme telefonu: ${params.businessPhone}` : '',
   ].filter(Boolean);
 
-  return sendEvolutionTextMessage(params.toPhoneE164, parts.join('\n'));
+  return sendWhatsAppText(params.toPhoneE164, parts.join('\n'));
 }
 
 export async function sendTwoHourAppointmentReminderWhatsApp(
@@ -220,5 +337,5 @@ export async function sendTwoHourAppointmentReminderWhatsApp(
     'Randvy kullandiginiz icin tesekkur ederiz.',
   ].filter(Boolean);
 
-  return sendEvolutionTextMessage(params.toPhoneE164, parts.join('\n'));
+  return sendWhatsAppText(params.toPhoneE164, parts.join('\n'));
 }

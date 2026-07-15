@@ -9,6 +9,10 @@ import {
   delete process.env.EVOLUTION_API_URL;
   delete process.env.EVOLUTION_API_KEY;
   delete process.env.EVOLUTION_INSTANCE_NAME;
+  delete process.env.WHATSAPP_PROVIDER;
+  delete process.env.WAHA_API_URL;
+  delete process.env.WAHA_API_KEY;
+  delete process.env.WAHA_SESSION;
 
   assert.equal(isWhatsAppConfigured(), false, 'Evolution env yokken false olmali');
 
@@ -76,5 +80,61 @@ import {
     globalThis.fetch = originalFetch;
   }
 
-  console.log('PASS whatsapp.service Evolution API');
+  delete process.env.EVOLUTION_API_URL;
+  delete process.env.EVOLUTION_API_KEY;
+  delete process.env.EVOLUTION_INSTANCE_NAME;
+  process.env.WHATSAPP_PROVIDER = 'waha';
+  process.env.WAHA_API_URL = 'https://waha.example.test/';
+  process.env.WAHA_API_KEY = 'waha-key';
+  process.env.WAHA_SESSION = 'default';
+
+  const wahaCalls: Array<{ url: string; init: RequestInit }> = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    wahaCalls.push({ url: String(url), init: init ?? {} });
+    return new Response(JSON.stringify({ id: 'message-id' }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    assert.equal(isWhatsAppConfigured(), true, 'WAHA env varken true olmali');
+    const sent = await sendVerificationCodeWhatsApp('+90 (555) 111 22 33', '654321');
+    assert.equal(sent, true);
+    assert.equal(wahaCalls.length, 1);
+    assert.equal(wahaCalls[0]?.url, 'https://waha.example.test/api/sendText');
+    assert.equal((wahaCalls[0]?.init.headers as Record<string, string>)['X-Api-Key'], 'waha-key');
+    assert.deepEqual(JSON.parse(String(wahaCalls[0]?.init.body)), {
+      session: 'default',
+      chatId: '905551112233@c.us',
+      text: 'Randvy dogrulama kodunuz: 654321',
+    });
+
+    wahaCalls.length = 0;
+    const confirmationSent = await sendAppointmentConfirmationWhatsApp({
+      toPhoneE164: '+905551112233',
+      customerName: 'Test',
+      businessName: 'Salon',
+      dateStr: '12 Temmuz Cumartesi',
+      timeStr: '14:30',
+      serviceName: 'Sac Kesimi',
+      addressText: 'Ornek Sk, Kadikoy, Istanbul',
+      mapsUrl: '',
+      businessPhone: '+902161112233',
+      latitude: 41,
+      longitude: 29,
+    });
+    assert.equal(confirmationSent, true);
+    assert.equal(wahaCalls.length, 2);
+    assert.equal(wahaCalls[0]?.url, 'https://waha.example.test/api/sendLocation');
+    assert.deepEqual(JSON.parse(String(wahaCalls[0]?.init.body)), {
+      session: 'default',
+      chatId: '905551112233@c.us',
+      latitude: 41,
+      longitude: 29,
+      title: 'Salon',
+    });
+    assert.equal(wahaCalls[1]?.url, 'https://waha.example.test/api/sendText');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  console.log('PASS whatsapp.service providers');
 })();
