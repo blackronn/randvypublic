@@ -13,6 +13,7 @@ import {
 } from './sms.service.js';
 import { notificationsService } from '../modules/notifications/notifications.service.js';
 import type { NotificationType, Prisma } from '@prisma/client';
+import { formatIstanbulDateTR, formatIstanbulTimeTR } from './time.js';
 
 export async function notifyWelcomeEmail(
   email: string,
@@ -46,11 +47,8 @@ export async function notifyAppointmentConfirmed(params: {
   appointmentId: string;
   location?: string;
 }): Promise<void> {
-  const dateStr = params.startTime.toLocaleDateString('tr-TR');
-  const timeStr = params.startTime.toLocaleTimeString('tr-TR', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const dateStr = formatIstanbulDateTR(params.startTime, {});
+  const timeStr = formatIstanbulTimeTR(params.startTime);
 
   const ics = buildIcsEvent({
     uid: `${params.appointmentId}@appointly`,

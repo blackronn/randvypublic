@@ -13,6 +13,12 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { formatPrice, formatDuration, cn } from '@/lib/utils';
 import { getBookingEntryMode } from '@/lib/booking-entry';
+import {
+  combineIstanbulDateTime,
+  formatIstanbulDate,
+  formatIstanbulTime,
+  formatLocalDate,
+} from '@/lib/local-date';
 import type { BusinessService, BusinessStaff } from '@/types';
 
 type Step = 'service' | 'staff' | 'datetime' | 'confirm';
@@ -107,8 +113,8 @@ export default function BookingPage() {
       ['İşletme', done.businessName],
       ['Hizmet', done.serviceName],
       ['Personel', done.staffName],
-      ['Tarih', dt.toLocaleDateString('tr-TR', { weekday: 'long', day: '2-digit', month: 'long' })],
-      ['Saat', dt.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })],
+      ['Tarih', formatIstanbulDate(dt, { weekday: 'long', day: '2-digit', month: 'long' })],
+      ['Saat', formatIstanbulTime(dt)],
     ];
     return (
       <div className="max-w-md mx-auto px-4 sm:px-6 py-12 sm:py-16 text-center">
@@ -427,7 +433,8 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
   onPick: (date: string, isoStart: string) => void;
 }) {
   const today = useMemo(() => new Date(), []);
-  const [date, setDate] = useState(selectedDate ?? today.toISOString().slice(0, 10));
+  const todayDate = useMemo(() => formatLocalDate(today), [today]);
+  const [date, setDate] = useState(selectedDate ?? todayDate);
   const next14 = useMemo(() => {
     return Array.from({ length: 14 }, (_, i) => {
       const d = new Date(today);
@@ -455,8 +462,8 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
         <h4 className="text-xs uppercase font-semibold text-ink-dim mb-2 tracking-wide">{label}</h4>
         <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2">
           {items.map((s) => {
-            // İstanbul duvar saatini (UTC+3, DST yok) sunucu-TZ'sinden bağımsız doğru UTC instant'ına çevir
-            const isoStart = new Date(`${date}T${s.startTime}:00+03:00`).toISOString();
+            // İstanbul duvar saatini browser timezone'undan bağımsız doğru UTC instant'ına çevir.
+            const isoStart = combineIstanbulDateTime(date, s.startTime);
             const isSelected = selectedTime === isoStart;
             return (
               <button
@@ -487,7 +494,7 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
 
       <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2 mb-4 -mx-1 px-1">
         {next14.map((d) => {
-          const iso = d.toISOString().slice(0, 10);
+          const iso = formatLocalDate(d);
           return (
             <button
               key={iso}
@@ -498,13 +505,13 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
               )}
             >
               <div className="text-[9px] sm:text-[10px] uppercase opacity-80">
-                {iso === today.toISOString().slice(0, 10)
+                {iso === todayDate
                   ? 'Bugün'
-                  : d.toLocaleDateString('tr-TR', { weekday: 'short' })}
+                  : formatIstanbulDate(d, { weekday: 'short' })}
               </div>
               <div className="text-sm sm:text-base font-semibold">{d.getDate()}</div>
               <div className="text-[9px] sm:text-[10px] opacity-70">
-                {d.toLocaleDateString('tr-TR', { month: 'short' })}
+                {formatIstanbulDate(d, { month: 'short' })}
               </div>
             </button>
           );
@@ -571,8 +578,8 @@ function ConfirmStep({
 
       <div className="space-y-3 mb-5">
         <Row icon={<UserIcon size={16} />} label="Personel" value={`${staff.firstName} ${staff.lastName}`} />
-        <Row icon={<Calendar size={16} />} label="Tarih" value={start.toLocaleDateString('tr-TR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })} />
-        <Row icon={<Clock size={16} />} label="Saat" value={start.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })} />
+        <Row icon={<Calendar size={16} />} label="Tarih" value={formatIstanbulDate(start, { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })} />
+        <Row icon={<Clock size={16} />} label="Saat" value={formatIstanbulTime(start)} />
       </div>
 
       <div className="bg-surface-low rounded-lg p-4 mb-5">

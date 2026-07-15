@@ -1,5 +1,11 @@
 'use client';
 import { cn } from '@/lib/utils';
+import {
+  formatIstanbulTime,
+  formatLocalDate,
+  getIstanbulMinutes,
+  isSameIstanbulDay,
+} from '@/lib/local-date';
 
 /** Takvim Hafta/Ay görünümleri — günlük görünüm page.tsx'te kalıyor. */
 
@@ -32,10 +38,10 @@ function apptName(a: CalAppt): string {
   );
 }
 function fmtTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  return formatIstanbulTime(iso);
 }
 function sameDay(a: Date, b: Date): boolean {
-  return a.toDateString() === b.toDateString();
+  return isSameIstanbulDay(a, b);
 }
 
 const DAY_NAMES = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
@@ -121,12 +127,12 @@ export function WeekView({
                   <div key={h} className="border-b border-border-soft/40" style={{ height: ROW_H }} />
                 ))}
                 {dayAppts.map((a) => {
-                  const st = new Date(a.startTime);
-                  const et = new Date(a.endTime);
-                  const top = (st.getHours() + st.getMinutes() / 60 - START_HOUR) * ROW_H;
+                  const startMinutes = getIstanbulMinutes(a.startTime);
+                  const endMinutes = getIstanbulMinutes(a.endTime);
+                  const top = (startMinutes / 60 - START_HOUR) * ROW_H;
                   const height = Math.max(
                     16,
-                    ((et.getTime() - st.getTime()) / 3600000) * ROW_H,
+                    ((endMinutes - startMinutes) / 60) * ROW_H,
                   );
                   if (top < -height) return null;
                   return (
@@ -183,7 +189,7 @@ export function MonthView({
 
   const byDay = new Map<string, CalAppt[]>();
   for (const a of appointments) {
-    const key = new Date(a.startTime).toDateString();
+    const key = formatLocalDate(new Date(a.startTime));
     (byDay.get(key) ?? byDay.set(key, []).get(key)!).push(a);
   }
 
@@ -200,7 +206,7 @@ export function MonthView({
         {cells.map((d, i) => {
           const inMonth = d.getMonth() === month;
           const isToday = sameDay(d, today);
-          const dayAppts = (byDay.get(d.toDateString()) ?? []).sort((a, b) =>
+          const dayAppts = (byDay.get(formatLocalDate(d)) ?? []).sort((a, b) =>
             a.startTime.localeCompare(b.startTime),
           );
           return (

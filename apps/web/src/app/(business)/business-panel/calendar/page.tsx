@@ -32,7 +32,14 @@ import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Modal } from '@/components/ui/Modal';
 import { formatPrice, cn } from '@/lib/utils';
-import { combineIstanbulDateTime, formatLocalDate } from '@/lib/local-date';
+import {
+  combineIstanbulDateTime,
+  formatIstanbulDate,
+  formatIstanbulTime,
+  formatLocalDate,
+  getIstanbulHour,
+  getIstanbulMinutes,
+} from '@/lib/local-date';
 import { WeekView, MonthView } from './CalendarViews';
 
 interface CalendarAppointment {
@@ -439,7 +446,6 @@ export default function CalendarPage() {
     }
   };
 
-  const shift = (days: number) => setDate((d) => addDays(d, days));
   // Görünüme göre ileri/geri: gün=1, hafta=7, ay=1 ay
   const navShift = (dir: number) => {
     if (calView === 'week') setDate((d) => addDays(d, dir * 7));
@@ -950,7 +956,7 @@ export default function CalendarPage() {
             ) : (
               <div>
                 {HOURS.map((h) => {
-                  const slots = staffScopedData.filter((a) => new Date(a.startTime).getHours() === h);
+                  const slots = staffScopedData.filter((a) => getIstanbulHour(a.startTime) === h);
                   const timeStr = `${h.toString().padStart(2, '0')}:00`;
                   const inWorkHours = isHourInWorkingTime(h);
 
@@ -1003,9 +1009,7 @@ export default function CalendarPage() {
                             >
                               <div className="flex justify-between gap-2">
                                 <span className="font-medium">
-                                  {new Date(a.startTime).toLocaleTimeString('tr-TR', {
-                                    hour: '2-digit', minute: '2-digit',
-                                  })}{' '}
+                                  {formatIstanbulTime(a.startTime)}{' '}
                                   · {apptCustomerName(a)}
                                 </span>
                                 <span className="text-ink-dim">{formatPrice(a.totalPrice)}</span>
@@ -1070,8 +1074,6 @@ export default function CalendarPage() {
       >
         {detailAppt && (() => {
           const a = detailAppt;
-          const start = new Date(a.startTime);
-          const end = new Date(a.endTime);
           const st = STATUS_LABEL[String(a.status).toUpperCase() as StatusKey] ?? { label: a.status, v: 'neutral' as const };
           const isCancelled = CANCELLED_STATUSES.includes(a.status);
           const isFinal = isCancelled || a.status === 'COMPLETED' || a.status === 'NO_SHOW';
@@ -1122,13 +1124,11 @@ export default function CalendarPage() {
               <div className="bg-surface-low rounded-lg p-3 text-sm space-y-1.5">
                 <div className="flex justify-between">
                   <span className="text-ink-dim">Tarih</span>
-                  <span className="font-medium">{start.toLocaleDateString('tr-TR', { day: '2-digit', month: 'long', year: 'numeric' })}</span>
+                  <span className="font-medium">{formatIstanbulDate(a.startTime, { day: '2-digit', month: 'long', year: 'numeric' })}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-ink-dim">Saat</span>
-                  <span className="font-medium">
-                    {start.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })} – {end.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}
-                  </span>
+                  <span className="font-medium">{formatIstanbulTime(a.startTime)} - {formatIstanbulTime(a.endTime)}</span>
                 </div>
                 {a.staff && (
                   <div className="flex justify-between">
@@ -1434,8 +1434,7 @@ const G_COL_W = 156;
 const G_HOURS = Array.from({ length: G_END - G_START + 1 }, (_, i) => G_START + i);
 
 function gMinutes(iso: string): number {
-  const d = new Date(iso);
-  return d.getHours() * 60 + d.getMinutes();
+  return getIstanbulMinutes(iso);
 }
 
 function apptColorClass(a: CalendarAppointment): string {
@@ -1604,7 +1603,7 @@ function StaffDayGrid({
                       }}
                     >
                       <span className="block font-medium truncate">
-                        {new Date(a.startTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}{' '}
+                        {formatIstanbulTime(a.startTime)}{' '}
                         {apptCustomerName(a)}
                       </span>
                       {height > 32 && a.service?.name && (

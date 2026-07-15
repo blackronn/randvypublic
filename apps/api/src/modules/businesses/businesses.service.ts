@@ -4,7 +4,12 @@ import { assertBusinessMember, assertBusinessOwnerOrAdmin, getBusinessOrThrow } 
 import { haversineDistanceKm } from '../../utils/haversine.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { generateUniqueSlug, isUuid } from '../../utils/slug.js';
-import { getLocalDateString, getLocalMinutesFromDate } from '../../utils/time.js';
+import {
+  combineIstanbulDateTime,
+  getIstanbulDateRange,
+  getLocalDateString,
+  getLocalMinutesFromDate,
+} from '../../utils/time.js';
 import { generateAvailableSlots } from './availability-slots.js';
 
 export interface ListBusinessesQuery {
@@ -163,7 +168,7 @@ export class BusinessesService {
     if (query.date && query.time) {
       const requestedTimeMin = parseTimeToMinutes(query.time);
       const dayOfWeek = new Date(`${query.date}T12:00:00`).getDay();
-      const slotStart = new Date(`${query.date}T${query.time}:00`);
+      const slotStart = combineIstanbulDateTime(query.date, query.time);
 
       const available: Row[] = [];
       for (const business of rows) {
@@ -563,8 +568,7 @@ export class BusinessesService {
     const openMin = parseTimeToMinutes(dayHours.openTime);
     const closeMin = parseTimeToMinutes(dayHours.closeTime);
 
-    const dayStart = new Date(`${dateStr}T00:00:00`);
-    const dayEnd = new Date(`${dateStr}T23:59:59.999`);
+    const { start: dayStart, end: dayEnd } = getIstanbulDateRange(dateStr);
 
     const appointments = await prisma.appointment.findMany({
       where: {
@@ -687,8 +691,16 @@ export class BusinessesService {
     }
 
     const now = new Date();
-    const from = fromStr ? new Date(`${fromStr}T00:00:00`) : new Date(now.getFullYear(), now.getMonth(), 1);
-    const to = toStr ? new Date(`${toStr}T23:59:59.999`) : new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+    const currentMonth = getLocalDateString(now).slice(0, 7);
+    const defaultFromStr = `${currentMonth}-01`;
+    const defaultToStr = getLocalDateString(new Date(Date.UTC(
+      Number(currentMonth.slice(0, 4)),
+      Number(currentMonth.slice(5, 7)),
+      0,
+      12,
+    )));
+    const from = getIstanbulDateRange(fromStr ?? defaultFromStr).start;
+    const to = getIstanbulDateRange(toStr ?? defaultToStr).end;
 
     const appointments = await prisma.appointment.findMany({
       where: {
@@ -734,7 +746,7 @@ export class BusinessesService {
     // Daily revenue
     const dailyMap = new Map<string, { revenue: number; count: number }>();
     for (const a of appointments) {
-      const d = a.startTime.toISOString().slice(0, 10);
+      const d = getLocalDateString(a.startTime);
       if (!dailyMap.has(d)) dailyMap.set(d, { revenue: 0, count: 0 });
       const entry = dailyMap.get(d)!;
       entry.revenue += decimalToNumber(a.totalPrice as { toNumber(): number });
@@ -848,8 +860,8 @@ export class BusinessesService {
       dailyRevenue,
       byService,
       byStaff,
-      from: from.toISOString().slice(0, 10),
-      to: to.toISOString().slice(0, 10),
+      from: getLocalDateString(from),
+      to: getLocalDateString(to),
     };
   }
 

@@ -2,6 +2,7 @@ import { prisma } from '@appointly/database';
 import { sendAppointmentConfirmationWhatsApp } from './whatsapp.service.js';
 import { notifyAppointmentConfirmed } from './notify.helpers.js';
 import { sendSMS, appointmentConfirmedSMS } from './sms.service.js';
+import { formatIstanbulDateTR, formatIstanbulTimeTR } from './time.js';
 
 /**
  * "Güvenli C" teslim kararı: WhatsApp kabul edilirse yalnızca WhatsApp; aksi
@@ -47,15 +48,12 @@ export interface AppointmentConfirmationInput {
 export async function deliverAppointmentConfirmation(
   input: AppointmentConfirmationInput,
 ): Promise<void> {
-  const dateStr = input.startTime.toLocaleDateString('tr-TR', {
+  const dateStr = formatIstanbulDateTR(input.startTime, {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
   });
-  const timeStr = input.startTime.toLocaleTimeString('tr-TR', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const timeStr = formatIstanbulTimeTR(input.startTime);
 
   const address = await prisma.businessAddress.findUnique({
     where: { businessId: input.businessId },

@@ -23,6 +23,10 @@ import {
   sendSMS,
 } from '../../utils/sms.service.js';
 import {
+  formatIstanbulDateTimeTR,
+  formatIstanbulDateTR,
+  formatIstanbulTimeTR,
+  getIstanbulDateRange,
   getLocalDayOfWeek,
   getLocalMinutesFromDate,
   parseTimeToMinutes,
@@ -284,7 +288,7 @@ export class AppointmentsService {
       userId: business.owner.id,
       type: 'SYSTEM',
       title: wasAutoConfirmed ? 'Yeni randevu (otomatik onaylandı)' : 'Yeni randevu isteği',
-      body: `${appointment.customer?.firstName ?? ''} ${appointment.customer?.lastName ?? ''} — ${service.name} (${startTime.toLocaleString('tr-TR')})`,
+      body: `${appointment.customer?.firstName ?? ''} ${appointment.customer?.lastName ?? ''} — ${service.name} (${formatIstanbulDateTimeTR(startTime)})`,
       data: { appointmentId: appointment.id, businessId: business.id },
     });
 
@@ -294,7 +298,7 @@ export class AppointmentsService {
         userId: staff.userId,
         type: 'SYSTEM',
         title: 'Size yeni randevu atandı',
-        body: `${appointment.customer?.firstName ?? ''} ${appointment.customer?.lastName ?? ''} — ${service.name} (${startTime.toLocaleString('tr-TR')})`,
+        body: `${appointment.customer?.firstName ?? ''} ${appointment.customer?.lastName ?? ''} — ${service.name} (${formatIstanbulDateTimeTR(startTime)})`,
         data: { appointmentId: appointment.id, businessId: business.id },
       });
     }
@@ -334,8 +338,8 @@ export class AppointmentsService {
         void (async () => {
           const phone = appointment.customer?.phone;
           if (!phone) return;
-          const dateStr = startTime.toLocaleDateString('tr-TR');
-          const timeStr = startTime.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+          const dateStr = formatIstanbulDateTR(startTime, {});
+          const timeStr = formatIstanbulTimeTR(startTime);
           await sendSMS(phone, appointmentRequestedSMS(business.name, dateStr, timeStr, service.name));
         })();
       });
@@ -544,7 +548,7 @@ export class AppointmentsService {
       title: appointment.status === AppointmentStatus.CONFIRMED
         ? 'Yeni misafir randevusu (otomatik onaylandı)'
         : 'Yeni misafir randevu isteği',
-      body: `${fullName} (${phone}) — ${service.name} (${startTime.toLocaleString('tr-TR')})`,
+      body: `${fullName} (${phone}) — ${service.name} (${formatIstanbulDateTimeTR(startTime)})`,
       data: { appointmentId: appointment.id, businessId: business.id },
     });
 
@@ -554,7 +558,7 @@ export class AppointmentsService {
         userId: staff.userId,
         type: 'SYSTEM',
         title: 'Size yeni randevu atandı',
-        body: `${fullName} — ${service.name} (${startTime.toLocaleString('tr-TR')})`,
+        body: `${fullName} — ${service.name} (${formatIstanbulDateTimeTR(startTime)})`,
         data: { appointmentId: appointment.id, businessId: business.id },
       });
     }
@@ -582,8 +586,8 @@ export class AppointmentsService {
       // Onay bekliyor → mevcut "talep alındı" SMS'i
       setImmediate(() => {
         void (async () => {
-          const dateStr = startTime.toLocaleDateString('tr-TR');
-          const timeStr = startTime.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+          const dateStr = formatIstanbulDateTR(startTime, {});
+          const timeStr = formatIstanbulTimeTR(startTime);
           await sendSMS(guestPhoneE164, appointmentRequestedSMS(business.name, dateStr, timeStr, service.name));
         })();
       });
@@ -723,7 +727,7 @@ export class AppointmentsService {
         userId: staff.userId,
         type: 'SYSTEM',
         title: 'Size yeni randevu atandı',
-        body: `${data.walkInName ?? 'Yeni müşteri'} — ${service.name} (${startTime.toLocaleString('tr-TR')})`,
+        body: `${data.walkInName ?? 'Yeni müşteri'} — ${service.name} (${formatIstanbulDateTimeTR(startTime)})`,
         data: { appointmentId: appointment.id, businessId },
       });
     }
@@ -947,7 +951,7 @@ export class AppointmentsService {
           recipientPhone: recipient.phone,
           recipientName: recipient.firstName,
           businessName: updated.business.name,
-          appointmentDate: updated.startTime.toLocaleDateString('tr-TR'),
+          appointmentDate: formatIstanbulDateTR(updated.startTime, {}),
           reason: cancellationReason,
         });
       })();
@@ -1060,14 +1064,17 @@ export class AppointmentsService {
     };
 
     if (query.dateFrom && query.dateTo) {
+      const from = getIstanbulDateRange(query.dateFrom).start;
+      const to = getIstanbulDateRange(query.dateTo).end;
       where.startTime = {
-        gte: new Date(`${query.dateFrom}T00:00:00`),
-        lte: new Date(`${query.dateTo}T23:59:59.999`),
+        gte: from,
+        lte: to,
       };
     } else if (query.date) {
+      const { start, end } = getIstanbulDateRange(query.date);
       where.startTime = {
-        gte: new Date(`${query.date}T00:00:00`),
-        lte: new Date(`${query.date}T23:59:59.999`),
+        gte: start,
+        lte: end,
       };
     }
 

@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { formatPrice, cn } from '@/lib/utils';
+import { formatIstanbulDate, formatIstanbulTime } from '@/lib/local-date';
 
 type StatusVariant = 'primary' | 'success' | 'danger' | 'warning' | 'neutral';
 
@@ -91,7 +92,7 @@ export default function AllAppointmentsPage() {
     [...items]
       .sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime())
       .forEach((a) => {
-        const key = new Date(a.startTime).toLocaleDateString('tr-TR', {
+        const key = formatIstanbulDate(a.startTime, {
           weekday: 'long', day: '2-digit', month: 'long', year: 'numeric',
         });
         if (!buckets.has(key)) buckets.set(key, []);
@@ -150,8 +151,8 @@ export default function AllAppointmentsPage() {
               <div className="bg-white rounded-xl border border-border-soft divide-y divide-border-soft">
                 {list.map((a) => {
                   const st = STATUS_LABEL[String(a.status).toUpperCase()] ?? { label: a.status, v: 'neutral' as StatusVariant };
-                  const time = new Date(a.startTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-                  const endTime = new Date(a.endTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+                  const time = formatIstanbulTime(a.startTime);
+                  const endTime = formatIstanbulTime(a.endTime);
                   return (
                     <div key={a.id} className="p-4 flex items-start gap-4">
                       <div className="w-16 shrink-0">

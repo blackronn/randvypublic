@@ -6,6 +6,7 @@ import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { formatPrice } from '@/lib/utils';
+import { formatIstanbulDate, formatIstanbulTime, formatLocalDate } from '@/lib/local-date';
 
 interface Stats {
   todayAppointments: number;
@@ -64,7 +65,7 @@ export default function TodayPage() {
     }
   };
 
-  const today = new Date().toLocaleDateString('tr-TR', {
+  const today = formatIstanbulDate(new Date(), {
     weekday: 'long',
     day: '2-digit',
     month: 'long',
@@ -176,7 +177,7 @@ function PendingAppointments({ businessId, onError }: { businessId?: string; onE
   if (!items.length) return <p className="text-sm text-ink-dim">Onay bekleyen randevu yok.</p>;
   return <div className="divide-y divide-border-soft">{items.map((appointment: any) => (
     <div key={appointment.id} className="flex flex-wrap items-center gap-3 py-3">
-      <div className="w-14 shrink-0 font-semibold text-primary">{new Date(appointment.startTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</div>
+      <div className="w-14 shrink-0 font-semibold text-primary">{formatIstanbulTime(appointment.startTime)}</div>
       <div className="min-w-0 flex-1"><p className="text-sm font-medium">{appointment.customer?.firstName ?? appointment.walkInName ?? 'Müşteri'} {appointment.customer?.lastName ?? ''}</p><p className="text-xs text-ink-dim">{appointment.service?.name} · {appointment.staff?.firstName}</p></div>
       <button title="Onayla" disabled={processingId === appointment.id} onClick={() => void act(appointment.id, 'confirm')} className="grid h-9 w-9 place-items-center rounded-lg bg-emerald-100 text-emerald-700 disabled:opacity-50"><Check size={17} /></button>
       <button title="Reddet" disabled={processingId === appointment.id} onClick={() => void act(appointment.id, 'cancel')} className="grid h-9 w-9 place-items-center rounded-lg bg-rose-100 text-rose-700 disabled:opacity-50"><X size={17} /></button>
@@ -205,7 +206,7 @@ function StatCard({
 }
 
 function UpcomingAppointments({ businessId }: { businessId?: string }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = formatLocalDate(new Date());
   // mine=true → "Yaklaşan Randevular" kişisel queue, başka staff'in randevuları gözükmesin.
   const { data, isLoading } = useQuery({
     queryKey: ['business-calendar', businessId, today, 'mine'],
@@ -238,12 +239,11 @@ function UpcomingAppointments({ businessId }: { businessId?: string }) {
   return (
     <div className="divide-y divide-border-soft">
       {upcoming.slice(0, 6).map((a: any) => {
-        const start = new Date(a.startTime);
         return (
           <div key={a.id} className="py-3 flex items-center gap-4">
             <div className="text-center w-14 shrink-0">
               <div className="text-lg font-semibold text-primary">
-                {start.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}
+                {formatIstanbulTime(a.startTime)}
               </div>
             </div>
             <div className="flex-1 min-w-0">

@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { formatPrice, cn } from '@/lib/utils';
+import { formatIstanbulDate, formatIstanbulTime } from '@/lib/local-date';
 
 const FILTERS = [
   { v: 'upcoming', label: 'Yaklaşan' },
@@ -90,11 +91,11 @@ export default function AppointmentsPage() {
                 <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-ink-mid">
                   <span className="flex items-center gap-1.5">
                     <Calendar size={14} />
-                    {start.toLocaleDateString('tr-TR', { day: '2-digit', month: 'short', year: 'numeric' })}
+                    {formatIstanbulDate(start, { day: '2-digit', month: 'short', year: 'numeric' })}
                   </span>
                   <span className="flex items-center gap-1.5">
                     <Clock size={14} />
-                    {start.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}
+                    {formatIstanbulTime(start)}
                   </span>
                   {staffName && (
                     <span className="flex items-center gap-1.5">

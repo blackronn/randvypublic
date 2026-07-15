@@ -9,9 +9,10 @@ import {
 } from '../utils/whatsapp.service.js';
 import { sendPushNotification } from '../utils/push.service.js';
 import { notificationsService } from '../modules/notifications/notifications.service.js';
+import { formatIstanbulDateTR, formatIstanbulTimeTR, getIstanbulDateRange, getLocalDateString } from '../utils/time.js';
 
 function formatDateTR(date: Date): string {
-  return date.toLocaleDateString('tr-TR', {
+  return formatIstanbulDateTR(date, {
     weekday: 'long',
     year: 'numeric',
     month: 'long',
@@ -20,18 +21,13 @@ function formatDateTR(date: Date): string {
 }
 
 function formatTimeTR(date: Date): string {
-  return date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  return formatIstanbulTimeTR(date);
 }
 
 function getTomorrowRange(): { start: Date; end: Date } {
-  const start = new Date();
-  start.setDate(start.getDate() + 1);
-  start.setHours(0, 0, 0, 0);
-
-  const end = new Date(start);
-  end.setHours(23, 59, 59, 999);
-
-  return { start, end };
+  const now = new Date();
+  const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  return getIstanbulDateRange(getLocalDateString(tomorrow));
 }
 
 function getTwoHourReminderRange(): { start: Date; end: Date } {
