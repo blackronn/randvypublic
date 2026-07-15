@@ -185,7 +185,7 @@ async function sendTwoHourReminders(): Promise<void> {
       if (!sentViaWhatsApp) {
         void sendSMS(
           phone,
-          `Randvy: ${appointment.business.name} isletmesinde yaklasik 2 saat sonra randevunuz bulunmaktadir. ${dateStr} ${timeStr}. Randvy kullandiginiz icin tesekkur ederiz.`,
+          `Sayin ${customerName}, randevunuzu hatirlatiriz. ${appointment.business.name} isletmesinde randevunuz bulunmaktadir, hatirlatiriz. Randvy kullandiginiz icin tesekkur ederiz.`,
         );
       }
 

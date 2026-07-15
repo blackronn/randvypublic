@@ -148,9 +148,7 @@ export async function sendTwoHourAppointmentReminderWhatsApp(
 ): Promise<boolean> {
   const parts = [
     `Sayin ${params.customerName}, randevunuzu hatirlatiriz.`,
-    `${params.businessName} isletmesinde yaklasik 2 saat sonra randevunuz bulunmaktadir.`,
-    `Randevu zamani: ${params.dateStr} ${params.timeStr}`,
-    params.businessPhone ? `Isletme telefonu: ${params.businessPhone}` : '',
+    `${params.businessName} isletmesinde randevunuz bulunmaktadir, hatirlatiriz.`,
     'Randvy kullandiginiz icin tesekkur ederiz.',
   ].filter(Boolean);
 
