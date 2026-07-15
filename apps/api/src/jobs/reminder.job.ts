@@ -185,7 +185,7 @@ async function sendTwoHourReminders(): Promise<void> {
       if (!sentViaWhatsApp) {
         void sendSMS(
           phone,
-          `Randvy hatirlatma: Yaklasik 2 saat sonra ${appointment.business.name} randevunuz var. ${dateStr} ${timeStr}`,
+          `Randvy: ${appointment.business.name} isletmesinde yaklasik 2 saat sonra randevunuz bulunmaktadir. ${dateStr} ${timeStr}. Randvy kullandiginiz icin tesekkur ederiz.`,
         );
       }
 
@@ -230,7 +230,7 @@ export function startReminderJob(): void {
     void sendReminders();
   });
 
-  cron.schedule('*/10 * * * *', () => {
+  cron.schedule('*/20 * * * *', () => {
     void sendTwoHourReminders();
   });
 

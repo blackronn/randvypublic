@@ -147,10 +147,11 @@ export async function sendTwoHourAppointmentReminderWhatsApp(
   params: WhatsAppReminderParams,
 ): Promise<boolean> {
   const parts = [
-    `Merhaba ${params.customerName}, randevunuzu hatirlatiriz.`,
-    `Yaklasik 2 saat sonra ${params.businessName} randevunuz var.`,
-    `Tarih: ${params.dateStr} ${params.timeStr}`,
+    `Sayin ${params.customerName}, randevunuzu hatirlatiriz.`,
+    `${params.businessName} isletmesinde yaklasik 2 saat sonra randevunuz bulunmaktadir.`,
+    `Randevu zamani: ${params.dateStr} ${params.timeStr}`,
     params.businessPhone ? `Isletme telefonu: ${params.businessPhone}` : '',
+    'Randvy kullandiginiz icin tesekkur ederiz.',
   ].filter(Boolean);
 
   return sendEvolutionTextMessage(params.toPhoneE164, parts.join('\n'));
