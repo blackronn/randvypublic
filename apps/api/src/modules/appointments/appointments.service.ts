@@ -47,7 +47,21 @@ const appointmentInclude = {
     select: { id: true, name: true, durationMinutes: true, price: true, currency: true },
   },
   staff: { select: { id: true, firstName: true, lastName: true, avatarUrl: true } },
-  business: { select: { id: true, name: true, slug: true, avatarUrl: true, phone: true } },
+  business: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      avatarUrl: true,
+      coverUrl: true,
+      phone: true,
+      images: {
+        orderBy: { sortOrder: 'asc' },
+        take: 1,
+        select: { url: true },
+      },
+    },
+  },
   customer: {
     select: { id: true, firstName: true, lastName: true, email: true, phone: true, avatarUrl: true },
   },
@@ -58,6 +72,16 @@ function decimalToNumber(value: { toNumber(): number } | number): number {
   return typeof value === 'number' ? value : value.toNumber();
 }
 
+type AppointmentBusinessImageSource = {
+  avatarUrl?: string | null;
+  coverUrl?: string | null;
+  images?: Array<{ url?: string | null }> | null;
+};
+
+export function resolveBusinessAppointmentImage(business: AppointmentBusinessImageSource): string | null {
+  return business.avatarUrl ?? business.coverUrl ?? business.images?.find((image) => !!image.url)?.url ?? null;
+}
+
 function formatAppointment(appointment: Appointment & Record<string, unknown>) {
   const service = appointment.service as {
     id: string;
@@ -66,6 +90,8 @@ function formatAppointment(appointment: Appointment & Record<string, unknown>) {
     price: { toNumber(): number };
     currency: string;
   };
+  const business = appointment.business as (AppointmentBusinessImageSource & Record<string, unknown>) | undefined;
+  const businessImageUrl = business ? resolveBusinessAppointmentImage(business) : null;
 
   return {
     id: appointment.id,
@@ -88,7 +114,13 @@ function formatAppointment(appointment: Appointment & Record<string, unknown>) {
       ? { ...service, price: decimalToNumber(service.price) }
       : undefined,
     staff: appointment.staff,
-    business: appointment.business,
+    business: business
+      ? {
+        ...business,
+        avatarUrl: businessImageUrl,
+        coverUrl: businessImageUrl,
+      }
+      : undefined,
     customer: appointment.customer,
     review: appointment.review,
   };
