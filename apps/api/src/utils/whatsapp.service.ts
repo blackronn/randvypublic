@@ -51,16 +51,32 @@ function getWahaConfig():
   return { apiUrl: cleanBaseUrl(apiUrl), apiKey, session };
 }
 
-function getWhatsAppProvider(): 'evolution' | 'waha' {
-  return process.env.WHATSAPP_PROVIDER?.trim().toLowerCase() === 'waha'
-    ? 'waha'
-    : 'evolution';
+function getMetaConfig():
+  | { apiUrl: string; accessToken: string; phoneNumberId: string }
+  | null {
+  const accessToken = process.env.META_WHATSAPP_ACCESS_TOKEN?.trim();
+  const phoneNumberId = process.env.META_WHATSAPP_PHONE_NUMBER_ID?.trim();
+  const apiVersion = process.env.META_WHATSAPP_API_VERSION?.trim() || 'v25.0';
+
+  if (!accessToken || !phoneNumberId) return null;
+  return {
+    apiUrl: `https://graph.facebook.com/${apiVersion}`,
+    accessToken,
+    phoneNumberId,
+  };
+}
+
+function getWhatsAppProvider(): 'evolution' | 'waha' | 'meta' {
+  const provider = process.env.WHATSAPP_PROVIDER?.trim().toLowerCase();
+  if (provider === 'waha' || provider === 'meta') return provider;
+  return 'evolution';
 }
 
 export function isWhatsAppConfigured(): boolean {
-  return getWhatsAppProvider() === 'waha'
-    ? getWahaConfig() !== null
-    : getEvolutionConfig() !== null;
+  const provider = getWhatsAppProvider();
+  if (provider === 'waha') return getWahaConfig() !== null;
+  if (provider === 'meta') return getMetaConfig() !== null;
+  return getEvolutionConfig() !== null;
 }
 
 async function sendEvolutionTextMessage(
@@ -284,13 +300,65 @@ async function resolveWahaChatId(
   }
 }
 
+async function sendMetaTextMessage(
+  toPhoneE164: string,
+  text: string,
+  options: { linkPreview?: boolean } = {},
+): Promise<boolean> {
+  const config = getMetaConfig();
+  if (!config) {
+    console.log('[whatsapp] Meta yapilandirilmamis, atlaniyor:', toPhoneE164);
+    return false;
+  }
+
+  const number = normalizeWhatsAppNumber(toPhoneE164);
+  if (!number) {
+    console.warn('[whatsapp] Meta telefon numarasi yok, atlaniyor');
+    return false;
+  }
+
+  try {
+    const res = await fetch(`${config.apiUrl}/${encodeURIComponent(config.phoneNumberId)}/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to: number,
+        type: 'text',
+        text: {
+          preview_url: options.linkPreview ?? false,
+          body: text,
+        },
+      }),
+    });
+
+    if (!res.ok) {
+      console.error('[whatsapp] Meta gonderim reddedildi:', res.status, await res.text());
+      return false;
+    }
+
+    console.log('[whatsapp] Meta gonderildi:', number);
+    return true;
+  } catch (err) {
+    console.error('[whatsapp] Meta gonderim hatasi:', err);
+    return false;
+  }
+}
+
 export async function sendWhatsAppText(
   toPhoneE164: string,
   text: string,
   options: { linkPreview?: boolean } = {},
 ): Promise<boolean> {
-  if (getWhatsAppProvider() === 'waha') {
+  const provider = getWhatsAppProvider();
+  if (provider === 'waha') {
     return sendWahaTextMessage(toPhoneE164, text);
+  }
+  if (provider === 'meta') {
+    return sendMetaTextMessage(toPhoneE164, text, options);
   }
 
   return sendEvolutionTextMessage(toPhoneE164, text, options);
