@@ -148,6 +148,34 @@ import {
     globalThis.fetch = originalFetch;
   }
 
+  delete process.env.WHATSAPP_PROVIDER;
+  delete process.env.EVOLUTION_API_URL;
+  delete process.env.EVOLUTION_API_KEY;
+  delete process.env.EVOLUTION_INSTANCE_NAME;
+  process.env.WAHA_API_URL = 'https://waha.example.test/';
+  process.env.WAHA_API_KEY = 'waha-key';
+  process.env.WAHA_SESSION = 'default';
+  wahaCalls.length = 0;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    wahaCalls.push({ url: String(url), init: init ?? {} });
+    if (String(url).includes('/api/contacts/check-exists')) {
+      return new Response(JSON.stringify({
+        numberExists: true,
+        chatId: '24465427243013@lid',
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ id: 'message-id' }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    assert.equal(isWhatsAppConfigured(), true, 'WAHA env varsa provider env olmadan da true olmali');
+    const sent = await sendVerificationCodeWhatsApp('+90 (555) 111 22 33', '222333');
+    assert.equal(sent, true);
+    assert.equal(wahaCalls[1]?.url, 'https://waha.example.test/api/sendText');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
   delete process.env.WAHA_API_URL;
   delete process.env.WAHA_API_KEY;
   delete process.env.WAHA_SESSION;

@@ -69,6 +69,8 @@ function getMetaConfig():
 function getWhatsAppProvider(): 'evolution' | 'waha' | 'meta' {
   const provider = process.env.WHATSAPP_PROVIDER?.trim().toLowerCase();
   if (provider === 'waha' || provider === 'meta') return provider;
+  if (!provider && getWahaConfig()) return 'waha';
+  if (!provider && getMetaConfig()) return 'meta';
   return 'evolution';
 }
 
