@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { resolveBusinessAppointmentImage, shouldAutoConfirmAppointment } from './appointments.service.js';
+import {
+  GUEST_OTP_WHATSAPP_DELAY_MS,
+  resolveBusinessAppointmentImage,
+  shouldAutoConfirmAppointment,
+} from './appointments.service.js';
 
 describe('appointment auto-confirm policy', () => {
   it('auto-confirms only when the assigned staff enabled auto-confirm', () => {
@@ -34,5 +38,11 @@ describe('appointment business image fallback', () => {
       coverUrl: null,
       images: [{ url: 'https://cdn.randvy.com/gallery.jpg' }],
     })).toBe('https://cdn.randvy.com/gallery.jpg');
+  });
+});
+
+describe('guest appointment OTP policy', () => {
+  it('waits 5 seconds before sending the WhatsApp OTP', () => {
+    expect(GUEST_OTP_WHATSAPP_DELAY_MS).toBe(5_000);
   });
 });

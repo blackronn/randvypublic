@@ -41,6 +41,7 @@ const ACTIVE_STATUSES: AppointmentStatus[] = [
 ];
 
 const CANCELLATION_MIN_HOURS = 2;
+export const GUEST_OTP_WHATSAPP_DELAY_MS = 5_000;
 
 const appointmentInclude = {
   service: {
@@ -169,6 +170,10 @@ export interface ConfirmGuestAppointmentInput {
 
 function generateGuestOtp(): string {
   return String(randomInt(100000, 999999));
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export function shouldAutoConfirmAppointment(input: {
@@ -412,6 +417,7 @@ export class AppointmentsService {
       notes: data.notes?.trim() || undefined,
     } satisfies CreateGuestAppointmentInput;
 
+    await wait(GUEST_OTP_WHATSAPP_DELAY_MS);
     const sent = await sendGuestAppointmentVerificationWhatsApp(phone, otp);
     if (!sent) {
       throw new AppError('WhatsApp dogrulama kodu gonderilemedi', 502, ErrorCodes.SERVICE_UNAVAILABLE);

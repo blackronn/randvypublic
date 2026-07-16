@@ -176,6 +176,31 @@ import {
     globalThis.fetch = originalFetch;
   }
 
+  process.env.WHATSAPP_PROVIDER = 'meta';
+  process.env.WAHA_API_URL = 'https://waha.example.test/';
+  process.env.WAHA_API_KEY = 'waha-key';
+  process.env.WAHA_SESSION = 'default';
+  wahaCalls.length = 0;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    wahaCalls.push({ url: String(url), init: init ?? {} });
+    if (String(url).includes('/api/contacts/check-exists')) {
+      return new Response(JSON.stringify({
+        numberExists: true,
+        chatId: '24465427243013@lid',
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ id: 'message-id' }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    assert.equal(isWhatsAppConfigured(), true, 'Meta secili kalsa bile WAHA env varsa WAHA kullanilmali');
+    const sent = await sendVerificationCodeWhatsApp('+90 (555) 111 22 33', '333444');
+    assert.equal(sent, true);
+    assert.equal(wahaCalls[1]?.url, 'https://waha.example.test/api/sendText');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
   delete process.env.WAHA_API_URL;
   delete process.env.WAHA_API_KEY;
   delete process.env.WAHA_SESSION;
@@ -184,31 +209,7 @@ import {
   process.env.META_WHATSAPP_PHONE_NUMBER_ID = '1190504270813563';
   process.env.META_WHATSAPP_API_VERSION = 'v25.0';
 
-  const metaCalls: Array<{ url: string; init: RequestInit }> = [];
-  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
-    metaCalls.push({ url: String(url), init: init ?? {} });
-    return new Response(JSON.stringify({ messages: [{ id: 'wamid.test' }] }), { status: 200 });
-  }) as typeof fetch;
-
-  try {
-    assert.equal(isWhatsAppConfigured(), true, 'Meta env varken true olmali');
-    const sent = await sendVerificationCodeWhatsApp('+90 (555) 111 22 33', '111222');
-    assert.equal(sent, true);
-    assert.equal(metaCalls.length, 1);
-    assert.equal(metaCalls[0]?.url, 'https://graph.facebook.com/v25.0/1190504270813563/messages');
-    assert.equal((metaCalls[0]?.init.headers as Record<string, string>).Authorization, 'Bearer meta-token');
-    assert.deepEqual(JSON.parse(String(metaCalls[0]?.init.body)), {
-      messaging_product: 'whatsapp',
-      to: '905551112233',
-      type: 'text',
-      text: {
-        preview_url: false,
-        body: 'Randvy dogrulama kodunuz: 111222',
-      },
-    });
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  assert.equal(isWhatsAppConfigured(), false, 'Meta provider su anda devre disi kalmali');
 
   console.log('PASS whatsapp.service providers');
 })();
