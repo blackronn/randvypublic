@@ -121,8 +121,17 @@ export async function assertAssignedStaffOrAdmin(
   // Atanan staff'in userId'si geliyorsa direkt karşılaştır
   if (appointment.staff.userId === userId) return;
 
-  // Atanan staff'in userId'si null olabilir (ör. ekibe henüz kayıt olmamış kişi).
-  // Bu durumda owner'a izin verme — açıkça hata mesajı dön.
+  const business = await prisma.business.findUnique({
+    where: { id: appointment.businessId },
+    select: { ownerId: true },
+  });
+
+  if (!business) {
+    throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+  }
+
+  if (business.ownerId === userId) return;
+
   throw new AppError(
     'Sadece kendinize atanmış randevuları onaylayabilirsiniz',
     403,

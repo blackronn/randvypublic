@@ -134,23 +134,23 @@ export default function TodayPage() {
 
       <div className="mb-6 bg-white rounded-xl border border-border-soft p-6">
         <h2 className="font-semibold mb-4">Onay Bekleyenler</h2>
-        <PendingAppointments businessId={business?.id} onError={setActionError} />
+        <PendingAppointments businessId={business?.id} mine={!isOwner} onError={setActionError} />
       </div>
 
       <div className="bg-white rounded-xl border border-border-soft p-6">
         <h2 className="font-semibold mb-4">Yaklaşan Randevular</h2>
-        <UpcomingAppointments businessId={business?.id} />
+        <UpcomingAppointments businessId={business?.id} mine={!isOwner} />
       </div>
     </div>
   );
 }
 
-function PendingAppointments({ businessId, onError }: { businessId?: string; onError: (message: string) => void }) {
+function PendingAppointments({ businessId, mine, onError }: { businessId?: string; mine: boolean; onError: (message: string) => void }) {
   const queryClient = useQueryClient();
   const [processingId, setProcessingId] = useState<string | null>(null);
   const { data, isLoading } = useQuery({
-    queryKey: ['business-pending', businessId, 'mine'],
-    queryFn: () => api.get<{ data: any }>(`/api/businesses/${businessId}/appointments`, { params: { status: 'PENDING', mine: 'true', limit: 10 } }).then(unwrap),
+    queryKey: ['business-pending', businessId, mine ? 'mine' : 'all'],
+    queryFn: () => api.get<{ data: any }>(`/api/businesses/${businessId}/appointments`, { params: { status: 'PENDING', ...(mine ? { mine: 'true' } : {}), limit: 10 } }).then(unwrap),
     enabled: !!businessId,
   });
   const items = Array.isArray(data) ? data : data?.items ?? [];
@@ -205,15 +205,15 @@ function StatCard({
   );
 }
 
-function UpcomingAppointments({ businessId }: { businessId?: string }) {
+function UpcomingAppointments({ businessId, mine }: { businessId?: string; mine: boolean }) {
   const today = formatLocalDate(new Date());
-  // mine=true → "Yaklaşan Randevular" kişisel queue, başka staff'in randevuları gözükmesin.
+  // Staff kendi kuyruğunu, owner tüm işletme kuyruğunu görür.
   const { data, isLoading } = useQuery({
-    queryKey: ['business-calendar', businessId, today, 'mine'],
+    queryKey: ['business-calendar', businessId, today, mine ? 'mine' : 'all'],
     queryFn: () =>
       api
         .get<{ data: any }>(`/api/businesses/${businessId}/appointments`, {
-          params: { date: today, mine: 'true' },
+          params: { date: today, ...(mine ? { mine: 'true' } : {}) },
         })
         .then(unwrap)
         .catch(() => []),
