@@ -112,7 +112,7 @@ export class ReviewsService {
       ...(query.rating !== undefined && { rating: query.rating }),
     };
 
-    const [items, total] = await Promise.all([
+    const [items, total, ratingGroups] = await Promise.all([
       prisma.review.findMany({
         where,
         select: {
@@ -129,7 +129,21 @@ export class ReviewsService {
         take: limit,
       }),
       prisma.review.count({ where }),
+      prisma.review.groupBy({
+        by: ['rating'],
+        where,
+        _count: { rating: true },
+      }),
     ]);
+
+    const ratingCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    let ratingSum = 0;
+    for (const group of ratingGroups) {
+      const count = group._count.rating;
+      ratingCounts[group.rating] = count;
+      ratingSum += group.rating * count;
+    }
+    const ratingAvg = total > 0 ? Number((ratingSum / total).toFixed(1)) : 0;
 
     return {
       items: items.map((r) => ({
@@ -145,6 +159,8 @@ export class ReviewsService {
         },
       })),
       total,
+      ratingAvg,
+      ratingCounts,
       page,
       limit,
       hasNext: skip + limit < total,
