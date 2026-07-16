@@ -32,29 +32,23 @@ export default function TodayPage() {
   const { data: staffProfiles } = useQuery({
     queryKey: ['business-staff-autoconfirm', business?.id],
     queryFn: () => api.get<{ data: Array<{ id: string; autoConfirmAppointments?: boolean }> }>(`/api/businesses/${business!.id}/staff/manage`).then(unwrap),
-    enabled: !!business && !isOwner,
+    enabled: !!business,
   });
   const ownStaff = staffProfiles?.find((staff) => staff.id === staffId) ?? staffProfiles?.[0];
 
   useEffect(() => {
-    const value = isOwner
-      ? business?.autoConfirmAppointments
-      : ownStaff?.autoConfirmAppointments;
+    const value = ownStaff?.autoConfirmAppointments;
     if (value !== undefined) setAutoConfirm(Boolean(value));
-  }, [business, isOwner, ownStaff?.autoConfirmAppointments]);
+  }, [ownStaff?.autoConfirmAppointments]);
 
   const toggleAutoConfirm = async () => {
-    if (!business || (!isOwner && !ownStaff?.id)) return;
+    if (!business || !ownStaff?.id) return;
     const next = !autoConfirm;
     setAutoConfirm(next);
     setAutoSaving(true);
     setActionError('');
     try {
-      if (isOwner) {
-        await api.put(`/api/businesses/${business.id}`, { autoConfirmAppointments: next });
-      } else {
-        await api.patch(`/api/businesses/${business.id}/staff/${ownStaff!.id}/auto-confirm`, { autoConfirmAppointments: next });
-      }
+      await api.patch(`/api/businesses/${business.id}/staff/${ownStaff.id}/auto-confirm`, { autoConfirmAppointments: next });
       await queryClient.invalidateQueries({ queryKey: ['business-detail'] });
       await queryClient.invalidateQueries({ queryKey: ['business-staff-autoconfirm'] });
     } catch (error: any) {
@@ -123,10 +117,10 @@ export default function TodayPage() {
       <div className={`mb-6 flex items-center gap-4 rounded-xl border p-4 ${autoConfirm ? 'border-emerald-200 bg-emerald-50' : 'border-border-soft bg-white'}`}>
         <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${autoConfirm ? 'bg-emerald-600 text-white' : 'bg-primary-100 text-primary'}`}><Zap size={18} /></div>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold">{isOwner ? 'Otomatik Randevu Onayı' : 'Otomatik Onay (Bana Özel)'}</p>
-          <p className="mt-0.5 text-xs text-ink-dim">{autoConfirm ? 'Yeni randevular doğrudan onaylanıyor.' : 'Yeni randevular manuel onay bekliyor.'}</p>
+          <p className="text-sm font-semibold">Otomatik Onay (Bana Ozel)</p>
+          <p className="mt-0.5 text-xs text-ink-dim">{autoConfirm ? 'Size atanan yeni randevular dogrudan onaylaniyor.' : 'Size atanan yeni randevular manuel onay bekliyor.'}</p>
         </div>
-        <button type="button" role="switch" aria-checked={autoConfirm} disabled={autoSaving || (!isOwner && !ownStaff?.id)} onClick={() => void toggleAutoConfirm()} className={`relative h-6 w-11 rounded-full transition-colors disabled:opacity-50 ${autoConfirm ? 'bg-emerald-600' : 'bg-slate-300'}`}>
+        <button type="button" role="switch" aria-checked={autoConfirm} disabled={autoSaving || !ownStaff?.id} onClick={() => void toggleAutoConfirm()} className={`relative h-6 w-11 rounded-full transition-colors disabled:opacity-50 ${autoConfirm ? 'bg-emerald-600' : 'bg-slate-300'}`}>
           <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${autoConfirm ? 'translate-x-5' : 'translate-x-0.5'}`} />
         </button>
       </div>

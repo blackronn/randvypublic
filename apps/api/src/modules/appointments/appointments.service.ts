@@ -139,6 +139,12 @@ function generateGuestOtp(): string {
   return String(randomInt(100000, 999999));
 }
 
+export function shouldAutoConfirmAppointment(input: {
+  assignedStaffAutoConfirm?: boolean | null;
+}): boolean {
+  return input.assignedStaffAutoConfirm === true;
+}
+
 export class AppointmentsService {
   private validateWorkingHours(
     startTime: Date,
@@ -247,10 +253,10 @@ export class AppointmentsService {
           );
         }
 
-        // Otomatik onay aktifse direkt CONFIRMED ile oluştur
-        // Etkin otomatik onay = işletme geneli VEYA atanan personelin kendi tercihi.
-        const autoConfirm =
-          business.autoConfirmAppointments === true || staff.autoConfirmAppointments === true;
+        // Otomatik onay yalnizca atanan personelin kendi tercihiyle calisir.
+        const autoConfirm = shouldAutoConfirmAppointment({
+          assignedStaffAutoConfirm: staff.autoConfirmAppointments,
+        });
 
         return tx.appointment.create({
           data: {
@@ -516,9 +522,10 @@ export class AppointmentsService {
           console.log(`[createGuest] Mevcut müşteri kullanıldı: ${manualCustomer.id} (${manualCustomer.firstName} ${manualCustomer.lastName ?? ''})`);
         }
 
-        // Etkin otomatik onay = işletme geneli VEYA atanan personelin kendi tercihi.
-        const autoConfirm =
-          business.autoConfirmAppointments === true || staff.autoConfirmAppointments === true;
+        // Otomatik onay yalnizca atanan personelin kendi tercihiyle calisir.
+        const autoConfirm = shouldAutoConfirmAppointment({
+          assignedStaffAutoConfirm: staff.autoConfirmAppointments,
+        });
 
         return tx.appointment.create({
           data: {
@@ -1101,3 +1108,4 @@ export class AppointmentsService {
 }
 
 export const appointmentsService = new AppointmentsService();
+
