@@ -883,11 +883,11 @@ export class AppointmentsService {
     const isCustomer = appointment.customerId === userId;
     const isAdmin = role === 'ADMIN';
 
-    // Isletme tarafi: owner tum isletme randevularini,
-    // staff ise yalnizca kendine atanmis randevulari iptal edebilir.
+    // İşletme tarafı: SADECE bu randevuya ATANAN staff veya admin iptal edebilir.
+    // Owner kendi staff kaydı ile atanmışsa iptal edebilir.
+    // Diğer staff'a atanmış randevuyu owner bile iptal EDEMEZ — bu yetki o staff'a aittir.
     const isAssignedStaff = appointment.staff.userId === userId;
-    const isBusinessOwner = appointment.business.ownerId === userId;
-    const isBusinessSide = isAdmin || isBusinessOwner || isAssignedStaff;
+    const isBusinessSide = isAdmin || isAssignedStaff;
 
     if (!isCustomer && !isBusinessSide) {
       throw new AppError(

@@ -52,13 +52,13 @@ function customerName(a: Appointment): string {
 }
 
 export default function AllAppointmentsPage() {
-  const { data: business, isOwner } = useOwnedBusiness();
+  const { data: business } = useOwnedBusiness();
   const qc = useQueryClient();
   const [filter, setFilter] = useState<Filter>('ALL');
 
-  // Staff kendi randevularini, owner tum isletme randevularini gorur.
+  // mine=true → owner/staff sadece kendi randevularını liste olarak görür.
   const { data, isLoading } = useQuery({
-    queryKey: ['business-appointments-list', business?.id, filter, isOwner ? 'all' : 'mine'],
+    queryKey: ['business-appointments-list', business?.id, filter, 'mine'],
     queryFn: () =>
       api
         .get<{ data: { items: Appointment[] } | Appointment[] }>(
@@ -66,7 +66,7 @@ export default function AllAppointmentsPage() {
           {
             params: {
               limit: 100,
-              ...(isOwner ? {} : { mine: 'true' }),
+              mine: 'true',
               ...(filter === 'CANCELLED' ? {} : filter !== 'ALL' ? { status: filter } : {}),
             },
           },
