@@ -91,6 +91,12 @@ import {
   const wahaCalls: Array<{ url: string; init: RequestInit }> = [];
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     wahaCalls.push({ url: String(url), init: init ?? {} });
+    if (String(url).includes('/api/contacts/check-exists')) {
+      return new Response(JSON.stringify({
+        numberExists: true,
+        chatId: '24465427243013@lid',
+      }), { status: 200 });
+    }
     return new Response(JSON.stringify({ id: 'message-id' }), { status: 200 });
   }) as typeof fetch;
 
@@ -98,12 +104,13 @@ import {
     assert.equal(isWhatsAppConfigured(), true, 'WAHA env varken true olmali');
     const sent = await sendVerificationCodeWhatsApp('+90 (555) 111 22 33', '654321');
     assert.equal(sent, true);
-    assert.equal(wahaCalls.length, 1);
-    assert.equal(wahaCalls[0]?.url, 'https://waha.example.test/api/sendText');
-    assert.equal((wahaCalls[0]?.init.headers as Record<string, string>)['X-Api-Key'], 'waha-key');
-    assert.deepEqual(JSON.parse(String(wahaCalls[0]?.init.body)), {
+    assert.equal(wahaCalls.length, 2);
+    assert.equal(wahaCalls[0]?.url, 'https://waha.example.test/api/contacts/check-exists?phone=905551112233&session=default');
+    assert.equal(wahaCalls[1]?.url, 'https://waha.example.test/api/sendText');
+    assert.equal((wahaCalls[1]?.init.headers as Record<string, string>)['X-Api-Key'], 'waha-key');
+    assert.deepEqual(JSON.parse(String(wahaCalls[1]?.init.body)), {
       session: 'default',
-      chatId: '905551112233@c.us',
+      chatId: '24465427243013@lid',
       text: 'Randvy dogrulama kodunuz: 654321',
     });
 
@@ -122,16 +129,18 @@ import {
       longitude: 29,
     });
     assert.equal(confirmationSent, true);
-    assert.equal(wahaCalls.length, 2);
-    assert.equal(wahaCalls[0]?.url, 'https://waha.example.test/api/sendLocation');
-    assert.deepEqual(JSON.parse(String(wahaCalls[0]?.init.body)), {
+    assert.equal(wahaCalls.length, 4);
+    assert.equal(wahaCalls[0]?.url, 'https://waha.example.test/api/contacts/check-exists?phone=905551112233&session=default');
+    assert.equal(wahaCalls[1]?.url, 'https://waha.example.test/api/sendLocation');
+    assert.deepEqual(JSON.parse(String(wahaCalls[1]?.init.body)), {
       session: 'default',
-      chatId: '905551112233@c.us',
+      chatId: '24465427243013@lid',
       latitude: 41,
       longitude: 29,
       title: 'Salon',
     });
-    assert.equal(wahaCalls[1]?.url, 'https://waha.example.test/api/sendText');
+    assert.equal(wahaCalls[2]?.url, 'https://waha.example.test/api/contacts/check-exists?phone=905551112233&session=default');
+    assert.equal(wahaCalls[3]?.url, 'https://waha.example.test/api/sendText');
   } finally {
     globalThis.fetch = originalFetch;
   }

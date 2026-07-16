@@ -175,6 +175,12 @@ async function sendWahaTextMessage(toPhoneE164: string, text: string): Promise<b
   }
 
   try {
+    const chatId = await resolveWahaChatId(config, number);
+    if (!chatId) {
+      console.warn('[whatsapp] WAHA numara bulunamadi, atlaniyor:', number);
+      return false;
+    }
+
     const res = await fetch(`${config.apiUrl}/api/sendText`, {
       method: 'POST',
       headers: {
@@ -183,7 +189,7 @@ async function sendWahaTextMessage(toPhoneE164: string, text: string): Promise<b
       },
       body: JSON.stringify({
         session: config.session,
-        chatId: `${number}@c.us`,
+        chatId,
         text,
       }),
     });
@@ -220,6 +226,12 @@ async function sendWahaLocationMessage(params: {
   }
 
   try {
+    const chatId = await resolveWahaChatId(config, number);
+    if (!chatId) {
+      console.warn('[whatsapp] WAHA konum icin numara bulunamadi, atlaniyor:', number);
+      return false;
+    }
+
     const res = await fetch(`${config.apiUrl}/api/sendLocation`, {
       method: 'POST',
       headers: {
@@ -228,7 +240,7 @@ async function sendWahaLocationMessage(params: {
       },
       body: JSON.stringify({
         session: config.session,
-        chatId: `${number}@c.us`,
+        chatId,
         latitude: params.latitude,
         longitude: params.longitude,
         title: params.name,
@@ -245,6 +257,30 @@ async function sendWahaLocationMessage(params: {
   } catch (err) {
     console.error('[whatsapp] WAHA konum gonderim hatasi:', err);
     return false;
+  }
+}
+
+async function resolveWahaChatId(
+  config: { apiUrl: string; apiKey: string; session: string },
+  number: string,
+): Promise<string | null> {
+  try {
+    const params = new URLSearchParams({ phone: number, session: config.session });
+    const res = await fetch(`${config.apiUrl}/api/contacts/check-exists?${params.toString()}`, {
+      headers: { 'X-Api-Key': config.apiKey },
+    });
+
+    if (!res.ok) {
+      console.error('[whatsapp] WAHA numara kontrolu reddedildi:', res.status, await res.text());
+      return `${number}@c.us`;
+    }
+
+    const data = await res.json() as { numberExists?: boolean; chatId?: string };
+    if (data.numberExists === false) return null;
+    return data.chatId || `${number}@c.us`;
+  } catch (err) {
+    console.error('[whatsapp] WAHA numara kontrol hatasi:', err);
+    return `${number}@c.us`;
   }
 }
 
