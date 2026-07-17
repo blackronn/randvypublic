@@ -9,7 +9,7 @@
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.randvy.app",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Yakındaki kuaför ve güzellik işletmelerini göstermek için konumunuza ihtiyacımız var.",
