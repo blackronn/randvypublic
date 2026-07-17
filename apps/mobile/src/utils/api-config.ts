@@ -1,7 +1,11 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 
-const ENV_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000').replace(/\/$/, '');
+const PROD_API_URL = 'https://randvyapi-production.up.railway.app';
+const DEV_API_URL = 'http://localhost:4000';
+const DEFAULT_API_URL = __DEV__ ? DEV_API_URL : PROD_API_URL;
+
+const ENV_URL = (process.env.EXPO_PUBLIC_API_URL ?? DEFAULT_API_URL).replace(/\/$/, '');
 
 function getExpoLanHost(): string | null {
   const debuggerHost = Constants.expoGoConfig?.debuggerHost;
@@ -26,6 +30,10 @@ function getExpoLanHost(): string | null {
 export function resolveApiBaseUrl(): string {
   const host = ENV_URL.replace(/^https?:\/\//, '').split(':')[0];
   const port = ENV_URL.match(/:(\d+)/)?.[1] ?? '4000';
+
+  if (!__DEV__ && (host === 'localhost' || host === '127.0.0.1')) {
+    return PROD_API_URL;
+  }
 
   if (host !== 'localhost' && host !== '127.0.0.1') {
     return ENV_URL;
