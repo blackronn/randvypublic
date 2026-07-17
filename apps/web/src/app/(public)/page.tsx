@@ -87,25 +87,25 @@ export default function HomePage() {
               <form
                 action="/search"
                 method="get"
-                className="bg-white rounded-2xl p-2 flex flex-col sm:flex-row gap-2 shadow-lift max-w-xl"
+                className="bg-white rounded-2xl p-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 shadow-lift max-w-2xl"
               >
-                <div className="flex-1 flex items-center gap-2 px-4 h-12 text-ink">
+                <div className="flex min-w-0 items-center gap-2 px-4 h-12 text-ink">
                   <Search size={16} className="text-ink-dim shrink-0" />
                   <input
                     name="search"
                     placeholder="Hizmet veya işletme ara"
-                    className="flex-1 bg-transparent outline-none text-sm placeholder:text-ink-dim"
+                    className="min-w-0 flex-1 bg-transparent outline-none text-sm placeholder:text-ink-dim"
                   />
                 </div>
-                <div className="flex items-center gap-2 px-4 h-12 sm:w-40 border-t sm:border-t-0 sm:border-l border-border-soft text-ink shrink-0">
+                <div className="flex min-w-0 items-center gap-2 px-4 h-12 border-t sm:border-t-0 sm:border-l border-border-soft text-ink">
                   <MapPin size={16} className="text-ink-dim shrink-0" />
                   <input
                     name="city"
                     placeholder="Şehir"
-                    className="flex-1 bg-transparent outline-none text-sm placeholder:text-ink-dim"
+                    className="min-w-0 flex-1 bg-transparent outline-none text-sm placeholder:text-ink-dim"
                   />
                 </div>
-                <Button type="submit" size="md" className="h-12 px-6 shrink-0">
+                <Button type="submit" size="md" className="h-12 px-6 sm:col-span-2 lg:col-span-1">
                   Ara
                 </Button>
               </form>
