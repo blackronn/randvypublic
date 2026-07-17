@@ -12,6 +12,7 @@ import { SubscriptionPurchaseService } from './subscription-purchase.service.js'
 import { subscriptionsService } from './subscriptions.service.js';
 import { createSubscriptionReturnState } from './subscription-return-state.js';
 import type { PaymentAttemptRecord } from './subscription-purchase.service.js';
+import { verifyAppleSubscriptionTransaction } from '../../lib/payment/apple-app-store.js';
 
 function getApiBaseUrl(req: { protocol: string; get(name: string): string | undefined }) {
   return process.env.API_URL || `${req.protocol}://${req.get('host')}`;
@@ -35,6 +36,9 @@ function toAttemptRecord(record: {
   createdAt: Date;
   updatedAt: Date;
 }): PaymentAttemptRecord {
+  if (record.provider === PrismaPaymentProvider.APPLE) {
+    throw new AppError('Apple odemeleri payment attempt akisini kullanmaz', 500, ErrorCodes.INTERNAL_ERROR);
+  }
   return {
     ...record,
     provider: record.provider,
@@ -267,5 +271,71 @@ subscriptionPurchaseRouter.post(
     });
 
     sendSuccess(res, result, 200, result.status === 'paid' ? 'Abonelik aktiflesti' : null);
+  }),
+);
+
+subscriptionPurchaseRouter.post(
+  '/apple/verify',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  [
+    body('transactionId').isString().trim().notEmpty(),
+    body('agreementAccepted').custom((value) => value === true),
+    body('agreementVersion').isString().trim().notEmpty(),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const businessId = req.params.id as string;
+    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+
+    const legalAcceptance = requireCurrentLegalAcceptance({
+      documentKey: 'BUSINESS_SUBSCRIPTION',
+      accepted: req.body.agreementAccepted === true,
+      version: req.body.agreementVersion,
+    });
+
+    const verification = await verifyAppleSubscriptionTransaction(req.body.transactionId as string);
+    const planDef = await subscriptionsService.getPlanConfig(verification.plan);
+    if (!planDef) {
+      throw new AppError('Apple plan tanimi bulunamadi', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const sub = await subscriptionsService.activateApple({
+      businessId,
+      plan: verification.plan as SubscriptionPlan,
+      price: planDef.amountKurus / 100,
+      transactionId: verification.transaction.transactionId,
+      originalTransactionId: verification.transaction.originalTransactionId ?? null,
+      productId: verification.transaction.productId,
+      purchaseDate: verification.purchaseDate,
+      expiresDate: verification.expiresDate,
+      environment: verification.transaction.environment ?? null,
+      signedTransactionInfo: verification.signedTransactionInfo,
+    });
+
+    await prisma.legalAcceptance.create({
+      data: {
+        userId: req.user!.userId,
+        businessId,
+        documentKey: legalAcceptance.documentKey,
+        documentVersion: legalAcceptance.documentVersion,
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        planKey: verification.plan,
+        amountKurus: planDef.amountKurus,
+        currency: 'TRY',
+        billingType: 'apple_auto_renewable',
+        paymentReference: verification.transaction.transactionId,
+        context: {
+          provider: 'APPLE',
+          productId: verification.transaction.productId,
+          originalTransactionId: verification.transaction.originalTransactionId ?? null,
+          environment: verification.transaction.environment ?? null,
+          introductoryOffer: verification.transaction.offerType ?? null,
+        },
+      },
+    });
+
+    sendSuccess(res, sub, 200, 'Apple aboneligi aktifleştirildi');
   }),
 );

@@ -211,6 +211,105 @@ export class SubscriptionsService {
     return subscription;
   }
 
+  async activateApple(input: {
+    businessId: string;
+    plan: SubscriptionPlan;
+    price: number;
+    transactionId: string;
+    originalTransactionId?: string | null;
+    productId: string;
+    purchaseDate: Date;
+    expiresDate: Date;
+    environment?: string | null;
+    signedTransactionInfo: string;
+  }) {
+    const business = await prisma.business.findUnique({
+      where: { id: input.businessId },
+      include: { subscription: true },
+    });
+
+    if (!business) {
+      throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    const existingPayment = await prisma.payment.findUnique({
+      where: {
+        provider_providerPaymentId: {
+          provider: PaymentProvider.APPLE,
+          providerPaymentId: input.transactionId,
+        },
+      },
+      include: {
+        subscription: { include: { payments: { orderBy: { createdAt: 'desc' } } } },
+      },
+    });
+    if (existingPayment?.subscription) {
+      return existingPayment.subscription;
+    }
+
+    const paymentMetadata = {
+      productId: input.productId,
+      originalTransactionId: input.originalTransactionId ?? null,
+      environment: input.environment ?? null,
+      signedTransactionInfo: input.signedTransactionInfo,
+    };
+
+    if (business.subscription) {
+      return prisma.subscription.update({
+        where: { businessId: input.businessId },
+        data: {
+          plan: input.plan,
+          status: SubscriptionStatus.ACTIVE,
+          startDate: business.subscription.startDate < input.purchaseDate
+            ? business.subscription.startDate
+            : input.purchaseDate,
+          endDate: input.expiresDate,
+          price: input.price,
+          isRecurring: true,
+          cancelledAt: null,
+          payments: {
+            create: {
+              amount: input.price,
+              currency: 'try',
+              method: PaymentMethod.CARD,
+              provider: PaymentProvider.APPLE,
+              providerPaymentId: input.transactionId,
+              status: PaymentStatus.SUCCESS,
+              paidAt: input.purchaseDate,
+              metadata: paymentMetadata,
+            },
+          },
+        },
+        include: { payments: { orderBy: { createdAt: 'desc' } } },
+      });
+    }
+
+    return prisma.subscription.create({
+      data: {
+        businessId: input.businessId,
+        plan: input.plan,
+        status: SubscriptionStatus.ACTIVE,
+        startDate: input.purchaseDate,
+        endDate: input.expiresDate,
+        price: input.price,
+        isRecurring: true,
+        payments: {
+          create: {
+            amount: input.price,
+            currency: 'try',
+            method: PaymentMethod.CARD,
+            provider: PaymentProvider.APPLE,
+            providerPaymentId: input.transactionId,
+            status: PaymentStatus.SUCCESS,
+            paidAt: input.purchaseDate,
+            metadata: paymentMetadata,
+          },
+        },
+      },
+      include: { payments: { orderBy: { createdAt: 'desc' } } },
+    });
+  }
+
   /**
    * Recurring (aylık çekim) abonelik oluşturur.
    *
