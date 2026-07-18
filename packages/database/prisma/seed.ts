@@ -727,10 +727,10 @@ async function main() {
 
   // Abonelik planları — eksikse oluştur, admin'in panelden verdiği fiyatı ezme.
   const PLAN_CONFIGS = [
-    { key: 'MONTHLY',   label: 'Aylık',   months: 1,  amountKurus: 49900,  sortOrder: 1 },
-    { key: 'QUARTERLY', label: '3 Aylık', months: 3,  amountKurus: 129900, sortOrder: 2 },
-    { key: 'BIANNUAL',  label: '6 Aylık', months: 6,  amountKurus: 239900, sortOrder: 3 },
-    { key: 'ANNUAL',    label: 'Yıllık',  months: 12, amountKurus: 399900, sortOrder: 4 },
+    { key: 'MONTHLY',   label: 'Aylık',   months: 1,  amountKurus: 115900,  sortOrder: 1 },
+    { key: 'QUARTERLY', label: '3 Aylık', months: 3,  amountKurus: 329900,  sortOrder: 2 },
+    { key: 'BIANNUAL',  label: '6 Aylık', months: 6,  amountKurus: 619900,  sortOrder: 3 },
+    { key: 'ANNUAL',    label: 'Yıllık',  months: 12, amountKurus: 1149900, sortOrder: 4 },
   ];
   for (const p of PLAN_CONFIGS) {
     await prisma.subscriptionPlanConfig.upsert({

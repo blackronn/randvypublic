@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -21,6 +21,12 @@ import { useAppleBusinessIap } from '@/utils/apple-business-iap';
 type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
 type PlanKey   = 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
 const BUSINESS_SUBSCRIPTION_VERSION = '2026-07-10';
+const APP_STORE_PLAN_PRICES_KURUS: Record<'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL', number> = {
+  MONTHLY: 115900,
+  QUARTERLY: 329900,
+  BIANNUAL: 619900,
+  ANNUAL: 1149900,
+};
 
 interface Payment {
   id: string;
@@ -72,12 +78,13 @@ function fmtCurrency(amount: number, currency: string) {
 }
 
 // ─── Plan Seçimi ──────────────────────────────────────────────────────────────
-function PlanSelector({ plans, selected, onSelect }: {
+function PlanSelector({ plans, selected, onSelect, applePriceLabels }: {
   plans: Plan[];
   selected: string;
   onSelect: (key: string) => void;
+  applePriceLabels?: Record<string, string>;
 }) {
-  const monthlyKurus = plans.find((p) => p.key === 'MONTHLY')?.amountKurus ?? 49900;
+  const monthlyKurus = plans.find((p) => p.key === 'MONTHLY')?.amountKurus ?? APP_STORE_PLAN_PRICES_KURUS.MONTHLY;
 
   return (
     <View style={s.planGrid}>
@@ -86,6 +93,7 @@ function PlanSelector({ plans, selected, onSelect }: {
         const perMonth  = Math.round(plan.amountKurus / plan.months);
         const saving    = Math.round(100 - (perMonth / monthlyKurus) * 100);
         const showBadge = saving > 0;
+        const priceLabel = applePriceLabels?.[plan.key] ?? fmtTL(plan.amountKurus);
 
         return (
           <TouchableOpacity
@@ -101,7 +109,7 @@ function PlanSelector({ plans, selected, onSelect }: {
             )}
             <Text style={[s.planCardLabel, isActive && s.planCardLabelActive]}>{plan.label}</Text>
             <Text style={[s.planCardPrice, isActive && s.planCardPriceActive]}>
-              {fmtTL(plan.amountKurus)}
+              {priceLabel}
             </Text>
             {plan.months > 1 && (
               <Text style={[s.planCardSub, isActive && s.planCardSubActive]}>
@@ -152,15 +160,21 @@ export default function AbonelikScreen() {
 
   // Fallback planlar — backend yanıt vermezse kullanıcı en azından planları görür
   const FALLBACK_PLANS: Plan[] = [
-    { key: 'MONTHLY',   label: 'Aylık',    months: 1,  amountKurus: 49900  },
-    { key: 'QUARTERLY', label: '3 Aylık',  months: 3,  amountKurus: 129900 },
-    { key: 'BIANNUAL',  label: '6 Aylık',  months: 6,  amountKurus: 239900 },
-    { key: 'ANNUAL',    label: 'Yıllık',   months: 12, amountKurus: 399900 },
+    { key: 'MONTHLY',   label: 'Aylık',    months: 1,  amountKurus: APP_STORE_PLAN_PRICES_KURUS.MONTHLY },
+    { key: 'QUARTERLY', label: '3 Aylık',  months: 3,  amountKurus: APP_STORE_PLAN_PRICES_KURUS.QUARTERLY },
+    { key: 'BIANNUAL',  label: '6 Aylık',  months: 6,  amountKurus: APP_STORE_PLAN_PRICES_KURUS.BIANNUAL },
+    { key: 'ANNUAL',    label: 'Yıllık',   months: 12, amountKurus: APP_STORE_PLAN_PRICES_KURUS.ANNUAL },
   ];
-  const plans    = (plansData?.plans?.length ?? 0) > 0 ? plansData!.plans : FALLBACK_PLANS;
   const useAppleCheckout = Platform.OS === 'ios';
+  const rawPlans = (plansData?.plans?.length ?? 0) > 0 ? plansData!.plans : FALLBACK_PLANS;
+  const plans = useAppleCheckout
+    ? rawPlans.map((plan) => ({
+      ...plan,
+      amountKurus: APP_STORE_PLAN_PRICES_KURUS[plan.key as keyof typeof APP_STORE_PLAN_PRICES_KURUS] ?? plan.amountKurus,
+    }))
+    : rawPlans;
   const recurringSupported = !useAppleCheckout && supportsRecurring(plansData?.capabilities);
-  const monthlyKurus = plans.find((p) => p.key === 'MONTHLY')?.amountKurus ?? 49900;
+  const monthlyKurus = plans.find((p) => p.key === 'MONTHLY')?.amountKurus ?? APP_STORE_PLAN_PRICES_KURUS.MONTHLY;
   const daysLeft = sub ? differenceInDays(new Date(sub.endDate), new Date()) : 0;
   const isExpiring = sub?.status === 'ACTIVE' && daysLeft <= 7 && daysLeft >= 0;
   // Plan seçimi HER ZAMAN gösterilir:
@@ -189,6 +203,18 @@ export default function AbonelikScreen() {
     ((selectedAppleProduct as unknown as { displayPrice?: string; localizedPrice?: string })?.displayPrice
       ?? (selectedAppleProduct as unknown as { localizedPrice?: string })?.localizedPrice
       ?? null);
+  const applePriceLabels = useMemo(() => {
+    if (!useAppleCheckout) return {};
+    return plans.reduce<Record<string, string>>((acc, plan) => {
+      const product = appleIap.productForPlan(plan.key);
+      const price =
+        ((product as unknown as { displayPrice?: string; localizedPrice?: string })?.displayPrice
+          ?? (product as unknown as { localizedPrice?: string })?.localizedPrice
+          ?? null);
+      if (price) acc[plan.key] = price;
+      return acc;
+    }, {});
+  }, [appleIap, plans, useAppleCheckout]);
 
   const handleCancel = () => {
     Alert.alert(
@@ -517,7 +543,12 @@ export default function AbonelikScreen() {
                 </View>
               ) : (
               <>
-              <PlanSelector plans={plans} selected={selectedPlan} onSelect={setSelectedPlan} />
+              <PlanSelector
+                plans={plans}
+                selected={selectedPlan}
+                onSelect={setSelectedPlan}
+                applePriceLabels={applePriceLabels}
+              />
 
               {/* Önizleme: ödedikten sonra ne olacak? */}
               {(() => {

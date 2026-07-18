@@ -38,10 +38,10 @@ const CATEGORIES = [
 // değerleri. Tablo boş kalırsa admin "Abonelik Planları" sayfası boş görünür ve
 // fiyat değiştirilemez, checkout da plan bulamaz.
 const PLAN_CONFIGS = [
-  { key: 'MONTHLY',   label: 'Aylık',   months: 1,  amountKurus: 49900,  sortOrder: 1 },
-  { key: 'QUARTERLY', label: '3 Aylık', months: 3,  amountKurus: 129900, sortOrder: 2 },
-  { key: 'BIANNUAL',  label: '6 Aylık', months: 6,  amountKurus: 239900, sortOrder: 3 },
-  { key: 'ANNUAL',    label: 'Yıllık',  months: 12, amountKurus: 399900, sortOrder: 4 },
+  { key: 'MONTHLY',   label: 'Aylık',   months: 1,  amountKurus: 115900,  sortOrder: 1 },
+  { key: 'QUARTERLY', label: '3 Aylık', months: 3,  amountKurus: 329900,  sortOrder: 2 },
+  { key: 'BIANNUAL',  label: '6 Aylık', months: 6,  amountKurus: 619900,  sortOrder: 3 },
+  { key: 'ANNUAL',    label: 'Yıllık',  months: 12, amountKurus: 1149900, sortOrder: 4 },
 ] as const;
 
 async function main() {
