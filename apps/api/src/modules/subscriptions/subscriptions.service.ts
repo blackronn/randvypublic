@@ -249,13 +249,20 @@ export class SubscriptionsService {
       // tarafından) pasifleştirildiyse ve Apple işlemi hâlâ geçerliyse, YENİ ödeme
       // oluşturmadan aboneliği tekrar aktifleştir. Aksi halde EXPIRED satır döner
       // ve kullanıcı geçerli bir Apple aboneliğine sahip olduğu halde erişemez.
-      if (existingSub.status !== SubscriptionStatus.ACTIVE) {
+      // GÜVENLİK: yalnızca işlem ZATEN bu işletmeye aitse yeniden aktifleştir.
+      // Aksi halde bir işletmenin Apple işlemiyle başka bir işletme abone
+      // yapılabilirdi.
+      if (
+        existingSub.businessId === input.businessId
+        && existingSub.status !== SubscriptionStatus.ACTIVE
+      ) {
         return prisma.subscription.update({
           where: { businessId: input.businessId },
           data: {
             plan: input.plan,
             status: SubscriptionStatus.ACTIVE,
             endDate: input.expiresDate,
+            price: input.price,
             isRecurring: true,
             cancelledAt: null,
           },
