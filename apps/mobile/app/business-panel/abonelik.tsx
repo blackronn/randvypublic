@@ -15,7 +15,7 @@ import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme
 import { differenceInDays, format } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import { resolveAttemptId, supportsRecurring } from '@/utils/payment-checkout';
-import { useAppleBusinessIap } from '@/utils/apple-business-iap';
+import { useAppleBusinessIap } from '@/utils/revenuecat-business-iap';
 
 // ─── Tipler ───────────────────────────────────────────────────────────────────
 type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
