@@ -24,6 +24,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { api } from '@/services/api';
 import { format, addDays, isBefore, startOfDay } from 'date-fns';
 import { tr } from 'date-fns/locale';
+import Toast from 'react-native-toast-message';
 
 interface Staff {
   id: string;
@@ -211,7 +212,20 @@ export default function BookAppointmentScreen() {
   }
 
   const handleConfirmBooking = async () => {
-    if (!selectedService || !selectedDate || !selectedSlot) return;
+    const currentBooking = useBookingStore.getState();
+    const serviceToBook = currentBooking.service;
+    const dateToBook = currentBooking.date;
+    const slotToBook = currentBooking.timeSlot;
+    const notesToBook = currentBooking.notes;
+
+    if (!serviceToBook || !dateToBook || !slotToBook) {
+      Toast.show({
+        type: 'error',
+        text1: 'Eksik seçim var',
+        text2: 'Hizmet, tarih ve saat seçimini kontrol et.',
+      });
+      return;
+    }
 
     if (!isAuthenticated) {
       router.push({
@@ -223,20 +237,27 @@ export default function BookAppointmentScreen() {
 
     // If staff is "Fark etmez" (null), assign the first eligible staff who performs this service
     const finalStaffId = activeStaffId;
-    if (!finalStaffId) return;
+    if (!finalStaffId) {
+      Toast.show({
+        type: 'error',
+        text1: 'Uygun personel bulunamadı',
+        text2: 'Bu hizmet için aktif personel tanımlı değil.',
+      });
+      return;
+    }
 
     // Seçilen slot İstanbul duvar saatidir (UTC+3, DST yok). Cihazın saat
     // diliminden BAĞIMSIZ olarak doğru UTC instant'ına çevir — aksi halde
     // farklı TZ'deki cihazlar aynı slotu farklı saate kaydeder.
-    const startTimeIso = new Date(`${selectedDate}T${selectedSlot.startTime}:00+03:00`).toISOString();
+    const startTimeIso = new Date(`${dateToBook}T${slotToBook.startTime}:00+03:00`).toISOString();
 
     try {
       const res = await createAppointmentMutation.mutateAsync({
         businessId: business.id,
-        serviceId: selectedService.id,
+        serviceId: serviceToBook.id,
         staffId: finalStaffId,
         startTime: startTimeIso,
-        notes: notes || undefined,
+        notes: notesToBook || undefined,
       });
 
       setCreatedAppointmentId(res.appointment.id);
@@ -247,8 +268,12 @@ export default function BookAppointmentScreen() {
         resetBooking();
         router.replace(`/appointment/${res.appointment.id}`);
       }, 3000);
-    } catch {
-      // handled by mutation handler
+    } catch (error) {
+      Toast.show({
+        type: 'error',
+        text1: 'Randevu oluşturulamadı',
+        text2: error instanceof Error ? error.message : 'Lütfen tekrar dene.',
+      });
     }
   };
 

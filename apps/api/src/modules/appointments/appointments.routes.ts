@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { body } from 'express-validator';
-import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
+import { authenticate, validateRequest } from '../auth/auth.middleware.js';
 import { appointmentsController } from './appointments.controller.js';
 import {
   appointmentIdParamValidator,
@@ -14,7 +14,6 @@ export const appointmentsRouter = Router();
 appointmentsRouter.post(
   '/',
   authenticate,
-  requireRole('CUSTOMER', 'BUSINESS_OWNER', 'STAFF'),
   createAppointmentValidator,
   validateRequest,
   appointmentsController.create,
