@@ -74,6 +74,42 @@ export async function clearDefaultCalendar(): Promise<void> {
   await SecureStore.deleteItemAsync(DEFAULT_CALENDAR_KEY);
 }
 
+// ── Otomatik senkron ────────────────────────────────────────────────────────
+const AUTO_SYNC_KEY = 'randvy_calendar_auto_sync';
+
+export async function isAutoSyncEnabled(): Promise<boolean> {
+  return (await SecureStore.getItemAsync(AUTO_SYNC_KEY)) === '1';
+}
+
+export async function setAutoSyncEnabled(enabled: boolean): Promise<void> {
+  if (enabled) await SecureStore.setItemAsync(AUTO_SYNC_KEY, '1');
+  else await SecureStore.deleteItemAsync(AUTO_SYNC_KEY);
+}
+
+/**
+ * Sessiz otomatik senkron: otomatik senkron KAPALI, izin verilmemiş ya da
+ * varsayılan takvim seçilmemişse hiçbir şey yapmaz (prompt/alert açmaz).
+ * exportAppointmentsToCalendar idempotent olduğundan var olan randevuları
+ * tekrar eklemez — yalnızca yeni randevular hedef takvime eklenir.
+ */
+export async function autoSyncAppointments(
+  appointments: PanelAppointment[],
+  businessName: string,
+): Promise<ExportResult | null> {
+  if (appointments.length === 0) return null;
+  if (!(await isAutoSyncEnabled())) return null;
+
+  // İzin durumunu prompt AÇMADAN oku — arka planda kullanıcıyı rahatsız etmeyiz.
+  const { status } = await Calendar.getCalendarPermissionsAsync();
+  if (status !== 'granted') return null;
+
+  const calendars = await getWritableCalendars();
+  const saved = await getSavedCalendar(calendars);
+  if (!saved) return null;
+
+  return exportAppointmentsToCalendar(appointments, businessName, saved.id);
+}
+
 /** Cihazda "Randvy" adlı takvimi bul veya oluştur. */
 export async function getOrCreateAppointlyCalendar(): Promise<string> {
   const allCalendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);

@@ -244,7 +244,25 @@ export class SubscriptionsService {
       },
     });
     if (existingPayment?.subscription) {
-      return existingPayment.subscription;
+      const existingSub = existingPayment.subscription;
+      // Bu Apple işlemi daha önce doğrulandı. Ama abonelik bu arada (örn. admin
+      // tarafından) pasifleştirildiyse ve Apple işlemi hâlâ geçerliyse, YENİ ödeme
+      // oluşturmadan aboneliği tekrar aktifleştir. Aksi halde EXPIRED satır döner
+      // ve kullanıcı geçerli bir Apple aboneliğine sahip olduğu halde erişemez.
+      if (existingSub.status !== SubscriptionStatus.ACTIVE) {
+        return prisma.subscription.update({
+          where: { businessId: input.businessId },
+          data: {
+            plan: input.plan,
+            status: SubscriptionStatus.ACTIVE,
+            endDate: input.expiresDate,
+            isRecurring: true,
+            cancelledAt: null,
+          },
+          include: { payments: { orderBy: { createdAt: 'desc' } } },
+        });
+      }
+      return existingSub;
     }
 
     const paymentMetadata = {

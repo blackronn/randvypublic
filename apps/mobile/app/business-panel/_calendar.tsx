@@ -40,6 +40,9 @@ import {
   getWritableCalendars,
   requestCalendarPermission,
   saveDefaultCalendar,
+  autoSyncAppointments,
+  isAutoSyncEnabled,
+  setAutoSyncEnabled,
   type WritableCalendar,
 } from '@/utils/google-calendar';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
@@ -279,6 +282,7 @@ export default function BusinessCalendarScreen() {
   const [staffFilter, setStaffFilter] = useState<string | 'ALL'>('ALL');
   const [refreshing, setRefreshing] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [autoSyncOn, setAutoSyncOn] = useState(false);
   const [selectedAppt, setSelectedAppt] = useState<PanelAppointment | null>(null);
 
   // ── Now indicator ──────────────────────────────────────────────────────────
@@ -451,10 +455,20 @@ export default function BusinessCalendarScreen() {
         business?.name ?? 'Randvy',
         calendarId,
       );
+      // İlk aktarımda otomatik senkronu aç — bundan sonra yeni randevular
+      // seçili takvime kendiliğinden eklensin.
+      let autoEnabledNow = false;
+      if (calendarId && !autoSyncOn) {
+        await setAutoSyncEnabled(true);
+        setAutoSyncOn(true);
+        autoEnabledNow = true;
+      }
       Alert.alert(
         '✓ Takvime Eklendi',
         `${result.exported} kendi randevun eklendi${result.skipped > 0 ? `, ${result.skipped} zaten vardı` : ''}.\n\n` +
-          `Seçtiğin takvim bir hesapla (Google/iCloud) senkronlanıyorsa uygulamasında da görünür.`,
+          (autoEnabledNow
+            ? 'Otomatik senkron açıldı: yeni randevular bu takvime kendiliğinden eklenecek. Kapatmak için "Takvime Ekle" butonuna uzun bas.'
+            : 'Seçtiğin takvim bir hesapla (Google/iCloud) senkronlanıyorsa uygulamasında da görünür.'),
       );
     } catch (e: any) {
       Alert.alert('Aktarım Başarısız', e?.message ?? 'Beklenmeyen bir hata oluştu.');
@@ -462,6 +476,42 @@ export default function BusinessCalendarScreen() {
       setSyncing(false);
     }
   };
+
+  // Otomatik senkron tercihini yükle
+  useEffect(() => {
+    void isAutoSyncEnabled().then(setAutoSyncOn);
+  }, []);
+
+  // ── Otomatik takvim senkronu ────────────────────────────────────────────────
+  // Auto-sync açıkken, randevu listesi her değiştiğinde (yeni randevu geldiğinde)
+  // KENDİ randevularını sessizce varsayılan takvime ekler. Export idempotent
+  // olduğu için tekrar eklenmez; kullanıcıya alert/prompt gösterilmez.
+  useEffect(() => {
+    if (!autoSyncOn) return;
+    const allAppts = appointments?.items ?? [];
+    if (allAppts.length === 0) return;
+    const list = staffList ?? [];
+    const myStaff = list.find((s) => s.userId === currentUserId) ?? list.find((s) => s.isOwner);
+    if (!myStaff) return;
+    const myAppts = allAppts.filter((a) => a.staff.id === myStaff.id);
+    if (myAppts.length === 0) return;
+    void autoSyncAppointments(myAppts, business?.name ?? 'Randvy').catch(() => {
+      /* sessiz — arka plan senkronunda kullanıcıyı rahatsız etme */
+    });
+  }, [autoSyncOn, appointments?.items, staffList, currentUserId, business?.name]);
+
+  // Butona uzun basınca otomatik senkronu aç/kapat
+  const toggleAutoSync = useCallback(() => {
+    const next = !autoSyncOn;
+    void setAutoSyncEnabled(next).then(() => {
+      setAutoSyncOn(next);
+      Toast.show({
+        type: next ? 'success' : 'info',
+        text1: next ? 'Otomatik takvim senkronu açık' : 'Otomatik takvim senkronu kapalı',
+        text2: next ? 'Yeni randevular seçili takvime otomatik eklenecek' : undefined,
+      });
+    });
+  }, [autoSyncOn]);
 
   // ── Staff color map ────────────────────────────────────────────────────────
   const staffColorMap = useMemo(() => {
@@ -633,15 +683,18 @@ export default function BusinessCalendarScreen() {
         <TouchableOpacity
           style={styles.syncBtn}
           onPress={() => void handleGoogleSync()}
+          onLongPress={toggleAutoSync}
           disabled={syncing}
           activeOpacity={0.8}
         >
           {syncing ? (
             <ActivityIndicator size="small" color={colors.primary} />
           ) : (
-            <Feather name="calendar" size={15} color={colors.primary} />
+            <Feather name={autoSyncOn ? 'refresh-cw' : 'calendar'} size={15} color={colors.primary} />
           )}
-          <Text style={styles.syncBtnText} numberOfLines={1}>Takvime Ekle</Text>
+          <Text style={styles.syncBtnText} numberOfLines={1}>
+            {autoSyncOn ? 'Takvim · Oto' : 'Takvime Ekle'}
+          </Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.calendarTargetBtn}

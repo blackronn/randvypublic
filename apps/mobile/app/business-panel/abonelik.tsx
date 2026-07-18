@@ -135,7 +135,7 @@ export default function AbonelikScreen() {
   const qc           = useQueryClient();
   const { businessId } = useOwnedBusiness();
 
-  const [selectedPlan, setSelectedPlan] = useState('QUARTERLY');
+  const [selectedPlan, setSelectedPlan] = useState(Platform.OS === 'ios' ? 'MONTHLY' : 'QUARTERLY');
   const [billingType, setBillingType]   = useState<'one_time' | 'recurring'>('one_time');
   const [paying, setPaying]             = useState(false);
   const [cancelling, setCancelling]     = useState(false);
@@ -199,8 +199,10 @@ export default function AbonelikScreen() {
     onVerified: refreshSubscription,
   });
   const selectedAppleProduct = appleIap.productForPlan(selectedPlan);
+  const isApplePlanReady = !useAppleCheckout || !!selectedAppleProduct;
   const selectedApplePrice =
-    ((selectedAppleProduct as unknown as { displayPrice?: string; localizedPrice?: string })?.displayPrice
+    ((selectedAppleProduct as unknown as { priceString?: string })?.priceString
+      ?? (selectedAppleProduct as unknown as { displayPrice?: string; localizedPrice?: string })?.displayPrice
       ?? (selectedAppleProduct as unknown as { localizedPrice?: string })?.localizedPrice
       ?? null);
   const applePriceLabels = useMemo(() => {
@@ -208,7 +210,8 @@ export default function AbonelikScreen() {
     return plans.reduce<Record<string, string>>((acc, plan) => {
       const product = appleIap.productForPlan(plan.key);
       const price =
-        ((product as unknown as { displayPrice?: string; localizedPrice?: string })?.displayPrice
+        ((product as unknown as { priceString?: string })?.priceString
+          ?? (product as unknown as { displayPrice?: string; localizedPrice?: string })?.displayPrice
           ?? (product as unknown as { localizedPrice?: string })?.localizedPrice
           ?? null);
       if (price) acc[plan.key] = price;
@@ -373,6 +376,30 @@ export default function AbonelikScreen() {
             </View>
           )}
 
+          {useAppleCheckout && (
+            <View style={s.appleHero}>
+              <View style={s.appleHeroIcon}>
+                <Feather name="shield" size={22} color={colors.primary} />
+              </View>
+              <View style={s.appleHeroCopy}>
+                <Text style={s.appleHeroTitle}>Randvy İşletme aboneliği</Text>
+                <Text style={s.appleHeroText}>
+                  Ödeme Apple App Store üzerinden güvenle alınır. Aboneliğinizi Apple hesabınızdan istediğiniz zaman yönetebilirsiniz.
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {useAppleCheckout && appleIap.loadError && (
+            <View style={s.appleIapErrorBox}>
+              <Feather name="alert-circle" size={16} color={colors.error} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.appleIapErrorTitle}>{appleIap.loadError.title}</Text>
+                <Text style={s.appleIapErrorText}>{appleIap.loadError.message}</Text>
+              </View>
+            </View>
+          )}
+
           {/* ── Mevcut abonelik durumu ── */}
           {sub && (
             <View style={s.statusCard}>
@@ -430,7 +457,7 @@ export default function AbonelikScreen() {
               )}
 
               {/* Cancel button for active subscriptions */}
-              {sub.status === 'ACTIVE' && (
+              {sub.status === 'ACTIVE' && !useAppleCheckout && (
                 <TouchableOpacity
                   style={s.cancelBtn}
                   onPress={handleCancel}
@@ -445,8 +472,19 @@ export default function AbonelikScreen() {
                 </TouchableOpacity>
               )}
 
+              {sub.status === 'ACTIVE' && useAppleCheckout && (
+                <TouchableOpacity
+                  style={s.appleManageBtn}
+                  onPress={() => void appleIap.manage()}
+                  disabled={!appleIap.available}
+                >
+                  <Feather name="external-link" size={14} color={colors.primary} />
+                  <Text style={s.reactivateBtnText}>Apple aboneliğini yönet</Text>
+                </TouchableOpacity>
+              )}
+
               {/* Info: cancelled but still within period */}
-              {sub.status === 'CANCELLED' && daysLeft > 0 && (
+              {sub.status === 'CANCELLED' && daysLeft > 0 && !useAppleCheckout && (
                 <View style={s.autoRenewNote}>
                   <Feather name="info" size={14} color="#d97706" />
                   <Text style={[s.autoRenewText, { color: '#92400e' }]}>
@@ -455,8 +493,19 @@ export default function AbonelikScreen() {
                 </View>
               )}
 
+              {sub.status === 'CANCELLED' && daysLeft > 0 && useAppleCheckout && (
+                <TouchableOpacity
+                  style={s.appleManageBtn}
+                  onPress={() => void appleIap.manage()}
+                  disabled={!appleIap.available}
+                >
+                  <Feather name="external-link" size={14} color={colors.primary} />
+                  <Text style={s.reactivateBtnText}>Apple aboneliğini yeniden etkinleştir</Text>
+                </TouchableOpacity>
+              )}
+
               {/* Reactivate button for cancelled subscriptions (still within period) */}
-              {sub.status === 'CANCELLED' && daysLeft > 0 && (
+              {sub.status === 'CANCELLED' && daysLeft > 0 && !useAppleCheckout && (
                 <TouchableOpacity
                   style={s.reactivateBtn}
                   onPress={handleReactivate}
@@ -494,8 +543,8 @@ export default function AbonelikScreen() {
                     : 'Plan Seç'}
               </Text>
 
-              {/* Ödenen günler korunduğunu açıkça göster — billing güvencesi */}
-              {hasPaidDaysLeft && (
+              {/* Ödenen günler korunduğunu açıkça göster — Apple aboneliklerinde dönem eklenmez. */}
+              {hasPaidDaysLeft && !useAppleCheckout && (
                 <View style={s.creditBox}>
                   <Feather name="shield" size={14} color="#059669" />
                   <View style={{ flex: 1 }}>
@@ -543,6 +592,19 @@ export default function AbonelikScreen() {
                 </View>
               ) : (
               <>
+              {useAppleCheckout && selectedPlan === 'MONTHLY' && (
+                <View style={s.trialBanner}>
+                  <View style={s.trialIcon}>
+                    <Feather name="gift" size={16} color={colors.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.trialTitle}>İlk ay ücretsiz</Text>
+                    <Text style={s.trialText}>
+                      Uygun yeni aboneler için deneme bitene kadar ücret alınmaz. İptal edilmezse aylık abonelik otomatik yenilenir.
+                    </Text>
+                  </View>
+                </View>
+              )}
               <PlanSelector
                 plans={plans}
                 selected={selectedPlan}
@@ -551,7 +613,7 @@ export default function AbonelikScreen() {
               />
 
               {/* Önizleme: ödedikten sonra ne olacak? */}
-              {(() => {
+              {(!useAppleCheckout) && (() => {
                 const selectedPlanData = plans.find((p) => p.key === selectedPlan);
                 if (!selectedPlanData) return null;
                 const monthsToAdd = selectedPlanData.months;
@@ -576,7 +638,9 @@ export default function AbonelikScreen() {
               <View style={s.agreementBox}>
                 <Text style={s.providerText}>
                   {useAppleCheckout
-                    ? 'Abonelik ödemesi Apple App Store üzerinden alınır. Aylık planda yeni aboneler için 1 ay ücretsiz deneme uygulanır.'
+                    ? selectedPlan === 'MONTHLY'
+                      ? 'Ödeme Apple hesabınızdan alınır. Uygun yeni aboneler için ilk ay ücretsizdir; deneme süresi bitmeden iptal edilmezse abonelik otomatik olarak yenilenir.'
+                      : 'Ödeme Apple hesabınızdan alınır. Abonelik, dönem sonunda otomatik olarak yenilenir ve Apple hesabınızdan yönetilir.'
                     : 'Tutar KDV dâhildir. Ödeme Tami / Garanti Ödeme ve Elektronik Para Hizmetleri A.Ş. altyapısıyla alınır.'}
                 </Text>
                 <TouchableOpacity
@@ -595,17 +659,24 @@ export default function AbonelikScreen() {
                       style={s.agreementLink}
                       onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/distance-sales')}
                     >
-                      İşletme Abonelik ve Mesafeli Hizmet Sözleşmesi
+                      Abonelik ve Mesafeli Hizmet Sözleşmesi
                     </Text>
-                    &apos;ni okudum ve kabul ediyorum.
+                    &apos;ni ve{' '}
+                    <Text
+                      style={s.agreementLink}
+                      onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/privacy')}
+                    >
+                      Gizlilik Politikası&apos;nı
+                    </Text>{' '}
+                    okudum ve kabul ediyorum.
                   </Text>
                 </TouchableOpacity>
               </View>
 
               <TouchableOpacity
-                style={[s.payBtn, (paying || appleIap.processing || !agreementAccepted) && s.payBtnDisabled]}
+                style={[s.payBtn, (paying || appleIap.processing || !agreementAccepted || !isApplePlanReady) && s.payBtnDisabled]}
                 onPress={handlePay}
-                disabled={paying || appleIap.processing || !agreementAccepted}
+                disabled={paying || appleIap.processing || !agreementAccepted || !isApplePlanReady}
                 activeOpacity={0.85}
               >
                 {paying || appleIap.processing ? (
@@ -616,8 +687,8 @@ export default function AbonelikScreen() {
                     <Text style={s.payBtnText}>
                       {useAppleCheckout
                         ? selectedPlan === 'MONTHLY'
-                          ? `1 ay ücretsiz dene${selectedApplePrice ? ` · sonra ${selectedApplePrice}/ay` : ''}`
-                          : `Apple ile abone ol${selectedApplePrice ? ` · ${selectedApplePrice}` : ''}`
+                          ? `Ücretsiz denemeyi başlat${selectedApplePrice ? ` · sonra ${selectedApplePrice}/ay` : ''}`
+                          : `Apple ile devam et${selectedApplePrice ? ` · ${selectedApplePrice}` : ''}`
                         : billingType === 'recurring'
                         ? `${fmtTL(monthlyKurus)}/ay · Öde ve Başlat`
                         : `${fmtTL(plans.find((p) => p.key === selectedPlan)?.amountKurus ?? 0)} · Öde ve Başlat`}
@@ -628,7 +699,7 @@ export default function AbonelikScreen() {
 
               <Text style={s.payNote}>
                 {useAppleCheckout
-                  ? 'Güvenli ödeme · Apple App Store · İstediğiniz zaman Apple hesabınızdan yönetebilirsiniz'
+                  ? 'Güvenli ödeme · Apple App Store · İptal ve yönetim Apple hesabınızdan yapılır'
                   : 'Güvenli ödeme · Tami altyapısı · Hiçbir gün kaybolmaz'}
               </Text>
 
@@ -645,8 +716,9 @@ export default function AbonelikScreen() {
             </View>
           )}
 
-          {/* ── Ödeme geçmişi ── */}
-          {sub && sub.payments.length > 0 && (
+          {/* ── Ödeme geçmişi ── (Apple'da gizli: gösterilen tutar App Store'un
+               tahsil ettiğiyle uyuşmuyor — backend plan fiyatını yazıyoruz) */}
+          {sub && sub.payments.length > 0 && !useAppleCheckout && (
             <View style={s.section}>
               <Text style={s.sectionTitle}>Ödeme Geçmişi</Text>
               <View style={s.paymentList}>
@@ -705,6 +777,27 @@ const s = StyleSheet.create({
   },
   headerTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
   content: { padding: spacing[4], paddingBottom: 60, gap: spacing[3] },
+
+  // Apple abonelik özeti
+  appleHero: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: spacing[3],
+    backgroundColor: colors.primary + '0b', borderRadius: radius.xl,
+    borderWidth: 1, borderColor: colors.primary + '2b', padding: spacing[4],
+  },
+  appleHeroIcon: {
+    width: 42, height: 42, borderRadius: 21,
+    backgroundColor: colors.primary + '18', alignItems: 'center', justifyContent: 'center',
+  },
+  appleHeroCopy: { flex: 1, gap: 3 },
+  appleHeroTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold as any, color: colors.textPrimary },
+  appleHeroText: { fontSize: fontSize.xs, lineHeight: 18, color: colors.textSecondary },
+  appleIapErrorBox: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: spacing[2],
+    backgroundColor: '#fef2f2', borderRadius: radius.lg,
+    borderWidth: 1, borderColor: '#fecaca', padding: spacing[3],
+  },
+  appleIapErrorTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.bold as any, color: colors.error },
+  appleIapErrorText: { fontSize: fontSize.xs, lineHeight: 17, color: '#991b1b', marginTop: 2 },
 
   // Durum kartı
   statusCard: {
@@ -805,6 +898,17 @@ const s = StyleSheet.create({
     paddingHorizontal: 6, paddingVertical: 2,
   },
   savingBadgeText: { fontSize: 9, color: '#fff', fontWeight: fontWeight.bold as any },
+  trialBanner: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: spacing[2],
+    backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0',
+    borderRadius: radius.lg, padding: spacing[3],
+  },
+  trialIcon: {
+    width: 30, height: 30, borderRadius: 15,
+    backgroundColor: '#d1fae5', alignItems: 'center', justifyContent: 'center',
+  },
+  trialTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.bold as any, color: '#065f46' },
+  trialText: { fontSize: fontSize.xs, lineHeight: 17, color: '#047857', marginTop: 2 },
 
   // Ödeme butonu
   payBtn: {
@@ -853,6 +957,12 @@ const s = StyleSheet.create({
     backgroundColor: colors.primaryLight + '33', justifyContent: 'center',
   },
   reactivateBtnText: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.medium },
+  appleManageBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingVertical: 10, paddingHorizontal: spacing[3],
+    borderRadius: radius.md, borderWidth: 1, borderColor: colors.primary + '44',
+    backgroundColor: colors.primaryLight + '33', justifyContent: 'center',
+  },
 
   // Destek
   supportBox: {

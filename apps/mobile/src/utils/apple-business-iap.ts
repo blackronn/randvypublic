@@ -24,12 +24,40 @@ type UseAppleBusinessIapInput = {
   onVerified: () => Promise<void> | void;
 };
 
+type AppleIapLoadError = {
+  title: string;
+  message: string;
+};
+
 function isExpoGo() {
   return Constants.appOwnership === 'expo';
 }
 
 function transactionIdOf(purchase: Purchase) {
-  return (purchase as { transactionId?: string | null }).transactionId ?? null;
+  const candidate = purchase as {
+    transactionId?: string | null;
+    id?: string | null;
+    purchaseToken?: string | null;
+  };
+  return candidate.transactionId ?? candidate.id ?? candidate.purchaseToken ?? null;
+}
+
+async function fetchAppleProducts(iap: ExpoIapModule, productIds: string[]) {
+  const fetched = await iap.fetchProducts({ skus: productIds, type: 'subs' });
+  const products = Array.isArray(fetched) ? fetched : [];
+  if (products.length > 0 || productIds.length <= 1) return products;
+
+  const bySku = await Promise.all(
+    productIds.map(async (sku) => {
+      try {
+        const result = await iap.fetchProducts({ skus: [sku], type: 'subs' });
+        return Array.isArray(result) ? result : [];
+      } catch {
+        return [];
+      }
+    }),
+  );
+  return bySku.flat();
 }
 
 export function useAppleBusinessIap({
@@ -43,6 +71,7 @@ export function useAppleBusinessIap({
   const [products, setProducts] = useState<ProductOrSubscription[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [processing, setProcessing] = useState(false);
+  const [loadError, setLoadError] = useState<AppleIapLoadError | null>(null);
   const iapRef = useRef<ExpoIapModule | null>(null);
   const processingRef = useRef(false);
 
@@ -69,6 +98,8 @@ export function useAppleBusinessIap({
   useEffect(() => {
     if (Platform.OS !== 'ios' || isExpoGo()) {
       setAvailable(false);
+      setConnected(false);
+      setLoadError(null);
       return;
     }
 
@@ -80,6 +111,7 @@ export function useAppleBusinessIap({
       try {
         setAvailable(true);
         setLoadingProducts(true);
+        setLoadError(null);
         // eslint-disable-next-line @typescript-eslint/no-var-requires
         const iap = require('expo-iap') as ExpoIapModule;
         iapRef.current = iap;
@@ -109,12 +141,33 @@ export function useAppleBusinessIap({
           Toast.show({ type: 'error', text1: error.message ?? 'Apple ödeme iptal edildi' });
         });
 
-        const loaded = await iap.fetchProducts({ skus: productIds, type: 'subs' });
-        if (mounted) setProducts(Array.isArray(loaded) ? loaded : []);
-      } catch {
+        const loadedProducts = await fetchAppleProducts(iap, productIds);
+        if (mounted) {
+          setProducts(loadedProducts);
+          if (loadedProducts.length === 0) {
+            setLoadError({
+              title: 'Apple ürünleri yüklenemedi',
+              message: `StoreKit hiçbir abonelik ürünü döndürmedi. İstenen SKU'lar: ${productIds.join(', ')}. App Store Connect ürün durumlarını, DSA/Paid Apps ayarlarını ve TestFlight build eşleşmesini kontrol et.`,
+            });
+          } else if (loadedProducts.length < productIds.length) {
+            const loadedIds = loadedProducts.map((product) => product.id);
+            const missingIds = productIds.filter((id) => !loadedIds.includes(id as any));
+            setLoadError({
+              title: 'Bazı Apple ürünleri yüklenemedi',
+              message: `Gelen SKU: ${loadedIds.join(', ')}. Gelmeyen SKU: ${missingIds.join(', ')}.`,
+            });
+          } else {
+            setLoadError(null);
+          }
+        }
+      } catch (error: any) {
         if (mounted) {
           setAvailable(false);
           setConnected(false);
+          setLoadError({
+            title: 'Apple ürünleri yüklenemedi',
+            message: error?.message ?? 'StoreKit bağlantısı kurulamadı. TestFlight veya development build gerekir.',
+          });
         }
       } finally {
         if (mounted) setLoadingProducts(false);
@@ -147,22 +200,63 @@ export function useAppleBusinessIap({
       Toast.show({ type: 'error', text1: 'Apple abonelik ürünü hazır değil' });
       return;
     }
+    // NOT: processingRef'i burada set ETME. Kilit satın alma listener'ına ait;
+    // burada true yaparsak listener purchaseUpdated olayında erken return eder
+    // ve doğrulama hiç çalışmaz. Buton zaten `processing` state'i ile kilitleniyor.
     setProcessing(true);
-    processingRef.current = true;
     try {
-      await iap.requestPurchase({
+      const purchaseResult = await iap.requestPurchase({
         type: 'subs',
         request: {
           apple: { sku: productId },
           google: { skus: [productId] },
         },
       });
+      const purchases = (Array.isArray(purchaseResult)
+        ? purchaseResult
+        : purchaseResult
+          ? [purchaseResult]
+          : []) as Purchase[];
+      const matchingPurchase =
+        purchases.find((purchase) => purchase.productId === productId)
+        ?? purchases.find((purchase) => productIds.includes(purchase.productId as any))
+        ?? null;
+
+      if (matchingPurchase) {
+        processingRef.current = true;
+        const ok = await verifyPurchase(matchingPurchase);
+        if (ok) await iap.finishTransaction({ purchase: matchingPurchase, isConsumable: false });
+        processingRef.current = false;
+        setProcessing(false);
+        return;
+      }
+
+      setTimeout(() => {
+        void (async () => {
+          try {
+            const purchases = await iap.getAvailablePurchases({ onlyIncludeActiveItemsIOS: true });
+            const activePurchase = purchases.find((purchase) => purchase.productId === productId);
+            if (!activePurchase) {
+              setProcessing(false);
+              return;
+            }
+            processingRef.current = true;
+            const ok = await verifyPurchase(activePurchase);
+            if (ok) await iap.finishTransaction({ purchase: activePurchase, isConsumable: false });
+          } catch (error: any) {
+            Toast.show({ type: 'error', text1: error?.message ?? 'Apple aboneliği doğrulanamadı' });
+          } finally {
+            processingRef.current = false;
+            setProcessing(false);
+          }
+        })();
+      }, 3500);
     } catch (error: any) {
       processingRef.current = false;
       setProcessing(false);
       Toast.show({ type: 'error', text1: error?.message ?? 'Apple ödeme başlatılamadı' });
     }
-  }, [agreementAccepted]);
+  }, [agreementAccepted, productIds, verifyPurchase]);
 
   const restore = useCallback(async () => {
     const iap = iapRef.current;
@@ -204,6 +298,7 @@ export function useAppleBusinessIap({
     products,
     loadingProducts,
     processing,
+    loadError,
     productForPlan,
     purchasePlan,
     restore,

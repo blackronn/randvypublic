@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { createPrivateKey } from 'node:crypto';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 
 const PRODUCT_TO_PLAN = {
@@ -40,7 +41,22 @@ function requireEnv(name: string) {
 }
 
 function getPrivateKey() {
-  return requireEnv('APPLE_PRIVATE_KEY').replace(/\\n/g, '\n');
+  const raw = requireEnv('APPLE_PRIVATE_KEY').replace(/^['"]|['"]$/g, '').trim();
+  const normalized = raw.includes('BEGIN PRIVATE KEY')
+    ? raw.replace(/\\n/g, '\n')
+    : Buffer.from(raw, 'base64').toString('utf8').replace(/\\n/g, '\n').trim();
+
+  try {
+    createPrivateKey(normalized);
+  } catch {
+    throw new AppError(
+      'APPLE_PRIVATE_KEY gecersiz. App Store Connect .p8 dosyasinin tamamini veya base64 halini girin.',
+      503,
+      ErrorCodes.SERVICE_UNAVAILABLE,
+    );
+  }
+
+  return normalized;
 }
 
 function appStoreJwt() {

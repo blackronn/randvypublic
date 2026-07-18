@@ -24,3 +24,4 @@ apps/mobile/assets
 **/.DS_Store
 Dockerfile
 .dockerignore
+
