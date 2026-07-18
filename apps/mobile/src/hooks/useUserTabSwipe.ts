@@ -43,7 +43,7 @@ export function useUserTabSwipe() {
   //  - business: index, search, business-tab (business-tab swipe dışında — panel'e atlatıyor)
   let tabs: string[];
   if (guest) tabs = ['index', 'search', 'profile'];
-  else if (isBusinessUser) tabs = ['index', 'search']; // business-tab swipe'a dahil değil
+  else if (isBusinessUser) tabs = ['index', 'search', 'appointments']; // business-tab swipe'a dahil değil
   else tabs = ['index', 'search', 'appointments', 'notifications', 'profile'];
 
   return { tabs, routes: ROUTES };

@@ -63,7 +63,6 @@ export default function TabsLayout() {
   const visibleTabs = ALL_TABS.filter((t) => {
     if (t.businessOnly && !isBusinessUser) return false;
     if (t.guestHidden && guestMode) return false;
-    if (t.key === 'appointments' && isBusinessUser) return false; // business user kendi panelinde
     if (t.key === 'profile' && isBusinessUser) return false; // business user kendi panelinde
     return true;
   });
@@ -137,7 +136,6 @@ export default function TabsLayout() {
           {ALL_TABS.filter((t) => {
             if (t.businessOnly && !isBusinessUser) return false;
             if (t.guestHidden && guestMode) return false;
-            if (t.key === 'appointments' && isBusinessUser) return false;
             if (t.key === 'profile' && isBusinessUser) return false;
             return true;
           }).map((t) => {
