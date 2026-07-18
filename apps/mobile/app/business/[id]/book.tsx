@@ -188,7 +188,7 @@ export default function BookAppointmentScreen() {
   }, [activePeriod, availablePeriods]);
 
   // Appointment creation mutation
-  const createAppointmentMutation = useApiMutation<{ id: string }, any>(
+  const createAppointmentMutation = useApiMutation<{ appointment: { id: string } }, any>(
     'post',
     '/api/appointments'
   );
@@ -239,14 +239,13 @@ export default function BookAppointmentScreen() {
         notes: notes || undefined,
       });
 
-      setCreatedAppointmentId(res.id);
+      setCreatedAppointmentId(res.appointment.id);
       setBookingSuccess(true);
       
       // Otomatik yönlendirme - 3 saniye sonra
       setTimeout(() => {
         resetBooking();
-        // Randevularım sayfasına yönlendir (detay sayfası hata veriyor)
-        router.replace({ pathname: '/(tabs)', params: { tab: 'appointments' } });
+        router.replace(`/appointment/${res.appointment.id}`);
       }, 3000);
     } catch {
       // handled by mutation handler

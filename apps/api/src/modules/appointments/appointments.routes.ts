@@ -14,7 +14,7 @@ export const appointmentsRouter = Router();
 appointmentsRouter.post(
   '/',
   authenticate,
-  requireRole('CUSTOMER'),
+  requireRole('CUSTOMER', 'BUSINESS_OWNER', 'STAFF'),
   createAppointmentValidator,
   validateRequest,
   appointmentsController.create,

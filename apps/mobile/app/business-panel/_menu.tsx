@@ -153,6 +153,10 @@ export default function MenuScreen() {
     ]);
   };
 
+  const goToHome = () => {
+    router.replace({ pathname: '/(tabs)', params: { tab: 'index' } });
+  };
+
   const sections: MenuSection[] = [
     {
       title: 'Raporlar',
@@ -196,6 +200,13 @@ export default function MenuScreen() {
     {
       title: 'Hesap',
       items: [
+        {
+          icon: 'home',
+          iconBg: '#0c8a5c',
+          label: 'Ana Sayfaya Geç',
+          subtitle: 'İşletme hesabından çıkmadan normal ana sayfaya dön',
+          onPress: goToHome,
+        },
         {
           icon: 'log-out',
           label: 'Çıkış Yap',

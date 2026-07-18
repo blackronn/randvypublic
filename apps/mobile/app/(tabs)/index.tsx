@@ -228,7 +228,7 @@ export default function ExploreScreen() {
         {/* ── Arama çubuğu (dokununca arama ekranı) ── */}
         <TouchableOpacity style={styles.searchBar} activeOpacity={0.7} onPress={goSearch}>
           <Feather name="search" size={18} color={colors.textTertiary} />
-          <Text style={styles.searchPlaceholder}>Salon, hizmet veya şehir ara</Text>
+          <Text style={styles.searchPlaceholder}>Salon veya hizmet ara</Text>
         </TouchableOpacity>
 
         {/* ── Kategori kareleri (yatay kaydırmalı) ── */}
