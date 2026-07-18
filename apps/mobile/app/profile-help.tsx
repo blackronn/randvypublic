@@ -7,7 +7,7 @@ import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme
 const FAQ = [
   { q: 'Randevumu nasıl iptal ederim?', a: 'Randevularım ekranından ilgili randevuyu açıp "İptal Et" diyebilirsin. İşletmenin iptal politikasına göre süre sınırı olabilir.' },
   { q: 'Şifremi unuttum, ne yapmalıyım?', a: 'Giriş ekranında "Şifremi unuttum" bağlantısına dokun; e-postana sıfırlama bağlantısı gönderilir.' },
-  { q: 'İşletme kaydı nasıl açarım?', a: 'Profil > "İşletme Kaydı Aç" adımlarını izle. İlk 30 gün ücretsiz.' },
+  { q: 'İşletme kaydı nasıl açarım?', a: 'Profil > "İşletme Kaydı Aç" adımlarını izle. Abonelik ekranından Apple ile 1 ay ücretsiz denemeyi başlatabilirsin.' },
   { q: 'Bildirimler gelmiyor', a: 'Telefon ayarlarından Randvy bildirimlerine izin verdiğinden ve Bildirim Ayarları ekranındaki seçeneklerin açık olduğundan emin ol.' },
 ];
 

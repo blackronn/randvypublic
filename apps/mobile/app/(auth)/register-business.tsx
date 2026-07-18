@@ -18,6 +18,7 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
+import Toast from 'react-native-toast-message';
 import { Button } from '@/components/ui';
 import { authService } from '@/services/auth.service';
 import { api } from '@/services/api';
@@ -275,7 +276,12 @@ export default function RegisterBusinessScreen() {
     try {
       if (isLoggedIn) {
         await api.post('/api/businesses', bizPayload);
-        router.replace('/business-panel');
+        Toast.show({
+          type: 'success',
+          text1: 'İşletmen oluşturuldu! 🎉',
+          text2: 'Abonelik ekranından 1 ay ücretsiz denemeyi başlatabilirsin',
+        });
+        router.replace('/business-panel/abonelik');
       } else {
         setPending(bizPayload);
         await authService.register({
@@ -314,10 +320,10 @@ export default function RegisterBusinessScreen() {
             </TouchableOpacity>
             <View style={{ flex: 1 }}>
               <Text style={s.title}>İşletme Kaydı</Text>
-              <Text style={s.subtitle}>30 gün ücretsiz başla, kart isteme yok</Text>
+              <Text style={s.subtitle}>Apple üzerinden 1 ay ücretsiz dene</Text>
             </View>
             <View style={s.freeBadge}>
-              <Text style={s.freeBadgeText}>30 GÜN</Text>
+              <Text style={s.freeBadgeText}>1 AY</Text>
               <Text style={s.freeBadgeSub}>Ücretsiz</Text>
             </View>
           </View>

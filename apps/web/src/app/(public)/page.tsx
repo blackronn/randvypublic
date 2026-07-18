@@ -295,7 +295,7 @@ export default function HomePage() {
                 İşletmen mi var? Büyüt.
               </h2>
               <p className="text-white/75 mb-8 leading-relaxed max-w-md">
-                Online randevu, müşteri yönetimi, rapor ve ödeme tek panelde. İlk 45 gün sadece 1 TL.
+                Online randevu, müşteri yönetimi, rapor ve ödeme tek panelde. Apple üzerinden 1 ay ücretsiz dene.
               </p>
               <div className="flex flex-wrap gap-3">
                 <Link href="/register-business">

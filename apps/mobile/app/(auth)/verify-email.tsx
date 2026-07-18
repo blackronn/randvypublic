@@ -63,9 +63,9 @@ export default function VerifyEmailScreen() {
             Toast.show({
               type: 'success',
               text1: 'İşletmen oluşturuldu! 🎉',
-              text2: '30 gün ücretsiz deneme başladı',
+              text2: 'Abonelik ekranından 1 ay ücretsiz denemeyi başlatabilirsin',
             });
-            router.replace('/business-panel');
+            router.replace('/business-panel/abonelik');
           } catch (bizErr) {
             Toast.show({
               type: 'error',

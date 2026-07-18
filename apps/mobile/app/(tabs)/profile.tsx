@@ -135,7 +135,7 @@ export default function ProfileScreen() {
                 icon: 'plus-circle' as const,
                 iconColor: '#10b981',
                 label: 'İşletme Kaydı Aç',
-                subtitle: '30 gün ücretsiz dene',
+                subtitle: 'Apple ile 1 ay ücretsiz dene',
                 onPress: () => router.push('/register-business' as any),
               },
             ] as MenuItem[],

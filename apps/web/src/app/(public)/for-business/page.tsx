@@ -55,7 +55,7 @@ export default function ForBusinessPage() {
               <div className="flex flex-wrap gap-3">
                 <Link href="/register-business">
                   <Button size="lg" className="bg-white text-primary hover:bg-primary-100 font-semibold">
-                    İlk 45 Gün Sadece 1 TL
+                    1 Ay Ücretsiz Dene
                   </Button>
                 </Link>
                 <Link href="#pricing">
@@ -127,12 +127,12 @@ export default function ForBusinessPage() {
                 </p>
               </div>
               <div className="w-full lg:w-[280px] rounded-2xl border border-border-soft bg-primary-50/40 p-4 shrink-0">
-                <p className="text-sm font-semibold text-ink">İlk 45 gün sadece 1 TL</p>
+                <p className="text-sm font-semibold text-ink">Apple ile 1 ay ücretsiz dene</p>
                 <p className="mt-1 text-xs leading-relaxed text-ink-dim">
                   İşletmeni kur, hizmetlerini ekle, takvimini aç ve tüm sistemi gerçek kullanımla dene.
                 </p>
                 <Link href="/register-business" className="mt-4 block">
-                  <Button fullWidth>45 Gün 1 TL ile Başla</Button>
+                  <Button fullWidth>1 Ay Ücretsiz Başla</Button>
                 </Link>
               </div>
             </div>

@@ -271,7 +271,7 @@ export default function RegisterScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.bizTitle}>İşletmeniz mi var?</Text>
-            <Text style={styles.bizSub}>Hemen kayıt olun, 30 gün ücretsiz başlayın</Text>
+            <Text style={styles.bizSub}>Hemen kayıt olun, Apple ile 1 ay ücretsiz deneyin</Text>
           </View>
           <Feather name="chevron-right" size={18} color={colors.primary} />
         </Pressable>
