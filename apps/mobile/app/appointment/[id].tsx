@@ -127,7 +127,7 @@ export default function AppointmentDetailScreen() {
 
   if (isLoading) {
     return (
-      <ScreenShell title="Randevu Detayı" subtitle="Yükleniyor...">
+      <ScreenShell title="Randevu Detayı" subtitle="Yükleniyor..." onBack={() => router.back()}>
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
           <Text style={styles.loadingText}>Randevu detayları yükleniyor...</Text>
@@ -138,7 +138,7 @@ export default function AppointmentDetailScreen() {
 
   if (error || !detailData?.appointment) {
     return (
-      <ScreenShell title="Randevu Detayı" subtitle="Hata oluştu">
+      <ScreenShell title="Randevu Detayı" subtitle="Hata oluştu" onBack={() => router.back()}>
         <View style={styles.centerContainer}>
           <EmptyState
             icon={<Feather name="alert-triangle" size={48} color={colors.error} />}
@@ -243,7 +243,11 @@ export default function AppointmentDetailScreen() {
   const isCompleted = appointment.status === 'COMPLETED';
 
   return (
-    <ScreenShell title="Randevu Detayı" subtitle={`Kod: #${appointment.id.slice(0, 8).toUpperCase()}`}>
+    <ScreenShell
+      title="Randevu Detayı"
+      subtitle={`Kod: #${appointment.id.slice(0, 8).toUpperCase()}`}
+      onBack={() => router.back()}
+    >
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         
         {/* Status Banner */}
