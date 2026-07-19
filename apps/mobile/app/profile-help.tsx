@@ -61,7 +61,7 @@ export default function HelpScreen() {
       Toast.show({
         type: 'success',
         text1: 'Destek kaydı oluşturuldu',
-        text2: 'Ekibimiz admin panelinden kaydı görebilecek.',
+        text2: 'Ekibimiz en kısa sürede sana dönüş yapacaktır.',
       });
     } catch (err) {
       setError(getApiError(err).message);
@@ -92,8 +92,8 @@ export default function HelpScreen() {
                 <Text style={s.ticketTitle}>Bize sorunu anlat</Text>
                 <Text style={s.ticketSubtitle}>
                   {business
-                    ? `${business.name} işletmesi için admin paneline destek kaydı düşer.`
-                    : 'Hesabınla ilgili destek kaydı admin paneline düşer.'}
+                    ? `${business.name} işletmesiyle ilgili destek talebini bize iletebilirsin.`
+                    : 'Hesabınla ilgili destek talebini bize iletebilirsin.'}
                 </Text>
               </View>
             </View>
