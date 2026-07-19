@@ -8,13 +8,14 @@ export interface ScreenShellProps {
   title: string;
   subtitle?: string;
   onBack?: () => void;
+  compactHeader?: boolean;
   children?: ReactNode;
 }
 
-export function ScreenShell({ title, subtitle, onBack, children }: ScreenShellProps) {
+export function ScreenShell({ title, subtitle, onBack, compactHeader = false, children }: ScreenShellProps) {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.header}>
+      <View style={[styles.header, compactHeader && styles.headerCompact]}>
         <View style={styles.titleRow}>
           {onBack ? (
             <TouchableOpacity
@@ -40,6 +41,7 @@ export function ScreenShell({ title, subtitle, onBack, children }: ScreenShellPr
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { paddingHorizontal: spacing[4], paddingTop: spacing[4], paddingBottom: spacing[2] },
+  headerCompact: { paddingTop: spacing[2], paddingBottom: spacing[1] },
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing[3] },
   backButton: {
     width: 36,
