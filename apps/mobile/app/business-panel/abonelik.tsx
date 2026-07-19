@@ -725,7 +725,14 @@ export default function AbonelikScreen() {
                     >
                       Abonelik ve Mesafeli Hizmet Sözleşmesi
                     </Text>
-                    &apos;ni ve{' '}
+                    &apos;ni,{' '}
+                    <Text
+                      style={s.agreementLink}
+                      onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/terms')}
+                    >
+                      Kullanım Koşulları / EULA
+                    </Text>
+                    &apos;yı ve{' '}
                     <Text
                       style={s.agreementLink}
                       onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/privacy')}
