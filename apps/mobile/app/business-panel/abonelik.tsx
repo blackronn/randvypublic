@@ -7,6 +7,7 @@ import * as Linking from 'expo-linking';
 import { Feather } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
+import type { PurchasesStoreProduct } from 'react-native-purchases';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
@@ -77,12 +78,51 @@ function fmtCurrency(amount: number, currency: string) {
   return `${sym}${amount.toLocaleString('tr-TR')}`;
 }
 
+type TrialInfo = {
+  label: string;
+  description: string;
+};
+
+function applePeriodLabel(months: number) {
+  if (months === 1) return 'ay';
+  if (months === 12) return 'yıl';
+  return `${months} ay`;
+}
+
+function introPeriodLabel(product: PurchasesStoreProduct): string {
+  const intro = product.introPrice;
+  if (!intro) return 'deneme süresi';
+
+  const count = intro.periodNumberOfUnits || 1;
+  const unit = intro.periodUnit?.toUpperCase();
+
+  if (unit === 'DAY') return `${count} gün`;
+  if (unit === 'WEEK') return `${count} hafta`;
+  if (unit === 'MONTH') return `${count} ay`;
+  if (unit === 'YEAR') return `${count} yıl`;
+  if (intro.period === 'P1M') return '1 ay';
+  return 'deneme süresi';
+}
+
+function freeTrialInfo(product: PurchasesStoreProduct | null, plan: Plan, priceLabel: string): TrialInfo | null {
+  const intro = product?.introPrice;
+  if (!intro || intro.price > 0) return null;
+
+  const period = introPeriodLabel(product);
+  const renewalPeriod = applePeriodLabel(plan.months);
+  return {
+    label: `İlk ${period} ücretsiz`,
+    description: `Uygun yeni aboneler için ilk ${period} ücret alınmaz; sonra ${priceLabel}/${renewalPeriod} olarak yenilenir.`,
+  };
+}
+
 // ─── Plan Seçimi ──────────────────────────────────────────────────────────────
-function PlanSelector({ plans, selected, onSelect, applePriceLabels }: {
+function PlanSelector({ plans, selected, onSelect, applePriceLabels, trialInfos }: {
   plans: Plan[];
   selected: string;
   onSelect: (key: string) => void;
   applePriceLabels?: Record<string, string>;
+  trialInfos?: Record<string, TrialInfo | null>;
 }) {
   const monthlyKurus = plans.find((p) => p.key === 'MONTHLY')?.amountKurus ?? APP_STORE_PLAN_PRICES_KURUS.MONTHLY;
 
@@ -94,6 +134,7 @@ function PlanSelector({ plans, selected, onSelect, applePriceLabels }: {
         const saving    = Math.round(100 - (perMonth / monthlyKurus) * 100);
         const showBadge = saving > 0;
         const priceLabel = applePriceLabels?.[plan.key] ?? fmtTL(plan.amountKurus);
+        const trialInfo = trialInfos?.[plan.key] ?? null;
 
         return (
           <TouchableOpacity
@@ -102,20 +143,39 @@ function PlanSelector({ plans, selected, onSelect, applePriceLabels }: {
             onPress={() => onSelect(plan.key)}
             activeOpacity={0.8}
           >
-            {showBadge && (
-              <View style={s.savingBadge}>
-                <Text style={s.savingBadgeText}>%{saving} tasarruf</Text>
+            <View style={s.planCardMain}>
+              <View style={s.planCardCopy}>
+                <View style={s.planCardTopRow}>
+                  <Text style={[s.planCardLabel, isActive && s.planCardLabelActive]}>{plan.label}</Text>
+                  {showBadge && (
+                    <View style={s.savingBadge}>
+                      <Text style={s.savingBadgeText}>%{saving} tasarruf</Text>
+                    </View>
+                  )}
+                </View>
+                {trialInfo ? (
+                  <View style={s.planTrialPill}>
+                    <Feather name="gift" size={12} color="#047857" />
+                    <Text style={s.planTrialPillText}>{trialInfo.label}</Text>
+                  </View>
+                ) : null}
+                <Text style={[s.planCardSub, isActive && s.planCardSubActive]}>
+                  {trialInfo
+                    ? trialInfo.description
+                    : plan.months > 1
+                      ? `${fmtTL(perMonth)}/ay ortalama`
+                      : 'Aylık otomatik yenilenir'}
+                </Text>
               </View>
-            )}
-            <Text style={[s.planCardLabel, isActive && s.planCardLabelActive]}>{plan.label}</Text>
-            <Text style={[s.planCardPrice, isActive && s.planCardPriceActive]}>
-              {priceLabel}
-            </Text>
-            {plan.months > 1 && (
-              <Text style={[s.planCardSub, isActive && s.planCardSubActive]}>
-                {fmtTL(perMonth)}/ay
-              </Text>
-            )}
+              <View style={s.planPriceCol}>
+                <Text style={[s.planCardPrice, isActive && s.planCardPriceActive]}>
+                  {priceLabel}
+                </Text>
+                <Text style={[s.planPeriodText, isActive && s.planCardSubActive]}>
+                  /{applePeriodLabel(plan.months)}
+                </Text>
+              </View>
+            </View>
             {isActive && (
               <View style={s.planCheck}>
                 <Feather name="check" size={12} color="#fff" />
@@ -201,23 +261,26 @@ export default function AbonelikScreen() {
   const selectedAppleProduct = appleIap.productForPlan(selectedPlan);
   const isApplePlanReady = !useAppleCheckout || !!selectedAppleProduct;
   const selectedApplePrice =
-    ((selectedAppleProduct as unknown as { priceString?: string })?.priceString
-      ?? (selectedAppleProduct as unknown as { displayPrice?: string; localizedPrice?: string })?.displayPrice
-      ?? (selectedAppleProduct as unknown as { localizedPrice?: string })?.localizedPrice
-      ?? null);
+    selectedAppleProduct?.priceString ?? null;
   const applePriceLabels = useMemo(() => {
     if (!useAppleCheckout) return {};
     return plans.reduce<Record<string, string>>((acc, plan) => {
       const product = appleIap.productForPlan(plan.key);
-      const price =
-        ((product as unknown as { priceString?: string })?.priceString
-          ?? (product as unknown as { displayPrice?: string; localizedPrice?: string })?.displayPrice
-          ?? (product as unknown as { localizedPrice?: string })?.localizedPrice
-          ?? null);
+      const price = product?.priceString ?? null;
       if (price) acc[plan.key] = price;
       return acc;
     }, {});
   }, [appleIap, plans, useAppleCheckout]);
+  const appleTrialInfos = useMemo(() => {
+    if (!useAppleCheckout) return {};
+    return plans.reduce<Record<string, TrialInfo | null>>((acc, plan) => {
+      const product = appleIap.productForPlan(plan.key);
+      const price = product?.priceString ?? fmtTL(plan.amountKurus);
+      acc[plan.key] = freeTrialInfo(product, plan, price);
+      return acc;
+    }, {});
+  }, [appleIap, plans, useAppleCheckout]);
+  const selectedAppleTrialInfo = appleTrialInfos[selectedPlan] ?? null;
 
   const handleCancel = () => {
     Alert.alert(
@@ -592,15 +655,15 @@ export default function AbonelikScreen() {
                 </View>
               ) : (
               <>
-              {useAppleCheckout && selectedPlan === 'MONTHLY' && (
+              {useAppleCheckout && selectedAppleTrialInfo && (
                 <View style={s.trialBanner}>
                   <View style={s.trialIcon}>
                     <Feather name="gift" size={16} color={colors.primary} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={s.trialTitle}>İlk ay ücretsiz</Text>
+                    <Text style={s.trialTitle}>{selectedAppleTrialInfo.label}</Text>
                     <Text style={s.trialText}>
-                      Uygun yeni aboneler için deneme bitene kadar ücret alınmaz. İptal edilmezse aylık abonelik otomatik yenilenir.
+                      {selectedAppleTrialInfo.description}
                     </Text>
                   </View>
                 </View>
@@ -610,6 +673,7 @@ export default function AbonelikScreen() {
                 selected={selectedPlan}
                 onSelect={setSelectedPlan}
                 applePriceLabels={applePriceLabels}
+                trialInfos={appleTrialInfos}
               />
 
               {/* Önizleme: ödedikten sonra ne olacak? */}
@@ -638,9 +702,9 @@ export default function AbonelikScreen() {
               <View style={s.agreementBox}>
                 <Text style={s.providerText}>
                   {useAppleCheckout
-                    ? selectedPlan === 'MONTHLY'
-                      ? 'Ödeme Apple hesabınızdan alınır. Uygun yeni aboneler için ilk ay ücretsizdir; deneme süresi bitmeden iptal edilmezse abonelik otomatik olarak yenilenir.'
-                      : 'Ödeme Apple hesabınızdan alınır. Abonelik, dönem sonunda otomatik olarak yenilenir ve Apple hesabınızdan yönetilir.'
+                    ? selectedAppleTrialInfo
+                      ? `Ödeme Apple hesabınızdan alınır. ${selectedAppleTrialInfo.description} Aboneliğinizi Apple hesabınızdan istediğiniz zaman iptal edebilirsiniz.`
+                      : 'Ödeme Apple hesabınızdan alınır. Abonelik dönem sonunda otomatik olarak yenilenir ve Apple hesabınızdan yönetilir.'
                     : 'Tutar KDV dâhildir. Ödeme Tami / Garanti Ödeme ve Elektronik Para Hizmetleri A.Ş. altyapısıyla alınır.'}
                 </Text>
                 <TouchableOpacity
@@ -686,8 +750,8 @@ export default function AbonelikScreen() {
                     <Feather name="credit-card" size={17} color="#fff" />
                     <Text style={s.payBtnText}>
                       {useAppleCheckout
-                        ? selectedPlan === 'MONTHLY'
-                          ? `Ücretsiz denemeyi başlat${selectedApplePrice ? ` · sonra ${selectedApplePrice}/ay` : ''}`
+                        ? selectedAppleTrialInfo
+                          ? `Ücretsiz denemeyi başlat${selectedApplePrice ? ` · sonra ${selectedApplePrice}/${applePeriodLabel(plans.find((p) => p.key === selectedPlan)?.months ?? 1)}` : ''}`
                           : `Apple ile devam et${selectedApplePrice ? ` · ${selectedApplePrice}` : ''}`
                         : billingType === 'recurring'
                         ? `${fmtTL(monthlyKurus)}/ay · Öde ve Başlat`
@@ -874,30 +938,47 @@ const s = StyleSheet.create({
   // Plan seçimi
   renewSection: { gap: spacing[3] },
   sectionTitle: { fontSize: fontSize.md, fontWeight: fontWeight.semibold as any, color: colors.textPrimary },
-  planGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] },
+  planGrid: { gap: spacing[3] },
   planCard: {
-    width: '47%', borderRadius: radius.lg, padding: spacing[3],
+    width: '100%', borderRadius: radius.lg, padding: spacing[4],
     borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.white,
-    position: 'relative', minHeight: 90,
+    position: 'relative', minHeight: 112,
   },
   planCardActive: { borderColor: colors.primary, backgroundColor: colors.primary + '08' },
-  planCardLabel: { fontSize: fontSize.sm, color: colors.textSecondary, marginBottom: 4 },
+  planCardMain: { flexDirection: 'row', alignItems: 'center', gap: spacing[3] },
+  planCardCopy: { flex: 1, gap: spacing[1] },
+  planCardTopRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], paddingRight: 28 },
+  planCardLabel: { fontSize: fontSize.md, color: colors.textPrimary, fontWeight: fontWeight.semibold as any },
   planCardLabelActive: { color: colors.primary, fontWeight: fontWeight.semibold as any },
-  planCardPrice: { fontSize: fontSize.lg, fontWeight: fontWeight.bold as any, color: colors.textPrimary },
+  planCardPrice: { fontSize: fontSize.xl, fontWeight: fontWeight.bold as any, color: colors.textPrimary, textAlign: 'right' },
   planCardPriceActive: { color: colors.primary },
-  planCardSub: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
+  planCardSub: { fontSize: fontSize.xs, color: colors.textSecondary, lineHeight: 17 },
   planCardSubActive: { color: colors.primary + 'aa' },
+  planPriceCol: { alignItems: 'flex-end', minWidth: 94 },
+  planPeriodText: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
   planCheck: {
     position: 'absolute', top: 8, right: 8,
     width: 20, height: 20, borderRadius: 10,
     backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center',
   },
   savingBadge: {
-    position: 'absolute', top: -8, right: 8,
     backgroundColor: '#059669', borderRadius: 8,
     paddingHorizontal: 6, paddingVertical: 2,
   },
   savingBadgeText: { fontSize: 9, color: '#fff', fontWeight: fontWeight.bold as any },
+  planTrialPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#ecfdf5',
+    borderWidth: 1,
+    borderColor: '#a7f3d0',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  planTrialPillText: { fontSize: 11, color: '#047857', fontWeight: fontWeight.bold as any },
   trialBanner: {
     flexDirection: 'row', alignItems: 'flex-start', gap: spacing[2],
     backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0',
