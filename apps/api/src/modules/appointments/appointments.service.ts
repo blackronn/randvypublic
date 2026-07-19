@@ -61,6 +61,15 @@ const appointmentInclude = {
         take: 1,
         select: { url: true },
       },
+      address: {
+        select: {
+          street: true,
+          district: true,
+          city: true,
+          latitude: true,
+          longitude: true,
+        },
+      },
     },
   },
   customer: {

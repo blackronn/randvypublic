@@ -40,6 +40,13 @@ interface Business {
   slug: string;
   avatarUrl?: string | null;
   phone?: string | null;
+  address?: {
+    street: string;
+    district?: string | null;
+    city: string;
+    latitude: number;
+    longitude: number;
+  } | null;
 }
 
 interface Review {
@@ -167,6 +174,25 @@ export default function AppointmentDetailScreen() {
     }
   };
 
+  const businessAddress = appointment.business.address;
+  const businessAddressText = businessAddress
+    ? [businessAddress.street, businessAddress.district, businessAddress.city].filter(Boolean).join(', ')
+    : null;
+
+  const handleOpenDirections = () => {
+    if (!businessAddress) {
+      Alert.alert('Bilgi', 'Bu işletmenin konum bilgisi bulunamadı.');
+      return;
+    }
+
+    const destination = businessAddress.latitude && businessAddress.longitude
+      ? `${businessAddress.latitude},${businessAddress.longitude}`
+      : businessAddressText ?? appointment.business.name;
+
+    const url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&travelmode=driving`;
+    void Linking.openURL(url);
+  };
+
   const handleOpenCancel = () => {
     // Check if less than 2 hours left
     const startTimeMs = new Date(appointment.startTime).getTime();
@@ -271,6 +297,22 @@ export default function AppointmentDetailScreen() {
               <Text style={styles.businessSub}>Hızlı İletişim & Profil</Text>
             </View>
           </View>
+
+          <View style={styles.contactInfoBlock}>
+            <View style={styles.contactInfoRow}>
+              <Feather name="phone" size={16} color={colors.primary} />
+              <Text style={styles.contactInfoText}>
+                {appointment.business.phone ?? 'Telefon bilgisi bulunmuyor'}
+              </Text>
+            </View>
+            <View style={styles.contactInfoRow}>
+              <Feather name="map-pin" size={16} color={colors.primary} />
+              <Text style={styles.contactInfoText}>
+                {businessAddressText ?? 'Konum bilgisi bulunmuyor'}
+              </Text>
+            </View>
+          </View>
+
           <View style={styles.businessActions}>
             <TouchableOpacity
               activeOpacity={0.8}
@@ -290,6 +332,33 @@ export default function AppointmentDetailScreen() {
               <Text style={styles.actionBtnTextPrimary}>Ara</Text>
             </TouchableOpacity>
           </View>
+        </View>
+
+        {/* Location Card */}
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionTitle}>Konum</Text>
+          <View style={styles.locationRow}>
+            <View style={styles.iconCircleBg}>
+              <Feather name="map-pin" size={20} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.locationTitle}>{appointment.business.name}</Text>
+              <Text style={styles.locationAddress}>
+                {businessAddressText ?? 'Bu işletme için adres bilgisi henüz eklenmemiş.'}
+              </Text>
+            </View>
+          </View>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={handleOpenDirections}
+            style={[styles.directionsBtn, !businessAddress && styles.directionsBtnDisabled]}
+            disabled={!businessAddress}
+          >
+            <Feather name="navigation" size={16} color={businessAddress ? colors.white : colors.textTertiary} />
+            <Text style={[styles.directionsBtnText, !businessAddress && styles.directionsBtnTextDisabled]}>
+              Yol Tarifi Al
+            </Text>
+          </TouchableOpacity>
         </View>
 
         {/* Date & Time Card */}
@@ -576,6 +645,24 @@ const styles = StyleSheet.create({
     fontSize: fontSize.sm,
     color: colors.textSecondary,
   },
+  contactInfoBlock: {
+    gap: spacing[2],
+    marginBottom: spacing[4],
+    padding: spacing[3],
+    borderRadius: radius.md,
+    backgroundColor: colors.background,
+  },
+  contactInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing[2],
+  },
+  contactInfoText: {
+    flex: 1,
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    lineHeight: 20,
+  },
   businessActions: {
     flexDirection: 'row',
     gap: spacing[3],
@@ -612,6 +699,43 @@ const styles = StyleSheet.create({
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
     marginBottom: spacing[3],
+  },
+  locationRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing[3],
+    marginBottom: spacing[4],
+  },
+  locationTitle: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.semibold,
+    color: colors.textPrimary,
+    marginBottom: 4,
+  },
+  locationAddress: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    lineHeight: 20,
+  },
+  directionsBtn: {
+    height: 44,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing[2],
+  },
+  directionsBtnDisabled: {
+    backgroundColor: colors.border + '60',
+  },
+  directionsBtnText: {
+    color: colors.white,
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+  },
+  directionsBtnTextDisabled: {
+    color: colors.textTertiary,
   },
   dateRow: {
     flexDirection: 'row',
