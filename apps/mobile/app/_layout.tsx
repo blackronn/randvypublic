@@ -21,6 +21,7 @@ import { applyGlobalFont } from '@/constants/global-font';
 applyGlobalFont();
 import { getGuestAuthRedirect, isGuestAllowedSegments } from '@/lib/navigation-auth';
 import Toast from 'react-native-toast-message';
+import { usePushNotifications } from '@/hooks/usePushNotifications';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -85,6 +86,7 @@ export default function RootLayout() {
     PlusJakartaSans_700Bold,
     PlusJakartaSans_800ExtraBold,
   });
+  usePushNotifications();
 
   useEffect(() => {
     if (fontsLoaded) {

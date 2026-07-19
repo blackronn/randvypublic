@@ -33,6 +33,120 @@ function initFirebase(): boolean {
   }
 }
 
+function isExpoPushToken(token: string): boolean {
+  return /^ExponentPushToken\[[^\]]+\]$/.test(token) || /^ExpoPushToken\[[^\]]+\]$/.test(token);
+}
+
+async function sendExpoPushNotifications(
+  tokens: Array<{ id: string; token: string }>,
+  title: string,
+  body: string,
+  data?: Record<string, string>,
+): Promise<void> {
+  if (tokens.length === 0) return;
+
+  const response = await fetch('https://exp.host/--/api/v2/push/send', {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Accept-Encoding': 'gzip, deflate',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(
+      tokens.map(({ token }) => ({
+        to: token,
+        title,
+        body,
+        data: data ?? {},
+        sound: 'default',
+        priority: 'high',
+      })),
+    ),
+  });
+
+  const payload = (await response.json().catch(() => null)) as
+    | { data?: Array<{ status?: string; details?: { error?: string }; message?: string }> }
+    | null;
+
+  if (!response.ok) {
+    console.warn('[push] Expo push isteği başarısız:', response.status, payload);
+    return;
+  }
+
+  const invalidTokenIds: string[] = [];
+  payload?.data?.forEach((ticket, index) => {
+    if (ticket.status === 'error') {
+      console.warn('[push] Expo token hatası:', ticket.details?.error, ticket.message);
+      if (ticket.details?.error === 'DeviceNotRegistered') {
+        invalidTokenIds.push(tokens[index].id);
+      }
+    }
+  });
+
+  if (invalidTokenIds.length > 0) {
+    await prisma.deviceToken.updateMany({
+      where: { id: { in: invalidTokenIds } },
+      data: { isActive: false },
+    });
+    console.log('[push] Geçersiz Expo tokenlar deaktive edildi:', invalidTokenIds.length);
+  }
+
+  console.log('[push] Expo gönderildi:', {
+    success: (payload?.data ?? []).filter((ticket) => ticket.status !== 'error').length,
+    failure: invalidTokenIds.length,
+  });
+}
+
+async function sendFirebasePushNotifications(
+  tokens: Array<{ id: string; token: string }>,
+  userId: string,
+  title: string,
+  body: string,
+  data?: Record<string, string>,
+): Promise<void> {
+  if (tokens.length === 0) return;
+
+  if (!initFirebase()) {
+    console.log('[push] Firebase yapılandırılmamış, atlanıyor:', { userId, title });
+    return;
+  }
+
+  const response = await admin.messaging().sendEachForMulticast({
+    tokens: tokens.map((t) => t.token),
+    notification: { title, body },
+    data: data ?? {},
+  });
+
+  const invalidTokenIds: string[] = [];
+
+  response.responses.forEach((res, index) => {
+    if (!res.success) {
+      const code = res.error?.code;
+      console.warn('[push] Token hatası:', code, res.error?.message);
+      if (
+        code === 'messaging/registration-token-not-registered' ||
+        code === 'messaging/invalid-registration-token'
+      ) {
+        invalidTokenIds.push(tokens[index].id);
+      }
+    }
+  });
+
+  if (invalidTokenIds.length > 0) {
+    await prisma.deviceToken.updateMany({
+      where: { id: { in: invalidTokenIds } },
+      data: { isActive: false },
+    });
+    console.log('[push] Geçersiz tokenlar deaktive edildi:', invalidTokenIds.length);
+  }
+
+  console.log('[push] Firebase gönderildi:', {
+    userId,
+    success: response.successCount,
+    failure: response.failureCount,
+  });
+}
+
 export async function sendPushNotification(
   userId: string,
   title: string,
@@ -40,11 +154,6 @@ export async function sendPushNotification(
   data?: Record<string, string>,
 ): Promise<void> {
   try {
-    if (!initFirebase()) {
-      console.log('[push] Firebase yapılandırılmamış, atlanıyor:', { userId, title });
-      return;
-    }
-
     const tokens = await prisma.deviceToken.findMany({
       where: { userId, isActive: true },
       select: { id: true, token: true },
@@ -55,40 +164,11 @@ export async function sendPushNotification(
       return;
     }
 
-    const response = await admin.messaging().sendEachForMulticast({
-      tokens: tokens.map((t) => t.token),
-      notification: { title, body },
-      data: data ?? {},
-    });
+    const expoTokens = tokens.filter((item) => isExpoPushToken(item.token));
+    const firebaseTokens = tokens.filter((item) => !isExpoPushToken(item.token));
 
-    const invalidTokenIds: string[] = [];
-
-    response.responses.forEach((res, index) => {
-      if (!res.success) {
-        const code = res.error?.code;
-        console.warn('[push] Token hatası:', code, res.error?.message);
-        if (
-          code === 'messaging/registration-token-not-registered' ||
-          code === 'messaging/invalid-registration-token'
-        ) {
-          invalidTokenIds.push(tokens[index].id);
-        }
-      }
-    });
-
-    if (invalidTokenIds.length > 0) {
-      await prisma.deviceToken.updateMany({
-        where: { id: { in: invalidTokenIds } },
-        data: { isActive: false },
-      });
-      console.log('[push] Geçersiz tokenlar deaktive edildi:', invalidTokenIds.length);
-    }
-
-    console.log('[push] Gönderildi:', {
-      userId,
-      success: response.successCount,
-      failure: response.failureCount,
-    });
+    await sendExpoPushNotifications(expoTokens, title, body, data);
+    await sendFirebasePushNotifications(firebaseTokens, userId, title, body, data);
   } catch (err) {
     console.error('[push] Gönderim hatası:', err);
   }
