@@ -13,6 +13,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -27,11 +29,12 @@ import {
 import { tr } from 'date-fns/locale';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
+import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { useAuthStore } from '@/stores/auth.store';
-import { api } from '@/services/api';
-import { Badge, Button, Input, LoadingSpinner } from '@/components/ui';
+import { api, type ApiSuccessResponse } from '@/services/api';
+import { Badge, Button, LoadingSpinner } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import {
   exportAppointmentsToCalendar,
@@ -57,6 +60,7 @@ const TOTAL_HEIGHT = TOTAL_MINUTES * PX_PER_MIN; // 1440px
 const TIME_GUTTER_W = 56;
 const STAFF_HEADER_H = 76;
 const COLUMN_W = 130;
+const DAY_CELL_TOTAL_W = 50;
 
 const STAFF_PALETTE = [
   '#6C47FF', '#10b981', '#f59e0b', '#ef4444',
@@ -83,6 +87,17 @@ function apptHeight(startTime: string, endTime: string): number {
 function nowRelativeY(): number {
   const now = new Date();
   return minutesToY(now.getHours() * 60 + now.getMinutes() - START_HOUR * 60);
+}
+
+function timeToPickerDate(time: string): Date {
+  const [hRaw, mRaw] = time.split(':').map(Number);
+  const d = new Date();
+  d.setHours(Number.isFinite(hRaw) ? hRaw : 9, Number.isFinite(mRaw) ? mRaw : 0, 0, 0);
+  return d;
+}
+
+function dateToTimeValue(date: Date): string {
+  return `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
 }
 
 function appointmentDisplayName(ap: PanelAppointment): string {
@@ -120,6 +135,15 @@ interface PositionedAppt {
   appt: PanelAppointment;
   leftPct: number;
   widthPct: number;
+}
+
+interface GoogleCalendarStatus {
+  connected: boolean;
+  connection: {
+    googleEmail: string | null;
+    calendarId: string;
+    updatedAt: string;
+  } | null;
 }
 
 function positionAppointments(appointments: PanelAppointment[]): PositionedAppt[] {
@@ -273,15 +297,18 @@ export default function BusinessCalendarScreen() {
   const detailSheetRef = useRef<GorhomBottomSheet>(null);
   const calendarSheetRef = useRef<GorhomBottomSheet>(null);
   const vScrollRef = useRef<ScrollView>(null);
+  const dayStripRef = useRef<ScrollView>(null);
 
   // Takvime ekle: hangi cihaz takvimine (Google/Apple/...) ekleneceği seçilir
   const [calendarChoices, setCalendarChoices] = useState<WritableCalendar[]>([]);
+  const [calendarSheetMode, setCalendarSheetMode] = useState<'settings' | 'picker'>('settings');
   const [pendingAppts, setPendingAppts] = useState<PanelAppointment[]>([]);
 
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [staffFilter, setStaffFilter] = useState<string | 'ALL'>('ALL');
   const [refreshing, setRefreshing] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [googleConnecting, setGoogleConnecting] = useState(false);
   const [autoSyncOn, setAutoSyncOn] = useState(false);
   const [selectedAppt, setSelectedAppt] = useState<PanelAppointment | null>(null);
 
@@ -313,6 +340,7 @@ export default function BusinessCalendarScreen() {
   const [manualWalkInName, setManualWalkInName] = useState('');
   const [manualCustomerId, setManualCustomerId] = useState<string | null>(null);
   const [manualCustomerLabel, setManualCustomerLabel] = useState('');
+  const [showManualTimePicker, setShowManualTimePicker] = useState(false);
   const [customerSearch, setCustomerSearch] = useState('');
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -324,6 +352,23 @@ export default function BusinessCalendarScreen() {
   const dateStr = format(selectedDate, 'yyyy-MM-dd');
   const monthLabel = format(selectedDate, 'MMMM yyyy', { locale: tr });
 
+  const scrollDayStripToDate = useCallback((targetDate: Date, animated = true) => {
+    const targetMonthStart = startOfMonth(targetDate);
+    const index = Math.max(0, Number(format(targetDate, 'd')) - 1);
+    const sameMonthAsSelected = format(targetMonthStart, 'yyyy-MM') === format(monthStart, 'yyyy-MM');
+    if (!sameMonthAsSelected) return;
+
+    const x = index * DAY_CELL_TOTAL_W;
+    dayStripRef.current?.scrollTo({ x, animated });
+  }, [monthStart]);
+
+  useEffect(() => {
+    const today = new Date();
+    if (!isSameDay(selectedDate, today)) return;
+    const t = setTimeout(() => scrollDayStripToDate(today, false), 150);
+    return () => clearTimeout(t);
+  }, [scrollDayStripToDate, selectedDate]);
+
   // ── API ────────────────────────────────────────────────────────────────────
   const { data: appointments, isLoading, refetch } = useApiQuery<{ items: PanelAppointment[] }>(
     ['business-calendar', businessId, dateStr],
@@ -334,6 +379,12 @@ export default function BusinessCalendarScreen() {
   const { data: staffList } = useApiQuery<PanelStaff[]>(
     ['business-staff-manage', businessId],
     `/api/businesses/${businessId}/staff/manage`,
+    { enabled: !!businessId },
+  );
+
+  const { data: googleCalendarStatus } = useApiQuery<GoogleCalendarStatus>(
+    ['google-calendar-status', businessId],
+    `/api/calendar/google/status?businessId=${businessId}`,
     { enabled: !!businessId },
   );
 
@@ -438,6 +489,7 @@ export default function BusinessCalendarScreen() {
       await doExportToCalendar(cals[0]?.id, myAppts, false);
     } else {
       setCalendarChoices(cals);
+      setCalendarSheetMode('picker');
       calendarSheetRef.current?.expand();
     }
   };
@@ -467,7 +519,7 @@ export default function BusinessCalendarScreen() {
         '✓ Takvime Eklendi',
         `${result.exported} kendi randevun eklendi${result.skipped > 0 ? `, ${result.skipped} zaten vardı` : ''}.\n\n` +
           (autoEnabledNow
-            ? 'Otomatik senkron açıldı: yeni randevular bu takvime kendiliğinden eklenecek. Kapatmak için "Takvime Ekle" butonuna uzun bas.'
+            ? 'Otomatik senkron açıldı: uygulama açıkken veya açıldığında yeni randevular seçili takvime eklenecek.'
             : 'Seçtiğin takvim bir hesapla (Google/iCloud) senkronlanıyorsa uygulamasında da görünür.'),
       );
     } catch (e: any) {
@@ -512,6 +564,70 @@ export default function BusinessCalendarScreen() {
       });
     });
   }, [autoSyncOn]);
+
+  const openCalendarSettings = useCallback(() => {
+    setCalendarSheetMode('settings');
+    calendarSheetRef.current?.expand();
+  }, []);
+
+  const connectGoogleCalendar = useCallback(async () => {
+    if (!businessId || googleConnecting) return;
+    setGoogleConnecting(true);
+    try {
+      const returnUrl = Linking.createURL('/business-panel', {
+        queryParams: { tab: 'calendar' },
+      });
+      const { data } = await api.post<ApiSuccessResponse<{ authUrl: string }>>(
+        '/api/calendar/google/auth-url',
+        { businessId, returnUrl },
+      );
+      const result = await WebBrowser.openAuthSessionAsync(data.data.authUrl, returnUrl);
+      if (result.type === 'success') {
+        Toast.show({
+          type: 'success',
+          text1: 'Google Takvim bağlandı',
+          text2: 'Bundan sonra size atanan randevular Google Takvim’e otomatik yazılır.',
+        });
+      }
+      await queryClient.invalidateQueries({ queryKey: ['google-calendar-status', businessId] });
+    } catch (e: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Google Takvim bağlanamadı',
+        text2: e?.message ?? 'Lütfen tekrar deneyin.',
+      });
+    } finally {
+      setGoogleConnecting(false);
+    }
+  }, [businessId, googleConnecting, queryClient]);
+
+  const disconnectGoogleCalendar = useCallback(() => {
+    if (!businessId) return;
+    Alert.alert(
+      'Google Takvim bağlantısı kaldırılsın mı?',
+      'Yeni randevular Google Takvim’e otomatik eklenmez. Daha önce eklenmiş etkinlikler takviminde kalır.',
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: 'Kaldır',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              await api.delete('/api/calendar/google', { data: { businessId } });
+              await queryClient.invalidateQueries({ queryKey: ['google-calendar-status', businessId] });
+              Toast.show({ type: 'info', text1: 'Google Takvim bağlantısı kaldırıldı' });
+            })().catch((e) => {
+              Toast.show({
+                type: 'error',
+                text1: 'Bağlantı kaldırılamadı',
+                text2: e?.message ?? 'Lütfen tekrar deneyin.',
+              });
+            });
+          },
+        },
+      ],
+    );
+  }, [businessId, queryClient]);
 
   // ── Staff color map ────────────────────────────────────────────────────────
   const staffColorMap = useMemo(() => {
@@ -566,6 +682,7 @@ export default function BusinessCalendarScreen() {
     setManualStaffId('');
     setManualServiceId('');
     setManualTime(prefillTime ?? '09:00');
+    setShowManualTimePicker(false);
     setManualWalkInName('');
     setManualCustomerId(null);
     setManualCustomerLabel('');
@@ -575,16 +692,11 @@ export default function BusinessCalendarScreen() {
   };
 
   const selectExistingCustomer = (c: { id: string; firstName: string; lastName?: string | null; linkedUser?: { id: string } | null }) => {
-    // linkedUser varsa appointment.customerId olarak User.id geçir;
-    // yoksa manuel müşteri → walkInName
+    // Her zaman manual customer id gönder. Backend linkedUser varsa appointment.customerId'yi
+    // güvenli şekilde kendi bağlar; yoksa telefonla WhatsApp/SMS bildirimi yapılır.
     const fullName = `${c.firstName} ${c.lastName ?? ''}`.trim();
-    if (c.linkedUser?.id) {
-      setManualCustomerId(c.linkedUser.id);
-      setManualWalkInName('');
-    } else {
-      setManualCustomerId(null);
-      setManualWalkInName(fullName);
-    }
+    setManualCustomerId(c.id);
+    setManualWalkInName('');
     setManualCustomerLabel(fullName);
     setShowCustomerDropdown(false);
     setCustomerSearch('');
@@ -595,6 +707,11 @@ export default function BusinessCalendarScreen() {
     setManualCustomerLabel('');
     setManualWalkInName('');
     setShowCustomerDropdown(false);
+  };
+
+  const onManualTimePickerChange = (_event: DateTimePickerEvent, selectedDate?: Date) => {
+    if (Platform.OS !== 'ios') setShowManualTimePicker(false);
+    if (selectedDate) setManualTime(dateToTimeValue(selectedDate));
   };
 
   const handleApptPress = (appt: PanelAppointment) => {
@@ -683,7 +800,7 @@ export default function BusinessCalendarScreen() {
         <TouchableOpacity
           style={styles.syncBtn}
           onPress={() => void handleGoogleSync()}
-          onLongPress={toggleAutoSync}
+          onLongPress={openCalendarSettings}
           disabled={syncing}
           activeOpacity={0.8}
         >
@@ -698,17 +815,20 @@ export default function BusinessCalendarScreen() {
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.calendarTargetBtn}
-          onPress={() => {
-            void clearDefaultCalendar().then(() => handleGoogleSync(true));
-          }}
+          onPress={openCalendarSettings}
           disabled={syncing}
-          accessibilityLabel="Hedef takvimi değiştir"
+          accessibilityLabel="Takvim senkronizasyon ayarları"
         >
-          <Feather name="chevron-down" size={16} color={colors.primary} />
+          <Feather name="more-horizontal" size={17} color={colors.primary} />
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.todayBtn}
-          onPress={() => { setSelectedDate(new Date()); setTimeout(scrollToNow, 400); }}
+          onPress={() => {
+            const today = new Date();
+            setSelectedDate(today);
+            setTimeout(() => scrollDayStripToDate(today, true), 80);
+            setTimeout(scrollToNow, 400);
+          }}
         >
           <Text style={styles.todayBtnText}>Bugün</Text>
         </TouchableOpacity>
@@ -717,6 +837,7 @@ export default function BusinessCalendarScreen() {
       {/* ── Day strip ── */}
       <View style={styles.dayStripWrapper}>
         <ScrollView
+          ref={dayStripRef}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.dayStripContent}
@@ -840,10 +961,19 @@ export default function BusinessCalendarScreen() {
                           onPress={() => setStaffFilter(isActive ? 'ALL' : s.id)}
                         >
                           {/* Avatar circle */}
-                          <View style={[styles.staffAvatar, { backgroundColor: off ? colors.textTertiary : color }]}>
+                          <View style={[
+                            styles.staffAvatar,
+                            { backgroundColor: off ? colors.textTertiary : color },
+                            isActive && styles.staffAvatarActive,
+                          ]}>
                             <Text style={styles.staffAvatarText}>{staffInitials(s)}</Text>
+                            {isActive && (
+                              <View style={styles.staffSelectedBadge}>
+                                <Feather name="check" size={8} color={colors.primary} />
+                              </View>
+                            )}
                           </View>
-                          <Text style={[styles.staffColName, off && styles.staffColNameOff]} numberOfLines={1}>
+                          <Text style={[styles.staffColName, isActive && styles.staffColNameActive, off && styles.staffColNameOff]} numberOfLines={1}>
                             {s.firstName}
                           </Text>
                           {off ? (
@@ -906,7 +1036,12 @@ export default function BusinessCalendarScreen() {
                           setManualStaffId(s.id);
                           setManualServiceId('');
                           setManualTime(`${hh}:${mm}`);
+                          setShowManualTimePicker(false);
                           setManualWalkInName('');
+                          setManualCustomerId(null);
+                          setManualCustomerLabel('');
+                          setCustomerSearch('');
+                          setShowCustomerDropdown(false);
                           manualSheetRef.current?.expand();
                         }}
                       >
@@ -967,13 +1102,48 @@ export default function BusinessCalendarScreen() {
           {format(selectedDate, 'd MMMM yyyy, EEEE', { locale: tr })}
         </Text>
 
-        <Text style={styles.fieldLabel}>Saat (HH:mm)</Text>
-        <Input
-          value={manualTime}
-          onChangeText={setManualTime}
-          placeholder="09:00"
-          keyboardType="numbers-and-punctuation"
-        />
+        <Text style={styles.fieldLabel}>Saat</Text>
+        <TouchableOpacity
+          style={styles.timePickerButton}
+          onPress={() => setShowManualTimePicker(true)}
+          activeOpacity={0.75}
+          accessibilityRole="button"
+          accessibilityLabel={`Randevu saati ${manualTime}`}
+        >
+          <View style={styles.timePickerIcon}>
+            <Feather name="clock" size={15} color={colors.textTertiary} />
+          </View>
+          <Text style={styles.timePickerValue}>{manualTime}</Text>
+          <Feather name="chevron-down" size={18} color={colors.textTertiary} />
+        </TouchableOpacity>
+
+        {showManualTimePicker && Platform.OS === 'ios' && (
+          <View style={styles.manualTimePickerBox}>
+            <DateTimePicker
+              value={timeToPickerDate(manualTime)}
+              mode="time"
+              display="spinner"
+              minuteInterval={5}
+              locale="tr-TR"
+              onChange={onManualTimePickerChange}
+              style={styles.manualTimePicker}
+            />
+            <TouchableOpacity style={styles.pickerDoneBtn} onPress={() => setShowManualTimePicker(false)}>
+              <Text style={styles.pickerDoneText}>Tamam</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {showManualTimePicker && Platform.OS !== 'ios' && (
+          <DateTimePicker
+            value={timeToPickerDate(manualTime)}
+            mode="time"
+            display="default"
+            minuteInterval={5}
+            is24Hour
+            onChange={onManualTimePickerChange}
+          />
+        )}
 
         <Text style={styles.fieldLabel}>Müşteri</Text>
         {manualCustomerLabel ? (
@@ -1060,6 +1230,7 @@ export default function BusinessCalendarScreen() {
                 key={s.id}
                 style={[
                   styles.selectorChip,
+                  isSelected && styles.selectorChipActive,
                   isSelected && { backgroundColor: chipColor, borderColor: chipColor },
                 ]}
                 onPress={() => setManualStaffId(s.id)}
@@ -1068,6 +1239,7 @@ export default function BusinessCalendarScreen() {
                 <Text style={[styles.selectorChipText, isSelected && { color: colors.white }]}>
                   {s.firstName} {s.lastName}
                 </Text>
+                {isSelected && <Feather name="check-circle" size={15} color={colors.white} />}
               </TouchableOpacity>
             );
           })}
@@ -1246,26 +1418,118 @@ export default function BusinessCalendarScreen() {
         })()}
       </AppBottomSheet>
 
-      {/* ── Takvim Seçici Sheet: Google / Apple / diğer cihaz takvimleri ── */}
-      <AppBottomSheet ref={calendarSheetRef} title="Hangi takvime eklensin?" snapPoints={['55%']}>
-        <Text style={styles.calHint}>
-          Randevularını eklemek istediğin takvimi seç (Google, Apple/iCloud veya cihaz takvimi).
-        </Text>
-        {calendarChoices.map((c) => (
-          <TouchableOpacity
-            key={c.id}
-            style={styles.calChoiceRow}
-            onPress={() => void doExportToCalendar(c.id)}
-            activeOpacity={0.7}
-          >
-            <View style={[styles.calChoiceDot, { backgroundColor: c.color ?? colors.primary }]} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.calChoiceTitle} numberOfLines={1}>{c.title}</Text>
-              <Text style={styles.calChoiceSource} numberOfLines={1}>{c.source}</Text>
-            </View>
-            <Feather name="chevron-right" size={18} color={colors.textTertiary} />
-          </TouchableOpacity>
-        ))}
+      {/* ── Takvim Senkronizasyonu Sheet ── */}
+      <AppBottomSheet
+        ref={calendarSheetRef}
+        title={calendarSheetMode === 'settings' ? 'Takvim Senkronizasyonu' : 'Hangi takvime eklensin?'}
+        snapPoints={['60%']}
+      >
+        {calendarSheetMode === 'settings' ? (
+          <>
+            <Text style={styles.calHint}>
+              Tam otomatik senkron için Google Takvim bağlayın. Apple/Cihaz Takvimi uygulama açıkken veya açıldığında senkronlanır.
+            </Text>
+
+            <TouchableOpacity
+              style={styles.calChoiceRow}
+              onPress={googleCalendarStatus?.connected ? disconnectGoogleCalendar : connectGoogleCalendar}
+              disabled={googleConnecting}
+              activeOpacity={0.72}
+            >
+              <View style={[styles.calChoiceIcon, { backgroundColor: '#4285F422' }]}>
+                {googleConnecting ? (
+                  <ActivityIndicator size="small" color="#4285F4" />
+                ) : (
+                  <Feather name="cloud" size={17} color="#4285F4" />
+                )}
+              </View>
+              <View style={{ flex: 1 }}>
+                <View style={styles.calTitleRow}>
+                  <Text style={styles.calChoiceTitle}>
+                    {googleCalendarStatus?.connected ? 'Google Takvim Bağlı' : 'Google Takvim Bağla'}
+                  </Text>
+                  {googleCalendarStatus?.connected && (
+                    <View style={styles.connectedBadge}>
+                      <Text style={styles.connectedBadgeText}>Aktif</Text>
+                    </View>
+                  )}
+                </View>
+                <Text style={styles.calChoiceSource}>
+                  {googleCalendarStatus?.connected
+                    ? `${googleCalendarStatus.connection?.googleEmail ?? 'Google hesabı'} · Dokunarak bağlantıyı kaldırabilirsiniz.`
+                    : 'Tam otomatik senkron için önerilir. App kapalı olsa bile randevular Google Takvim’e eklenir.'}
+                </Text>
+              </View>
+              <Feather
+                name={googleCalendarStatus?.connected ? 'x-circle' : 'chevron-right'}
+                size={18}
+                color={colors.textTertiary}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.calChoiceRow}
+              onPress={() => {
+                calendarSheetRef.current?.close();
+                void clearDefaultCalendar().then(() => handleGoogleSync(true));
+              }}
+              activeOpacity={0.72}
+            >
+              <View style={[styles.calChoiceIcon, { backgroundColor: colors.primary + '18' }]}>
+                <Feather name="smartphone" size={17} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.calChoiceTitle}>Apple / Cihaz Takvimi</Text>
+                <Text style={styles.calChoiceSource}>
+                  iPhone takvimine ekler. Uygulama açıkken veya açıldığında senkronlanır.
+                </Text>
+              </View>
+              <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+            </TouchableOpacity>
+
+            {autoSyncOn && (
+              <TouchableOpacity
+                style={styles.calChoiceRow}
+                onPress={() => {
+                  calendarSheetRef.current?.close();
+                  toggleAutoSync();
+                }}
+                activeOpacity={0.72}
+              >
+                <View style={[styles.calChoiceIcon, { backgroundColor: '#ef444422' }]}>
+                  <Feather name="pause-circle" size={17} color="#ef4444" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.calChoiceTitle}>Otomatik senkronu kapat</Text>
+                  <Text style={styles.calChoiceSource}>
+                    Cihaz takvimine otomatik ekleme durdurulur.
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            )}
+          </>
+        ) : (
+          <>
+            <Text style={styles.calHint}>
+              Randevularını eklemek istediğin cihaz takvimini seç.
+            </Text>
+            {calendarChoices.map((c) => (
+              <TouchableOpacity
+                key={c.id}
+                style={styles.calChoiceRow}
+                onPress={() => void doExportToCalendar(c.id)}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.calChoiceDot, { backgroundColor: c.color ?? colors.primary }]} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.calChoiceTitle} numberOfLines={1}>{c.title}</Text>
+                  <Text style={styles.calChoiceSource} numberOfLines={2}>{c.source}</Text>
+                </View>
+                <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+              </TouchableOpacity>
+            ))}
+          </>
+        )}
       </AppBottomSheet>
     </View>
   );
@@ -1467,7 +1731,9 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   staffColHeaderActive: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.primary + '0b',
+    borderBottomWidth: 3,
+    borderBottomColor: colors.primary,
   },
   staffAvatar: {
     width: 34,
@@ -1475,6 +1741,23 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  staffAvatarActive: {
+    borderWidth: 2,
+    borderColor: colors.white,
+  },
+  staffSelectedBadge: {
+    position: 'absolute',
+    right: -3,
+    bottom: -3,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.primary + '35',
   },
   staffAvatarText: {
     fontSize: 12,
@@ -1487,6 +1770,10 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     textAlign: 'center',
     maxWidth: COLUMN_W - 12,
+  },
+  staffColNameActive: {
+    color: colors.primary,
+    fontWeight: fontWeight.bold as any,
   },
   staffColCount: {
     fontSize: 9,
@@ -1699,10 +1986,33 @@ const styles = StyleSheet.create({
     height: 12,
     borderRadius: 6,
   },
+  calChoiceIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   calChoiceTitle: {
     fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold as any,
     color: colors.textPrimary,
+  },
+  calTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+  },
+  connectedBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+    backgroundColor: colors.primary + '20',
+  },
+  connectedBadgeText: {
+    fontSize: 9,
+    color: colors.primary,
+    fontWeight: fontWeight.bold as any,
   },
   calChoiceSource: {
     fontSize: fontSize.xs,
@@ -1715,6 +2025,52 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     marginBottom: spacing[2],
     marginTop: spacing[3],
+  },
+  timePickerButton: {
+    height: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border + '60',
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing[3],
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+  },
+  timePickerIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timePickerValue: {
+    flex: 1,
+    fontSize: fontSize.sm,
+    color: colors.textPrimary,
+    fontWeight: fontWeight.semibold as any,
+  },
+  manualTimePickerBox: {
+    marginTop: spacing[2],
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: colors.border + '45',
+    backgroundColor: colors.white,
+    overflow: 'hidden',
+  },
+  manualTimePicker: {
+    alignSelf: 'stretch',
+  },
+  pickerDoneBtn: {
+    alignSelf: 'flex-end',
+    paddingHorizontal: spacing[4],
+    paddingVertical: spacing[3],
+  },
+  pickerDoneText: {
+    fontSize: fontSize.sm,
+    color: colors.primary,
+    fontWeight: fontWeight.bold as any,
   },
   // Customer search & dropdown
   customerSearchRow: {
@@ -1826,6 +2182,10 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surface,
     marginRight: spacing[2],
+  },
+  selectorChipActive: {
+    borderWidth: 2,
+    paddingHorizontal: spacing[3],
   },
   selectorChipDot: { width: 8, height: 8, borderRadius: 4 },
   selectorChipText: { fontSize: fontSize.sm, color: colors.textPrimary },

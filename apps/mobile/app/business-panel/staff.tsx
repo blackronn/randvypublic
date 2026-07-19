@@ -1,7 +1,6 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
 import { Modal, Platform, Share, StyleSheet, Text, View, FlatList, Switch, RefreshControl, TouchableOpacity, Alert } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
@@ -13,6 +12,7 @@ import { api } from '@/services/api';
 import { Avatar, Button, Card, EmptyState, Input, LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import { pickAndUploadStaffAvatar, deleteStaffAvatar } from '@/utils/avatar-upload';
+import { setClipboardString } from '@/utils/safe-clipboard';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { PanelService, PanelStaff } from '@/types/business-panel';
 
@@ -40,7 +40,7 @@ export default function BusinessStaffScreen() {
   // Yeni hesap oluşturulduğunda gösterilecek geçici şifre + email modali
   const [credentials, setCredentials] = useState<{ email: string; tempPassword: string } | null>(null);
 
-  const { data: staff, isLoading, refetch, isRefetching } = useApiQuery<PanelStaff[]>(
+  const { data: staff, isLoading, error: staffError, refetch, isRefetching } = useApiQuery<PanelStaff[]>(
     ['business-staff-manage', businessId],
     `/api/businesses/${businessId}/staff/manage`,
     { enabled: !!businessId },
@@ -50,6 +50,14 @@ export default function BusinessStaffScreen() {
     ['business-services-manage', businessId],
     `/api/businesses/${businessId}/services/manage`,
     { enabled: !!businessId },
+  );
+
+  const staffList = useMemo(
+    () => (staff ?? []).map((member) => ({
+      ...member,
+      services: Array.isArray(member.services) ? member.services : [],
+    })),
+    [staff],
   );
 
   const toggleService = (id: string) => {
@@ -106,10 +114,10 @@ export default function BusinessStaffScreen() {
 
   const copyCredentials = async () => {
     if (!credentials) return;
-    await Clipboard.setStringAsync(
+    const copied = await setClipboardString(
       `E-posta: ${credentials.email}\nGeçici Şifre: ${credentials.tempPassword}`,
     );
-    Toast.show({ type: 'success', text1: 'Kopyalandı' });
+    if (copied) Toast.show({ type: 'success', text1: 'Kopyalandı' });
   };
 
   const shareCredentials = async () => {
@@ -186,7 +194,7 @@ export default function BusinessStaffScreen() {
 
   const openEditServices = (member: PanelStaff) => {
     setEditingStaff(member);
-    setSelectedServiceIds(member.services.map((s) => s.id));
+    setSelectedServiceIds((member.services ?? []).map((s) => s.id));
     editServicesSheetRef.current?.expand();
   };
 
@@ -221,14 +229,26 @@ export default function BusinessStaffScreen() {
       />
 
       <FlatList
-        data={staff ?? []}
+        data={staffList}
         keyExtractor={(item) => item.id}
         refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} />}
         contentContainerStyle={styles.list}
+        ListHeaderComponent={staffError ? (
+          <View style={styles.errorBox}>
+            <Feather name="alert-circle" size={16} color={colors.error} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.errorTitle}>Personel bilgileri yüklenemedi</Text>
+              <Text style={styles.errorText}>Sunucu bağlantısını veya yetkileri kontrol et.</Text>
+            </View>
+            <TouchableOpacity onPress={() => void refetch()} style={styles.retryBtn}>
+              <Text style={styles.retryText}>Tekrar dene</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
         ListEmptyComponent={<EmptyState title="Personel yok" description="Ekibinizi oluşturun." />}
         renderItem={({ item }) => {
           const isMe = item.services !== undefined && !!currentUser &&
-            (staff ?? []).find((s) => s.id === item.id);
+            staffList.find((s) => s.id === item.id);
           const canEditServices = isOwner || true; // staff always sees edit services button
           return (
             <Card padding="md" style={styles.card}>
@@ -460,6 +480,28 @@ const styles = StyleSheet.create({
   headerRow: { padding: spacing[4], paddingBottom: 0 },
   list: { padding: spacing[4], paddingBottom: spacing[10] },
   card: { marginBottom: spacing[2] },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing[2],
+    padding: spacing[3],
+    marginBottom: spacing[3],
+    borderRadius: radius.lg,
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#fecaca',
+  },
+  errorTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.bold as any, color: colors.error },
+  errorText: { fontSize: fontSize.xs, color: '#991b1b', marginTop: 2 },
+  retryBtn: {
+    paddingHorizontal: spacing[2],
+    paddingVertical: 6,
+    borderRadius: radius.md,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#fecaca',
+  },
+  retryText: { fontSize: fontSize.xs, color: colors.error, fontWeight: fontWeight.semibold as any },
   row: { flexDirection: 'row', alignItems: 'center' },
   name: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary },
   meta: { fontSize: fontSize.sm, color: colors.textSecondary },

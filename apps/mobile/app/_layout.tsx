@@ -1,5 +1,5 @@
 import '../global.css';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -16,6 +16,7 @@ import { LoadingSpinner } from '@/components/ui';
 import { useAuthStore } from '@/stores/auth.store';
 import { colors } from '@/constants/theme';
 import { applyGlobalFont } from '@/constants/global-font';
+import { RandvySplashAnimation } from '@/components/brand/RandvySplashAnimation';
 
 // Plus Jakarta Sans'i tüm <Text>/<TextInput>'lere uygula (ilk render'dan önce).
 applyGlobalFont();
@@ -79,6 +80,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
 }
 
 export default function RootLayout() {
+  const [showBrandSplash, setShowBrandSplash] = useState(true);
   const [fontsLoaded] = useFonts({
     PlusJakartaSans_400Regular,
     PlusJakartaSans_500Medium,
@@ -111,6 +113,9 @@ export default function RootLayout() {
           <Stack.Screen name="profile-help" />
         </Stack>
       </AuthGate>
+      {showBrandSplash && (
+        <RandvySplashAnimation onFinish={() => setShowBrandSplash(false)} />
+      )}
       <StatusBar style="dark" />
       <Toast />
     </AppProviders>

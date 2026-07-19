@@ -43,6 +43,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { LoadingSpinner } from '@/components/ui';
+import { RandvyLogo } from '@/components/brand/RandvyLogo';
 import type { DashboardStats, PanelAppointment } from '@/types/business-panel';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -449,9 +450,12 @@ export default function BugunScreen() {
       >
         <View style={s.proTopRow}>
           <View style={s.proBrand}>
-            <View style={s.proMark}>
-              <Feather name="check" size={15} color={colors.primary} />
-            </View>
+            <RandvyLogo
+              size={24}
+              markOnly
+              markColors={['#FFFFFF', '#FFFFFF']}
+              markFg={colors.primary}
+            />
             <Text style={s.proWord}>randvy</Text>
             <View style={s.proBadge}>
               <Text style={s.proBadgeText}>İŞLETME</Text>
@@ -492,7 +496,7 @@ export default function BugunScreen() {
         {/* Kazanılan — sadece COMPLETED; altta "+ ₺X bekliyor" varsa gösterilir */}
         <TouchableOpacity
           style={[stat.card, { borderTopColor: '#10b981' }]}
-          onPress={() => router.push('/business-panel/checkout')}
+          onPress={() => router.push({ pathname: '/business-panel/rapor', params: { period: 'today' } })}
           activeOpacity={0.75}
         >
           <View style={stat.iconRow}>
@@ -684,10 +688,6 @@ const s = StyleSheet.create({
   },
   proTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   proBrand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  proMark: {
-    width: 28, height: 28, borderRadius: 8, backgroundColor: '#fff',
-    alignItems: 'center', justifyContent: 'center',
-  },
   proWord: { fontSize: 16, fontWeight: fontWeight.extrabold, color: '#fff', letterSpacing: -0.6 },
   proBadge: {
     paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6,

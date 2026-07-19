@@ -16,10 +16,10 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
 import { Feather } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { setClipboardString } from '@/utils/safe-clipboard';
 
 interface Props {
   visible: boolean;
@@ -44,7 +44,8 @@ export function QRShareSheet({ visible, onClose, slug, name }: Props) {
   }, [visible]);
 
   const copyLink = async () => {
-    await Clipboard.setStringAsync(bookingUrl);
+    const ok = await setClipboardString(bookingUrl);
+    if (!ok) return;
     setCopied(true);
     Toast.show({ type: 'success', text1: '✓ Link kopyalandı' });
     setTimeout(() => setCopied(false), 2000);

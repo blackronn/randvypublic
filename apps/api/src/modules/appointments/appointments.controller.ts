@@ -111,6 +111,7 @@ export class AppointmentsController {
         serviceIds: Array.isArray(req.body.serviceIds) ? req.body.serviceIds : undefined,
         startTime: req.body.startTime,
         customerId: req.body.customerId,
+        manualCustomerId: req.body.manualCustomerId,
         walkInName: req.body.walkInName,
         notes: req.body.notes,
         allowOverlap: req.body.allowOverlap === true,

@@ -17,6 +17,7 @@ import { differenceInDays, format } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import { resolveAttemptId, supportsRecurring } from '@/utils/payment-checkout';
 import { useAppleBusinessIap } from '@/utils/revenuecat-business-iap';
+import { RandvyLogo } from '@/components/brand/RandvyLogo';
 
 // ─── Tipler ───────────────────────────────────────────────────────────────────
 type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
@@ -442,7 +443,7 @@ export default function AbonelikScreen() {
           {useAppleCheckout && (
             <View style={s.appleHero}>
               <View style={s.appleHeroIcon}>
-                <Feather name="shield" size={22} color={colors.primary} />
+                <RandvyLogo size={24} markOnly />
               </View>
               <View style={s.appleHeroCopy}>
                 <Text style={s.appleHeroTitle}>Randvy İşletme aboneliği</Text>

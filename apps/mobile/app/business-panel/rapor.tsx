@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLocalSearchParams } from 'expo-router';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, startOfDay, endOfDay } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import { useApiQuery } from '@/hooks/useApi';
@@ -22,6 +23,10 @@ const PERIODS: { key: Period; label: string }[] = [
   { key: 'week', label: 'Bu Hafta' },
   { key: 'month', label: 'Bu Ay' },
 ];
+
+function toPeriod(value: unknown): Period {
+  return value === 'today' || value === 'week' || value === 'month' ? value : 'month';
+}
 
 function useDateRange(period: Period): { from: string; to: string } {
   const now = new Date();
@@ -108,8 +113,13 @@ function MiniChart({ data }: { data: { date: string; revenue: number }[] }) {
 export default function RaporScreen() {
   const { businessId } = useOwnedBusiness();
   const insets = useSafeAreaInsets();
-  const [period, setPeriod] = useState<Period>('month');
+  const params = useLocalSearchParams<{ period?: string }>();
+  const [period, setPeriod] = useState<Period>(() => toPeriod(params.period));
   const { from, to } = useDateRange(period);
+
+  useEffect(() => {
+    if (params.period) setPeriod(toPeriod(params.period));
+  }, [params.period]);
 
   const { data: report, isLoading } = useApiQuery<ReportData>(
     ['business-report', businessId, from, to],

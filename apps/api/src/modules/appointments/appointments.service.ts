@@ -34,6 +34,7 @@ import {
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { normalizePhone, phoneVariants, upsertManualCustomerForUser } from '../../utils/phone.js';
 import { sendGuestAppointmentVerificationWhatsApp } from '../../utils/whatsapp.service.js';
+import { syncAppointmentToGoogleCalendar } from '../calendar/google-calendar.service.js';
 
 const ACTIVE_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.PENDING,
@@ -42,6 +43,14 @@ const ACTIVE_STATUSES: AppointmentStatus[] = [
 
 const CANCELLATION_MIN_HOURS = 2;
 export const GUEST_OTP_WHATSAPP_DELAY_MS = 5_000;
+
+function syncGoogleCalendarAsync(appointmentId: string): void {
+  setImmediate(() => {
+    void syncAppointmentToGoogleCalendar(appointmentId).catch(() => {
+      // Google takvim entegrasyonu randevu akışını bloke etmesin.
+    });
+  });
+}
 
 const appointmentInclude = {
   service: {
@@ -324,6 +333,7 @@ export class AppointmentsService {
     );
 
     const wasAutoConfirmed = appointment.status === AppointmentStatus.CONFIRMED;
+    syncGoogleCalendarAsync(appointment.id);
 
     // Üyeyi işletmenin "Müşteriler" listesine ekle/bağla (misafir akışıyla aynı davranış).
     // Böylece panelde müşteri görünür + takvimden "Kayıtlı Müşteri" seçilebilir. Best-effort.
@@ -335,21 +345,14 @@ export class AppointmentsService {
       email: appointment.customer?.email ?? null,
     });
 
-    // İşletmeye bildirim (sadece manuel onay gerekiyorsa "isteği", auto-confirm ise "yeni randevu")
-    dispatchInAppNotification({
-      userId: business.owner.id,
-      type: 'SYSTEM',
-      title: wasAutoConfirmed ? 'Yeni randevu (otomatik onaylandı)' : 'Yeni randevu isteği',
-      body: `${appointment.customer?.firstName ?? ''} ${appointment.customer?.lastName ?? ''} — ${service.name} (${formatIstanbulDateTimeTR(startTime)})`,
-      data: { appointmentId: appointment.id, businessId: business.id },
-    });
-
-    // Atanan personele bildirim (kendi User hesabı varsa ve owner'dan farklıysa)
-    if (staff.userId && staff.userId !== business.owner.id) {
+    // Randevu hangi personele alındıysa bildirim/onay sorumluluğu o personele düşer.
+    // Owner sadece kendisi atanmış staff ise bildirim alır; başka personele gelen
+    // randevular owner'ın bildirim/onay kuyruğuna düşmez.
+    if (staff.userId) {
       dispatchInAppNotification({
         userId: staff.userId,
         type: 'SYSTEM',
-        title: 'Size yeni randevu atandı',
+        title: wasAutoConfirmed ? 'Yeni randevunuz var' : 'Yeni randevu isteği',
         body: `${appointment.customer?.firstName ?? ''} ${appointment.customer?.lastName ?? ''} — ${service.name} (${formatIstanbulDateTimeTR(startTime)})`,
         data: { appointmentId: appointment.id, businessId: business.id },
       });
@@ -595,29 +598,22 @@ export class AppointmentsService {
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
 
-    // İşletmeye bildirim
-    dispatchInAppNotification({
-      userId: business.owner.id,
-      type: 'SYSTEM',
-      title: appointment.status === AppointmentStatus.CONFIRMED
-        ? 'Yeni misafir randevusu (otomatik onaylandı)'
-        : 'Yeni misafir randevu isteği',
-      body: `${fullName} (${phone}) — ${service.name} (${formatIstanbulDateTimeTR(startTime)})`,
-      data: { appointmentId: appointment.id, businessId: business.id },
-    });
-
-    // Atanan personele bildirim
-    if (staff.userId && staff.userId !== business.owner.id) {
+    // Misafir/web randevuda da bildirim/onay sorumluluğu sadece atanan personele düşer.
+    // Owner sadece kendisi atanmış staff ise bildirim alır.
+    if (staff.userId) {
       dispatchInAppNotification({
         userId: staff.userId,
         type: 'SYSTEM',
-        title: 'Size yeni randevu atandı',
+        title: appointment.status === AppointmentStatus.CONFIRMED
+          ? 'Yeni misafir randevunuz var'
+          : 'Yeni misafir randevu isteği',
         body: `${fullName} — ${service.name} (${formatIstanbulDateTimeTR(startTime)})`,
         data: { appointmentId: appointment.id, businessId: business.id },
       });
     }
 
     const guestPhoneE164 = normalizePhone(phone) ?? phone;
+    syncGoogleCalendarAsync(appointment.id);
     if (appointment.status === AppointmentStatus.CONFIRMED) {
       // Onaylandı → Güvenli C. Misafirde customerId/email yok → yedek SMS olur.
       setImmediate(() => {
@@ -697,15 +693,76 @@ export class AppointmentsService {
     if (data.customerId && !(await isBusinessCustomer(data.customerId, businessId))) {
       throw new AppError('Seçilen müşteri bu işletmeye ait değil', 403, ErrorCodes.FORBIDDEN);
     }
+    let manualCustomer: {
+      id: string;
+      firstName: string;
+      lastName: string | null;
+      phone: string | null;
+      email: string | null;
+      linkedUserId: string | null;
+      linkedUser: {
+        id: string;
+        firstName: string;
+        lastName: string;
+        email: string;
+        phone: string | null;
+      } | null;
+    } | null = null;
+
     if (data.manualCustomerId) {
-      const manualCustomer = await prisma.manualCustomer.findFirst({
+      manualCustomer = await prisma.manualCustomer.findFirst({
         where: { id: data.manualCustomerId, businessId, isActive: true },
-        select: { id: true },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          phone: true,
+          email: true,
+          linkedUserId: true,
+          linkedUser: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          },
+        },
       });
       if (!manualCustomer) {
         throw new AppError('Seçilen müşteri bu işletmeye ait değil', 403, ErrorCodes.FORBIDDEN);
       }
     }
+
+    const appointmentCustomerId = data.customerId ?? manualCustomer?.linkedUserId ?? undefined;
+    const appointmentCustomer =
+      data.customerId
+        ? await prisma.user.findUnique({
+          where: { id: data.customerId },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            phone: true,
+          },
+        })
+        : manualCustomer?.linkedUser ?? null;
+
+    const customerName = [
+      appointmentCustomer?.firstName ?? manualCustomer?.firstName,
+      appointmentCustomer?.lastName ?? manualCustomer?.lastName,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      || data.walkInName
+      || 'Müşteri';
+    const customerEmail = appointmentCustomer?.email ?? manualCustomer?.email ?? null;
+    const rawCustomerPhone = appointmentCustomer?.phone ?? manualCustomer?.phone ?? null;
+    const customerPhone = rawCustomerPhone
+      ? (normalizePhone(rawCustomerPhone) ?? rawCustomerPhone)
+      : null;
 
     const [service, staff, staffService] = await Promise.all([
       prisma.service.findFirst({
@@ -766,7 +823,7 @@ export class AppointmentsService {
             totalPrice: finalPrice,
             currency: service.currency,
             status: AppointmentStatus.CONFIRMED,
-            ...(data.customerId ? { customerId: data.customerId } : {}),
+            ...(appointmentCustomerId ? { customerId: appointmentCustomerId } : {}),
             ...(data.manualCustomerId ? { manualCustomerId: data.manualCustomerId } : {}),
           },
           include: appointmentInclude,
@@ -781,10 +838,41 @@ export class AppointmentsService {
         userId: staff.userId,
         type: 'SYSTEM',
         title: 'Size yeni randevu atandı',
-        body: `${data.walkInName ?? 'Yeni müşteri'} — ${service.name} (${formatIstanbulDateTimeTR(startTime)})`,
+        body: `${customerName} — ${service.name} (${formatIstanbulDateTimeTR(startTime)})`,
         data: { appointmentId: appointment.id, businessId },
       });
     }
+
+    if (appointment.customerId) {
+      dispatchInAppNotification({
+        userId: appointment.customerId,
+        type: 'APPOINTMENT_CONFIRMED',
+        title: 'Randevunuz onaylandı',
+        body: `${appointment.business.name} işletmesindeki randevunuz onaylandı.`,
+        data: { appointmentId: appointment.id },
+      });
+    }
+
+    if (appointment.customerId || customerPhone) {
+      setImmediate(() => {
+        void deliverAppointmentConfirmation({
+          businessId: appointment.businessId,
+          businessName: appointment.business.name,
+          businessPhone: appointment.business.phone,
+          customerId: appointment.customerId,
+          customerEmail,
+          customerPhone,
+          customerName,
+          serviceName: appointment.service.name,
+          staffName: `${appointment.staff.firstName} ${appointment.staff.lastName}`,
+          startTime: appointment.startTime,
+          endTime: appointment.endTime,
+          appointmentId: appointment.id,
+        });
+      });
+    }
+
+    syncGoogleCalendarAsync(appointment.id);
 
     return { appointment: formatAppointment(appointment as Appointment & Record<string, unknown>) };
   }
@@ -893,6 +981,7 @@ export class AppointmentsService {
       data: { status: AppointmentStatus.CONFIRMED },
       include: appointmentInclude,
     });
+    syncGoogleCalendarAsync(updated.id);
 
     dispatchInAppNotification({
       userId: updated.customerId,
@@ -973,6 +1062,7 @@ export class AppointmentsService {
       data: { status, cancellationReason },
       include: appointmentInclude,
     });
+    syncGoogleCalendarAsync(updated.id);
 
     // Manuel/kapıdan randevularda customerId null olabilir → null'a bildirim gönderilmez
     // Müşteri iptal ettiyse → işletmeye (atanan staff veya owner) bildir
@@ -1032,6 +1122,7 @@ export class AppointmentsService {
       data: { status: AppointmentStatus.COMPLETED },
       include: appointmentInclude,
     });
+    syncGoogleCalendarAsync(updated.id);
 
     dispatchInAppNotification({
       userId: updated.customerId,
@@ -1057,6 +1148,7 @@ export class AppointmentsService {
       data: { status: AppointmentStatus.NO_SHOW },
       include: appointmentInclude,
     });
+    syncGoogleCalendarAsync(updated.id);
 
     return formatAppointment(updated as Appointment & Record<string, unknown>);
   }
