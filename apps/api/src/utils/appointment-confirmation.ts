@@ -23,6 +23,28 @@ export async function confirmationChannel(
   return 'fallback';
 }
 
+/**
+ * Kullanıcı uygulamadan push alabiliyor mu? (aktif cihaz token'ı var mı)
+ *
+ * Bildirim stratejisi: uygulamada oturum açmış ve push alabilen kullanıcıya
+ * ayrıca WhatsApp GÖNDERİLMEZ — hem ücretli hem de aynı olay için ikinci
+ * bildirim spam etkisi yaratır. Uygulama içi bildirim + push zaten
+ * `createNotification` tarafından gönderiliyor.
+ */
+export async function customerCanReceivePush(customerId: string | null): Promise<boolean> {
+  if (!customerId) return false;
+  try {
+    const token = await prisma.deviceToken.findFirst({
+      where: { userId: customerId, isActive: true },
+      select: { id: true },
+    });
+    return !!token;
+  } catch {
+    // Sorgu patlarsa WhatsApp'ı engelleme — bildirimsiz kalmaktansa gönder.
+    return false;
+  }
+}
+
 export interface AppointmentConfirmationInput {
   businessId: string;
   businessName: string;
@@ -65,7 +87,12 @@ export async function deliverAppointmentConfirmation(
     ? `https://maps.google.com/?q=${address.latitude},${address.longitude}`
     : '';
 
+  // Uygulama kullanıcısı push alabiliyorsa WhatsApp atlanır (maliyet + çift bildirim).
+  // E-posta yedeği korunur: ücretsiz, .ics takvim dosyası taşıyor ve kalıcı kayıt sağlıyor.
+  const canPush = await customerCanReceivePush(input.customerId);
+
   const trySendWhatsApp = async (): Promise<boolean> => {
+    if (canPush) return false;
     if (!input.customerPhone) return false;
     return sendAppointmentConfirmationWhatsApp({
       toPhoneE164: input.customerPhone,
@@ -95,8 +122,10 @@ export async function deliverAppointmentConfirmation(
         startTime: input.startTime,
         endTime: input.endTime,
         appointmentId: input.appointmentId,
+        // Push alabilen kullanıcıya ücretli SMS gönderme
+        skipSms: canPush,
       });
-    } else if (input.customerPhone) {
+    } else if (input.customerPhone && !canPush) {
       await sendSMS(
         input.customerPhone,
         appointmentConfirmedSMS(input.businessName, dateStr, timeStr, input.serviceName),

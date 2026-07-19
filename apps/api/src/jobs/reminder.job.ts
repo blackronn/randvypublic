@@ -8,6 +8,7 @@ import {
   sendTwoHourAppointmentReminderWhatsApp,
 } from '../utils/whatsapp.service.js';
 import { sendPushNotification } from '../utils/push.service.js';
+import { customerCanReceivePush } from '../utils/appointment-confirmation.js';
 import { notificationsService } from '../modules/notifications/notifications.service.js';
 import { formatIstanbulDateTR, formatIstanbulTimeTR, getIstanbulDateRange, getLocalDateString } from '../utils/time.js';
 
@@ -84,7 +85,11 @@ async function sendReminders(): Promise<void> {
         html: emailTpl.html,
       });
 
-      if (customer.phone) {
+      // Push alabilen uygulama kullanıcısına ücretli kanal (WhatsApp/SMS) gönderme —
+      // aşağıdaki push + uygulama içi bildirim yeterli.
+      const canPush = await customerCanReceivePush(customer.id);
+
+      if (customer.phone && !canPush) {
         const sentViaWhatsApp = await sendAppointmentReminderWhatsApp({
           toPhoneE164: customer.phone,
           customerName,
@@ -169,20 +174,25 @@ async function sendTwoHourReminders(): Promise<void> {
       const dateStr = formatDateTR(appointment.startTime);
       const timeStr = formatTimeTR(appointment.startTime);
 
-      const sentViaWhatsApp = await sendTwoHourAppointmentReminderWhatsApp({
-        toPhoneE164: phone,
-        customerName,
-        businessName: appointment.business.name,
-        dateStr,
-        timeStr,
-        businessPhone: appointment.business.phone,
-      });
+      // Push alabilen uygulama kullanıcısına ücretli kanal gönderme.
+      const canPush = await customerCanReceivePush(appointment.customer?.id ?? null);
 
-      if (!sentViaWhatsApp) {
-        void sendSMS(
-          phone,
-          `Sayin ${customerName}, randevunuzu hatirlatiriz. ${appointment.business.name} isletmesinde randevunuz bulunmaktadir, hatirlatiriz. Randvy kullandiginiz icin tesekkur ederiz.`,
-        );
+      if (!canPush) {
+        const sentViaWhatsApp = await sendTwoHourAppointmentReminderWhatsApp({
+          toPhoneE164: phone,
+          customerName,
+          businessName: appointment.business.name,
+          dateStr,
+          timeStr,
+          businessPhone: appointment.business.phone,
+        });
+
+        if (!sentViaWhatsApp) {
+          void sendSMS(
+            phone,
+            `Sayin ${customerName}, randevunuzu hatirlatiriz. ${appointment.business.name} isletmesinde randevunuz bulunmaktadir, hatirlatiriz. Randvy kullandiginiz icin tesekkur ederiz.`,
+          );
+        }
       }
 
       if (appointment.customer?.id) {

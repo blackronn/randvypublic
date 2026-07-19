@@ -46,6 +46,12 @@ export async function notifyAppointmentConfirmed(params: {
   endTime: Date;
   appointmentId: string;
   location?: string;
+  /**
+   * Ücretli SMS'i atla. Uygulamada oturum açmış ve push alabilen kullanıcı için
+   * kullanılır: push + uygulama içi bildirim zaten gitti, e-posta .ics için
+   * gönderilir ama SMS'e gerek yok.
+   */
+  skipSms?: boolean;
 }): Promise<void> {
   const dateStr = formatIstanbulDateTR(params.startTime, {});
   const timeStr = formatIstanbulTimeTR(params.startTime);
@@ -76,7 +82,7 @@ export async function notifyAppointmentConfirmed(params: {
     attachments: tpl.icsAttachment ? [tpl.icsAttachment] : undefined,
   });
 
-  if (params.customerPhone) {
+  if (params.customerPhone && !params.skipSms) {
     void sendSMS(
       params.customerPhone,
       appointmentConfirmedSMS(params.businessName, dateStr, timeStr),
