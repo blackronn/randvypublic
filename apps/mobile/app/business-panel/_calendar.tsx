@@ -13,8 +13,6 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import * as Linking from 'expo-linking';
-import * as WebBrowser from 'expo-web-browser';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -33,7 +31,7 @@ import DateTimePicker, { type DateTimePickerEvent } from '@react-native-communit
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { useAuthStore } from '@/stores/auth.store';
-import { api, type ApiSuccessResponse } from '@/services/api';
+import { api } from '@/services/api';
 import { Badge, Button, LoadingSpinner } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import {
@@ -135,15 +133,6 @@ interface PositionedAppt {
   appt: PanelAppointment;
   leftPct: number;
   widthPct: number;
-}
-
-interface GoogleCalendarStatus {
-  connected: boolean;
-  connection: {
-    googleEmail: string | null;
-    calendarId: string;
-    updatedAt: string;
-  } | null;
 }
 
 function positionAppointments(appointments: PanelAppointment[]): PositionedAppt[] {
@@ -308,7 +297,6 @@ export default function BusinessCalendarScreen() {
   const [staffFilter, setStaffFilter] = useState<string | 'ALL'>('ALL');
   const [refreshing, setRefreshing] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [googleConnecting, setGoogleConnecting] = useState(false);
   const [autoSyncOn, setAutoSyncOn] = useState(false);
   const [selectedAppt, setSelectedAppt] = useState<PanelAppointment | null>(null);
 
@@ -379,12 +367,6 @@ export default function BusinessCalendarScreen() {
   const { data: staffList } = useApiQuery<PanelStaff[]>(
     ['business-staff-manage', businessId],
     `/api/businesses/${businessId}/staff/manage`,
-    { enabled: !!businessId },
-  );
-
-  const { data: googleCalendarStatus } = useApiQuery<GoogleCalendarStatus>(
-    ['google-calendar-status', businessId],
-    `/api/calendar/google/status?businessId=${businessId}`,
     { enabled: !!businessId },
   );
 
@@ -570,64 +552,13 @@ export default function BusinessCalendarScreen() {
     calendarSheetRef.current?.expand();
   }, []);
 
-  const connectGoogleCalendar = useCallback(async () => {
-    if (!businessId || googleConnecting) return;
-    setGoogleConnecting(true);
-    try {
-      const returnUrl = Linking.createURL('/business-panel', {
-        queryParams: { tab: 'calendar' },
-      });
-      const { data } = await api.post<ApiSuccessResponse<{ authUrl: string }>>(
-        '/api/calendar/google/auth-url',
-        { businessId, returnUrl },
-      );
-      const result = await WebBrowser.openAuthSessionAsync(data.data.authUrl, returnUrl);
-      if (result.type === 'success') {
-        Toast.show({
-          type: 'success',
-          text1: 'Google Takvim bağlandı',
-          text2: 'Bundan sonra size atanan randevular Google Takvim’e otomatik yazılır.',
-        });
-      }
-      await queryClient.invalidateQueries({ queryKey: ['google-calendar-status', businessId] });
-    } catch (e: any) {
-      Toast.show({
-        type: 'error',
-        text1: 'Google Takvim bağlanamadı',
-        text2: e?.message ?? 'Lütfen tekrar deneyin.',
-      });
-    } finally {
-      setGoogleConnecting(false);
-    }
-  }, [businessId, googleConnecting, queryClient]);
-
-  const disconnectGoogleCalendar = useCallback(() => {
-    if (!businessId) return;
-    Alert.alert(
-      'Google Takvim bağlantısı kaldırılsın mı?',
-      'Yeni randevular Google Takvim’e otomatik eklenmez. Daha önce eklenmiş etkinlikler takviminde kalır.',
-      [
-        { text: 'Vazgeç', style: 'cancel' },
-        {
-          text: 'Kaldır',
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              await api.delete('/api/calendar/google', { data: { businessId } });
-              await queryClient.invalidateQueries({ queryKey: ['google-calendar-status', businessId] });
-              Toast.show({ type: 'info', text1: 'Google Takvim bağlantısı kaldırıldı' });
-            })().catch((e) => {
-              Toast.show({
-                type: 'error',
-                text1: 'Bağlantı kaldırılamadı',
-                text2: e?.message ?? 'Lütfen tekrar deneyin.',
-              });
-            });
-          },
-        },
-      ],
-    );
-  }, [businessId, queryClient]);
+  const showGoogleCalendarComingSoon = useCallback(() => {
+    Toast.show({
+      type: 'info',
+      text1: 'Google Takvim yakında',
+      text2: 'Google doğrulaması tamamlanınca otomatik senkronu açacağız.',
+    });
+  }, []);
 
   // ── Staff color map ────────────────────────────────────────────────────────
   const staffColorMap = useMemo(() => {
@@ -1427,41 +1358,32 @@ export default function BusinessCalendarScreen() {
         {calendarSheetMode === 'settings' ? (
           <>
             <Text style={styles.calHint}>
-              Tam otomatik senkron için Google Takvim bağlayın. Apple/Cihaz Takvimi uygulama açıkken veya açıldığında senkronlanır.
+              Google Takvim otomatik senkronu yakında açılacak. Şimdilik Apple/Cihaz Takvimi uygulama açıkken veya açıldığında senkronlanır.
             </Text>
 
             <TouchableOpacity
-              style={styles.calChoiceRow}
-              onPress={googleCalendarStatus?.connected ? disconnectGoogleCalendar : connectGoogleCalendar}
-              disabled={googleConnecting}
+              style={[styles.calChoiceRow, styles.calChoiceRowDisabled]}
+              onPress={showGoogleCalendarComingSoon}
               activeOpacity={0.72}
             >
               <View style={[styles.calChoiceIcon, { backgroundColor: '#4285F422' }]}>
-                {googleConnecting ? (
-                  <ActivityIndicator size="small" color="#4285F4" />
-                ) : (
-                  <Feather name="cloud" size={17} color="#4285F4" />
-                )}
+                <Feather name="cloud" size={17} color="#4285F4" />
               </View>
               <View style={{ flex: 1 }}>
                 <View style={styles.calTitleRow}>
                   <Text style={styles.calChoiceTitle}>
-                    {googleCalendarStatus?.connected ? 'Google Takvim Bağlı' : 'Google Takvim Bağla'}
+                    Google Takvim
                   </Text>
-                  {googleCalendarStatus?.connected && (
-                    <View style={styles.connectedBadge}>
-                      <Text style={styles.connectedBadgeText}>Aktif</Text>
-                    </View>
-                  )}
+                  <View style={styles.comingSoonBadge}>
+                    <Text style={styles.comingSoonBadgeText}>Yakında</Text>
+                  </View>
                 </View>
                 <Text style={styles.calChoiceSource}>
-                  {googleCalendarStatus?.connected
-                    ? `${googleCalendarStatus.connection?.googleEmail ?? 'Google hesabı'} · Dokunarak bağlantıyı kaldırabilirsiniz.`
-                    : 'Tam otomatik senkron için önerilir. App kapalı olsa bile randevular Google Takvim’e eklenir.'}
+                  Google doğrulaması tamamlanınca app kapalıyken bile size atanan randevular otomatik eklenecek.
                 </Text>
               </View>
               <Feather
-                name={googleCalendarStatus?.connected ? 'x-circle' : 'chevron-right'}
+                name="clock"
                 size={18}
                 color={colors.textTertiary}
               />
@@ -1981,6 +1903,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     marginBottom: spacing[2],
   },
+  calChoiceRowDisabled: {
+    backgroundColor: colors.surface,
+    opacity: 0.82,
+  },
   calChoiceDot: {
     width: 12,
     height: 12,
@@ -2012,6 +1938,17 @@ const styles = StyleSheet.create({
   connectedBadgeText: {
     fontSize: 9,
     color: colors.primary,
+    fontWeight: fontWeight.bold as any,
+  },
+  comingSoonBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+    backgroundColor: '#F59E0B22',
+  },
+  comingSoonBadgeText: {
+    fontSize: 9,
+    color: '#B45309',
     fontWeight: fontWeight.bold as any,
   },
   calChoiceSource: {
