@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { Button } from '@/components/ui';
@@ -41,18 +41,21 @@ const SLIDES = [
 ];
 
 export default function WelcomeScreen() {
+  const { allowBack } = useLocalSearchParams<{ allowBack?: string }>();
   const scrollRef = useRef<Animated.ScrollView>(null);
   const [page, setPage] = useState(0);
   const scrollX = useSharedValue(0);
 
   useEffect(() => {
+    if (allowBack === '1') return;
+
     void (async () => {
       const seen = await hasSeenOnboarding();
       if (seen) {
         router.replace('/(auth)/login');
       }
     })();
-  }, []);
+  }, [allowBack]);
 
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (e) => {
@@ -67,12 +70,12 @@ export default function WelcomeScreen() {
 
   const handleGetStarted = async () => {
     await markOnboardingSeen();
-    router.push('/(auth)/register');
+    router.push({ pathname: '/(auth)/register', params: { fromWelcome: '1' } });
   };
 
   const handleLogin = async () => {
     await markOnboardingSeen();
-    router.push('/(auth)/login');
+    router.push({ pathname: '/(auth)/login', params: { fromWelcome: '1' } });
   };
 
   return (

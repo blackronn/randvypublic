@@ -7,13 +7,14 @@ export interface AuthScreenHeaderProps {
   title: string;
   subtitle?: string;
   showBack?: boolean;
+  onBack?: () => void;
 }
 
-export function AuthScreenHeader({ title, subtitle, showBack = true }: AuthScreenHeaderProps) {
+export function AuthScreenHeader({ title, subtitle, showBack = true, onBack }: AuthScreenHeaderProps) {
   return (
     <View style={styles.wrap}>
       {showBack ? (
-        <Pressable onPress={() => router.back()} style={styles.back} hitSlop={12}>
+        <Pressable onPress={onBack ?? (() => router.back())} style={styles.back} hitSlop={12}>
           <Feather name="arrow-left" size={24} color={colors.textPrimary} />
         </Pressable>
       ) : (

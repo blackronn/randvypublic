@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useForm, Controller } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -57,6 +57,7 @@ function toE164(phone: string | undefined): string | undefined {
 }
 
 export default function RegisterScreen() {
+  const { fromWelcome } = useLocalSearchParams<{ fromWelcome?: string }>();
   const [apiError, setApiError] = useState<string | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
 
@@ -126,7 +127,15 @@ export default function RegisterScreen() {
           />
         }
       >
-        <AuthScreenHeader title="Hesap Oluştur" subtitle="Randvy'ye katıl" />
+        <AuthScreenHeader
+          title="Hesap Oluştur"
+          subtitle="Randvy'ye katıl"
+          onBack={
+            fromWelcome === '1'
+              ? () => router.replace({ pathname: '/(auth)/welcome', params: { allowBack: '1' } })
+              : undefined
+          }
+        />
         {apiError ? <Text style={styles.apiError}>{apiError}</Text> : null}
 
         <View style={styles.form}>

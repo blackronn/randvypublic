@@ -33,10 +33,11 @@ type FormData = z.infer<typeof schema>;
 
 export default function LoginScreen() {
   const { login } = useAuth();
-  const { verified, email: emailParam, returnTo } = useLocalSearchParams<{
+  const { verified, email: emailParam, returnTo, fromWelcome } = useLocalSearchParams<{
     verified?: string;
     email?: string;
     returnTo?: string;
+    fromWelcome?: string;
   }>();
   const [apiError, setApiError] = useState<string | null>(null);
   const [showVerifiedBanner, setShowVerifiedBanner] = useState(verified === '1');
@@ -130,7 +131,15 @@ export default function LoginScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scroll}
         >
-          <AuthScreenHeader title="Giriş Yap" subtitle="Hesabına giriş yap" showBack={false} />
+          <AuthScreenHeader
+            title="Giriş Yap"
+            subtitle="Hesabına giriş yap"
+            onBack={
+              fromWelcome === '1'
+                ? () => router.replace({ pathname: '/(auth)/welcome', params: { allowBack: '1' } })
+                : undefined
+            }
+          />
 
           {showVerifiedBanner ? (
             <View style={styles.banner}>
