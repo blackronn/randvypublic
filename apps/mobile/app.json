@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Randvy",
-    "slug": "appointly",
+    "slug": "randvy",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -63,8 +63,9 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "f3376bdf-5001-4c6f-a602-7ee56cd839e4"
+        "projectId": "28a9d8ba-a88f-4d65-bba4-25d1544c3f0b"
       }
-    }
+    },
+    "owner": "blackronns-team"
   }
 }

@@ -12,11 +12,13 @@ import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { formatDistanceToNow } from 'date-fns';
 import { tr } from 'date-fns/locale';
+import { useQueryClient } from '@tanstack/react-query';
 import { ScreenShell } from '@/components/ScreenShell';
 import { EmptyState } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
-import { useApiMutation, useApiQuery } from '@/hooks/useApi';
+import { useApiQuery } from '@/hooks/useApi';
 import { useAuthStore } from '@/stores/auth.store';
+import { api, type ApiSuccessResponse } from '@/services/api';
 
 interface AppNotification {
   id: string;
@@ -25,6 +27,7 @@ interface AppNotification {
   body: string;
   data?: Record<string, unknown> | null;
   isRead: boolean;
+  readAt?: string | null;
   createdAt: string;
 }
 
@@ -45,6 +48,7 @@ function notificationIcon(type: string): keyof typeof Feather.glyphMap {
 
 export default function NotificationsScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const setUnreadNotifications = useAuthStore((state) => state.setUnreadNotifications);
   const query = useApiQuery<NotificationsResponse>(
     ['notifications'],
@@ -54,21 +58,67 @@ export default function NotificationsScreen() {
       refetchOnWindowFocus: true,
     },
   );
-  const markRead = useApiMutation<{ notification: AppNotification }, string>(
-    'put',
-    (id) => `/api/notifications/${id}/read`,
-  );
-
   const items = query.data?.items ?? [];
   const unreadCount = useMemo(() => items.filter((item) => !item.isRead).length, [items]);
 
+  const refreshUnreadCount = async () => {
+    try {
+      const response = await api.get<{ data: { count: number } }>('/api/notifications/unread-count');
+      setUnreadNotifications(response.data.data.count);
+    } catch {
+      setUnreadNotifications(Math.max(0, unreadCount - 1));
+    }
+  };
+
+  const updateNotificationInCache = (
+    id: string,
+    updater: (notification: AppNotification) => AppNotification,
+  ) => {
+    queryClient.setQueryData<NotificationsResponse>(['notifications'], (current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        items: current.items.map((notification) =>
+          notification.id === id ? updater(notification) : notification,
+        ),
+      };
+    });
+  };
+
+  const markNotificationReadLocally = (id: string) => {
+    updateNotificationInCache(id, (notification) => ({
+      ...notification,
+      isRead: true,
+      readAt: notification.readAt ?? new Date().toISOString(),
+    }));
+  };
+
+  const markNotificationReadOnServer = async (id: string) => {
+    const response = await api.put<ApiSuccessResponse<{ notification: AppNotification }>>(
+      `/api/notifications/${id}/read`,
+      {},
+    );
+    updateNotificationInCache(id, (notification) => ({
+      ...notification,
+      ...response.data.data.notification,
+      isRead: true,
+      readAt:
+        response.data.data.notification.readAt ??
+        notification.readAt ??
+        new Date().toISOString(),
+    }));
+  };
+
   const openNotification = async (item: AppNotification) => {
     if (!item.isRead) {
+      await queryClient.cancelQueries({ queryKey: ['notifications'] });
+      markNotificationReadLocally(item.id);
+      setUnreadNotifications(Math.max(0, unreadCount - 1));
       try {
-        await markRead.mutateAsync(item.id);
-        setUnreadNotifications(Math.max(0, unreadCount - 1));
-        void query.refetch();
+        await markNotificationReadOnServer(item.id);
+        await refreshUnreadCount();
       } catch {
+        void query.refetch();
         // Okundu işaretlenemese de kullanıcıyı hedefe götür.
       }
     }

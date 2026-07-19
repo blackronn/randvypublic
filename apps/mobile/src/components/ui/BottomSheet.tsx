@@ -23,6 +23,8 @@ export interface AppBottomSheetProps extends Omit<GorhomProps, 'children'> {
   keyboardBehavior?: 'extend' | 'fillParent' | 'interactive';
   /** Klavye dışarısına tıklayınca kapansın mı — default: true */
   keyboardBlurBehavior?: 'none' | 'restore';
+  /** İçerik scroll'u aktif mi — picker gibi nested scroll alanlarında kapatılabilir. */
+  contentScrollEnabled?: boolean;
 }
 
 export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>(
@@ -33,6 +35,7 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
       footer,
       keyboardBehavior = 'interactive',
       keyboardBlurBehavior = 'restore',
+      contentScrollEnabled = true,
       ...props
     },
     ref,
@@ -75,7 +78,7 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
       <GorhomBottomSheet
         ref={ref}
         index={-1}
-        enablePanDownToClose
+        enablePanDownToClose={props.enablePanDownToClose ?? true}
         backdropComponent={renderBackdrop}
         footerComponent={footer ? renderFooter : undefined}
         handleIndicatorStyle={styles.indicator}
@@ -88,6 +91,7 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
         {...props}
       >
         <BottomSheetScrollView
+          scrollEnabled={contentScrollEnabled}
           contentContainerStyle={[
             styles.content,
             // Footer varsa altta MUTLAKA o yükseklik kadar boşluk + 16px nefes

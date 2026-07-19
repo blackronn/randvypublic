@@ -1028,7 +1028,15 @@ export default function BusinessCalendarScreen() {
       </TouchableOpacity>
 
       {/* ── Manual Appointment Sheet ── */}
-      <AppBottomSheet ref={manualSheetRef} title="Randevu Oluştur" snapPoints={['80%']}>
+      <AppBottomSheet
+        ref={manualSheetRef}
+        title="Randevu Oluştur"
+        snapPoints={['80%']}
+        enablePanDownToClose={!showManualTimePicker}
+        enableContentPanningGesture={!showManualTimePicker}
+        enableHandlePanningGesture={!showManualTimePicker}
+        contentScrollEnabled={!showManualTimePicker}
+      >
         <Text style={styles.sheetDate}>
           {format(selectedDate, 'd MMMM yyyy, EEEE', { locale: tr })}
         </Text>

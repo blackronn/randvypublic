@@ -27,6 +27,17 @@ function getPlatform() {
   return Platform.OS === 'ios' ? 'IOS' : 'ANDROID';
 }
 
+async function refreshUnreadNotifications() {
+  const response = await api.get<{ data: { count: number } }>('/api/notifications/unread-count');
+  useAuthStore.getState().setUnreadNotifications(response.data.data.count);
+}
+
+async function markNotificationAsRead(notificationId: unknown) {
+  if (typeof notificationId !== 'string' || notificationId.length === 0) return;
+  await api.put(`/api/notifications/${notificationId}/read`);
+  await refreshUnreadNotifications();
+}
+
 async function registerCurrentDeviceForPush(): Promise<void> {
   const { status: existingStatus } = await Notifications.getPermissionsAsync();
   let finalStatus = existingStatus;
@@ -79,12 +90,7 @@ export function usePushNotifications() {
     if (!isAuthenticated) return;
 
     const refreshUnread = () => {
-      void api
-        .get<{ data: { count: number } }>('/api/notifications/unread-count')
-        .then((response) => {
-          setUnreadNotifications(response.data.data.count);
-        })
-        .catch(() => {});
+      void refreshUnreadNotifications().catch(() => {});
     };
 
     refreshUnread();
@@ -94,16 +100,12 @@ export function usePushNotifications() {
 
   useEffect(() => {
     const receivedSub = Notifications.addNotificationReceivedListener(() => {
-      void api
-        .get<{ data: { count: number } }>('/api/notifications/unread-count')
-        .then((response) => {
-          setUnreadNotifications(response.data.data.count);
-        })
-        .catch(() => {});
+      void refreshUnreadNotifications().catch(() => {});
     });
 
     const responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data;
+      void markNotificationAsRead(data?.notificationId).catch(() => {});
       const appointmentId = data?.appointmentId;
       if (typeof appointmentId === 'string' && appointmentId.length > 0) {
         const inviteReview = data?.inviteReview === 'true' || data?.inviteReview === true;

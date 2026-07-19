@@ -26,7 +26,7 @@ export class NotificationsService {
     });
 
     if (input.sendPush !== false) {
-      const dataRecord =
+      const dataRecord: Record<string, string> =
         input.data && typeof input.data === 'object' && !Array.isArray(input.data)
           ? Object.fromEntries(
               Object.entries(input.data as Record<string, unknown>).map(([k, v]) => [
@@ -34,7 +34,8 @@ export class NotificationsService {
                 String(v),
               ]),
             )
-          : undefined;
+          : {};
+      dataRecord.notificationId = notification.id;
 
       void sendPushNotification(input.userId, input.title, input.body, dataRecord);
     }
