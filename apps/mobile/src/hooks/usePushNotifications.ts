@@ -103,9 +103,11 @@ export function usePushNotifications() {
     });
 
     const responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
-      const appointmentId = response.notification.request.content.data?.appointmentId;
+      const data = response.notification.request.content.data;
+      const appointmentId = data?.appointmentId;
       if (typeof appointmentId === 'string' && appointmentId.length > 0) {
-        router.push(`/appointment/${appointmentId}` as any);
+        const inviteReview = data?.inviteReview === 'true' || data?.inviteReview === true;
+        router.push(`/appointment/${appointmentId}${inviteReview ? '?review=1' : ''}` as any);
       } else {
         router.push({ pathname: '/(tabs)', params: { tab: 'notifications' } });
       }

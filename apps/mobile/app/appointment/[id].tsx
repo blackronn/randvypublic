@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -78,7 +78,7 @@ const CANCEL_REASONS = [
 ];
 
 export default function AppointmentDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, review } = useLocalSearchParams<{ id: string; review?: string }>();
   const router = useRouter();
 
   // Bottom Sheet Refs
@@ -109,6 +109,21 @@ export default function AppointmentDetailScreen() {
     'post',
     '/api/reviews'
   );
+
+  useEffect(() => {
+    const appointment = detailData?.appointment;
+    const shouldOpenReview = review === '1' || review === 'true';
+
+    if (!shouldOpenReview || !appointment || appointment.status !== 'COMPLETED' || appointment.review) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      reviewSheetRef.current?.expand();
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [detailData?.appointment, review]);
 
   if (isLoading) {
     return (
@@ -798,4 +813,3 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
 });
-

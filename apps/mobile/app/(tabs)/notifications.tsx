@@ -75,7 +75,8 @@ export default function NotificationsScreen() {
 
     const appointmentId = item.data?.appointmentId;
     if (typeof appointmentId === 'string' && appointmentId.length > 0) {
-      router.push(`/appointment/${appointmentId}` as any);
+      const inviteReview = item.data?.inviteReview === true || item.data?.inviteReview === 'true';
+      router.push(`/appointment/${appointmentId}${inviteReview ? '?review=1' : ''}` as any);
     }
   };
 

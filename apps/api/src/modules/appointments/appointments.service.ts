@@ -1027,9 +1027,9 @@ export class AppointmentsService {
     dispatchInAppNotification({
       userId: updated.customerId,
       type: 'SYSTEM',
-      title: 'Randevunuz tamamlandı',
-      body: `${updated.business.name} randevunuzu değerlendirmek ister misiniz?`,
-      data: { appointmentId: updated.id, inviteReview: true },
+      title: 'Randevun nasıldı?',
+      body: `${updated.business.name} deneyimini değerlendirerek diğer müşterilere yardımcı ol.`,
+      data: { appointmentId: updated.id, inviteReview: true, action: 'REVIEW_REQUEST' },
     });
 
     return formatAppointment(updated as Appointment & Record<string, unknown>);
@@ -1146,4 +1146,3 @@ export class AppointmentsService {
 }
 
 export const appointmentsService = new AppointmentsService();
-
