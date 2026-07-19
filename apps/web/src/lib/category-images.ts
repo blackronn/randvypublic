@@ -1,6 +1,7 @@
 // Görseller same-origin proxy üzerinden sunulur. Bazı mobil ağlar r2.dev
 // alan adını engellediği için tarayıcıyı doğrudan R2'ye bağlamıyoruz.
-const categoryProxy = (slug: string) => `/api/category-images/${slug}`;
+const CATEGORY_IMAGE_VERSION = '20260719';
+const categoryProxy = (slug: string) => `/api/category-images/${slug}?v=${CATEGORY_IMAGE_VERSION}`;
 
 export const CATEGORY_IMAGES: Record<string, string> = {
   // gerçek DB slug'ları

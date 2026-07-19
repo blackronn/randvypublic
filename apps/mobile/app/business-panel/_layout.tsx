@@ -50,6 +50,7 @@ export default function BusinessPanelLayout() {
       }}
     >
       <Stack.Screen name="index" options={{ headerShown: false }} />
+      <Stack.Screen name="profile-help" options={{ headerShown: false }} />
     </Stack>
   );
 }

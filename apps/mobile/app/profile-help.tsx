@@ -1,8 +1,23 @@
-import { Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Linking,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Toast from 'react-native-toast-message';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { api } from '@/services/api';
+import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { getApiError } from '@/utils/api-error';
 
 const FAQ = [
   { q: 'Randevumu nasıl iptal ederim?', a: 'Randevularım ekranından ilgili randevuyu açıp "İptal Et" diyebilirsin. İşletmenin iptal politikasına göre süre sınırı olabilir.' },
@@ -13,6 +28,48 @@ const FAQ = [
 
 export default function HelpScreen() {
   const insets = useSafeAreaInsets();
+  const { businessId, business } = useOwnedBusiness();
+  const [subject, setSubject] = useState('');
+  const [description, setDescription] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const submitTicket = async () => {
+    const cleanSubject = subject.trim();
+    const cleanDescription = description.trim();
+    setError(null);
+
+    if (cleanSubject.length < 3) {
+      setError('Konu en az 3 karakter olmalı.');
+      return;
+    }
+
+    if (cleanDescription.length < 10) {
+      setError('Mesajı biraz daha detaylandırır mısın? En az 10 karakter olsun.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await api.post('/api/support-tickets', {
+        subject: cleanSubject,
+        description: cleanDescription,
+        businessId: businessId ?? undefined,
+      });
+      setSubject('');
+      setDescription('');
+      Toast.show({
+        type: 'success',
+        text1: 'Destek kaydı oluşturuldu',
+        text2: 'Ekibimiz admin panelinden kaydı görebilecek.',
+      });
+    } catch (err) {
+      setError(getApiError(err).message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <View style={[s.wrap, { paddingTop: insets.top }]}>
       <View style={s.header}>
@@ -23,42 +80,99 @@ export default function HelpScreen() {
         <View style={{ width: 22 }} />
       </View>
 
-      <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
-        <Text style={s.sectionTitle}>SIKÇA SORULANLAR</Text>
-        <View style={s.card}>
-          {FAQ.map((f, i) => (
-            <View key={f.q} style={[s.faqItem, i < FAQ.length - 1 && s.faqBorder]}>
-              <Text style={s.q}>{f.q}</Text>
-              <Text style={s.a}>{f.a}</Text>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
+          <Text style={s.sectionTitle}>DESTEK KAYDI OLUŞTUR</Text>
+          <View style={s.ticketCard}>
+            <View style={s.ticketIntro}>
+              <View style={s.ticketIcon}>
+                <Feather name="life-buoy" size={20} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.ticketTitle}>Bize sorunu anlat</Text>
+                <Text style={s.ticketSubtitle}>
+                  {business
+                    ? `${business.name} işletmesi için admin paneline destek kaydı düşer.`
+                    : 'Hesabınla ilgili destek kaydı admin paneline düşer.'}
+                </Text>
+              </View>
             </View>
-          ))}
-        </View>
 
-        <Text style={s.sectionTitle}>BİZE ULAŞ</Text>
-        <View style={s.card}>
-          <TouchableOpacity style={s.contactRow} onPress={() => void Linking.openURL('mailto:destek@randvy.com')}>
-            <View style={[s.cIcon, { backgroundColor: colors.primary + '15' }]}>
-              <Feather name="mail" size={18} color={colors.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.cLabel}>E-posta</Text>
-              <Text style={s.cValue}>destek@randvy.com</Text>
-            </View>
-            <Feather name="chevron-right" size={18} color={colors.textTertiary} />
-          </TouchableOpacity>
-          <View style={s.divider} />
-          <TouchableOpacity style={s.contactRow} onPress={() => void Linking.openURL('https://randvy.com')}>
-            <View style={[s.cIcon, { backgroundColor: '#10b98115' }]}>
-              <Feather name="globe" size={18} color="#10b981" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={s.cLabel}>Web Sitesi</Text>
-              <Text style={s.cValue}>randvy.com</Text>
-            </View>
-            <Feather name="chevron-right" size={18} color={colors.textTertiary} />
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
+            {error ? (
+              <View style={s.errorBox}>
+                <Feather name="alert-circle" size={15} color={colors.error} />
+                <Text style={s.errorText}>{error}</Text>
+              </View>
+            ) : null}
+
+            <Text style={s.label}>Konu</Text>
+            <TextInput
+              style={s.input}
+              value={subject}
+              onChangeText={setSubject}
+              placeholder="Örn. Abonelik ödemem görünmüyor"
+              placeholderTextColor={colors.textTertiary}
+              maxLength={160}
+            />
+
+            <Text style={s.label}>Mesaj</Text>
+            <TextInput
+              style={[s.input, s.textarea]}
+              value={description}
+              onChangeText={setDescription}
+              placeholder="Yaşadığın problemi, hangi ekranda olduğunu ve varsa hata mesajını yaz."
+              placeholderTextColor={colors.textTertiary}
+              multiline
+              textAlignVertical="top"
+              maxLength={5000}
+            />
+
+            <TouchableOpacity
+              style={[s.btn, submitting && { opacity: 0.6 }]}
+              onPress={submitTicket}
+              disabled={submitting}
+              activeOpacity={0.85}
+            >
+              <Text style={s.btnText}>{submitting ? 'Gönderiliyor...' : 'Destek Kaydı Aç'}</Text>
+            </TouchableOpacity>
+          </View>
+
+          <Text style={s.sectionTitle}>SIKÇA SORULANLAR</Text>
+          <View style={s.card}>
+            {FAQ.map((f, i) => (
+              <View key={f.q} style={[s.faqItem, i < FAQ.length - 1 && s.faqBorder]}>
+                <Text style={s.q}>{f.q}</Text>
+                <Text style={s.a}>{f.a}</Text>
+              </View>
+            ))}
+          </View>
+
+          <Text style={s.sectionTitle}>BİZE ULAŞ</Text>
+          <View style={s.card}>
+            <TouchableOpacity style={s.contactRow} onPress={() => void Linking.openURL('mailto:destek@randvy.com')}>
+              <View style={[s.cIcon, { backgroundColor: colors.primary + '15' }]}>
+                <Feather name="mail" size={18} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.cLabel}>E-posta</Text>
+                <Text style={s.cValue}>destek@randvy.com</Text>
+              </View>
+              <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+            </TouchableOpacity>
+            <View style={s.divider} />
+            <TouchableOpacity style={s.contactRow} onPress={() => void Linking.openURL('https://randvy.com')}>
+              <View style={[s.cIcon, { backgroundColor: '#10b98115' }]}>
+                <Feather name="globe" size={18} color="#10b981" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.cLabel}>Web Sitesi</Text>
+                <Text style={s.cValue}>randvy.com</Text>
+              </View>
+              <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }
@@ -79,6 +193,49 @@ const s = StyleSheet.create({
     backgroundColor: colors.white, borderRadius: radius.lg, overflow: 'hidden',
     borderWidth: 1, borderColor: colors.border + '40',
   },
+  ticketCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: colors.primary + '20',
+    padding: spacing[4],
+  },
+  ticketIntro: { flexDirection: 'row', gap: spacing[3], marginBottom: spacing[4] },
+  ticketIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: colors.primary + '12',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ticketTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  ticketSubtitle: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 20, marginTop: 3 },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing[2],
+    backgroundColor: '#FEE2E2',
+    borderRadius: radius.lg,
+    padding: spacing[3],
+    marginBottom: spacing[3],
+  },
+  errorText: { flex: 1, color: colors.error, fontSize: fontSize.sm, lineHeight: 20 },
+  label: { fontSize: fontSize.xs, fontWeight: fontWeight.medium, color: colors.textSecondary, marginBottom: 6 },
+  input: {
+    backgroundColor: colors.background,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing[3],
+    paddingVertical: 13,
+    fontSize: fontSize.md,
+    color: colors.textPrimary,
+    borderWidth: 1,
+    borderColor: colors.border + '70',
+    marginBottom: spacing[3],
+  },
+  textarea: { minHeight: 118, lineHeight: 21 },
+  btn: { backgroundColor: colors.primary, borderRadius: radius.lg, paddingVertical: 15, alignItems: 'center' },
+  btnText: { color: colors.white, fontSize: fontSize.md, fontWeight: fontWeight.semibold },
   faqItem: { padding: spacing[3] },
   faqBorder: { borderBottomWidth: 1, borderBottomColor: colors.border + '30' },
   q: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary, marginBottom: 4 },

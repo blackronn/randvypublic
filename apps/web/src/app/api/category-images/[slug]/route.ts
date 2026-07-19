@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 
 const R2_ORIGIN = 'https://pub-840686c5749c4f27bc453384ff3aeebb.r2.dev';
+const CATEGORY_IMAGE_VERSION = '20260719';
 const IMAGE_OVERRIDES: Record<string, string> = {
-  kuafor: 'https://images.pexels.com/photos/7755513/pexels-photo-7755513.jpeg?cs=srgb&dl=pexels-rdne-7755513.jpg&fm=jpg',
   'tirnak-bakimi': 'https://images.pexels.com/photos/7446914/pexels-photo-7446914.jpeg?cs=srgb&dl=pexels-gustavo-fring-7446914.jpg&fm=jpg',
 };
 const CATEGORY_LABELS: Record<string, string> = {
@@ -63,10 +63,11 @@ export async function GET(
   }
 
   let upstream: Response;
+  const r2Url = `${R2_ORIGIN}/categories/${encodeURIComponent(params.slug)}.jpg?v=${CATEGORY_IMAGE_VERSION}`;
   try {
     upstream = await fetch(
-      IMAGE_OVERRIDES[params.slug] ?? `${R2_ORIGIN}/categories/${encodeURIComponent(params.slug)}.jpg`,
-      { next: { revalidate: 86400 } },
+      IMAGE_OVERRIDES[params.slug] ?? r2Url,
+      { next: { revalidate: 3600 } },
     );
   } catch {
     return fallbackImage(params.slug);
@@ -79,7 +80,7 @@ export async function GET(
   return new NextResponse(upstream.body, {
     headers: {
       'Content-Type': upstream.headers.get('content-type') ?? 'image/jpeg',
-      'Cache-Control': 'public, max-age=86400, s-maxage=31536000, immutable',
+      'Cache-Control': 'public, max-age=3600, s-maxage=3600',
     },
   });
 }

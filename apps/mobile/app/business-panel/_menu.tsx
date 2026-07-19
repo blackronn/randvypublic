@@ -208,6 +208,13 @@ export default function MenuScreen() {
           onPress: goToHome,
         },
         {
+          icon: 'help-circle',
+          iconBg: '#14b8a6',
+          label: 'Yardım & Destek',
+          subtitle: 'Destek kaydı oluştur, sık sorulanları gör',
+          href: '/business-panel/profile-help',
+        },
+        {
           icon: 'log-out',
           label: 'Çıkış Yap',
           onPress: handleLogout,

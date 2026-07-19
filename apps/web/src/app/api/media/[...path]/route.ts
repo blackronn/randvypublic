@@ -29,17 +29,21 @@ function fallbackImage() {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: { path: string[] } },
 ) {
-  const sourceUrl = getR2ObjectUrl(params.path);
+  const rawSourceUrl = getR2ObjectUrl(params.path);
+  const cacheVersion = new URL(request.url).searchParams.get('v');
+  const sourceUrl = rawSourceUrl && cacheVersion
+    ? `${rawSourceUrl}?v=${encodeURIComponent(cacheVersion)}`
+    : rawSourceUrl;
   if (!sourceUrl) {
     return NextResponse.json({ message: 'Gorsel bulunamadi' }, { status: 404 });
   }
 
   let upstream: Response;
   try {
-    upstream = await fetch(sourceUrl, { next: { revalidate: 86400 } });
+    upstream = await fetch(sourceUrl, { next: { revalidate: 3600 } });
   } catch {
     return fallbackImage();
   }
@@ -51,7 +55,7 @@ export async function GET(
 
   const headers = new Headers({
     'Content-Type': contentType,
-    'Cache-Control': 'public, max-age=86400, s-maxage=31536000, immutable',
+    'Cache-Control': 'public, max-age=3600, s-maxage=3600',
     'X-Content-Type-Options': 'nosniff',
   });
   const etag = upstream.headers.get('etag');

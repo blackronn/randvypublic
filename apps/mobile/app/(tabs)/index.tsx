@@ -50,15 +50,16 @@ interface BusinessListResponse {
   total: number;
 }
 
+const CATEGORY_IMAGE_VERSION = '20260719';
+
 const CATEGORY_IMAGE_OVERRIDES: Record<string, string> = {
-  kuafor: 'https://images.pexels.com/photos/7755513/pexels-photo-7755513.jpeg?cs=srgb&dl=pexels-rdne-7755513.jpg&fm=jpg',
   'tirnak-bakimi': 'https://images.pexels.com/photos/7446914/pexels-photo-7446914.jpeg?cs=srgb&dl=pexels-gustavo-fring-7446914.jpg&fm=jpg',
 };
 
 // Kategori kareleri — gerçek kategori slug'larına + kendi R2 görsellerimize bağlı.
 const catImg = (slug: string) =>
   CATEGORY_IMAGE_OVERRIDES[slug] ??
-  resolveImageUrl(`https://pub-840686c5749c4f27bc453384ff3aeebb.r2.dev/categories/${slug}.jpg`);
+  `${resolveImageUrl(`https://pub-840686c5749c4f27bc453384ff3aeebb.r2.dev/categories/${slug}.jpg`)}?v=${CATEGORY_IMAGE_VERSION}`;
 const CATEGORY_TILES: { label: string; img: string; slug: string }[] = [
   { label: 'Kuaför', slug: 'kuafor', img: catImg('kuafor') },
   { label: 'Güzellik Merkezi', slug: 'guzellik-merkezi', img: catImg('guzellik-merkezi') },
