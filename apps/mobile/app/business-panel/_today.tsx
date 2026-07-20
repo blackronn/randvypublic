@@ -259,23 +259,25 @@ export default function BugunScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
-  const { businessId, business } = useOwnedBusiness();
+  const { businessId, business, isOwner } = useOwnedBusiness();
   const [refreshing, setRefreshing] = useState(false);
   const [pendingActionIds, setPendingActionIds] = useState<Set<string>>(new Set());
   const today = format(new Date(), 'yyyy-MM-dd');
 
   // ── Veriler ────────────────────────────────────────────────────────────────
-  // mine=true → Owner ve Staff sadece kendi staff profili atanmış randevuları görür.
-  // Bu ekran kişisel queue olduğundan başka staff'in randevuları gözükmesin.
+  // İşletme sahibi tüm işletmenin özetini görür. STAFF rolü backend tarafından
+  // zaten yalnızca kendi randevularıyla sınırlandırılır.
+  const dashboardScope = isOwner ? 'business' : 'mine';
+  const mineQuery = isOwner ? '' : '&mine=true';
   const { data: stats, isLoading: statsLoading, refetch: rStats } = useApiQuery<DashboardStats>(
-    ['biz-stats', businessId, 'mine'],
-    `/api/businesses/${businessId}/stats?mine=true`,
+    ['biz-stats', businessId, dashboardScope],
+    `/api/businesses/${businessId}/stats${isOwner ? '' : '?mine=true'}`,
     { enabled: !!businessId },
   );
 
   const { data: todayData, isLoading: todayLoading, refetch: rToday } = useApiQuery<{ items: PanelAppointment[] }>(
-    ['biz-today', businessId, today, 'mine'],
-    `/api/businesses/${businessId}/appointments?date=${today}&limit=50&mine=true`,
+    ['biz-today', businessId, today, dashboardScope],
+    `/api/businesses/${businessId}/appointments?date=${today}&limit=50${mineQuery}`,
     { enabled: !!businessId, refetchInterval: 2 * 60_000 }, // 2 dk'da bir otomatik yenile
   );
 
@@ -313,10 +315,10 @@ export default function BugunScreen() {
     [todayAppts]
   );
 
-  // Yaklaşan/potansiyel ciro (CONFIRMED + COMPLETED) — ayrı gösterilebilir
+  // Günün potansiyel cirosu: yeni gelen PENDING randevu da "bekliyor" olarak görünür.
   const expectedRevenue = useMemo(() =>
     todayAppts
-      .filter((a) => a.status === 'CONFIRMED' || a.status === 'COMPLETED')
+      .filter((a) => a.status === 'PENDING' || a.status === 'CONFIRMED' || a.status === 'COMPLETED')
       .reduce((sum, a) => sum + a.totalPrice, 0),
     [todayAppts]
   );

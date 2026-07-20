@@ -5,6 +5,7 @@ import {
   getLocalDateString,
   getLocalDayOfWeek,
   getLocalMinutesFromDate,
+  parseDateOnlyUtc,
 } from './time.js';
 
 describe('Istanbul appointment time helpers', () => {
@@ -20,5 +21,11 @@ describe('Istanbul appointment time helpers', () => {
       year: 'numeric',
     })).toBe('16 Temmuz 2026');
     expect(formatIstanbulTimeTR(justAfterMidnightInIstanbul)).toBe('00:49');
+  });
+});
+
+describe('parseDateOnlyUtc', () => {
+  it('keeps a database date stable regardless of the server timezone', () => {
+    expect(parseDateOnlyUtc('2026-07-20').toISOString()).toBe('2026-07-20T00:00:00.000Z');
   });
 });

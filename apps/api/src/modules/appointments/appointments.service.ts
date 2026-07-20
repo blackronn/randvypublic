@@ -6,7 +6,6 @@ import {
 } from '@prisma/client';
 import { randomInt } from 'crypto';
 import {
-  assertBusinessMemberOrAssignedStaff,
   assertAssignedStaffOrAdmin,
   assertBusinessOwnerForAppointment,
   assertCanViewAppointment,
@@ -28,7 +27,9 @@ import {
   formatIstanbulTimeTR,
   getIstanbulDateRange,
   getLocalDayOfWeek,
+  getLocalDateString,
   getLocalMinutesFromDate,
+  parseDateOnlyUtc,
   parseTimeToMinutes,
 } from '../../utils/time.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
@@ -201,6 +202,29 @@ export function shouldAutoConfirmAppointment(input: {
 }
 
 export class AppointmentsService {
+  private async validateTimeOff(businessId: string, staffId: string, startTime: Date) {
+    const appointmentDate = parseDateOnlyUtc(getLocalDateString(startTime));
+    const blockingTimeOff = await prisma.timeOff.findFirst({
+      where: {
+        businessId,
+        OR: [{ staffId: null }, { staffId }],
+        startDate: { lte: appointmentDate },
+        endDate: { gte: appointmentDate },
+      },
+      select: { id: true, staffId: true },
+    });
+
+    if (blockingTimeOff) {
+      throw new AppError(
+        blockingTimeOff.staffId
+          ? 'Seçilen personel bu tarihte izinli'
+          : 'İşletme bu tarihte tatil veya izin nedeniyle kapalı',
+        409,
+        ErrorCodes.CONFLICT,
+      );
+    }
+  }
+
   private validateWorkingHours(
     startTime: Date,
     endTime: Date,
@@ -273,6 +297,7 @@ export class AppointmentsService {
     });
 
     this.validateWorkingHours(startTime, endTime, dayHours);
+    await this.validateTimeOff(data.businessId, data.staffId, startTime);
 
     const appointment = await prisma.$transaction(
       async (tx) => {
@@ -523,6 +548,7 @@ export class AppointmentsService {
       },
     });
     this.validateWorkingHours(startTime, endTime, dayHours);
+    await this.validateTimeOff(data.businessId, data.staffId, startTime);
 
     const fullName = `${data.firstName.trim()} ${(data.lastName ?? '').trim()}`.trim();
 

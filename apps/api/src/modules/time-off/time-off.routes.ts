@@ -4,6 +4,7 @@ import { prisma } from '@appointly/database';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { parseDateOnlyUtc } from '../../utils/time.js';
 
 export const timeOffRouter = Router({ mergeParams: true });
 
@@ -30,8 +31,8 @@ timeOffRouter.get(
     if (staffId) where.staffId = staffId;
     if (from || to) {
       where.AND = [];
-      if (to)   where.AND.push({ startDate: { lte: new Date(`${to}T23:59:59`) } });
-      if (from) where.AND.push({ endDate:   { gte: new Date(`${from}T00:00:00`) } });
+      if (to)   where.AND.push({ startDate: { lte: parseDateOnlyUtc(to) } });
+      if (from) where.AND.push({ endDate:   { gte: parseDateOnlyUtc(from) } });
     }
 
     const items = await prisma.timeOff.findMany({
@@ -72,8 +73,8 @@ timeOffRouter.post(
 
     await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
 
-    const start = new Date(`${startDate}T00:00:00`);
-    const end   = new Date(`${endDate}T00:00:00`);
+    const start = parseDateOnlyUtc(startDate);
+    const end   = parseDateOnlyUtc(endDate);
     if (end < start) {
       throw new AppError('Bitiş tarihi başlangıçtan önce olamaz', 400, ErrorCodes.VALIDATION_ERROR);
     }

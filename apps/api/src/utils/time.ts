@@ -34,6 +34,11 @@ export function getIstanbulDateRange(date: string): { start: Date; end: Date } {
   return { start, end };
 }
 
+/** PostgreSQL `date` kolonları için saat diliminden etkilenmeyen tarih değeri. */
+export function parseDateOnlyUtc(date: string): Date {
+  return new Date(`${date}T00:00:00.000Z`);
+}
+
 export function formatIstanbulDateTR(
   date: Date,
   options: Intl.DateTimeFormatOptions,

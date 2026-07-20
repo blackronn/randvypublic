@@ -21,7 +21,7 @@ import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Feather } from '@expo/vector-icons';
-import { format, isAfter, isBefore, isWithinInterval } from 'date-fns';
+import { format, isAfter } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
@@ -136,20 +136,19 @@ export default function TimeOffScreen() {
   if (isLoading) return <LoadingSpinner fullScreen />;
 
   const now = new Date();
+  const todayKey = format(now, 'yyyy-MM-dd');
   const list = items ?? [];
-  const activeOrFuture = list.filter((t) =>
-    !isBefore(new Date(t.endDate), now) || isWithinInterval(now, {
-      start: new Date(t.startDate),
-      end: new Date(t.endDate),
-    }),
-  );
-  const past = list.filter((t) => isBefore(new Date(t.endDate), now));
+  const dateKey = (value: string) => value.slice(0, 10);
+  const activeOrFuture = list.filter((t) => dateKey(t.endDate) >= todayKey);
+  const past = list.filter((t) => dateKey(t.endDate) < todayKey);
 
   const renderItem = ({ item }: { item: TimeOff }) => {
     const start = new Date(item.startDate);
     const end = new Date(item.endDate);
-    const isActive = isWithinInterval(now, { start, end });
-    const isPast = isBefore(end, now);
+    const startKey = dateKey(item.startDate);
+    const endKey = dateKey(item.endDate);
+    const isActive = startKey <= todayKey && todayKey <= endKey;
+    const isPast = endKey < todayKey;
     const isBusiness = !item.staffId;
 
     return (

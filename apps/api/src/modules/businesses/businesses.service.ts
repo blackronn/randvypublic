@@ -9,6 +9,7 @@ import {
   getIstanbulDateRange,
   getLocalDateString,
   getLocalMinutesFromDate,
+  parseDateOnlyUtc,
 } from '../../utils/time.js';
 import { generateAvailableSlots } from './availability-slots.js';
 
@@ -549,6 +550,20 @@ export class BusinessesService {
 
     const { start: dayStart, end: dayEnd } = getIstanbulDateRange(dateStr);
 
+    // Tüm işletme tatili (staffId=null) veya seçilen personelin izni varsa
+    // müşteriye hiçbir saat döndürme.
+    const dateOnly = parseDateOnlyUtc(dateStr);
+    const blockingTimeOff = await prisma.timeOff.findFirst({
+      where: {
+        businessId,
+        OR: [{ staffId: null }, { staffId }],
+        startDate: { lte: dateOnly },
+        endDate: { gte: dateOnly },
+      },
+      select: { id: true },
+    });
+    if (blockingTimeOff) return [];
+
     const appointments = await prisma.appointment.findMany({
       where: {
         staffId,
@@ -853,8 +868,7 @@ export class BusinessesService {
     await assertBusinessMember(businessId, userId, role);
 
     const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const todayEnd = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000 - 1);
+    const { start: todayStart, end: todayEnd } = getIstanbulDateRange(getLocalDateString(now));
     const weekStart = new Date(todayStart.getTime() - todayStart.getDay() * 24 * 60 * 60 * 1000);
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
@@ -899,7 +913,13 @@ export class BusinessesService {
         where: {
           businessId,
           ...staffFilter,
-          status: AppointmentStatus.CONFIRMED,
+          status: {
+            in: [
+              AppointmentStatus.PENDING,
+              AppointmentStatus.CONFIRMED,
+              AppointmentStatus.COMPLETED,
+            ],
+          },
           startTime: { gte: todayStart, lte: todayEnd },
         },
       }),
