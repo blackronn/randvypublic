@@ -74,3 +74,20 @@ test('marks validation complete after the server check settles', async () => {
 
   assert.equal(settled, true);
 });
+
+test('keeps the persisted session on a transient network error', async () => {
+  let logoutCalls = 0;
+
+  await validatePersistedSession({
+    fetchMe: async () => {
+      throw new TypeError('Load failed');
+    },
+    shouldLogoutOnError: () => false,
+    setUser: () => undefined,
+    logout: () => {
+      logoutCalls += 1;
+    },
+  });
+
+  assert.equal(logoutCalls, 0);
+});

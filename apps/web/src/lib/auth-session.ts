@@ -3,6 +3,7 @@ export const AUTH_INVALIDATED_EVENT = 'appointly:auth-invalidated';
 interface ValidatePersistedSessionOptions<T> {
   fetchMe: () => Promise<T>;
   isValid?: (user: T) => boolean;
+  shouldLogoutOnError?: (error: unknown) => boolean;
   setUser: (user: T) => void;
   logout: () => void;
   onSettled?: () => void;
@@ -11,6 +12,7 @@ interface ValidatePersistedSessionOptions<T> {
 export async function validatePersistedSession<T>({
   fetchMe,
   isValid = () => true,
+  shouldLogoutOnError = () => true,
   setUser,
   logout,
   onSettled,
@@ -22,8 +24,10 @@ export async function validatePersistedSession<T>({
       return;
     }
     setUser(user);
-  } catch {
-    logout();
+  } catch (error) {
+    // Gecici ag/RSC hatasi oturumu silmemeli. Yalnizca cagiran tarafin
+    // kesin kimlik dogrulama hatasi saydigi cevaplarda logout yap.
+    if (shouldLogoutOnError(error)) logout();
   } finally {
     onSettled?.();
   }

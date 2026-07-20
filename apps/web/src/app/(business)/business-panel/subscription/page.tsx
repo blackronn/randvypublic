@@ -194,7 +194,9 @@ export default function SubscriptionPage() {
           billingType: recurringSupported ? billingType : 'one_time',
           agreementAccepted: true,
           agreementVersion: LEGAL.versions.businessSubscription,
-          returnTarget: `${window.location.origin}/business-panel/subscription`,
+          // iyzico'dan donus once public ara sayfaya gelir. Ara sayfa localStorage
+          // tokenini cookie ile tekrar esitleyip korumali abonelik sayfasina gecer.
+          returnTarget: `${window.location.origin}/payment-return/iyzico`,
         },
       );
       window.location.assign(res.data.data.checkoutUrl);

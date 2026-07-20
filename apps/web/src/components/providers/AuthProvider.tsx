@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef } from 'react';
+import axios from 'axios';
 import { useAuthStore } from '@/stores/auth.store';
 import { api, unwrap } from '@/lib/api';
 import {
@@ -33,6 +34,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void validatePersistedSession({
       fetchMe: () => api.get<{ data: User }>('/api/auth/me').then(unwrap),
       isValid: (serverUser) => serverUser.isActive !== false,
+      shouldLogoutOnError: (error) => {
+        if (!axios.isAxiosError(error)) return true;
+        return error.response?.status === 401 || error.response?.status === 403;
+      },
       setUser,
       logout,
       onSettled: () => setSessionValidated(true),
