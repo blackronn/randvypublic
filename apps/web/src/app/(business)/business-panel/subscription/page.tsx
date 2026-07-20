@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CreditCard, AlertTriangle, RefreshCw, XCircle } from '@/components/icons';
@@ -61,6 +61,14 @@ type PaymentNotice = {
   message: string;
 };
 
+type VerifyPaymentResponse = {
+  status: 'paid' | 'pending' | 'failed';
+};
+
+const PAYMENT_VERIFY_TIMEOUT_MS = 20_000;
+const PAYMENT_VERIFY_INTERVAL_MS = 2_000;
+const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
 const STATUS_LABEL: Record<SubStatus, { label: string; cls: string }> = {
   ACTIVE:    { label: 'Aktif',         cls: 'bg-emerald-100 text-emerald-700' },
   TRIAL:     { label: 'Deneme',        cls: 'bg-amber-100 text-amber-700' },
@@ -101,6 +109,7 @@ export default function SubscriptionPage() {
   const [agreementAccepted, setAgreementAccepted] = useState(false);
   const [agreementError, setAgreementError] = useState('');
   const [paymentNotice, setPaymentNotice] = useState<PaymentNotice | null>(null);
+  const handledPaymentAttempt = useRef<string | null>(null);
 
   useEffect(() => {
     setAgreementAccepted(false);
@@ -129,49 +138,91 @@ export default function SubscriptionPage() {
   const capabilities = plansData?.capabilities ?? { oneTime: true, recurring: false };
   const recurringSupported = canUseRecurring(capabilities);
 
-  // Hosted payment donusu: sonucu kullaniciya goster, basarili/pending islemleri
-  // server tarafinda tekrar dogrula ve ardindan URL parametrelerini temizle.
+  // Hosted payment donusu: iyzico sonucu kesinlesene kadar en fazla 20 saniye
+  // boyunca sorgula; sonra success/failed veya halen pending bilgisini goster.
   useEffect(() => {
     if (!business) return;
     const parsed = parsePaymentReturn(`?${sp.toString()}`);
-    if (parsed?.attemptId) {
-      (async () => {
-        if (parsed.status === 'failed') {
+    if (!parsed?.attemptId || handledPaymentAttempt.current === parsed.attemptId) return;
+    handledPaymentAttempt.current = parsed.attemptId;
+    let cancelled = false;
+
+    void (async () => {
+      if (parsed.status === 'failed') {
+        if (!cancelled) {
           setPaymentNotice({
             kind: 'error',
             title: 'Ödeme alınamadı',
             message: 'Kartınızdan tahsilat yapılamadı. Kart bilgilerinizi kontrol ederek veya farklı bir kartla tekrar deneyebilirsiniz.',
           });
-          router.replace('/business-panel/subscription');
-          return;
         }
+        router.replace('/business-panel/subscription');
+        return;
+      }
 
+      setPaymentNotice({
+        kind: 'warning',
+        title: 'Ödemeniz kontrol ediliyor',
+        message: 'iyzico onayı bekleniyor. Bu işlem 20 saniyeye kadar sürebilir; lütfen sayfayı kapatmayın.',
+      });
+
+      const deadline = Date.now() + PAYMENT_VERIFY_TIMEOUT_MS;
+      let lastErrorMessage: string | undefined;
+
+      while (!cancelled && Date.now() < deadline) {
         try {
-          await api.post(`/api/businesses/${business.id}/subscription/verify`, { attemptId: parsed.attemptId });
-          await qc.invalidateQueries({ queryKey: ['business-subscription', business.id] });
-          setPaymentNotice(parsed.status === 'pending'
-            ? {
-              kind: 'warning',
-              title: 'Ödeme kontrol ediliyor',
-              message: 'İşleminiz henüz kesinleşmedi. Abonelik durumunuz kısa süre içinde güncellenecektir.',
-            }
-            : {
+          const response = await api.post<{ data: VerifyPaymentResponse }>(
+            `/api/businesses/${business.id}/subscription/verify`,
+            { attemptId: parsed.attemptId },
+          );
+          const status = response.data.data.status;
+          lastErrorMessage = undefined;
+
+          if (status === 'paid') {
+            await qc.invalidateQueries({ queryKey: ['business-subscription', business.id] });
+            if (!cancelled) setPaymentNotice({
               kind: 'success',
               title: 'Ödeme başarılı',
               message: 'Aboneliğiniz aktifleştirildi.',
             });
+            router.replace('/business-panel/subscription');
+            return;
+          }
+
+          if (status === 'failed') {
+            if (!cancelled) setPaymentNotice({
+              kind: 'error',
+              title: 'Ödeme alınamadı',
+              message: 'Kartınızdan tahsilat yapılamadı. Kart bilgilerinizi kontrol ederek veya farklı bir kartla tekrar deneyebilirsiniz.',
+            });
+            router.replace('/business-panel/subscription');
+            return;
+          }
         } catch (error: unknown) {
           const apiError = error as { response?: { data?: { message?: string } } };
-          setPaymentNotice({
-            kind: 'error',
-            title: 'Ödeme doğrulanamadı',
-            message: apiError.response?.data?.message ?? 'Ödeme sonucu doğrulanırken bir sorun oluştu. Yeniden ödeme yapmadan önce destek ekibimizle iletişime geçin.',
-          });
-        } finally {
-          router.replace('/business-panel/subscription');
+          lastErrorMessage = apiError.response?.data?.message;
         }
-      })();
-    }
+
+        if (!cancelled && Date.now() < deadline) {
+          await wait(PAYMENT_VERIFY_INTERVAL_MS);
+        }
+      }
+
+      if (!cancelled) {
+        setPaymentNotice({
+          kind: 'warning',
+          title: 'Ödeme kontrolü devam ediyor',
+          message: lastErrorMessage
+            ? `${lastErrorMessage} Yeniden ödeme yapmadan önce birkaç dakika sonra abonelik durumunuzu yenileyin.`
+            : 'iyzico henüz kesin sonuç vermedi. Yeniden ödeme yapmayın; birkaç dakika sonra abonelik durumunuzu yenileyin.',
+        });
+        router.replace('/business-panel/subscription');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [business, sp, qc, router]);
 
   const daysLeft = sub ? daysBetween(new Date(sub.endDate), new Date()) : 0;
@@ -260,7 +311,9 @@ export default function SubscriptionPage() {
         )}>
           {paymentNotice.kind === 'success'
             ? <Check size={18} className="mt-0.5 shrink-0" />
-            : <AlertTriangle size={18} className="mt-0.5 shrink-0" />}
+            : paymentNotice.kind === 'warning'
+              ? <RefreshCw size={18} className="mt-0.5 shrink-0 animate-spin" />
+              : <AlertTriangle size={18} className="mt-0.5 shrink-0" />}
           <div className="flex-1">
             <p className="font-semibold">{paymentNotice.title}</p>
             <p className="mt-1 text-sm opacity-90">{paymentNotice.message}</p>
