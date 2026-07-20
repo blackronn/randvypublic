@@ -18,6 +18,7 @@ import { canUseRecurring, parsePaymentReturn, type PaymentCapabilities } from '@
 
 type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
 type PlanKey = 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
+type SubscriptionSource = 'APPLE' | 'IYZICO' | 'ADMIN_GRANT' | 'STRIPE' | 'TAMI';
 
 interface Payment {
   id: string;
@@ -37,6 +38,7 @@ interface Subscription {
   endDate: string;
   price: number;
   isRecurring: boolean;
+  source: SubscriptionSource;
   payments: Payment[];
 }
 
@@ -49,7 +51,7 @@ interface Plan {
 
 interface PlansResponse {
   plans: Plan[];
-  provider: 'stripe' | 'tami';
+  provider: 'stripe' | 'tami' | 'iyzico';
   capabilities?: PaymentCapabilities;
 }
 
@@ -142,7 +144,11 @@ export default function SubscriptionPage() {
   const hasActiveAccess = !!sub && (sub.status === 'ACTIVE' || sub.status === 'TRIAL' || (sub.status === 'CANCELLED' && daysLeft > 0));
   const isExpiring = hasActiveAccess && daysLeft <= 3 && daysLeft >= 0;
   // Satın alma güvenliği backend'de de uygulanır; bu yalnızca anlık UI geri bildirimidir.
-  const showRenew = canRenewSubscription(sub);
+  const isAppleManaged = hasActiveAccess && sub?.source === 'APPLE';
+  const isGiftAccess = hasActiveAccess && sub?.source === 'ADMIN_GRANT';
+  const selectedWebSource = plansData?.provider?.toUpperCase() as SubscriptionSource | undefined;
+  const isDifferentPaymentSource = hasActiveAccess && !!sub && !!selectedWebSource && sub.source !== selectedWebSource;
+  const showRenew = canRenewSubscription(sub) && !isAppleManaged && !isGiftAccess && !isDifferentPaymentSource;
 
   const handleCancel = async () => {
     if (!business || cancelling) return;
@@ -284,7 +290,7 @@ export default function SubscriptionPage() {
               )}
 
               <div className="flex flex-wrap gap-2">
-                {sub.status === 'ACTIVE' && (
+                {sub.status === 'ACTIVE' && sub.source === 'STRIPE' && sub.isRecurring && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -300,6 +306,21 @@ export default function SubscriptionPage() {
                   </Button>
                 )}
               </div>
+
+              {hasActiveAccess && sub.source === 'APPLE' && (
+                <div className="mt-3 rounded-lg border border-border-soft bg-surface-low p-3">
+                  <p className="text-sm font-semibold text-ink">Ödeme Apple tarafından yönetiliyor</p>
+                  <p className="mt-1 text-sm text-ink-dim">
+                    Plan değişikliği ve iptal işlemlerini iPhone&apos;unuzdaki Apple aboneliklerinden yapabilirsiniz.
+                  </p>
+                </div>
+              )}
+              {hasActiveAccess && sub.source === 'ADMIN_GRANT' && (
+                <div className="mt-3 rounded-lg border border-primary/20 bg-primary-50/40 p-3">
+                  <p className="text-sm font-semibold text-primary">Hediye abonelik</p>
+                  <p className="mt-1 text-sm text-ink-dim">Bu süre Randvy tarafından tanımlandı ve otomatik yenilenmez.</p>
+                </div>
+              )}
             </div>
           )}
 
@@ -313,7 +334,7 @@ export default function SubscriptionPage() {
             </div>
           )}
 
-          {!showRenew && sub && (
+          {!showRenew && sub && !isAppleManaged && !isGiftAccess && !isDifferentPaymentSource && (
             <div className="bg-surface-low border border-border-soft rounded-xl p-4">
               <p className="text-sm font-medium text-ink">Yenileme henüz kullanılamıyor</p>
               <p className="text-sm text-ink-dim mt-1">

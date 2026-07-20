@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type Stripe from 'stripe';
 import { prisma } from '@appointly/database';
-import { SubscriptionStatus, PaymentMethod, PaymentStatus } from '@prisma/client';
+import { SubscriptionStatus, PaymentMethod, PaymentStatus, PaymentProvider, SubscriptionSource } from '@prisma/client';
 import { getStripe } from '../../lib/payment/stripe.client.js';
 
 export const webhookRouter = Router();
@@ -55,6 +55,7 @@ webhookRouter.post('/', async (req, res) => {
         await prisma.payment.create({
           data: {
             subscriptionId: sub.id,
+            provider: PaymentProvider.STRIPE,
             stripePaymentId: invoiceId ?? (invoice.payment_intent as string) ?? null,
             amount: (invoice.amount_paid ?? 0) / 100,
             currency: invoice.currency,
@@ -76,6 +77,7 @@ webhookRouter.post('/', async (req, res) => {
             where: { id: sub.id },
             data: {
               status: SubscriptionStatus.ACTIVE,
+              source: SubscriptionSource.STRIPE,
               endDate: newEndDate,
             },
           });
@@ -84,7 +86,7 @@ webhookRouter.post('/', async (req, res) => {
           console.error('[webhook] Stripe sub retrieve hatası:', err);
           await prisma.subscription.update({
             where: { id: sub.id },
-            data: { status: SubscriptionStatus.ACTIVE },
+            data: { status: SubscriptionStatus.ACTIVE, source: SubscriptionSource.STRIPE },
           });
         }
 
@@ -112,6 +114,7 @@ webhookRouter.post('/', async (req, res) => {
         await prisma.payment.create({
           data: {
             subscriptionId: sub.id,
+            provider: PaymentProvider.STRIPE,
             stripePaymentId: invoice.payment_intent as string ?? null,
             amount: (invoice.amount_due ?? 0) / 100,
             currency: invoice.currency,

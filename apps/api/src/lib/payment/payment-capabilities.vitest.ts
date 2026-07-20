@@ -9,4 +9,8 @@ describe('getPaymentCapabilities', () => {
   it('returns recurring capabilities for Stripe', () => {
     expect(getPaymentCapabilities('stripe')).toEqual({ oneTime: true, recurring: true });
   });
+
+  it('returns one-time only capabilities for iyzico Checkout Form', () => {
+    expect(getPaymentCapabilities('iyzico')).toEqual({ oneTime: true, recurring: false });
+  });
 });

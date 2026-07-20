@@ -38,6 +38,16 @@ test('allows purchase at exactly three days remaining or after expiry', () => {
   );
 });
 
+test('allows near-expiry renewal only through the current billing source', () => {
+  const subscription = {
+    status: 'ACTIVE',
+    endDate: new Date('2026-07-12T12:00:00.000Z'),
+    source: 'APPLE',
+  };
+  assert.equal(canPurchaseSubscription(subscription, now, 'APPLE'), true);
+  assert.equal(canPurchaseSubscription(subscription, now, 'IYZICO'), false);
+});
+
 test('uses verified Stripe metadata as the checkout plan source', () => {
   assert.deepEqual(
     resolveCheckoutMetadata(

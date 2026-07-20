@@ -83,6 +83,10 @@ vi.mock('@prisma/client', () => ({
     EXPIRED: 'EXPIRED',
     CANCELLED: 'CANCELLED',
   },
+  SubscriptionSource: {
+    APPLE: 'APPLE',
+    ADMIN_GRANT: 'ADMIN_GRANT',
+  },
   UserRole: {
     BUSINESS_OWNER: 'BUSINESS_OWNER',
     CUSTOMER: 'CUSTOMER',

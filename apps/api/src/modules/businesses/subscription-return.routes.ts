@@ -19,7 +19,7 @@
  *    verilir (open redirect + javascript: engellenir).
  *  - Tüm interpolasyonlar HTML/script bağlamına göre kaçışlanır.
  */
-import { Router } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { buildSubscriptionPurchaseService } from '../subscriptions/subscription-purchase.routes.js';
 import { verifySubscriptionReturnState } from '../subscriptions/subscription-return-state.js';
 
@@ -156,7 +156,12 @@ function appendQueryParams(target: string, params: Record<string, string>) {
   return url.toString();
 }
 
-subscriptionReturnRouter.get('/tami', async (req, res, next) => {
+async function handleHostedPaymentReturn(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+  callbackToken?: string,
+) {
   try {
     const state = req.query.state as string | undefined;
     if (!state) {
@@ -166,7 +171,10 @@ subscriptionReturnRouter.get('/tami', async (req, res, next) => {
 
     const decoded = verifySubscriptionReturnState(state);
     const purchaseService = buildSubscriptionPurchaseService();
-    const result = await purchaseService.verifyAttempt({ attemptId: decoded.attemptId });
+    const result = await purchaseService.verifyAttempt({
+      attemptId: decoded.attemptId,
+      callbackToken,
+    });
     const deepLink = appendQueryParams(decoded.returnTarget, {
       attempt_id: decoded.attemptId,
       payment_status: result.status,
@@ -190,6 +198,19 @@ subscriptionReturnRouter.get('/tami', async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+}
+
+subscriptionReturnRouter.get('/tami', async (req, res, next) => {
+  await handleHostedPaymentReturn(req, res, next);
+});
+
+subscriptionReturnRouter.post('/iyzico', async (req, res, next) => {
+  const token = typeof req.body?.token === 'string' ? req.body.token : undefined;
+  if (!token) {
+    res.status(400).send('Eksik iyzico token');
+    return;
+  }
+  await handleHostedPaymentReturn(req, res, next, token);
 });
 
 subscriptionReturnRouter.get('/success', (req, res) => {

@@ -129,8 +129,9 @@ export function buildSubscriptionPurchaseService() {
         const business = await prisma.business.findUnique({
           where: { id: businessId },
           include: {
-            owner: { select: { email: true } },
-            subscription: { select: { status: true, endDate: true } },
+            owner: { select: { email: true, firstName: true, lastName: true } },
+            address: { select: { street: true, city: true, country: true, postalCode: true } },
+            subscription: { select: { status: true, endDate: true, source: true } },
           },
         });
         if (!business) return null;
@@ -138,6 +139,9 @@ export function buildSubscriptionPurchaseService() {
           id: business.id,
           phone: business.phone,
           ownerEmail: business.owner?.email ?? null,
+          ownerFirstName: business.owner.firstName,
+          ownerLastName: business.owner.lastName,
+          address: business.address,
           subscription: business.subscription,
         };
       },
@@ -149,7 +153,11 @@ export function buildSubscriptionPurchaseService() {
           plan: input.plan,
           price: input.price,
           method: input.method,
-          provider: input.provider === 'TAMI' ? PrismaPaymentProvider.TAMI : PrismaPaymentProvider.STRIPE,
+          provider: input.provider === 'IYZICO'
+            ? PrismaPaymentProvider.IYZICO
+            : input.provider === 'TAMI'
+              ? PrismaPaymentProvider.TAMI
+              : PrismaPaymentProvider.STRIPE,
           providerPaymentId: input.providerPaymentId,
         });
       },
@@ -213,12 +221,13 @@ subscriptionPurchaseRouter.post(
       userId: req.user!.userId,
       plan: req.body.plan,
       returnTarget: req.body.returnTarget,
+      customerIp: req.ip ?? req.socket.remoteAddress ?? '127.0.0.1',
       successCallbackUrl: (attemptId) => {
         const state = createSubscriptionReturnState({
           attemptId,
           returnTarget: req.body.returnTarget,
         });
-        return `${getApiBaseUrl(req)}/api/subscription-return/tami?state=${encodeURIComponent(state)}`;
+        return `${getApiBaseUrl(req)}/api/subscription-return/${getSelectedPaymentProviderName()}?state=${encodeURIComponent(state)}`;
       },
     });
 

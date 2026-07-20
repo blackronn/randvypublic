@@ -1,13 +1,14 @@
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import type { PaymentProvider } from '../../lib/payment/payment.provider.js';
 import { canPurchaseSubscription } from './subscription-policy.js';
-import { normalizeTamiPhone, validateTamiPayment } from './tami-purchase-policy.js';
+import { normalizeTamiPhone } from './tami-purchase-policy.js';
+import { validateHostedPayment } from './hosted-payment-policy.js';
 
 export interface PaymentAttemptRecord {
   id: string;
   businessId: string;
   userId: string;
-  provider: 'STRIPE' | 'TAMI';
+  provider: 'STRIPE' | 'TAMI' | 'IYZICO';
   externalOrderId: string;
   plan: 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
   amountKurus: number;
@@ -43,7 +44,10 @@ interface PurchaseBusinessRepository {
     id: string;
     phone: string | null;
     ownerEmail: string | null;
-    subscription: { status: string; endDate: Date } | null;
+    ownerFirstName: string;
+    ownerLastName: string;
+    address: { street: string; city: string; country: string; postalCode: string | null } | null;
+    subscription: { status: string; endDate: Date; source: string } | null;
   } | null>;
 }
 
@@ -52,7 +56,7 @@ interface PurchaseSubscriptionRepository {
     businessId: string;
     plan: PaymentAttemptRecord['plan'];
     price: number;
-    provider: 'TAMI' | 'STRIPE';
+    provider: 'TAMI' | 'STRIPE' | 'IYZICO';
     providerPaymentId: string;
     method: 'CARD';
   }): Promise<unknown>;
@@ -60,7 +64,7 @@ interface PurchaseSubscriptionRepository {
 }
 
 export interface SubscriptionPurchaseDependencies {
-  providerName: 'tami' | 'stripe';
+  providerName: 'tami' | 'stripe' | 'iyzico';
   provider: PaymentProvider;
   attempts: PaymentAttemptRepository;
   plans: PlanRepository;
@@ -78,15 +82,19 @@ export class SubscriptionPurchaseService {
     userId: string;
     plan: PaymentAttemptRecord['plan'];
     returnTarget: string;
+    customerIp: string;
     successCallbackUrl: (attemptId: string) => string;
-  }): Promise<{ checkoutUrl: string; attemptId: string; provider: 'tami' | 'stripe'; expiresAt: Date }> {
+  }): Promise<{ checkoutUrl: string; attemptId: string; provider: 'tami' | 'stripe' | 'iyzico'; expiresAt: Date }> {
     const plan = await this.deps.plans.getPlanConfig(input.plan);
     if (!plan) throw new AppError('Gecersiz plan', 404, ErrorCodes.NOT_FOUND);
 
     const business = await this.deps.businesses.getById(input.businessId);
     if (!business) throw new AppError('Isletme bulunamadi', 404, ErrorCodes.NOT_FOUND);
-    if (!canPurchaseSubscription(business.subscription, this.deps.clock())) {
+    if (!canPurchaseSubscription(business.subscription, this.deps.clock(), this.deps.providerName.toUpperCase())) {
       throw new AppError('Abonelik su an yenilenemez', 400, ErrorCodes.BAD_REQUEST);
+    }
+    if (this.deps.providerName === 'iyzico' && !business.address) {
+      throw new AppError('Odeme icin isletme adresini tamamlayin', 422, ErrorCodes.VALIDATION_ERROR);
     }
 
     const attemptId = this.deps.idFactory();
@@ -97,7 +105,7 @@ export class SubscriptionPurchaseService {
       id: attemptId,
       businessId: input.businessId,
       userId: input.userId,
-      provider: this.deps.providerName === 'tami' ? 'TAMI' : 'STRIPE',
+      provider: this.deps.providerName.toUpperCase() as PaymentAttemptRecord['provider'],
       externalOrderId: attemptId,
       plan: input.plan,
       amountKurus: plan.amountKurus,
@@ -114,7 +122,7 @@ export class SubscriptionPurchaseService {
 
     const customerPhone = this.deps.providerName === 'tami'
       ? normalizeTamiPhone(business.phone)
-      : undefined;
+      : business.phone ?? undefined;
 
     const checkout = await this.deps.provider.createCheckout({
       businessId: input.businessId,
@@ -126,12 +134,22 @@ export class SubscriptionPurchaseService {
       cancelUrl: input.returnTarget,
       customerEmail: business.ownerEmail ?? undefined,
       customerPhone,
+      customerFirstName: business.ownerFirstName,
+      customerLastName: business.ownerLastName,
+      customerIp: input.customerIp,
+      billingAddress: business.address ? {
+        address: business.address.street,
+        city: business.address.city,
+        country: business.address.country,
+        zipCode: business.address.postalCode ?? undefined,
+      } : undefined,
       billingType: 'one_time',
     });
 
-    if (checkout.expiresAt) {
-      await this.deps.attempts.update(attempt.id, { expiresAt: checkout.expiresAt });
-    }
+    await this.deps.attempts.update(attempt.id, {
+      externalOrderId: checkout.externalId,
+      ...(checkout.expiresAt ? { expiresAt: checkout.expiresAt } : {}),
+    });
 
     return {
       checkoutUrl: checkout.checkoutUrl,
@@ -145,8 +163,12 @@ export class SubscriptionPurchaseService {
     attemptId: string;
     businessId?: string;
     userId?: string;
+    callbackToken?: string;
   }): Promise<{ status: 'paid' | 'pending' | 'failed'; subscription?: unknown }> {
     const attempt = await this.requireOwnedAttempt(input.attemptId, input.businessId, input.userId);
+    if (input.callbackToken && input.callbackToken !== attempt.externalOrderId) {
+      throw new AppError('Odeme callback tokeni eslesmiyor', 400, ErrorCodes.BAD_REQUEST);
+    }
 
     if (attempt.status === 'SUCCEEDED' || attempt.processedAt) {
       return {
@@ -156,9 +178,13 @@ export class SubscriptionPurchaseService {
     }
 
     const verification = await this.deps.provider.verifyCheckout(attempt.externalOrderId);
-    const status = validateTamiPayment({
+    const status = validateHostedPayment({
+      provider: attempt.provider,
       verification,
-      expectedOrderId: attempt.externalOrderId,
+      attemptId: attempt.id,
+      externalOrderId: attempt.externalOrderId,
+      businessId: attempt.businessId,
+      plan: attempt.plan,
       expectedAmountKurus: attempt.amountKurus,
       expectedCurrency: attempt.currency,
     });
@@ -199,7 +225,7 @@ export class SubscriptionPurchaseService {
       plan: attempt.plan,
       price: attempt.amountKurus / 100,
       provider: attempt.provider,
-      providerPaymentId: attempt.externalOrderId,
+      providerPaymentId: verification.externalId,
       method: 'CARD',
     });
 

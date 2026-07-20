@@ -56,6 +56,9 @@ describe('SubscriptionPurchaseService.startCheckout', () => {
             id: 'business-1',
             phone: '0532 399 99 97',
             ownerEmail: 'owner@randvy.com',
+            ownerFirstName: 'Burak',
+            ownerLastName: 'Oğuzhan',
+            address: { street: 'Moda Caddesi 1', city: 'İstanbul', country: 'Türkiye', postalCode: '34710' },
             subscription: null,
           };
         },
@@ -77,6 +80,7 @@ describe('SubscriptionPurchaseService.startCheckout', () => {
       userId: 'user-1',
       plan: 'MONTHLY',
       returnTarget: 'https://randvy.com/business-panel/subscription',
+      customerIp: '127.0.0.1',
       successCallbackUrl: (attemptId) => `https://api.randvy.com/api/subscription-return/tami?state=${attemptId}`,
     });
 
@@ -111,7 +115,12 @@ describe('SubscriptionPurchaseService.startCheckout', () => {
       },
       businesses: {
         async getById() {
-          return { id: 'business-1', phone: '53239', ownerEmail: 'owner@randvy.com', subscription: null };
+          return {
+            id: 'business-1', phone: '53239', ownerEmail: 'owner@randvy.com',
+            ownerFirstName: 'Burak', ownerLastName: 'Oğuzhan',
+            address: { street: 'Moda Caddesi 1', city: 'İstanbul', country: 'Türkiye', postalCode: '34710' },
+            subscription: null,
+          };
         },
       },
       subscriptions: {
@@ -131,6 +140,7 @@ describe('SubscriptionPurchaseService.startCheckout', () => {
       userId: 'user-1',
       plan: 'MONTHLY',
       returnTarget: 'https://randvy.com/business-panel/subscription',
+      customerIp: '127.0.0.1',
       successCallbackUrl: () => 'https://api.randvy.com/api/subscription-return/tami?state=x',
     })).rejects.toThrow(/telefon/i);
     expect(checkout).not.toHaveBeenCalled();

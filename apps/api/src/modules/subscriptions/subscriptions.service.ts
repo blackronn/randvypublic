@@ -45,6 +45,7 @@ import {
   PaymentMethod,
   PaymentStatus,
   PaymentProvider,
+  SubscriptionSource,
 } from '@prisma/client';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 type _StripeInvoice = Stripe.Invoice;
@@ -98,7 +99,6 @@ export class SubscriptionsService {
     if (!business) {
       throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
     }
-
     const months =
       input.plan === SubscriptionPlan.CUSTOM
         ? (input.customMonths ?? 1)
@@ -131,6 +131,13 @@ export class SubscriptionsService {
 
     let stripePaymentId: string | undefined;
     const paymentProvider = input.provider ?? PaymentProvider.STRIPE;
+    const subscriptionSource = paymentProvider === PaymentProvider.APPLE
+      ? SubscriptionSource.APPLE
+      : paymentProvider === PaymentProvider.IYZICO
+        ? SubscriptionSource.IYZICO
+        : paymentProvider === PaymentProvider.TAMI
+          ? SubscriptionSource.TAMI
+          : SubscriptionSource.STRIPE;
     const providerPaymentId = input.providerPaymentId ?? input.stripeSessionId ?? input.stripePaymentIntentId;
 
     if (input.method === PaymentMethod.CARD && input.stripePaymentIntentId) {
@@ -160,6 +167,7 @@ export class SubscriptionsService {
           // Yeni manuel satın alma → otomatik yenileme kapalı (kullanıcı
           // tekrar iptal etmesin diye). Recurring isteniyorsa ayrı akış.
           isRecurring: input.isRecurring ?? false,
+          source: subscriptionSource,
           ...(input.stripeSubscriptionId ? { stripeSubscriptionId: input.stripeSubscriptionId } : {}),
           ...(input.stripeCustomerId ? { stripeCustomerId: input.stripeCustomerId } : {}),
           cancelledAt: null, // iptal kaydı temizlenir
@@ -190,6 +198,7 @@ export class SubscriptionsService {
         endDate,
         price: input.price,
         isRecurring: input.isRecurring ?? false,
+        source: subscriptionSource,
         ...(input.stripeSubscriptionId ? { stripeSubscriptionId: input.stripeSubscriptionId } : {}),
         ...(input.stripeCustomerId ? { stripeCustomerId: input.stripeCustomerId } : {}),
         payments: {
@@ -231,6 +240,18 @@ export class SubscriptionsService {
     if (!business) {
       throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
     }
+    if (
+      business.subscription
+      && business.subscription.source !== SubscriptionSource.APPLE
+      && business.subscription.status !== SubscriptionStatus.EXPIRED
+      && business.subscription.endDate > new Date()
+    ) {
+      throw new AppError(
+        'Bu işletmenin aktif aboneliği farklı bir kanaldan yönetiliyor',
+        409,
+        ErrorCodes.CONFLICT,
+      );
+    }
 
     const existingPayment = await prisma.payment.findUnique({
       where: {
@@ -264,6 +285,7 @@ export class SubscriptionsService {
             endDate: input.expiresDate,
             price: input.price,
             isRecurring: true,
+            source: SubscriptionSource.APPLE,
             cancelledAt: null,
           },
           include: { payments: { orderBy: { createdAt: 'desc' } } },
@@ -291,6 +313,7 @@ export class SubscriptionsService {
           endDate: input.expiresDate,
           price: input.price,
           isRecurring: true,
+          source: SubscriptionSource.APPLE,
           cancelledAt: null,
           payments: {
             create: {
@@ -318,6 +341,7 @@ export class SubscriptionsService {
         endDate: input.expiresDate,
         price: input.price,
         isRecurring: true,
+        source: SubscriptionSource.APPLE,
         payments: {
           create: {
             amount: input.price,
@@ -449,6 +473,7 @@ export class SubscriptionsService {
           endDate: baseEndDate,
           price: monthlyPrice,
           isRecurring: true,
+          source: SubscriptionSource.STRIPE,
           stripeSubscriptionId: stripeSub.id,
           stripeCustomerId,
           cancelledAt: null,
@@ -464,6 +489,7 @@ export class SubscriptionsService {
           endDate: baseEndDate,
           price: monthlyPrice,
           isRecurring: true,
+          source: SubscriptionSource.STRIPE,
           stripeSubscriptionId: stripeSub.id,
           stripeCustomerId,
         },
@@ -545,6 +571,12 @@ export class SubscriptionsService {
     if (sub.status === SubscriptionStatus.EXPIRED) {
       throw new AppError('Abonelik süresi dolmuş', 400, ErrorCodes.BAD_REQUEST);
     }
+    if (sub.source === SubscriptionSource.APPLE) {
+      throw new AppError('Apple aboneliğini Apple hesabınızdan yönetin', 409, ErrorCodes.CONFLICT);
+    }
+    if (sub.source === SubscriptionSource.IYZICO || sub.source === SubscriptionSource.TAMI || sub.source === SubscriptionSource.ADMIN_GRANT) {
+      throw new AppError('Peşin süreli abonelik dönem sonuna kadar devam eder', 409, ErrorCodes.CONFLICT);
+    }
 
     // Stripe recurring varsa cancel_at_period_end → bir daha çekme
     if (sub.isRecurring && sub.stripeSubscriptionId) {
@@ -577,6 +609,9 @@ export class SubscriptionsService {
     }
     if (sub.endDate <= new Date()) {
       throw new AppError('Abonelik süresi dolmuş, yeni plan satın alın', 400, ErrorCodes.BAD_REQUEST);
+    }
+    if (sub.source !== SubscriptionSource.STRIPE) {
+      throw new AppError('Bu abonelik bu kanaldan yeniden aktifleştirilemez', 409, ErrorCodes.CONFLICT);
     }
 
     // Stripe recurring iptalinin geri alınması

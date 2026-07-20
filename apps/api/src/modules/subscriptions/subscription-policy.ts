@@ -10,15 +10,19 @@ const PLAN_MONTHS: Record<string, number> = {
 export interface PaidSubscription {
   status: string;
   endDate: Date;
+  source?: string;
 }
 
 export function canPurchaseSubscription(
   subscription: PaidSubscription | null | undefined,
   now = new Date(),
+  requestedSource?: string,
 ): boolean {
   if (!subscription) return true;
   if (subscription.status !== 'ACTIVE' && subscription.status !== 'CANCELLED') return true;
-  return subscription.endDate.getTime() - now.getTime() <= PURCHASE_WINDOW_MS;
+  const insideRenewalWindow = subscription.endDate.getTime() - now.getTime() <= PURCHASE_WINDOW_MS;
+  if (!insideRenewalWindow) return false;
+  return !requestedSource || !subscription.source || subscription.source === requestedSource;
 }
 
 export function resolveCheckoutMetadata(

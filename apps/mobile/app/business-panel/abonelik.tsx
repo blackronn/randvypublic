@@ -22,6 +22,7 @@ import { RandvyLogo } from '@/components/brand/RandvyLogo';
 // ─── Tipler ───────────────────────────────────────────────────────────────────
 type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
 type PlanKey   = 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
+type SubscriptionSource = 'APPLE' | 'IYZICO' | 'ADMIN_GRANT' | 'STRIPE' | 'TAMI';
 const BUSINESS_SUBSCRIPTION_VERSION = '2026-07-10';
 const APP_STORE_PLAN_PRICES_KURUS: Record<'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL', number> = {
   MONTHLY: 115900,
@@ -48,6 +49,7 @@ interface Subscription {
   endDate: string;
   price: number;
   isRecurring: boolean;
+  source: SubscriptionSource;
   payments: Payment[];
 }
 
@@ -60,7 +62,7 @@ interface Plan {
 
 interface PlanResponse {
   plans: Plan[];
-  provider: 'stripe' | 'tami';
+  provider: 'stripe' | 'tami' | 'iyzico';
   capabilities?: { oneTime: boolean; recurring: boolean };
 }
 
@@ -238,14 +240,10 @@ export default function AbonelikScreen() {
   const monthlyKurus = plans.find((p) => p.key === 'MONTHLY')?.amountKurus ?? APP_STORE_PLAN_PRICES_KURUS.MONTHLY;
   const daysLeft = sub ? differenceInDays(new Date(sub.endDate), new Date()) : 0;
   const isExpiring = sub?.status === 'ACTIVE' && daysLeft <= 7 && daysLeft >= 0;
-  // Plan seçimi HER ZAMAN gösterilir:
-  // - ACTIVE → "Aboneliği Uzat" (mevcut günler korunur, üzerine eklenir)
-  // - CANCELLED → "Aboneliği Uzat" (kalan günler + yeni plan)
-  // - EXPIRED → "Yeni Plan Al"
-  // - Hiç abonelik yok → "Plan Seç"
-  const showRenew  = true;
   // Mevcut paid period var mı? (status ne olursa olsun, ödenen gün varsa korunur)
   const hasPaidDaysLeft = !!sub && sub.status !== 'EXPIRED' && daysLeft > 0;
+  const managedOutsideApple = useAppleCheckout && hasPaidDaysLeft && sub?.source !== 'APPLE';
+  const showRenew = !managedOutsideApple;
   const cfg        = sub ? STATUS_CONFIG[sub.status] : null;
 
   const refreshSubscription = useCallback(async () => {
@@ -260,7 +258,7 @@ export default function AbonelikScreen() {
     onVerified: refreshSubscription,
   });
   const selectedAppleProduct = appleIap.productForPlan(selectedPlan);
-  const isApplePlanReady = !useAppleCheckout || !!selectedAppleProduct;
+  const isApplePlanReady = !useAppleCheckout || (!managedOutsideApple && !!selectedAppleProduct);
   const selectedApplePrice =
     selectedAppleProduct?.priceString ?? null;
   const applePriceLabels = useMemo(() => {
@@ -448,13 +446,17 @@ export default function AbonelikScreen() {
               <View style={s.appleHeroCopy}>
                 <Text style={s.appleHeroTitle}>Randvy İşletme aboneliği</Text>
                 <Text style={s.appleHeroText}>
-                  Ödeme Apple App Store üzerinden güvenle alınır. Aboneliğinizi Apple hesabınızdan istediğiniz zaman yönetebilirsiniz.
+                  {managedOutsideApple
+                    ? sub?.source === 'ADMIN_GRANT'
+                      ? 'Bu abonelik Randvy tarafından hediye edildi. Süre bitene kadar yeni ödeme alınmaz.'
+                      : 'Aboneliğiniz web üzerinden devam ediyor. Ödeme alanı mevcut aboneliğiniz sona erene kadar kapalıdır.'
+                    : 'Ödeme Apple App Store üzerinden güvenle alınır. Aboneliğinizi Apple hesabınızdan istediğiniz zaman yönetebilirsiniz.'}
                 </Text>
               </View>
             </View>
           )}
 
-          {useAppleCheckout && appleIap.loadError && (
+          {useAppleCheckout && !managedOutsideApple && appleIap.loadError && (
             <View style={s.appleIapErrorBox}>
               <Feather name="alert-circle" size={16} color={colors.error} />
               <View style={{ flex: 1 }}>
@@ -521,7 +523,7 @@ export default function AbonelikScreen() {
               )}
 
               {/* Cancel button for active subscriptions */}
-              {sub.status === 'ACTIVE' && !useAppleCheckout && (
+              {sub.status === 'ACTIVE' && !useAppleCheckout && sub.source === 'STRIPE' && sub.isRecurring && (
                 <TouchableOpacity
                   style={s.cancelBtn}
                   onPress={handleCancel}
@@ -536,7 +538,7 @@ export default function AbonelikScreen() {
                 </TouchableOpacity>
               )}
 
-              {sub.status === 'ACTIVE' && useAppleCheckout && (
+              {sub.status === 'ACTIVE' && useAppleCheckout && sub.source === 'APPLE' && (
                 <TouchableOpacity
                   style={s.appleManageBtn}
                   onPress={() => void appleIap.manage()}
@@ -557,7 +559,7 @@ export default function AbonelikScreen() {
                 </View>
               )}
 
-              {sub.status === 'CANCELLED' && daysLeft > 0 && useAppleCheckout && (
+              {sub.status === 'CANCELLED' && daysLeft > 0 && useAppleCheckout && sub.source === 'APPLE' && (
                 <TouchableOpacity
                   style={s.appleManageBtn}
                   onPress={() => void appleIap.manage()}
@@ -569,7 +571,7 @@ export default function AbonelikScreen() {
               )}
 
               {/* Reactivate button for cancelled subscriptions (still within period) */}
-              {sub.status === 'CANCELLED' && daysLeft > 0 && !useAppleCheckout && (
+              {sub.status === 'CANCELLED' && daysLeft > 0 && !useAppleCheckout && sub.source === 'STRIPE' && (
                 <TouchableOpacity
                   style={s.reactivateBtn}
                   onPress={handleReactivate}
@@ -790,7 +792,7 @@ export default function AbonelikScreen() {
 
           {/* ── Ödeme geçmişi ── (Apple'da gizli: gösterilen tutar App Store'un
                tahsil ettiğiyle uyuşmuyor — backend plan fiyatını yazıyoruz) */}
-          {sub && sub.payments.length > 0 && !useAppleCheckout && (
+          {sub && sub.payments.length > 0 && sub.source !== 'APPLE' && (
             <View style={s.section}>
               <Text style={s.sectionTitle}>Ödeme Geçmişi</Text>
               <View style={s.paymentList}>

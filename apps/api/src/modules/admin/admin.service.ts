@@ -9,6 +9,7 @@ import {
   PaymentStatus,
   SubscriptionPlan,
   SubscriptionStatus,
+  SubscriptionSource,
   SupportTicketStatus,
   UserRole,
 } from '@prisma/client';
@@ -1175,6 +1176,7 @@ export class AdminService {
       renewalLockedUntil: addDays(endDate, -3),
       cancelledAt: null,
       isRecurring: false,
+      source: SubscriptionSource.ADMIN_GRANT,
     };
 
     const subscription = business.subscription
@@ -1596,9 +1598,12 @@ export class AdminService {
         include: { subscription: true },
       });
       if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
-      if (business.subscription?.isRecurring && business.subscription.stripeSubscriptionId) {
+      if (
+        business.subscription?.source === SubscriptionSource.APPLE
+        && business.subscription.endDate > new Date()
+      ) {
         throw new AppError(
-          'Manuel süre tanımlamadan önce otomatik yenilenen aboneliği iptal edin',
+          'Aktif Apple aboneliği varken manuel süre tanımlanamaz. Önce Apple aboneliğinin sona ermesini bekleyin',
           400,
           ErrorCodes.BAD_REQUEST,
         );
@@ -1616,6 +1621,9 @@ export class AdminService {
         endDate: period.endDate,
         price: amount,
         isRecurring: false,
+        source: business.subscription?.endDate && business.subscription.endDate > now
+          ? business.subscription.source
+          : SubscriptionSource.ADMIN_GRANT,
         stripeSubscriptionId: null,
         stripeCustomerId: null,
         cancelledAt: null,

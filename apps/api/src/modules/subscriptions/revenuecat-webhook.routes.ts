@@ -5,6 +5,7 @@ import {
   PaymentMethod,
   PaymentStatus,
   PaymentProvider,
+  SubscriptionSource,
   type SubscriptionPlan,
 } from '@prisma/client';
 import { applePlanForProduct } from '../../lib/payment/apple-app-store.js';
@@ -105,6 +106,16 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
     });
 
     if (ACTIVATING_EVENTS.has(event.type)) {
+      if (
+        subscription
+        && subscription.source !== SubscriptionSource.APPLE
+        && subscription.status !== SubscriptionStatus.EXPIRED
+        && subscription.endDate > new Date()
+      ) {
+        console.error('[rc-webhook] Kaynak cakismasi, Apple olayi uygulanmadi:', businessId, subscription.source);
+        res.json({ received: true, ignored: 'active_other_source' });
+        return;
+      }
       const plan = planForProduct(event.product_id);
       if (!plan) {
         console.warn('[rc-webhook] Bilinmeyen ürün:', event.product_id);
@@ -135,6 +146,7 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
             endDate: expiresAt,
             price: paidAmount,
             isRecurring: true,
+            source: SubscriptionSource.APPLE,
             cancelledAt: null,
           },
         })
@@ -147,6 +159,7 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
             endDate: expiresAt,
             price: paidAmount,
             isRecurring: true,
+            source: SubscriptionSource.APPLE,
           },
         });
 
@@ -192,7 +205,7 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
     }
 
     if (TERMINATING_EVENTS.has(event.type)) {
-      if (subscription) {
+      if (subscription?.source === SubscriptionSource.APPLE) {
         await prisma.subscription.update({
           where: { businessId },
           data: { status: SubscriptionStatus.EXPIRED, isRecurring: false },
@@ -206,7 +219,7 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
 
     if (event.type === 'CANCELLATION') {
       // Otomatik yenileme kapatıldı — dönem sonuna kadar erişim SÜRER.
-      if (subscription) {
+      if (subscription?.source === SubscriptionSource.APPLE) {
         await prisma.subscription.update({
           where: { businessId },
           data: {

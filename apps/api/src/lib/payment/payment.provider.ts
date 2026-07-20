@@ -8,6 +8,15 @@ export interface CheckoutParams {
   cancelUrl: string;
   customerEmail?: string;
   customerPhone?: string;
+  customerFirstName?: string;
+  customerLastName?: string;
+  customerIp?: string;
+  billingAddress?: {
+    address: string;
+    city: string;
+    country: string;
+    zipCode?: string;
+  };
   billingType?: 'one_time' | 'recurring';
 }
 

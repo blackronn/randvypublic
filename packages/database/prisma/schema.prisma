@@ -573,6 +573,15 @@ enum PaymentProvider {
   STRIPE
   TAMI
   APPLE
+  IYZICO
+}
+
+enum SubscriptionSource {
+  APPLE
+  IYZICO
+  ADMIN_GRANT
+  STRIPE
+  TAMI
 }
 
 enum PaymentAttemptStatus {
@@ -645,6 +654,7 @@ model Subscription {
   endDate              DateTime           @map("end_date")
   price                Decimal            @db.Decimal(10, 2)
   isRecurring          Boolean            @default(false) @map("is_recurring")
+  source               SubscriptionSource @default(ADMIN_GRANT)
   stripeSubscriptionId String?            @map("stripe_subscription_id")
   stripeCustomerId     String?            @map("stripe_customer_id")
   cancelledAt          DateTime?          @map("cancelled_at")
@@ -660,6 +670,7 @@ model Subscription {
 
   @@index([status])
   @@index([endDate])
+  @@index([source])
   @@map("subscriptions")
 }
 

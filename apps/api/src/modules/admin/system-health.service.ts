@@ -15,6 +15,7 @@ import { S3Client, HeadBucketCommand } from '@aws-sdk/client-s3';
 import { isStripeConfigured, getStripe } from '../../lib/payment/stripe.client.js';
 import { getSelectedPaymentProviderName } from '../../lib/payment/index.js';
 import { getTamiConfig } from '../../lib/payment/tami.config.js';
+import { getIyzicoConfig } from '../../lib/payment/iyzico.config.js';
 
 export type HealthStatus = 'ok' | 'degraded' | 'down' | 'unconfigured';
 
@@ -87,6 +88,15 @@ function checkPaymentProvider() {
         ? { message: 'Stripe seçili ve API anahtarı tanımlı' }
         : { status: 'unconfigured' as const, message: 'Stripe seçili ama STRIPE_SECRET_KEY tanımlı değil' },
     );
+  }
+
+  if (provider === 'iyzico') {
+    try {
+      getIyzicoConfig();
+      return Promise.resolve({ message: 'iyzico seçili ve API anahtarları tanımlı' });
+    } catch {
+      return Promise.resolve({ status: 'unconfigured' as const, message: 'iyzico seçili ama env ayarları eksik' });
+    }
   }
 
   try {
