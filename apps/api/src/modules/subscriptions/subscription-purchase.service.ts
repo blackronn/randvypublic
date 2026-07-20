@@ -27,7 +27,7 @@ interface PaymentAttemptRepository {
   create(input: PaymentAttemptRecord): Promise<PaymentAttemptRecord>;
   findById(id: string): Promise<PaymentAttemptRecord | null>;
   update(id: string, data: Partial<PaymentAttemptRecord>): Promise<PaymentAttemptRecord>;
-  markSucceededIfPending(id: string, data: Partial<PaymentAttemptRecord>): Promise<boolean>;
+  markSucceededIfUnprocessed(id: string, data: Partial<PaymentAttemptRecord>): Promise<boolean>;
 }
 
 interface PlanRepository {
@@ -177,7 +177,9 @@ export class SubscriptionPurchaseService {
       };
     }
 
-    const verification = await this.deps.provider.verifyCheckout(attempt.externalOrderId);
+    const verification = await this.deps.provider.verifyCheckout(attempt.externalOrderId, {
+      orderId: attempt.id,
+    });
     const status = validateHostedPayment({
       provider: attempt.provider,
       verification,
@@ -207,7 +209,7 @@ export class SubscriptionPurchaseService {
       return { status: 'failed' };
     }
 
-    const claimed = await this.deps.attempts.markSucceededIfPending(attempt.id, {
+    const claimed = await this.deps.attempts.markSucceededIfUnprocessed(attempt.id, {
       providerPayload: (verification.providerPayload ?? null) as Record<string, unknown> | null,
       verifiedAt: now,
       processedAt: now,

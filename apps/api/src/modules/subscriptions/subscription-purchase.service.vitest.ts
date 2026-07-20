@@ -22,9 +22,9 @@ function createAttemptStore() {
         records.set(id, updated);
         return updated;
       },
-      async markSucceededIfPending(id: string, data: Partial<PaymentAttemptRecord>) {
+      async markSucceededIfUnprocessed(id: string, data: Partial<PaymentAttemptRecord>) {
         const current = records.get(id);
-        if (!current || current.status !== 'PENDING') return false;
+        if (!current || current.processedAt || !['PENDING', 'FAILED'].includes(current.status)) return false;
         records.set(id, { ...current, ...data, status: 'SUCCEEDED' });
         return true;
       },
@@ -201,7 +201,7 @@ describe('SubscriptionPurchaseService.verifyAttempt', () => {
     expect(store.records.get('attempt-1')?.status).toBe('PENDING');
   });
 
-  it('activates the subscription once and stays idempotent on repeated verify calls', async () => {
+  it('recovers a failed attempt, activates once and stays idempotent on repeated verify calls', async () => {
     const store = createAttemptStore();
     await store.repo.create({
       id: 'attempt-1',
@@ -212,7 +212,7 @@ describe('SubscriptionPurchaseService.verifyAttempt', () => {
       plan: 'MONTHLY',
       amountKurus: 150050,
       currency: 'TRY',
-      status: 'PENDING',
+      status: 'FAILED',
       returnTarget: 'https://randvy.com/business-panel/subscription',
       providerPayload: null,
       expiresAt: new Date('2026-07-13T09:15:00.000Z'),
@@ -223,17 +223,18 @@ describe('SubscriptionPurchaseService.verifyAttempt', () => {
     });
 
     const createSubscription = vi.fn().mockResolvedValue({ id: 'sub-1', businessId: 'business-1' });
+    const verifyCheckout = vi.fn().mockResolvedValue({
+      status: 'paid',
+      externalId: 'attempt-1',
+      amountPaidKurus: 150050,
+      currency: 'TRY',
+      providerPayload: { status: 'SUCCESS', transactionStatus: 'AUTH' },
+    } satisfies VerifyResult);
     const service = new SubscriptionPurchaseService({
       providerName: 'tami',
       provider: {
         createCheckout: vi.fn(),
-        verifyCheckout: vi.fn().mockResolvedValue({
-          status: 'paid',
-          externalId: 'attempt-1',
-          amountPaidKurus: 150050,
-          currency: 'TRY',
-          providerPayload: { status: 'SUCCESS', transactionStatus: 'AUTH' },
-        } satisfies VerifyResult),
+        verifyCheckout,
       },
       attempts: store.repo,
       plans: { async getPlanConfig() { return null; } },
@@ -253,5 +254,6 @@ describe('SubscriptionPurchaseService.verifyAttempt', () => {
     await expect(service.verifyAttempt({ attemptId: 'attempt-1', businessId: 'business-1', userId: 'user-1' }))
       .resolves.toEqual({ status: 'paid', subscription: { id: 'sub-1', businessId: 'business-1' } });
     expect(createSubscription).toHaveBeenCalledTimes(1);
+    expect(verifyCheckout).toHaveBeenCalledWith('attempt-1', { orderId: 'attempt-1' });
   });
 });

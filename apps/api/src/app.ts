@@ -21,10 +21,6 @@ export function createApp() {
   const DEFAULT_ALLOWED = [
     'https://randvy.com',
     'https://www.randvy.com',
-    // iyzico Checkout Form odeme sonucunu bu origin'den callback endpoint'ine POST eder.
-    // Yalnizca iyzico'nun tam alan adlarina izin verilir; wildcard kullanilmaz.
-    'https://api.iyzipay.com',
-    'https://sandbox-api.iyzipay.com',
     'http://localhost:3000', // web dev
     'http://localhost:3001', // admin dev
     'http://localhost:19006', // expo web
@@ -35,8 +31,7 @@ export function createApp() {
   // Yalnızca kendi projemizin preview'larına (randvy-*) izin ver. Farklı isimli preview
   // gerekiyorsa tam URL'yi CORS_ORIGINS env'ine ekle.
   const VERCEL_PREVIEW = /^https:\/\/randvy-[a-z0-9-]+\.vercel\.app$/i;
-  app.use(
-    cors({
+  const appCors = cors({
       origin: (origin, cb) => {
         // Origin yoksa (curl, mobil native fetch, server-side): izin ver
         if (!origin) return cb(null, true);
@@ -44,8 +39,26 @@ export function createApp() {
         return cb(new Error(`CORS: ${origin} izinli değil`));
       },
       credentials: true,
-    }),
-  );
+  });
+  const IYZICO_CALLBACK_ORIGINS = new Set([
+    'https://api.iyzipay.com',
+    'https://sandbox-api.iyzipay.com',
+  ]);
+  const iyzicoCallbackCors = cors({
+    origin: (origin, cb) => {
+      if (!origin || IYZICO_CALLBACK_ORIGINS.has(origin)) return cb(null, true);
+      return cb(new Error(`CORS: ${origin} iyzico callback icin izinli degil`));
+    },
+    methods: ['POST'],
+    credentials: false,
+  });
+  app.use((req, res, next) => {
+    if (req.path === '/api/subscription-return/iyzico') {
+      iyzicoCallbackCors(req, res, next);
+      return;
+    }
+    appCors(req, res, next);
+  });
   app.use(morgan('dev'));
 
   // Stripe webhook raw body — JSON parser'dan önce olmalı

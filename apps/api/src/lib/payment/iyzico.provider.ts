@@ -149,15 +149,19 @@ export class IyzicoPaymentProvider implements PaymentProvider {
     if (result.status !== 'success' || !result.token || !result.paymentPageUrl) {
       throw new AppError(result.errorMessage ?? 'iyzico odeme formu olusturulamadi', 502, ErrorCodes.BAD_REQUEST);
     }
-    if (!verifyResponseSignature([result.conversationId, result.token], this.config.secretKey, result.signature)) {
+    if (result.signature && !verifyResponseSignature([result.conversationId, result.token], this.config.secretKey, result.signature)) {
       throw new AppError('iyzico baslatma imzasi dogrulanamadi', 502, ErrorCodes.BAD_REQUEST);
     }
 
     return { checkoutUrl: result.paymentPageUrl, externalId: result.token };
   }
 
-  async verifyCheckout(token: string): Promise<VerifyResult> {
-    const result = await this.client.retrieve({ locale: 'tr', token });
+  async verifyCheckout(token: string, context?: { orderId?: string }): Promise<VerifyResult> {
+    const result = await this.client.retrieve({
+      locale: 'tr',
+      token,
+      ...(context?.orderId ? { conversationId: context.orderId } : {}),
+    });
     const signatureValues = [
       result.paymentStatus,
       result.paymentId,
@@ -168,7 +172,8 @@ export class IyzicoPaymentProvider implements PaymentProvider {
       result.price,
       result.token,
     ];
-    if (result.status === 'success' && !verifyResponseSignature(signatureValues, this.config.secretKey, result.signature)) {
+    if (result.status === 'success' && result.signature
+      && !verifyResponseSignature(signatureValues, this.config.secretKey, result.signature)) {
       throw new AppError('iyzico sonuc imzasi dogrulanamadi', 502, ErrorCodes.BAD_REQUEST);
     }
 

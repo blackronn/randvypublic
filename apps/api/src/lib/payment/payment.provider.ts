@@ -53,7 +53,7 @@ export interface RecurringSubscriptionResult {
 
 export interface PaymentProvider {
   createCheckout(params: CheckoutParams): Promise<CheckoutResult>;
-  verifyCheckout(externalId: string): Promise<VerifyResult>;
+  verifyCheckout(externalId: string, context?: { orderId?: string }): Promise<VerifyResult>;
   createRecurringSubscription?(params: RecurringSubscriptionParams): Promise<RecurringSubscriptionResult>;
   cancelSubscription?(subscriptionId: string): Promise<void>;
   cancelSubscriptionImmediate?(subscriptionId: string): Promise<void>;

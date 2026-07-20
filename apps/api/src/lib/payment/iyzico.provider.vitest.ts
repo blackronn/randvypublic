@@ -89,12 +89,17 @@ describe('IyzicoPaymentProvider', () => {
       client: { initialize: vi.fn(), retrieve },
     });
 
-    await expect(provider.verifyCheckout('checkout-token')).resolves.toMatchObject({
+    await expect(provider.verifyCheckout('checkout-token', { orderId: 'attempt-1' })).resolves.toMatchObject({
       status: 'paid',
       externalId: 'payment-42',
       amountPaidKurus: 115900,
       currency: 'TRY',
       metadata: { conversationId: 'attempt-1', basketId: 'attempt-1', token: 'checkout-token' },
+    });
+    expect(retrieve).toHaveBeenCalledWith({
+      locale: 'tr',
+      token: 'checkout-token',
+      conversationId: 'attempt-1',
     });
   });
 

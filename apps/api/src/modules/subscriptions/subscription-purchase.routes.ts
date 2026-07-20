@@ -108,9 +108,11 @@ export function buildSubscriptionPurchaseService() {
       async update(id, data) {
         return toAttemptRecord(await prisma.paymentAttempt.update({ where: { id }, data: toAttemptUpdateInput(data) }));
       },
-      async markSucceededIfPending(id, data) {
+      async markSucceededIfUnprocessed(id, data) {
         const result = await prisma.paymentAttempt.updateMany({
-          where: { id, status: 'PENDING' },
+          // iyzico sonucu sonradan basarili olarak kesinlesebilir veya daha once
+          // eksik conversationId nedeniyle yanlislikla FAILED yazilmis olabilir.
+          where: { id, processedAt: null, status: { in: ['PENDING', 'FAILED'] } },
           data: {
             ...toAttemptUpdateInput(data),
             status: 'SUCCEEDED',
