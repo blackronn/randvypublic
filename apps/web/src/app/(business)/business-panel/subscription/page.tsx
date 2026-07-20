@@ -55,6 +55,12 @@ interface PlansResponse {
   capabilities?: PaymentCapabilities;
 }
 
+type PaymentNotice = {
+  kind: 'success' | 'warning' | 'error';
+  title: string;
+  message: string;
+};
+
 const STATUS_LABEL: Record<SubStatus, { label: string; cls: string }> = {
   ACTIVE:    { label: 'Aktif',         cls: 'bg-emerald-100 text-emerald-700' },
   TRIAL:     { label: 'Deneme',        cls: 'bg-amber-100 text-amber-700' },
@@ -94,6 +100,7 @@ export default function SubscriptionPage() {
   const [paying, setPaying] = useState(false);
   const [agreementAccepted, setAgreementAccepted] = useState(false);
   const [agreementError, setAgreementError] = useState('');
+  const [paymentNotice, setPaymentNotice] = useState<PaymentNotice | null>(null);
 
   useEffect(() => {
     setAgreementAccepted(false);
@@ -122,17 +129,44 @@ export default function SubscriptionPage() {
   const capabilities = plansData?.capabilities ?? { oneTime: true, recurring: false };
   const recurringSupported = canUseRecurring(capabilities);
 
-  // Stripe success callback — verify edip aboneliği aktifleştir, sonra param'ları temizle
+  // Hosted payment donusu: sonucu kullaniciya goster, basarili/pending islemleri
+  // server tarafinda tekrar dogrula ve ardindan URL parametrelerini temizle.
   useEffect(() => {
     if (!business) return;
     const parsed = parsePaymentReturn(`?${sp.toString()}`);
     if (parsed?.attemptId) {
       (async () => {
+        if (parsed.status === 'failed') {
+          setPaymentNotice({
+            kind: 'error',
+            title: 'Ödeme alınamadı',
+            message: 'Kartınızdan tahsilat yapılamadı. Kart bilgilerinizi kontrol ederek veya farklı bir kartla tekrar deneyebilirsiniz.',
+          });
+          router.replace('/business-panel/subscription');
+          return;
+        }
+
         try {
           await api.post(`/api/businesses/${business.id}/subscription/verify`, { attemptId: parsed.attemptId });
           await qc.invalidateQueries({ queryKey: ['business-subscription', business.id] });
-        } catch {
-          // sessiz
+          setPaymentNotice(parsed.status === 'pending'
+            ? {
+              kind: 'warning',
+              title: 'Ödeme kontrol ediliyor',
+              message: 'İşleminiz henüz kesinleşmedi. Abonelik durumunuz kısa süre içinde güncellenecektir.',
+            }
+            : {
+              kind: 'success',
+              title: 'Ödeme başarılı',
+              message: 'Aboneliğiniz aktifleştirildi.',
+            });
+        } catch (error: unknown) {
+          const apiError = error as { response?: { data?: { message?: string } } };
+          setPaymentNotice({
+            kind: 'error',
+            title: 'Ödeme doğrulanamadı',
+            message: apiError.response?.data?.message ?? 'Ödeme sonucu doğrulanırken bir sorun oluştu. Yeniden ödeme yapmadan önce destek ekibimizle iletişime geçin.',
+          });
         } finally {
           router.replace('/business-panel/subscription');
         }
@@ -200,7 +234,13 @@ export default function SubscriptionPage() {
         },
       );
       window.location.assign(res.data.data.checkoutUrl);
-    } catch {
+    } catch (error: unknown) {
+      const apiError = error as { response?: { data?: { message?: string } } };
+      setPaymentNotice({
+        kind: 'error',
+        title: 'Ödeme başlatılamadı',
+        message: apiError.response?.data?.message ?? 'Ödeme sayfası açılırken bir sorun oluştu. Lütfen tekrar deneyin.',
+      });
       setPaying(false);
     }
   };
@@ -210,6 +250,31 @@ export default function SubscriptionPage() {
   return (
     <div className="p-6 sm:p-8 max-w-4xl">
       <PanelHeader title="Abonelik" subtitle="Plan, ödeme geçmişi ve faturalandırma" />
+
+      {paymentNotice && (
+        <div className={cn(
+          'mb-6 flex items-start gap-3 rounded-xl border p-4',
+          paymentNotice.kind === 'success' && 'border-emerald-200 bg-emerald-50 text-emerald-900',
+          paymentNotice.kind === 'warning' && 'border-amber-200 bg-amber-50 text-amber-900',
+          paymentNotice.kind === 'error' && 'border-red-200 bg-red-50 text-red-900',
+        )}>
+          {paymentNotice.kind === 'success'
+            ? <Check size={18} className="mt-0.5 shrink-0" />
+            : <AlertTriangle size={18} className="mt-0.5 shrink-0" />}
+          <div className="flex-1">
+            <p className="font-semibold">{paymentNotice.title}</p>
+            <p className="mt-1 text-sm opacity-90">{paymentNotice.message}</p>
+          </div>
+          <button
+            type="button"
+            aria-label="Bildirimi kapat"
+            onClick={() => setPaymentNotice(null)}
+            className="rounded p-1 opacity-60 hover:opacity-100"
+          >
+            <XCircle size={17} />
+          </button>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="space-y-4">
