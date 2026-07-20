@@ -21,6 +21,10 @@ export function createApp() {
   const DEFAULT_ALLOWED = [
     'https://randvy.com',
     'https://www.randvy.com',
+    // iyzico Checkout Form odeme sonucunu bu origin'den callback endpoint'ine POST eder.
+    // Yalnizca iyzico'nun tam alan adlarina izin verilir; wildcard kullanilmaz.
+    'https://api.iyzipay.com',
+    'https://sandbox-api.iyzipay.com',
     'http://localhost:3000', // web dev
     'http://localhost:3001', // admin dev
     'http://localhost:19006', // expo web
