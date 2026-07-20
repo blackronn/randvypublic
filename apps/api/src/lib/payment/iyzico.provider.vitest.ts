@@ -59,7 +59,7 @@ describe('IyzicoPaymentProvider', () => {
       price: '1159.00',
       paidPrice: '1159.00',
       basketId: 'attempt-1',
-      paymentGroup: 'SUBSCRIPTION',
+      paymentGroup: 'PRODUCT',
       basketItems: [expect.objectContaining({ price: '1159.00', itemType: 'VIRTUAL' })],
     }));
   });

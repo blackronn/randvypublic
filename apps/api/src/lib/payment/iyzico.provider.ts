@@ -106,7 +106,9 @@ export class IyzicoPaymentProvider implements PaymentProvider {
       paidPrice: amount,
       currency: params.currency.toUpperCase(),
       basketId: params.orderId,
-      paymentGroup: 'SUBSCRIPTION',
+      // Randvy web paketleri otomatik yenilenen iyzico aboneligi degil;
+      // Checkout Form ile tek seferde alinan dijital hizmet paketleridir.
+      paymentGroup: 'PRODUCT',
       callbackUrl: params.successUrl,
       enabledInstallments: [1],
       buyer: {
@@ -147,6 +149,12 @@ export class IyzicoPaymentProvider implements PaymentProvider {
     });
 
     if (result.status !== 'success' || !result.token || !result.paymentPageUrl) {
+      console.warn('[iyzico] checkout formu olusturulamadi', {
+        orderId: params.orderId,
+        status: result.status,
+        errorCode: result.errorCode,
+        errorMessage: result.errorMessage,
+      });
       throw new AppError(result.errorMessage ?? 'iyzico odeme formu olusturulamadi', 502, ErrorCodes.BAD_REQUEST);
     }
     if (result.signature && !verifyResponseSignature([result.conversationId, result.token], this.config.secretKey, result.signature)) {
@@ -180,6 +188,18 @@ export class IyzicoPaymentProvider implements PaymentProvider {
     const paid = result.status === 'success'
       && result.paymentStatus === 'SUCCESS'
       && Number(result.fraudStatus ?? 1) === 1;
+    if (!paid) {
+      // Kart/POS bilgisi loglanmaz; yalnizca iyzico'nun tani bilgileri tutulur.
+      console.warn('[iyzico] odeme reddedildi veya tamamlanamadi', {
+        orderId: context?.orderId,
+        status: result.status,
+        paymentStatus: result.paymentStatus,
+        fraudStatus: result.fraudStatus,
+        errorCode: result.errorCode,
+        errorMessage: result.errorMessage,
+        paymentId: result.paymentId,
+      });
+    }
     return {
       status: paid ? 'paid' : 'failed',
       externalId: result.paymentId ?? token,
