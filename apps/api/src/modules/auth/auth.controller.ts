@@ -86,7 +86,7 @@ export class AuthController {
    * Hata (401): { "success": false, "error": "UNAUTHORIZED", "message": "Yetkilendirme token'ı gerekli" }
    */
   logout = asyncHandler(async (req: Request, res: Response) => {
-    await authService.logout(req.user!.userId);
+    await authService.logout(req.user!.userId, req.user!.sessionId);
     sendSuccess(res, null, 200, 'Çıkış yapıldı');
   });
 

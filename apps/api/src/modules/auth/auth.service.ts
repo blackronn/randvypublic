@@ -8,7 +8,7 @@ import {
 import { sendVerificationCodeWhatsApp } from '../../utils/whatsapp.service.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { comparePassword, hashPassword } from '../../utils/hash.js';
-import { generateTokens, revokeRefreshToken, verifyRefreshToken } from '../../utils/jwt.js';
+import { generateTokens, revokeRefreshToken, revokeSession, verifyRefreshToken } from '../../utils/jwt.js';
 import {
   registrationDocumentForRole,
   requireCurrentLegalAcceptance,
@@ -327,7 +327,8 @@ export class AuthService {
       where: { id: userId },
       data: { passwordHash, mustChangePassword: false },
     });
-    // Taze token üret — eski refresh otomatik değişir, mevcut oturum geçerli kalır.
+    // Sifre degisikliginde diger cihazlardaki oturumlari guvenlik icin kapat.
+    await revokeRefreshToken(user.id);
     return generateTokens(user.id, user.email, user.role);
   }
 
@@ -341,18 +342,17 @@ export class AuthService {
 
     const user = await prisma.user.findUnique({ where: { id: payload.userId } });
     if (!user || !user.isActive) {
-      await revokeRefreshToken(payload.userId);
+      await revokeSession(payload.userId, payload.sessionId);
       throw new AppError('Hesap bulunamadı veya devre dışı', 401, ErrorCodes.UNAUTHORIZED);
     }
 
-    await revokeRefreshToken(payload.userId);
-    const tokens = await generateTokens(user.id, user.email, user.role);
+    const tokens = await generateTokens(user.id, user.email, user.role, payload.sessionId);
 
     return tokens;
   }
 
-  async logout(userId: string) {
-    await revokeRefreshToken(userId);
+  async logout(userId: string, sessionId?: string) {
+    await revokeSession(userId, sessionId);
   }
 
   async forgotPassword(email: string) {
