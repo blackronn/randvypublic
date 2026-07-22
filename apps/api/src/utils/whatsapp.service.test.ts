@@ -194,7 +194,7 @@ import {
   process.env.META_WHATSAPP_PHONE_NUMBER_ID = '1190504270813563';
   process.env.META_WHATSAPP_API_VERSION = 'v25.0';
   process.env.META_WHATSAPP_TEMPLATE_LANGUAGE = 'tr';
-  process.env.META_WHATSAPP_TEMPLATE_AUTHENTICATION = 'randvy_dogrulama';
+  process.env.META_WHATSAPP_TEMPLATE_AUTHENTICATION = 'randvy_dogrulama_kodu';
   process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_CONFIRMATION = 'randvy_randevu_onaylandi';
   process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_TWO_HOUR_REMINDER = 'randvy_iki_saat_hatirlatma';
 
@@ -219,7 +219,7 @@ import {
     const body = JSON.parse(String(metaCalls[0]?.init.body));
     assert.equal(body.to, '905551112233');
     assert.equal(body.type, 'template');
-    assert.equal(body.template.name, 'randvy_dogrulama');
+    assert.equal(body.template.name, 'randvy_dogrulama_kodu');
     assert.equal(body.template.language.code, 'tr');
     assert.equal(body.template.components[0].parameters[0].text, '333444');
 
@@ -233,12 +233,28 @@ import {
       addressText: 'Moda Caddesi, Kadikoy, Istanbul',
       businessPhone: '+902161112233',
       mapsUrl: 'https://maps.google.com/?q=40.9903,29.0290',
+      latitude: 40.9903,
+      longitude: 29.0290,
     });
     assert.equal(confirmed, true);
     const confirmedBody = JSON.parse(String(metaCalls[1]?.init.body));
     assert.equal(confirmedBody.template.name, 'randvy_randevu_onaylandi');
+    assert.deepEqual(confirmedBody.template.components[0], {
+      type: 'header',
+      parameters: [
+        {
+          type: 'location',
+          location: {
+            latitude: 40.9903,
+            longitude: 29.0290,
+            name: 'Moda Salon',
+            address: 'Moda Caddesi, Kadikoy, Istanbul',
+          },
+        },
+      ],
+    });
     assert.deepEqual(
-      confirmedBody.template.components[0].parameters.map((parameter: { text: string }) => parameter.text),
+      confirmedBody.template.components[1].parameters.map((parameter: { text: string }) => parameter.text),
       [
         'Ayse',
         'Moda Salon',

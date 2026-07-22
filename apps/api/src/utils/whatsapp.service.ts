@@ -88,6 +88,16 @@ type MetaTemplateParameter = {
   text: string;
 };
 
+type MetaLocationParameter = {
+  type: 'location';
+  location: {
+    latitude: number;
+    longitude: number;
+    name: string;
+    address: string;
+  };
+};
+
 async function sendMetaPayload(payload: Record<string, unknown>): Promise<boolean> {
   const config = getMetaConfig();
   if (!config) {
@@ -137,7 +147,7 @@ async function sendMetaTemplateMessage(
   toPhoneE164: string,
   templateName: string | undefined,
   bodyValues: string[],
-  options: { authenticationCode?: string } = {},
+  options: { authenticationCode?: string; headerLocation?: MetaLocationParameter['location'] } = {},
 ): Promise<boolean> {
   const config = getMetaConfig();
   const number = normalizeWhatsAppNumber(toPhoneE164);
@@ -154,6 +164,13 @@ async function sendMetaTemplateMessage(
   const components: Array<Record<string, unknown>> = parameters.length
     ? [{ type: 'body', parameters }]
     : [];
+
+  if (options.headerLocation) {
+    components.unshift({
+      type: 'header',
+      parameters: [{ type: 'location', location: options.headerLocation } satisfies MetaLocationParameter],
+    });
+  }
 
   if (options.authenticationCode) {
     components.push({
@@ -464,6 +481,16 @@ export async function sendAppointmentConfirmationWhatsApp(
         params.mapsUrl,
         params.businessPhone,
       ],
+      typeof params.latitude === 'number' && typeof params.longitude === 'number'
+        ? {
+            headerLocation: {
+              latitude: params.latitude,
+              longitude: params.longitude,
+              name: params.businessName,
+              address: params.addressText || params.businessName,
+            },
+          }
+        : {},
     );
   }
 
