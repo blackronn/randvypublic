@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   isWhatsAppConfigured,
   sendAppointmentConfirmationWhatsApp,
-  sendAppointmentRequestedWhatsApp,
+  sendTwoHourAppointmentReminderWhatsApp,
   sendVerificationCodeWhatsApp,
 } from './whatsapp.service.js';
 
@@ -18,7 +18,8 @@ import {
   delete process.env.META_WHATSAPP_PHONE_NUMBER_ID;
   delete process.env.META_WHATSAPP_API_VERSION;
   delete process.env.META_WHATSAPP_TEMPLATE_AUTHENTICATION;
-  delete process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_REQUESTED;
+  delete process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_CONFIRMATION;
+  delete process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_TWO_HOUR_REMINDER;
 
   assert.equal(isWhatsAppConfigured(), false, 'Evolution env yokken false olmali');
 
@@ -194,7 +195,8 @@ import {
   process.env.META_WHATSAPP_API_VERSION = 'v25.0';
   process.env.META_WHATSAPP_TEMPLATE_LANGUAGE = 'tr';
   process.env.META_WHATSAPP_TEMPLATE_AUTHENTICATION = 'randvy_dogrulama';
-  process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_REQUESTED = 'randevu_talebi_alindi';
+  process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_CONFIRMATION = 'randvy_randevu_onaylandi';
+  process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_TWO_HOUR_REMINDER = 'randvy_iki_saat_hatirlatma';
 
   const metaCalls: Array<{ url: string; init: RequestInit }> = [];
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -221,22 +223,50 @@ import {
     assert.equal(body.template.language.code, 'tr');
     assert.equal(body.template.components[0].parameters[0].text, '333444');
 
-    const requested = await sendAppointmentRequestedWhatsApp({
+    const confirmed = await sendAppointmentConfirmationWhatsApp({
       toPhoneE164: '+905551112233',
       customerName: 'Ayse',
       businessName: 'Moda Salon',
       serviceName: 'Sac Kesimi',
       dateStr: '23 Temmuz 2026',
       timeStr: '14:30',
+      addressText: 'Moda Caddesi, Kadikoy, Istanbul',
+      businessPhone: '+902161112233',
+      mapsUrl: 'https://maps.google.com/?q=40.9903,29.0290',
+    });
+    assert.equal(confirmed, true);
+    const confirmedBody = JSON.parse(String(metaCalls[1]?.init.body));
+    assert.equal(confirmedBody.template.name, 'randvy_randevu_onaylandi');
+    assert.deepEqual(
+      confirmedBody.template.components[0].parameters.map((parameter: { text: string }) => parameter.text),
+      [
+        'Ayse',
+        'Moda Salon',
+        'Sac Kesimi',
+        '23 Temmuz 2026',
+        '14:30',
+        'Moda Caddesi, Kadikoy, Istanbul',
+        '+902161112233',
+        'https://maps.google.com/?q=40.9903,29.0290',
+      ],
+    );
+
+    const reminded = await sendTwoHourAppointmentReminderWhatsApp({
+      toPhoneE164: '+905551112233',
+      customerName: 'Ayse',
+      businessName: 'Moda Salon',
+      dateStr: '23 Temmuz 2026',
+      timeStr: '14:30',
       businessPhone: '+902161112233',
     });
-    assert.equal(requested, true);
-    const requestedBody = JSON.parse(String(metaCalls[1]?.init.body));
-    assert.equal(requestedBody.template.name, 'randevu_talebi_alindi');
+    assert.equal(reminded, true);
+    const reminderBody = JSON.parse(String(metaCalls[2]?.init.body));
+    assert.equal(reminderBody.template.name, 'randvy_iki_saat_hatirlatma');
     assert.deepEqual(
-      requestedBody.template.components[0].parameters.map((parameter: { text: string }) => parameter.text),
-      ['Ayse', 'Moda Salon', 'Sac Kesimi', '23 Temmuz 2026', '14:30'],
+      reminderBody.template.components[0].parameters.map((parameter: { text: string }) => parameter.text),
+      ['Ayse', 'Moda Salon', '23 Temmuz 2026', '14:30', '+902161112233'],
     );
+
   } finally {
     globalThis.fetch = originalFetch;
   }

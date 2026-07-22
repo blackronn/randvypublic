@@ -34,10 +34,7 @@ import {
 } from '../../utils/time.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { normalizePhone, phoneVariants, upsertManualCustomerForUser } from '../../utils/phone.js';
-import {
-  sendAppointmentRequestedWhatsApp,
-  sendGuestAppointmentVerificationWhatsApp,
-} from '../../utils/whatsapp.service.js';
+import { sendGuestAppointmentVerificationWhatsApp } from '../../utils/whatsapp.service.js';
 import { syncAppointmentToGoogleCalendar } from '../calendar/google-calendar.service.js';
 
 const ACTIVE_STATUSES: AppointmentStatus[] = [
@@ -663,29 +660,6 @@ export class AppointmentsService {
           endTime,
           appointmentId: appointment.id,
         });
-      });
-    } else {
-      // Onay bekliyor → once WhatsApp Utility template, basarisizsa SMS.
-      setImmediate(() => {
-        void (async () => {
-          const dateStr = formatIstanbulDateTR(startTime, {});
-          const timeStr = formatIstanbulTimeTR(startTime);
-          const sentViaWhatsApp = await sendAppointmentRequestedWhatsApp({
-            toPhoneE164: guestPhoneE164,
-            customerName: data.firstName.trim(),
-            businessName: business.name,
-            serviceName: service.name,
-            dateStr,
-            timeStr,
-            businessPhone: appointment.business?.phone ?? null,
-          });
-          if (!sentViaWhatsApp) {
-            await sendSMS(
-              guestPhoneE164,
-              appointmentRequestedSMS(business.name, dateStr, timeStr, service.name),
-            );
-          }
-        })();
       });
     }
 

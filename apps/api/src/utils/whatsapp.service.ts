@@ -21,10 +21,6 @@ export interface WhatsAppReminderParams {
   businessPhone: string | null;
 }
 
-export interface WhatsAppRequestedParams extends WhatsAppReminderParams {
-  serviceName: string;
-}
-
 function cleanBaseUrl(url: string): string {
   return url.replace(/\/+$/, '');
 }
@@ -466,6 +462,7 @@ export async function sendAppointmentConfirmationWhatsApp(
         params.timeStr,
         params.addressText,
         params.businessPhone,
+        params.mapsUrl,
       ],
     );
   }
@@ -503,62 +500,6 @@ export async function sendAppointmentConfirmationWhatsApp(
 
   const textOk = await sendWhatsAppText(params.toPhoneE164, parts.join('\n'));
   return locationOk && textOk;
-}
-
-export async function sendAppointmentRequestedWhatsApp(
-  params: WhatsAppRequestedParams,
-): Promise<boolean> {
-  if (getWhatsAppProvider() === 'meta') {
-    return sendMetaTemplateMessage(
-      params.toPhoneE164,
-      process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_REQUESTED,
-      [
-        params.customerName,
-        params.businessName,
-        params.serviceName,
-        params.dateStr,
-        params.timeStr,
-      ],
-    );
-  }
-
-  return sendWhatsAppText(
-    params.toPhoneE164,
-    [
-      `Merhaba ${params.customerName}, randevu talebiniz alindi.`,
-      `Isletme: ${params.businessName}`,
-      `Hizmet: ${params.serviceName}`,
-      `Tarih: ${params.dateStr} ${params.timeStr}`,
-      'Isletme onayladiginda size bilgi verecegiz.',
-    ].join('\n'),
-  );
-}
-
-export async function sendAppointmentReminderWhatsApp(
-  params: WhatsAppReminderParams,
-): Promise<boolean> {
-  if (getWhatsAppProvider() === 'meta') {
-    return sendMetaTemplateMessage(
-      params.toPhoneE164,
-      process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_REMINDER,
-      [
-        params.customerName,
-        params.businessName,
-        params.dateStr,
-        params.timeStr,
-        params.businessPhone ?? '-',
-      ],
-    );
-  }
-
-  const parts = [
-    `Merhaba ${params.customerName}, yarin randevunuz var.`,
-    `Isletme: ${params.businessName}`,
-    `Tarih: ${params.dateStr} ${params.timeStr}`,
-    params.businessPhone ? `Isletme telefonu: ${params.businessPhone}` : '',
-  ].filter(Boolean);
-
-  return sendWhatsAppText(params.toPhoneE164, parts.join('\n'));
 }
 
 export async function sendTwoHourAppointmentReminderWhatsApp(
