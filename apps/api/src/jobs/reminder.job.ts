@@ -76,6 +76,7 @@ async function sendTwoHourReminders(): Promise<void> {
           toPhoneE164: phone,
           customerName,
           businessName: appointment.business.name,
+          serviceName: appointment.service.name,
           dateStr,
           timeStr,
           businessPhone: appointment.business.phone,

@@ -16,6 +16,7 @@ export interface WhatsAppReminderParams {
   toPhoneE164: string;
   customerName: string;
   businessName: string;
+  serviceName: string;
   dateStr: string;
   timeStr: string;
   businessPhone: string | null;
@@ -460,9 +461,8 @@ export async function sendAppointmentConfirmationWhatsApp(
         params.serviceName,
         params.dateStr,
         params.timeStr,
-        params.addressText,
-        params.businessPhone,
         params.mapsUrl,
+        params.businessPhone,
       ],
     );
   }
@@ -512,16 +512,15 @@ export async function sendTwoHourAppointmentReminderWhatsApp(
       [
         params.customerName,
         params.businessName,
-        params.dateStr,
+        params.serviceName,
         params.timeStr,
-        params.businessPhone ?? '-',
       ],
     );
   }
 
   const parts = [
     `Sayin ${params.customerName}, randevunuzu hatirlatiriz.`,
-    `${params.businessName} isletmesinde randevunuz bulunmaktadir, hatirlatiriz.`,
+    `${params.businessName} isletmesindeki ${params.serviceName} randevunuz bugun saat ${params.timeStr}.`,
     'Randvy kullandiginiz icin tesekkur ederiz.',
   ].filter(Boolean);
 

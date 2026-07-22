@@ -245,9 +245,8 @@ import {
         'Sac Kesimi',
         '23 Temmuz 2026',
         '14:30',
-        'Moda Caddesi, Kadikoy, Istanbul',
-        '+902161112233',
         'https://maps.google.com/?q=40.9903,29.0290',
+        '+902161112233',
       ],
     );
 
@@ -255,6 +254,7 @@ import {
       toPhoneE164: '+905551112233',
       customerName: 'Ayse',
       businessName: 'Moda Salon',
+      serviceName: 'Sac Kesimi',
       dateStr: '23 Temmuz 2026',
       timeStr: '14:30',
       businessPhone: '+902161112233',
@@ -264,7 +264,7 @@ import {
     assert.equal(reminderBody.template.name, 'randvy_iki_saat_hatirlatma');
     assert.deepEqual(
       reminderBody.template.components[0].parameters.map((parameter: { text: string }) => parameter.text),
-      ['Ayse', 'Moda Salon', '23 Temmuz 2026', '14:30', '+902161112233'],
+      ['Ayse', 'Moda Salon', 'Sac Kesimi', '14:30'],
     );
 
   } finally {
