@@ -16,6 +16,7 @@ import {
   delete process.env.META_WHATSAPP_ACCESS_TOKEN;
   delete process.env.META_WHATSAPP_PHONE_NUMBER_ID;
   delete process.env.META_WHATSAPP_API_VERSION;
+  delete process.env.META_WHATSAPP_TEMPLATE_AUTHENTICATION;
 
   assert.equal(isWhatsAppConfigured(), false, 'Evolution env yokken false olmali');
 
@@ -180,26 +181,7 @@ import {
   process.env.WAHA_API_URL = 'https://waha.example.test/';
   process.env.WAHA_API_KEY = 'waha-key';
   process.env.WAHA_SESSION = 'default';
-  wahaCalls.length = 0;
-  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
-    wahaCalls.push({ url: String(url), init: init ?? {} });
-    if (String(url).includes('/api/contacts/check-exists')) {
-      return new Response(JSON.stringify({
-        numberExists: true,
-        chatId: '24465427243013@lid',
-      }), { status: 200 });
-    }
-    return new Response(JSON.stringify({ id: 'message-id' }), { status: 200 });
-  }) as typeof fetch;
-
-  try {
-    assert.equal(isWhatsAppConfigured(), true, 'Meta secili kalsa bile WAHA env varsa WAHA kullanilmali');
-    const sent = await sendVerificationCodeWhatsApp('+90 (555) 111 22 33', '333444');
-    assert.equal(sent, true);
-    assert.equal(wahaCalls[1]?.url, 'https://waha.example.test/api/sendText');
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  assert.equal(isWhatsAppConfigured(), false, 'Meta acikca secildiyse WAHA ayarlari kullanilmamali');
 
   delete process.env.WAHA_API_URL;
   delete process.env.WAHA_API_KEY;
@@ -208,8 +190,36 @@ import {
   process.env.META_WHATSAPP_ACCESS_TOKEN = 'meta-token';
   process.env.META_WHATSAPP_PHONE_NUMBER_ID = '1190504270813563';
   process.env.META_WHATSAPP_API_VERSION = 'v25.0';
+  process.env.META_WHATSAPP_TEMPLATE_LANGUAGE = 'tr';
+  process.env.META_WHATSAPP_TEMPLATE_AUTHENTICATION = 'randvy_dogrulama';
 
-  assert.equal(isWhatsAppConfigured(), false, 'Meta provider su anda devre disi kalmali');
+  const metaCalls: Array<{ url: string; init: RequestInit }> = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    metaCalls.push({ url: String(url), init: init ?? {} });
+    return new Response(JSON.stringify({ messages: [{ id: 'wamid.test' }] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    assert.equal(isWhatsAppConfigured(), true, 'Meta env ayarlariyla provider hazir olmali');
+    const sent = await sendVerificationCodeWhatsApp('+90 (555) 111 22 33', '333444');
+    assert.equal(sent, true);
+    assert.equal(
+      metaCalls[0]?.url,
+      'https://graph.facebook.com/v25.0/1190504270813563/messages',
+    );
+    assert.equal(
+      (metaCalls[0]?.init.headers as Record<string, string>).Authorization,
+      'Bearer meta-token',
+    );
+    const body = JSON.parse(String(metaCalls[0]?.init.body));
+    assert.equal(body.to, '905551112233');
+    assert.equal(body.type, 'template');
+    assert.equal(body.template.name, 'randvy_dogrulama');
+    assert.equal(body.template.language.code, 'tr');
+    assert.equal(body.template.components[0].parameters[0].text, '333444');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 
   console.log('PASS whatsapp.service providers');
 })();

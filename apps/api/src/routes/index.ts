@@ -21,6 +21,7 @@ import { favoritesRouter } from '../modules/businesses/favorites.routes.js';
 import { qrRouter } from '../modules/qr/qr.routes.js';
 import { supportRouter } from '../modules/support/support.routes.js';
 import { googleCalendarRouter } from '../modules/calendar/google-calendar.routes.js';
+import { metaWhatsAppWebhookRouter } from '../modules/whatsapp/meta-whatsapp-webhook.routes.js';
 
 export const router = Router();
 
@@ -72,6 +73,7 @@ router.use('/api/places', placesRouter);
 router.use('/api/subscriptions', subscriptionsRouter);
 router.use('/api/webhooks/stripe', webhookRouter);
 router.use('/api/webhooks/revenuecat', revenueCatWebhookRouter);
+router.use('/api/webhooks/whatsapp/meta', metaWhatsAppWebhookRouter);
 router.use('/api/subscription-return', subscriptionReturnRouter);
 router.use('/api/favorites', favoritesRouter);
 router.use('/api/qr', qrRouter);

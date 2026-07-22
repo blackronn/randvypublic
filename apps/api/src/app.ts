@@ -6,7 +6,7 @@ import { globalErrorHandler } from './utils/errors.js';
 import { getUploadsDirectory } from './utils/upload.js';
 import { router } from './routes/index.js';
 
-export function createApp() {
+export function createApp(): express.Express {
   const app = express();
 
   app.set('trust proxy', 1);
@@ -64,7 +64,16 @@ export function createApp() {
   // Stripe webhook raw body — JSON parser'dan önce olmalı
   app.use('/api/webhooks/stripe', express.raw({ type: 'application/json' }));
 
-  app.use(express.json());
+  app.use(express.json({
+    verify: (req, _res, buffer) => {
+      // Meta'nin X-Hub-Signature-256 imzasi ham HTTP govdesi uzerinden
+      // hesaplanir. Yalnizca bu endpoint icin kopyalayarak diger isteklerde
+      // gereksiz bellek kullaniminin onune geciyoruz.
+      if (req.url?.startsWith('/api/webhooks/whatsapp/meta')) {
+        (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
+      }
+    },
+  }));
   app.use(express.urlencoded({ extended: true }));
 
   // Cross-Origin-Resource-Policy: cross-origin → farklı origin'den (mobil uygulama)

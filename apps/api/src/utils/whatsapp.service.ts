@@ -51,17 +51,128 @@ function getWahaConfig():
   return { apiUrl: cleanBaseUrl(apiUrl), apiKey, session };
 }
 
-function getWhatsAppProvider(): 'evolution' | 'waha' {
+type WhatsAppProvider = 'meta' | 'evolution' | 'waha';
+
+function getMetaConfig():
+  | { accessToken: string; phoneNumberId: string; apiVersion: string; language: string }
+  | null {
+  const accessToken = process.env.META_WHATSAPP_ACCESS_TOKEN?.trim();
+  const phoneNumberId = process.env.META_WHATSAPP_PHONE_NUMBER_ID?.trim();
+  const apiVersion = process.env.META_WHATSAPP_API_VERSION?.trim() || 'v25.0';
+  const language = process.env.META_WHATSAPP_TEMPLATE_LANGUAGE?.trim() || 'tr';
+
+  if (!accessToken || !phoneNumberId) return null;
+  return { accessToken, phoneNumberId, apiVersion, language };
+}
+
+function getWhatsAppProvider(): WhatsAppProvider {
   const provider = process.env.WHATSAPP_PROVIDER?.trim().toLowerCase();
-  if (provider === 'waha') return provider;
-  if ((!provider || provider === 'meta') && getWahaConfig()) return 'waha';
+  if (provider === 'meta' || provider === 'waha' || provider === 'evolution') {
+    return provider;
+  }
+  if (getMetaConfig()) return 'meta';
+  if (getWahaConfig()) return 'waha';
   return 'evolution';
 }
 
 export function isWhatsAppConfigured(): boolean {
   const provider = getWhatsAppProvider();
+  if (provider === 'meta') return getMetaConfig() !== null;
   if (provider === 'waha') return getWahaConfig() !== null;
   return getEvolutionConfig() !== null;
+}
+
+type MetaTemplateParameter = {
+  type: 'text';
+  text: string;
+};
+
+async function sendMetaPayload(payload: Record<string, unknown>): Promise<boolean> {
+  const config = getMetaConfig();
+  if (!config) {
+    console.log('[meta-whatsapp] Yapilandirilmamis, mesaj atlandi');
+    return false;
+  }
+
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/${encodeURIComponent(config.apiVersion)}/${encodeURIComponent(config.phoneNumberId)}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${config.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ messaging_product: 'whatsapp', ...payload }),
+      },
+    );
+
+    if (!res.ok) {
+      console.error('[meta-whatsapp] Gonderim reddedildi:', res.status, await res.text());
+      return false;
+    }
+
+    const data = await res.json() as { messages?: Array<{ id?: string }> };
+    console.log('[meta-whatsapp] Meta kabul etti:', data.messages?.[0]?.id ?? 'id-yok');
+    return true;
+  } catch (err) {
+    console.error('[meta-whatsapp] Gonderim hatasi:', err);
+    return false;
+  }
+}
+
+async function sendMetaTextMessage(toPhoneE164: string, text: string): Promise<boolean> {
+  const number = normalizeWhatsAppNumber(toPhoneE164);
+  if (!number) return false;
+  return sendMetaPayload({
+    recipient_type: 'individual',
+    to: number,
+    type: 'text',
+    text: { preview_url: false, body: text },
+  });
+}
+
+async function sendMetaTemplateMessage(
+  toPhoneE164: string,
+  templateName: string | undefined,
+  bodyValues: string[],
+  options: { authenticationCode?: string } = {},
+): Promise<boolean> {
+  const config = getMetaConfig();
+  const number = normalizeWhatsAppNumber(toPhoneE164);
+  const normalizedTemplateName = templateName?.trim();
+  if (!config || !number || !normalizedTemplateName) {
+    console.error('[meta-whatsapp] Template veya Meta ayari eksik:', normalizedTemplateName ?? 'template-yok');
+    return false;
+  }
+
+  const parameters: MetaTemplateParameter[] = bodyValues.map((text) => ({
+    type: 'text',
+    text: text || '-',
+  }));
+  const components: Array<Record<string, unknown>> = parameters.length
+    ? [{ type: 'body', parameters }]
+    : [];
+
+  if (options.authenticationCode) {
+    components.push({
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: options.authenticationCode }],
+    });
+  }
+
+  return sendMetaPayload({
+    recipient_type: 'individual',
+    to: number,
+    type: 'template',
+    template: {
+      name: normalizedTemplateName,
+      language: { code: config.language },
+      components,
+    },
+  });
 }
 
 async function sendEvolutionTextMessage(
@@ -291,6 +402,12 @@ export async function sendWhatsAppText(
   options: { linkPreview?: boolean } = {},
 ): Promise<boolean> {
   const provider = getWhatsAppProvider();
+  if (provider === 'meta') {
+    // Yalnizca kullanicinin son 24 saatte yazdigi destek oturumlarinda
+    // serbest metin gonderilmelidir. Proaktif bildirimler asagidaki
+    // semantik fonksiyonlarda onayli template kullanir.
+    return sendMetaTextMessage(toPhoneE164, text);
+  }
   if (provider === 'waha') {
     return sendWahaTextMessage(toPhoneE164, text);
   }
@@ -301,6 +418,14 @@ export async function sendVerificationCodeWhatsApp(
   toPhoneE164: string,
   code: string,
 ): Promise<boolean> {
+  if (getWhatsAppProvider() === 'meta') {
+    return sendMetaTemplateMessage(
+      toPhoneE164,
+      process.env.META_WHATSAPP_TEMPLATE_AUTHENTICATION,
+      [code],
+      { authenticationCode: code },
+    );
+  }
   return sendWhatsAppText(toPhoneE164, `Randvy dogrulama kodunuz: ${code}`);
 }
 
@@ -308,6 +433,14 @@ export async function sendGuestAppointmentVerificationWhatsApp(
   toPhoneE164: string,
   code: string,
 ): Promise<boolean> {
+  if (getWhatsAppProvider() === 'meta') {
+    return sendMetaTemplateMessage(
+      toPhoneE164,
+      process.env.META_WHATSAPP_TEMPLATE_AUTHENTICATION,
+      [code],
+      { authenticationCode: code },
+    );
+  }
   return sendWhatsAppText(
     toPhoneE164,
     `Randvy misafir randevu dogrulama kodunuz: ${code}`,
@@ -317,6 +450,22 @@ export async function sendGuestAppointmentVerificationWhatsApp(
 export async function sendAppointmentConfirmationWhatsApp(
   params: WhatsAppConfirmationParams,
 ): Promise<boolean> {
+  if (getWhatsAppProvider() === 'meta') {
+    return sendMetaTemplateMessage(
+      params.toPhoneE164,
+      process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_CONFIRMATION,
+      [
+        params.customerName,
+        params.businessName,
+        params.serviceName,
+        params.dateStr,
+        params.timeStr,
+        params.addressText,
+        params.businessPhone,
+      ],
+    );
+  }
+
   let locationOk = true;
   if (
     typeof params.latitude === 'number' &&
@@ -355,6 +504,20 @@ export async function sendAppointmentConfirmationWhatsApp(
 export async function sendAppointmentReminderWhatsApp(
   params: WhatsAppReminderParams,
 ): Promise<boolean> {
+  if (getWhatsAppProvider() === 'meta') {
+    return sendMetaTemplateMessage(
+      params.toPhoneE164,
+      process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_REMINDER,
+      [
+        params.customerName,
+        params.businessName,
+        params.dateStr,
+        params.timeStr,
+        params.businessPhone ?? '-',
+      ],
+    );
+  }
+
   const parts = [
     `Merhaba ${params.customerName}, yarin randevunuz var.`,
     `Isletme: ${params.businessName}`,
@@ -368,6 +531,20 @@ export async function sendAppointmentReminderWhatsApp(
 export async function sendTwoHourAppointmentReminderWhatsApp(
   params: WhatsAppReminderParams,
 ): Promise<boolean> {
+  if (getWhatsAppProvider() === 'meta') {
+    return sendMetaTemplateMessage(
+      params.toPhoneE164,
+      process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_TWO_HOUR_REMINDER,
+      [
+        params.customerName,
+        params.businessName,
+        params.dateStr,
+        params.timeStr,
+        params.businessPhone ?? '-',
+      ],
+    );
+  }
+
   const parts = [
     `Sayin ${params.customerName}, randevunuzu hatirlatiriz.`,
     `${params.businessName} isletmesinde randevunuz bulunmaktadir, hatirlatiriz.`,
