@@ -58,6 +58,7 @@ export interface AppointmentConfirmationInput {
   startTime: Date;
   endTime: Date;
   appointmentId: string;
+  suppressPaidCustomerChannels?: boolean;
 }
 
 /**
@@ -92,7 +93,7 @@ export async function deliverAppointmentConfirmation(
   const canPush = await customerCanReceivePush(input.customerId);
 
   const trySendWhatsApp = async (): Promise<boolean> => {
-    if (canPush) return false;
+    if (canPush || input.suppressPaidCustomerChannels) return false;
     if (!input.customerPhone) return false;
     return sendAppointmentConfirmationWhatsApp({
       toPhoneE164: input.customerPhone,
@@ -122,10 +123,10 @@ export async function deliverAppointmentConfirmation(
         startTime: input.startTime,
         endTime: input.endTime,
         appointmentId: input.appointmentId,
-        // Push alabilen kullanıcıya ücretli SMS gönderme
-        skipSms: canPush,
+        // Push alabilen veya mobil uygulamadan gelen kullanıcıya ücretli SMS gönderme
+        skipSms: canPush || input.suppressPaidCustomerChannels,
       });
-    } else if (input.customerPhone && !canPush) {
+    } else if (input.customerPhone && !canPush && !input.suppressPaidCustomerChannels) {
       await sendSMS(
         input.customerPhone,
         appointmentConfirmedSMS(input.businessName, dateStr, timeStr, input.serviceName),

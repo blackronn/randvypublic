@@ -277,7 +277,21 @@ export default function BookingPage() {
 
                   if (!guestVerificationId) {
                     const { data } = await api.post('/api/appointments/guest/request-otp', payload);
-                    setGuestVerificationId(data.data.verification.id);
+                    const result = data.data;
+                    if (result.appointment && result.otpRequired === false) {
+                      setDone({
+                        serviceName: booking.service!.name,
+                        staffName: `${booking.staff!.firstName} ${booking.staff!.lastName}`.trim(),
+                        startTime: booking.startTime!,
+                        businessName: business.name,
+                        phone,
+                        hasEmail: !!guestEmail.trim(),
+                      });
+                      booking.reset();
+                      if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+                      return;
+                    }
+                    setGuestVerificationId(result.verification.id);
                     return;
                   }
 

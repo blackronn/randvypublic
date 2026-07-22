@@ -44,6 +44,7 @@ const ACTIVE_STATUSES: AppointmentStatus[] = [
 
 const CANCELLATION_MIN_HOURS = 2;
 export const GUEST_OTP_WHATSAPP_DELAY_MS = 5_000;
+const GUEST_PHONE_VERIFICATION_TTL_DAYS = 30;
 
 function syncGoogleCalendarAsync(appointmentId: string): void {
   setImmediate(() => {
@@ -157,6 +158,10 @@ export interface CreateAppointmentInput {
   notes?: string;
 }
 
+export interface CreateAppointmentOptions {
+  source?: 'web' | 'mobile';
+}
+
 export interface CreateManualAppointmentInput {
   staffId: string;
   serviceId: string;
@@ -196,6 +201,17 @@ function generateGuestOtp(): string {
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function guestPhoneVerificationExpiry(now = new Date()): Date {
+  return new Date(now.getTime() + GUEST_PHONE_VERIFICATION_TTL_DAYS * 24 * 60 * 60 * 1000);
+}
+
+async function findValidGuestPhoneVerification(phone: string): Promise<{ expiresAt: Date } | null> {
+  return prisma.guestPhoneVerification.findFirst({
+    where: { phone, expiresAt: { gt: new Date() } },
+    select: { expiresAt: true },
+  });
 }
 
 export function shouldAutoConfirmAppointment(input: {
@@ -247,7 +263,7 @@ export class AppointmentsService {
     }
   }
 
-  async create(customerId: string, data: CreateAppointmentInput) {
+  async create(customerId: string, data: CreateAppointmentInput, options: CreateAppointmentOptions = {}) {
     const startTime = new Date(data.startTime);
     if (Number.isNaN(startTime.getTime())) {
       throw new AppError('Geçersiz başlangıç zamanı', 422, ErrorCodes.VALIDATION_ERROR);
@@ -413,6 +429,7 @@ export class AppointmentsService {
           startTime,
           endTime,
           appointmentId: appointment.id,
+          suppressPaidCustomerChannels: options.source === 'mobile',
         });
       });
     } else {
@@ -457,6 +474,17 @@ export class AppointmentsService {
       notes: data.notes?.trim() || undefined,
     } satisfies CreateGuestAppointmentInput;
 
+    const existingVerification = await findValidGuestPhoneVerification(phone);
+
+    if (existingVerification) {
+      const result = await this.createGuest(payload);
+      return {
+        ...result,
+        otpRequired: false,
+        phoneVerifiedUntil: existingVerification.expiresAt,
+      };
+    }
+
     await wait(GUEST_OTP_WHATSAPP_DELAY_MS);
     const sent = await sendGuestAppointmentVerificationWhatsApp(phone, otp);
     if (!sent) {
@@ -478,7 +506,7 @@ export class AppointmentsService {
       select: { id: true, phone: true, expiresAt: true },
     });
 
-    return { verification };
+    return { verification, otpRequired: true };
   }
 
   async confirmGuestOtp(data: ConfirmGuestAppointmentInput) {
@@ -500,7 +528,33 @@ export class AppointmentsService {
       data: { usedAt: new Date() },
     });
 
+    await prisma.guestPhoneVerification.upsert({
+      where: { phone: verification.phone },
+      update: {
+        verifiedAt: new Date(),
+        expiresAt: guestPhoneVerificationExpiry(),
+      },
+      create: {
+        phone: verification.phone,
+        expiresAt: guestPhoneVerificationExpiry(),
+      },
+    });
+
     return this.createGuest(verification.payload as unknown as CreateGuestAppointmentInput);
+  }
+
+  async createGuestForVerifiedPhone(data: CreateGuestAppointmentInput) {
+    const phone = normalizePhone(data.phone) ?? data.phone?.trim();
+    if (!phone || phone.replace(/\D/g, '').length < 10) {
+      throw new AppError('Gecerli telefon zorunlu (en az 10 hane)', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const existingVerification = await findValidGuestPhoneVerification(phone);
+    if (!existingVerification) {
+      throw new AppError('Telefon dogrulamasi gerekli', 403, ErrorCodes.FORBIDDEN);
+    }
+
+    return this.createGuest({ ...data, phone });
   }
 
   async createGuest(data: CreateGuestAppointmentInput) {

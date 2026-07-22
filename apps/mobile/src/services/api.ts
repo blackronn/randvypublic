@@ -13,7 +13,10 @@ if (__DEV__) {
 export const api = axios.create({
   baseURL: API_URL,
   timeout: 15000,
-  headers: { 'Content-Type': 'application/json' },
+  headers: {
+    'Content-Type': 'application/json',
+    'X-Randvy-Client': 'mobile',
+  },
 });
 
 export interface ApiSuccessResponse<T> {

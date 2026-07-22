@@ -5,7 +5,9 @@ import { appointmentsService } from './appointments.service.js';
 
 export class AppointmentsController {
   create = asyncHandler(async (req: Request, res: Response) => {
-    const result = await appointmentsService.create(req.user!.userId, req.body);
+    const result = await appointmentsService.create(req.user!.userId, req.body, {
+      source: req.get('x-randvy-client') === 'mobile' ? 'mobile' : 'web',
+    });
     sendSuccess(res, result, 201, 'Randevu oluşturuldu');
   });
 
@@ -21,7 +23,7 @@ export class AppointmentsController {
   });
 
   createGuest = asyncHandler(async (req: Request, res: Response) => {
-    const result = await appointmentsService.createGuest(req.body);
+    const result = await appointmentsService.createGuestForVerifiedPhone(req.body);
     sendSuccess(res, result, 201, 'Randevu oluşturuldu');
   });
 

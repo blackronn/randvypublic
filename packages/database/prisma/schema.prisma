@@ -410,6 +410,18 @@ model GuestAppointmentVerification {
   @@map("guest_appointment_verifications")
 }
 
+model GuestPhoneVerification {
+  id         String   @id @default(uuid()) @db.Uuid
+  phone      String   @unique
+  verifiedAt DateTime @default(now()) @map("verified_at")
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([expiresAt])
+  @@map("guest_phone_verifications")
+}
+
 model GoogleCalendarConnection {
   id           String   @id @default(uuid()) @db.Uuid
   userId       String   @map("user_id") @db.Uuid
