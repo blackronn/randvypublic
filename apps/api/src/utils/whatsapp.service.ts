@@ -21,6 +21,10 @@ export interface WhatsAppReminderParams {
   businessPhone: string | null;
 }
 
+export interface WhatsAppRequestedParams extends WhatsAppReminderParams {
+  serviceName: string;
+}
+
 function cleanBaseUrl(url: string): string {
   return url.replace(/\/+$/, '');
 }
@@ -499,6 +503,35 @@ export async function sendAppointmentConfirmationWhatsApp(
 
   const textOk = await sendWhatsAppText(params.toPhoneE164, parts.join('\n'));
   return locationOk && textOk;
+}
+
+export async function sendAppointmentRequestedWhatsApp(
+  params: WhatsAppRequestedParams,
+): Promise<boolean> {
+  if (getWhatsAppProvider() === 'meta') {
+    return sendMetaTemplateMessage(
+      params.toPhoneE164,
+      process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_REQUESTED,
+      [
+        params.customerName,
+        params.businessName,
+        params.serviceName,
+        params.dateStr,
+        params.timeStr,
+      ],
+    );
+  }
+
+  return sendWhatsAppText(
+    params.toPhoneE164,
+    [
+      `Merhaba ${params.customerName}, randevu talebiniz alindi.`,
+      `Isletme: ${params.businessName}`,
+      `Hizmet: ${params.serviceName}`,
+      `Tarih: ${params.dateStr} ${params.timeStr}`,
+      'Isletme onayladiginda size bilgi verecegiz.',
+    ].join('\n'),
+  );
 }
 
 export async function sendAppointmentReminderWhatsApp(

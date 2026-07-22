@@ -52,6 +52,7 @@ async function sendReminders(): Promise<void> {
     },
     include: {
       customer: { select: { id: true, email: true, phone: true, firstName: true } },
+      manualCustomer: { select: { email: true, phone: true, firstName: true } },
       business: { select: { name: true, phone: true } },
       service: { select: { name: true } },
     },
@@ -62,36 +63,40 @@ async function sendReminders(): Promise<void> {
   for (const appointment of appointments) {
     try {
       const customer = appointment.customer;
-      if (!customer) {
+      const manualCustomer = appointment.manualCustomer;
+      if (!customer && !manualCustomer) {
         console.log('[reminder-job] Musterisi olmayan randevu atlandi:', appointment.id);
         continue;
       }
 
       const dateStr = formatDateTR(appointment.startTime);
       const timeStr = formatTimeTR(appointment.startTime);
-      const customerName = customer.firstName;
+      const customerName = customer?.firstName ?? manualCustomer?.firstName ?? 'Musteri';
+      const customerPhone = customer?.phone ?? manualCustomer?.phone ?? null;
+      const customerEmail = customer?.email ?? manualCustomer?.email ?? null;
 
-      const emailTpl = appointmentReminderEmail(
-        customerName,
-        appointment.business.name,
-        dateStr,
-        timeStr,
-        appointment.business.phone,
-      );
-
-      void sendEmail({
-        to: customer.email,
-        subject: emailTpl.subject,
-        html: emailTpl.html,
-      });
+      if (customerEmail) {
+        const emailTpl = appointmentReminderEmail(
+          customerName,
+          appointment.business.name,
+          dateStr,
+          timeStr,
+          appointment.business.phone,
+        );
+        void sendEmail({
+          to: customerEmail,
+          subject: emailTpl.subject,
+          html: emailTpl.html,
+        });
+      }
 
       // Push alabilen uygulama kullanıcısına ücretli kanal (WhatsApp/SMS) gönderme —
       // aşağıdaki push + uygulama içi bildirim yeterli.
-      const canPush = await customerCanReceivePush(customer.id);
+      const canPush = await customerCanReceivePush(customer?.id ?? null);
 
-      if (customer.phone && !canPush) {
+      if (customerPhone && !canPush) {
         const sentViaWhatsApp = await sendAppointmentReminderWhatsApp({
-          toPhoneE164: customer.phone,
+          toPhoneE164: customerPhone,
           customerName,
           businessName: appointment.business.name,
           dateStr,
@@ -101,27 +106,29 @@ async function sendReminders(): Promise<void> {
 
         if (!sentViaWhatsApp) {
           void sendSMS(
-            customer.phone,
+            customerPhone,
             appointmentReminderSMS(appointment.business.name, dateStr, timeStr),
           );
         }
       }
 
-      void sendPushNotification(
-        customer.id,
-        'Yarın randevunuz var',
-        `${appointment.business.name} — ${dateStr} ${timeStr}`,
-        { appointmentId: appointment.id },
-      );
+      if (customer) {
+        void sendPushNotification(
+          customer.id,
+          'Yarın randevunuz var',
+          `${appointment.business.name} — ${dateStr} ${timeStr}`,
+          { appointmentId: appointment.id },
+        );
 
-      notificationsService.dispatchAsync({
-        userId: customer.id,
-        type: 'APPOINTMENT_REMINDER',
-        title: 'Yarın randevunuz var',
-        body: `${appointment.business.name} — ${dateStr} ${timeStr}`,
-        data: { appointmentId: appointment.id },
-        sendPush: false,
-      });
+        notificationsService.dispatchAsync({
+          userId: customer.id,
+          type: 'APPOINTMENT_REMINDER',
+          title: 'Yarın randevunuz var',
+          body: `${appointment.business.name} — ${dateStr} ${timeStr}`,
+          data: { appointmentId: appointment.id },
+          sendPush: false,
+        });
+      }
 
       await prisma.appointment.update({
         where: { id: appointment.id },

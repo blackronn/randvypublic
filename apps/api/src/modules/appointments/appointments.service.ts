@@ -34,7 +34,10 @@ import {
 } from '../../utils/time.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { normalizePhone, phoneVariants, upsertManualCustomerForUser } from '../../utils/phone.js';
-import { sendGuestAppointmentVerificationWhatsApp } from '../../utils/whatsapp.service.js';
+import {
+  sendAppointmentRequestedWhatsApp,
+  sendGuestAppointmentVerificationWhatsApp,
+} from '../../utils/whatsapp.service.js';
 import { syncAppointmentToGoogleCalendar } from '../calendar/google-calendar.service.js';
 
 const ACTIVE_STATUSES: AppointmentStatus[] = [
@@ -84,6 +87,9 @@ const appointmentInclude = {
   },
   customer: {
     select: { id: true, firstName: true, lastName: true, email: true, phone: true, avatarUrl: true },
+  },
+  manualCustomer: {
+    select: { id: true, firstName: true, lastName: true, email: true, phone: true },
   },
   review: true,
 } as const;
@@ -659,12 +665,26 @@ export class AppointmentsService {
         });
       });
     } else {
-      // Onay bekliyor → mevcut "talep alındı" SMS'i
+      // Onay bekliyor → once WhatsApp Utility template, basarisizsa SMS.
       setImmediate(() => {
         void (async () => {
           const dateStr = formatIstanbulDateTR(startTime, {});
           const timeStr = formatIstanbulTimeTR(startTime);
-          await sendSMS(guestPhoneE164, appointmentRequestedSMS(business.name, dateStr, timeStr, service.name));
+          const sentViaWhatsApp = await sendAppointmentRequestedWhatsApp({
+            toPhoneE164: guestPhoneE164,
+            customerName: data.firstName.trim(),
+            businessName: business.name,
+            serviceName: service.name,
+            dateStr,
+            timeStr,
+            businessPhone: appointment.business?.phone ?? null,
+          });
+          if (!sentViaWhatsApp) {
+            await sendSMS(
+              guestPhoneE164,
+              appointmentRequestedSMS(business.name, dateStr, timeStr, service.name),
+            );
+          }
         })();
       });
     }
@@ -1018,14 +1038,15 @@ export class AppointmentsService {
     });
 
     setImmediate(() => {
+      const contact = updated.customer ?? updated.manualCustomer;
       void deliverAppointmentConfirmation({
         businessId: updated.businessId,
         businessName: updated.business.name,
         businessPhone: updated.business.phone,
         customerId: updated.customerId,
-        customerEmail: updated.customer?.email ?? null,
-        customerPhone: updated.customer?.phone ?? null,
-        customerName: updated.customer?.firstName ?? '',
+        customerEmail: contact?.email ?? null,
+        customerPhone: contact?.phone ?? null,
+        customerName: contact?.firstName ?? updated.walkInName ?? 'Musteri',
         serviceName: updated.service.name,
         staffName: `${updated.staff.firstName} ${updated.staff.lastName}`,
         startTime: updated.startTime,

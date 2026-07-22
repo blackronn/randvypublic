@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   isWhatsAppConfigured,
   sendAppointmentConfirmationWhatsApp,
+  sendAppointmentRequestedWhatsApp,
   sendVerificationCodeWhatsApp,
 } from './whatsapp.service.js';
 
@@ -17,6 +18,7 @@ import {
   delete process.env.META_WHATSAPP_PHONE_NUMBER_ID;
   delete process.env.META_WHATSAPP_API_VERSION;
   delete process.env.META_WHATSAPP_TEMPLATE_AUTHENTICATION;
+  delete process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_REQUESTED;
 
   assert.equal(isWhatsAppConfigured(), false, 'Evolution env yokken false olmali');
 
@@ -192,6 +194,7 @@ import {
   process.env.META_WHATSAPP_API_VERSION = 'v25.0';
   process.env.META_WHATSAPP_TEMPLATE_LANGUAGE = 'tr';
   process.env.META_WHATSAPP_TEMPLATE_AUTHENTICATION = 'randvy_dogrulama';
+  process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_REQUESTED = 'randevu_talebi_alindi';
 
   const metaCalls: Array<{ url: string; init: RequestInit }> = [];
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -217,6 +220,23 @@ import {
     assert.equal(body.template.name, 'randvy_dogrulama');
     assert.equal(body.template.language.code, 'tr');
     assert.equal(body.template.components[0].parameters[0].text, '333444');
+
+    const requested = await sendAppointmentRequestedWhatsApp({
+      toPhoneE164: '+905551112233',
+      customerName: 'Ayse',
+      businessName: 'Moda Salon',
+      serviceName: 'Sac Kesimi',
+      dateStr: '23 Temmuz 2026',
+      timeStr: '14:30',
+      businessPhone: '+902161112233',
+    });
+    assert.equal(requested, true);
+    const requestedBody = JSON.parse(String(metaCalls[1]?.init.body));
+    assert.equal(requestedBody.template.name, 'randevu_talebi_alindi');
+    assert.deepEqual(
+      requestedBody.template.components[0].parameters.map((parameter: { text: string }) => parameter.text),
+      ['Ayse', 'Moda Salon', 'Sac Kesimi', '23 Temmuz 2026', '14:30'],
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }
