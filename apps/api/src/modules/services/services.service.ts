@@ -7,11 +7,29 @@ function decimalToNumber(value: { toNumber(): number } | number): number {
   return typeof value === 'number' ? value : value.toNumber();
 }
 
+function serializeService<T extends {
+  price: { toNumber(): number } | number;
+  maxPrice: { toNumber(): number } | number | null;
+}>(service: T) {
+  return {
+    ...service,
+    price: decimalToNumber(service.price),
+    maxPrice: service.maxPrice == null ? null : decimalToNumber(service.maxPrice),
+  };
+}
+
+function assertValidPriceRange(price: number, maxPrice?: number | null) {
+  if (maxPrice != null && maxPrice < price) {
+    throw new AppError('Maksimum fiyat, başlangıç fiyatından düşük olamaz', 400, ErrorCodes.BAD_REQUEST);
+  }
+}
+
 export interface CreateServiceInput {
   name: string;
   description?: string;
   durationMinutes: number;
   price: number;
+  maxPrice?: number | null;
   currency?: string;
   categoryId?: string | null;
 }
@@ -21,6 +39,7 @@ export interface UpdateServiceInput {
   description?: string | null;
   durationMinutes?: number;
   price?: number;
+  maxPrice?: number | null;
   isActive?: boolean;
   categoryId?: string | null;
 }
@@ -33,10 +52,7 @@ export class ServicesService {
       include: { category: { select: { id: true, name: true, icon: true } } },
     });
 
-    return services.map((s) => ({
-      ...s,
-      price: decimalToNumber(s.price),
-    }));
+    return services.map(serializeService);
   }
 
   async listAll(businessId: string, userId: string, role: string) {
@@ -46,14 +62,12 @@ export class ServicesService {
       orderBy: { name: 'asc' },
       include: { category: { select: { id: true, name: true, icon: true } } },
     });
-    return services.map((s) => ({
-      ...s,
-      price: decimalToNumber(s.price),
-    }));
+    return services.map(serializeService);
   }
 
   async create(businessId: string, userId: string, role: string, data: CreateServiceInput) {
     await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    assertValidPriceRange(data.price, data.maxPrice);
 
     const service = await prisma.$transaction(async (tx) => {
       const created = await tx.service.create({
@@ -63,6 +77,7 @@ export class ServicesService {
           description: data.description,
           durationMinutes: data.durationMinutes,
           price: data.price,
+          maxPrice: data.maxPrice ?? null,
           currency: data.currency ?? 'TRY',
           ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
         },
@@ -91,7 +106,7 @@ export class ServicesService {
       return created;
     });
 
-    return { ...service, price: decimalToNumber(service.price) };
+    return serializeService(service);
   }
 
   async update(
@@ -109,6 +124,11 @@ export class ServicesService {
     if (!existing) {
       throw new AppError('Hizmet bulunamadı', 404, ErrorCodes.NOT_FOUND);
     }
+    const nextPrice = data.price ?? decimalToNumber(existing.price);
+    const nextMaxPrice = data.maxPrice !== undefined
+      ? data.maxPrice
+      : existing.maxPrice == null ? null : decimalToNumber(existing.maxPrice);
+    assertValidPriceRange(nextPrice, nextMaxPrice);
 
     const service = await prisma.service.update({
       where: { id: serviceId },
@@ -117,13 +137,14 @@ export class ServicesService {
         ...(data.description !== undefined && { description: data.description }),
         ...(data.durationMinutes !== undefined && { durationMinutes: data.durationMinutes }),
         ...(data.price !== undefined && { price: data.price }),
+        ...(data.maxPrice !== undefined && { maxPrice: data.maxPrice }),
         ...(data.isActive !== undefined && { isActive: data.isActive }),
         ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
       },
       include: { category: { select: { id: true, name: true, icon: true } } },
     });
 
-    return { ...service, price: decimalToNumber(service.price) };
+    return serializeService(service);
   }
 
   async softDelete(businessId: string, serviceId: string, userId: string, role: string) {
@@ -166,7 +187,7 @@ export class ServicesService {
       data: { isActive: false },
     });
 
-    return { ...service, price: decimalToNumber(service.price) };
+    return serializeService(service);
   }
 }
 

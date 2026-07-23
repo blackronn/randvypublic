@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
-import { formatPrice, formatDuration, cn } from '@/lib/utils';
+import { formatPriceRange, formatDuration, cn } from '@/lib/utils';
 
 interface ServiceCategory {
   id: string;
@@ -24,6 +24,7 @@ interface PanelService {
   description?: string | null;
   durationMinutes: number;
   price: number;
+  maxPrice?: number | null;
   isActive: boolean;
   categoryId?: string | null;
   category?: { id: string; name: string } | null;
@@ -34,10 +35,11 @@ interface ServiceForm {
   description: string;
   durationMinutes: string;
   price: string;
+  maxPrice: string;
   categoryId: string | null;
 }
 
-const EMPTY_SVC: ServiceForm = { name: '', description: '', durationMinutes: '60', price: '', categoryId: null };
+const EMPTY_SVC: ServiceForm = { name: '', description: '', durationMinutes: '60', price: '', maxPrice: '', categoryId: null };
 
 export default function ServicesPage() {
   const { data: business } = useOwnedBusiness();
@@ -114,6 +116,7 @@ export default function ServicesPage() {
       description: s.description ?? '',
       durationMinutes: String(s.durationMinutes),
       price: String(s.price),
+      maxPrice: s.maxPrice == null ? '' : String(s.maxPrice),
       categoryId: s.categoryId ?? null,
     });
     setFormError('');
@@ -128,6 +131,10 @@ export default function ServicesPage() {
     if (!form.name.trim()) { setFormError('Hizmet adı zorunludur.'); return; }
     if (!form.durationMinutes || Number(form.durationMinutes) < 5) { setFormError('Süre en az 5 dakika olmalıdır.'); return; }
     if (!form.price || Number(form.price) < 0) { setFormError('Geçerli bir fiyat girin.'); return; }
+    if (form.maxPrice && Number(form.maxPrice) < Number(form.price)) {
+      setFormError('Maksimum fiyat, başlangıç fiyatından düşük olamaz.');
+      return;
+    }
 
     setFormError('');
     setSubmitting(true);
@@ -137,6 +144,7 @@ export default function ServicesPage() {
         description: form.description.trim() || undefined,
         durationMinutes: Number(form.durationMinutes),
         price: Number(form.price),
+        maxPrice: form.maxPrice ? Number(form.maxPrice) : null,
         categoryId: form.categoryId,
       };
       if (editing) {
@@ -251,7 +259,7 @@ export default function ServicesPage() {
                           {!s.isActive && ' · Pasif'}
                         </p>
                       </div>
-                      <p className="font-semibold text-primary shrink-0">{formatPrice(s.price)}</p>
+                      <p className="font-semibold text-primary shrink-0">{formatPriceRange(s.price, s.maxPrice)}</p>
                       <button
                         onClick={() => openEdit(s)}
                         className="p-2 rounded-lg hover:bg-surface-low text-ink-dim"
@@ -303,7 +311,7 @@ export default function ServicesPage() {
               className="w-full p-3 rounded-lg border border-border-soft text-sm focus:border-primary focus:outline-none resize-none"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <Input
               label="Süre (dakika)"
               type="number"
@@ -313,13 +321,22 @@ export default function ServicesPage() {
               onChange={(e) => set('durationMinutes', e.target.value)}
             />
             <Input
-              label="Fiyat (₺)"
+              label="Başlangıç (₺)"
               type="number"
               min={0}
               step="0.01"
               value={form.price}
               onChange={(e) => set('price', e.target.value)}
               placeholder="250"
+            />
+            <Input
+              label="Bitiş (isteğe bağlı)"
+              type="number"
+              min={0}
+              step="0.01"
+              value={form.maxPrice}
+              onChange={(e) => set('maxPrice', e.target.value)}
+              placeholder="400"
             />
           </div>
           {(categories ?? []).length > 0 && (

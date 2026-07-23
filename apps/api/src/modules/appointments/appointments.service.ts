@@ -56,7 +56,7 @@ function syncGoogleCalendarAsync(appointmentId: string): void {
 
 const appointmentInclude = {
   service: {
-    select: { id: true, name: true, durationMinutes: true, price: true, currency: true },
+    select: { id: true, name: true, durationMinutes: true, price: true, maxPrice: true, currency: true },
   },
   staff: { select: { id: true, firstName: true, lastName: true, avatarUrl: true } },
   business: {
@@ -112,6 +112,7 @@ function formatAppointment(appointment: Appointment & Record<string, unknown>) {
     name: string;
     durationMinutes: number;
     price: { toNumber(): number };
+    maxPrice: { toNumber(): number } | null;
     currency: string;
   };
   const business = appointment.business as (AppointmentBusinessImageSource & Record<string, unknown>) | undefined;
@@ -135,7 +136,11 @@ function formatAppointment(appointment: Appointment & Record<string, unknown>) {
     createdAt: appointment.createdAt,
     updatedAt: appointment.updatedAt,
     service: service
-      ? { ...service, price: decimalToNumber(service.price) }
+      ? {
+          ...service,
+          price: decimalToNumber(service.price),
+          maxPrice: service.maxPrice == null ? null : decimalToNumber(service.maxPrice),
+        }
       : undefined,
     staff: appointment.staff,
     business: business

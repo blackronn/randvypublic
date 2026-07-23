@@ -33,6 +33,7 @@ export default function BusinessServicesScreen() {
   const [name, setName] = useState('');
   const [duration, setDuration] = useState('30');
   const [price, setPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
   const [description, setDescription] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -59,6 +60,7 @@ export default function BusinessServicesScreen() {
     setName('');
     setDuration('30');
     setPrice('');
+    setMaxPrice('');
     setDescription('');
     setSelectedCategoryId(null);
     sheetRef.current?.expand();
@@ -69,6 +71,7 @@ export default function BusinessServicesScreen() {
     setName(service.name);
     setDuration(String(service.durationMinutes));
     setPrice(String(service.price));
+    setMaxPrice(service.maxPrice == null ? '' : String(service.maxPrice));
     setDescription(service.description ?? '');
     setSelectedCategoryId(service.categoryId ?? null);
     sheetRef.current?.expand();
@@ -88,6 +91,11 @@ export default function BusinessServicesScreen() {
       Toast.show({ type: 'error', text1: 'Geçerli bir fiyat girin' });
       return;
     }
+    const maxPriceNum = maxPrice.trim() ? parseFloat(maxPrice.replace(',', '.')) : null;
+    if (maxPriceNum != null && (isNaN(maxPriceNum) || maxPriceNum < priceNum)) {
+      Toast.show({ type: 'error', text1: 'Bitiş fiyatı başlangıç fiyatından düşük olamaz' });
+      return;
+    }
     const durationNum = parseInt(duration, 10);
     if (isNaN(durationNum) || durationNum < 5 || durationNum > 480) {
       Toast.show({ type: 'error', text1: 'Süre 5-480 dakika arasında olmalı' });
@@ -100,6 +108,7 @@ export default function BusinessServicesScreen() {
         description: description.trim() || undefined,
         durationMinutes: durationNum,
         price: priceNum,
+        maxPrice: maxPriceNum,
       };
       // categoryId sadece seçildiyse gönder (null gönderme)
       if (selectedCategoryId) body.categoryId = selectedCategoryId;
@@ -280,6 +289,9 @@ export default function BusinessServicesScreen() {
                 <Text style={styles.name}>{item.name}</Text>
                 <Text style={styles.meta}>
                   {item.durationMinutes} dk · ₺{item.price.toLocaleString('tr-TR')}
+                  {item.maxPrice != null && item.maxPrice !== item.price
+                    ? ` – ₺${item.maxPrice.toLocaleString('tr-TR')}`
+                    : ''}
                 </Text>
               </View>
               {isOwner && (
@@ -313,7 +325,13 @@ export default function BusinessServicesScreen() {
       <AppBottomSheet ref={sheetRef} title={editing ? 'Hizmet Düzenle' : 'Yeni Hizmet'} snapPoints={['80%']}>
         <Input label="İsim" value={name} onChangeText={setName} />
         <Input label="Süre (dk)" value={duration} onChangeText={setDuration} keyboardType="number-pad" />
-        <Input label="Fiyat (₺)" value={price} onChangeText={setPrice} keyboardType="decimal-pad" />
+        <Input label="Başlangıç fiyatı (₺)" value={price} onChangeText={setPrice} keyboardType="decimal-pad" />
+        <Input
+          label="Bitiş fiyatı (isteğe bağlı)"
+          value={maxPrice}
+          onChangeText={setMaxPrice}
+          keyboardType="decimal-pad"
+        />
         <Input label="Açıklama" value={description} onChangeText={setDescription} multiline />
 
         {/* Category picker */}

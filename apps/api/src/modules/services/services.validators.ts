@@ -15,6 +15,7 @@ export const createServiceValidator = [
   body('description').optional({ values: 'null' }).isString().isLength({ max: 2000 }),
   body('durationMinutes').isInt({ min: 5, max: 480 }),
   body('price').isFloat({ min: 0 }),
+  body('maxPrice').optional({ values: 'null' }).isFloat({ min: 0 }),
   body('currency').optional().isString().isLength({ min: 3, max: 3 }),
 ];
 
@@ -25,5 +26,6 @@ export const updateServiceValidator = [
   body('description').optional({ values: 'null' }).isString(),
   body('durationMinutes').optional().isInt({ min: 5, max: 480 }),
   body('price').optional().isFloat({ min: 0 }),
+  body('maxPrice').optional({ values: 'null' }).isFloat({ min: 0 }),
   body('isActive').optional().isBoolean(),
 ];

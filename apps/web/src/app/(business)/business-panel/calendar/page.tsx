@@ -1293,7 +1293,9 @@ export default function CalendarPage() {
                     <span className="flex-1">{s.name}</span>
                     <span className="text-xs text-ink-dim">
                       {s.durationMinutes ? `${s.durationMinutes}dk` : ''}
-                      {s.price ? ` · ${Number(s.price)}₺` : ''}
+                      {s.price
+                        ? ` · ${Number(s.price)}${s.maxPrice != null && Number(s.maxPrice) !== Number(s.price) ? `–${Number(s.maxPrice)}` : ''}₺`
+                        : ''}
                     </span>
                   </label>
                 ))}

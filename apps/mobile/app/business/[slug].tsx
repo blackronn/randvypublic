@@ -74,6 +74,7 @@ interface BusinessDetail {
     description?: string | null;
     durationMinutes: number;
     price: number;
+    maxPrice?: number | null;
     currency: string;
     categoryId?: string | null;
     category?: { id: string; name: string; icon?: string | null } | null;
@@ -232,7 +233,10 @@ function ServicesTab({ services, onSelect }: { services: ServiceItem[]; onSelect
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
                     <Text style={st.svcPrice}>
-                      {svc.price} {svc.currency === 'TRY' ? '₺' : svc.currency}
+                      {svc.maxPrice != null && svc.maxPrice !== svc.price
+                        ? `${svc.price} – ${svc.maxPrice}`
+                        : svc.price}{' '}
+                      {svc.currency === 'TRY' ? '₺' : svc.currency}
                     </Text>
                     <TouchableOpacity style={st.selectBtn} onPress={() => onSelect(svc)} activeOpacity={0.8}>
                       <Text style={st.selectBtnText}>Seç</Text>
@@ -489,7 +493,14 @@ export default function BusinessProfileScreen() {
 
   const handleSelectService = (svc: ServiceItem) => {
     setBusiness(business.id, business.slug, business.name);
-    setService({ id: svc.id, name: svc.name, durationMinutes: svc.durationMinutes, price: svc.price, currency: svc.currency });
+    setService({
+      id: svc.id,
+      name: svc.name,
+      durationMinutes: svc.durationMinutes,
+      price: svc.price,
+      maxPrice: svc.maxPrice,
+      currency: svc.currency,
+    });
     router.push(`/business/${business.id}/book`);
   };
 

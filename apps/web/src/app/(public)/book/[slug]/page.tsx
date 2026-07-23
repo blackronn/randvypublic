@@ -11,7 +11,7 @@ import { api } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { Avatar } from '@/components/ui/Avatar';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { formatPrice, formatDuration, cn } from '@/lib/utils';
+import { formatPriceRange, formatDuration, cn } from '@/lib/utils';
 import { getBookingEntryMode } from '@/lib/booking-entry';
 import {
   combineIstanbulDateTime,
@@ -168,7 +168,7 @@ export default function BookingPage() {
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
           <span className="font-semibold text-ink">{booking.service.name}</span>
           <span className="text-ink-dim">·</span>
-          <span className="font-semibold text-primary">{formatPrice(booking.service.price)}</span>
+          <span className="font-semibold text-primary">{formatPriceRange(booking.service.price, booking.service.maxPrice)}</span>
           {booking.staff && (
             <>
               <span className="text-ink-dim">·</span>
@@ -396,7 +396,7 @@ function ServiceStep({ services, selectedId, onPick }: { services: BusinessServi
               <div className="font-medium truncate">{s.name}</div>
               <div className="text-xs text-ink-dim mt-1">{formatDuration(s.durationMinutes)}</div>
             </div>
-            <span className="font-semibold text-primary shrink-0">{formatPrice(s.price)}</span>
+            <span className="font-semibold text-primary shrink-0">{formatPriceRange(s.price, s.maxPrice)}</span>
           </button>
         ))}
       </div>
@@ -603,7 +603,7 @@ function ConfirmStep({
             <div className="font-semibold truncate">{service.name}</div>
             <div className="text-xs text-ink-dim mt-1">{formatDuration(service.durationMinutes)}</div>
           </div>
-          <div className="text-lg font-bold text-primary shrink-0">{formatPrice(service.price)}</div>
+          <div className="text-lg font-bold text-primary shrink-0">{formatPriceRange(service.price, service.maxPrice)}</div>
         </div>
       </div>
 
@@ -705,7 +705,7 @@ function ConfirmStep({
             ? 'Giriş Yap ve Onayla'
             : !isLoggedIn && guestMode && !guestOtpSent
               ? 'WhatsApp Kodu Gonder'
-            : `Randevuyu Onayla · ${formatPrice(service.price)}`}
+            : `Randevuyu Onayla · ${formatPriceRange(service.price, service.maxPrice)}`}
         </Button>
       </div>
     </div>

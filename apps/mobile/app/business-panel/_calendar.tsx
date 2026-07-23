@@ -13,6 +13,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -65,6 +67,14 @@ const STAFF_PALETTE = [
   '#3b82f6', '#ec4899', '#14b8a6', '#f97316',
   '#8b5cf6', '#06b6d4',
 ];
+
+type GoogleCalendarStatus = {
+  connected: boolean;
+  connection: {
+    googleEmail: string | null;
+    updatedAt: string;
+  } | null;
+};
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function minutesToY(relMin: number): number {
@@ -386,6 +396,15 @@ export default function BusinessCalendarScreen() {
     { enabled: !!businessId, retry: false },
   );
 
+  const {
+    data: googleCalendarStatus,
+    refetch: refetchGoogleCalendarStatus,
+  } = useApiQuery<GoogleCalendarStatus>(
+    ['google-calendar-status', businessId],
+    `/api/calendar/google/status?businessId=${businessId}`,
+    { enabled: !!businessId, retry: false },
+  );
+
   // Müşteri arama — search yapıldığında veya dropdown açıkken çağrılır
   const { data: customersList } = useApiQuery<{ customers: { id: string; firstName: string; lastName?: string | null; phone?: string | null; linkedUser?: { id: string } | null }[] }>(
     ['biz-customers-search', businessId, customerSearch],
@@ -552,13 +571,78 @@ export default function BusinessCalendarScreen() {
     calendarSheetRef.current?.expand();
   }, []);
 
-  const showGoogleCalendarComingSoon = useCallback(() => {
-    Toast.show({
-      type: 'info',
-      text1: 'Google Takvim yakında',
-      text2: 'Google doğrulaması tamamlanınca otomatik senkronu açacağız.',
-    });
-  }, []);
+  const handleGoogleCalendarConnection = useCallback(async () => {
+    if (!businessId || syncing) return;
+
+    if (googleCalendarStatus?.connected) {
+      Alert.alert(
+        'Google Takvim bağlantısını kaldır',
+        `${googleCalendarStatus.connection?.googleEmail ?? 'Google hesabı'} ile otomatik senkron durdurulacak.`,
+        [
+          { text: 'Vazgeç', style: 'cancel' },
+          {
+            text: 'Bağlantıyı Kaldır',
+            style: 'destructive',
+            onPress: () => {
+              setSyncing(true);
+              void api.delete('/api/calendar/google', { data: { businessId } })
+                .then(async () => {
+                  await refetchGoogleCalendarStatus();
+                  Toast.show({ type: 'success', text1: 'Google Takvim bağlantısı kaldırıldı' });
+                })
+                .catch((error: any) => {
+                  Alert.alert('Bağlantı kaldırılamadı', error?.response?.data?.error ?? error?.message ?? 'Tekrar deneyin.');
+                })
+                .finally(() => setSyncing(false));
+            },
+          },
+        ],
+      );
+      return;
+    }
+
+    setSyncing(true);
+    try {
+      const returnUrl = Linking.createURL('/business-panel', {
+        queryParams: { tab: 'calendar' },
+      });
+      const response = await api.post<{
+        data: { authUrl: string };
+      }>('/api/calendar/google/auth-url', { businessId, returnUrl });
+      calendarSheetRef.current?.close();
+
+      const result = await WebBrowser.openAuthSessionAsync(
+        response.data.data.authUrl,
+        returnUrl,
+      );
+      if (result.type === 'success') {
+        const callbackUrl = new URL(result.url);
+        if (callbackUrl.searchParams.get('googleCalendar') === 'success') {
+          await refetchGoogleCalendarStatus();
+          Toast.show({
+            type: 'success',
+            text1: 'Google Takvim bağlandı',
+            text2: 'Size atanan randevular otomatik senkronlanacak.',
+          });
+        } else {
+          Alert.alert('Bağlantı tamamlanamadı', 'Google izin ekranını tekrar deneyin.');
+        }
+      }
+    } catch (error: any) {
+      Alert.alert(
+        'Google Takvim bağlanamadı',
+        error?.response?.data?.error ?? error?.message ?? 'Beklenmeyen bir hata oluştu.',
+      );
+    } finally {
+      setSyncing(false);
+    }
+  }, [
+    businessId,
+    googleCalendarStatus?.connected,
+    googleCalendarStatus?.connection?.googleEmail,
+    refetchGoogleCalendarStatus,
+    syncing,
+  ]);
 
   // ── Staff color map ────────────────────────────────────────────────────────
   const staffColorMap = useMemo(() => {
@@ -1198,7 +1282,10 @@ export default function BusinessCalendarScreen() {
                   <Text style={[styles.serviceName, isSelected && { color: colors.primary }]}>
                     {s.name}
                   </Text>
-                  <Text style={styles.serviceMeta}>{s.durationMinutes} dk · ₺{s.price}</Text>
+                  <Text style={styles.serviceMeta}>
+                    {s.durationMinutes} dk · ₺{s.price}
+                    {s.maxPrice != null && s.maxPrice !== s.price ? ` – ₺${s.maxPrice}` : ''}
+                  </Text>
                 </View>
                 {isSelected && <Feather name="check" size={16} color={colors.primary} />}
               </TouchableOpacity>
@@ -1366,12 +1453,13 @@ export default function BusinessCalendarScreen() {
         {calendarSheetMode === 'settings' ? (
           <>
             <Text style={styles.calHint}>
-              Google Takvim otomatik senkronu yakında açılacak. Şimdilik Apple/Cihaz Takvimi uygulama açıkken veya açıldığında senkronlanır.
+              Google hesabını bağlayarak size atanan randevuları uygulama kapalıyken de otomatik senkronlayabilirsiniz.
             </Text>
 
             <TouchableOpacity
-              style={[styles.calChoiceRow, styles.calChoiceRowDisabled]}
-              onPress={showGoogleCalendarComingSoon}
+              style={styles.calChoiceRow}
+              onPress={() => void handleGoogleCalendarConnection()}
+              disabled={syncing}
               activeOpacity={0.72}
             >
               <View style={[styles.calChoiceIcon, { backgroundColor: '#4285F422' }]}>
@@ -1382,18 +1470,22 @@ export default function BusinessCalendarScreen() {
                   <Text style={styles.calChoiceTitle}>
                     Google Takvim
                   </Text>
-                  <View style={styles.comingSoonBadge}>
-                    <Text style={styles.comingSoonBadgeText}>Yakında</Text>
+                  <View style={googleCalendarStatus?.connected ? styles.connectedBadge : styles.connectBadge}>
+                    <Text style={googleCalendarStatus?.connected ? styles.connectedBadgeText : styles.connectBadgeText}>
+                      {googleCalendarStatus?.connected ? 'Bağlı' : 'Bağlan'}
+                    </Text>
                   </View>
                 </View>
                 <Text style={styles.calChoiceSource}>
-                  Google doğrulaması tamamlanınca app kapalıyken bile size atanan randevular otomatik eklenecek.
+                  {googleCalendarStatus?.connected
+                    ? `${googleCalendarStatus.connection?.googleEmail ?? 'Google hesabı'} · Otomatik senkron açık`
+                    : 'Google hesabınızla giriş yapın ve takvim erişimine izin verin.'}
                 </Text>
               </View>
               <Feather
-                name="clock"
+                name={googleCalendarStatus?.connected ? 'check-circle' : 'chevron-right'}
                 size={18}
-                color={colors.textTertiary}
+                color={googleCalendarStatus?.connected ? '#16a34a' : colors.textTertiary}
               />
             </TouchableOpacity>
 
@@ -1948,15 +2040,15 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontWeight: fontWeight.bold as any,
   },
-  comingSoonBadge: {
+  connectBadge: {
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: radius.full,
-    backgroundColor: '#F59E0B22',
+    backgroundColor: '#4285F422',
   },
-  comingSoonBadgeText: {
+  connectBadgeText: {
     fontSize: 9,
-    color: '#B45309',
+    color: '#2563EB',
     fontWeight: fontWeight.bold as any,
   },
   calChoiceSource: {

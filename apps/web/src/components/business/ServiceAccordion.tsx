@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ChevronDown } from '@/components/icons';
 import { Button } from '@/components/ui/Button';
-import { formatPrice, formatDuration } from '@/lib/utils';
+import { formatPriceRange, formatDuration } from '@/lib/utils';
 import { useBookingStore } from '@/stores/booking.store';
 import { cn } from '@/lib/utils';
 import type { BusinessService, BusinessDetail } from '@/types';
@@ -79,7 +79,7 @@ export function ServiceAccordion({ business, services }: Props) {
                       </div>
                     </div>
                     <div className="text-right flex flex-col items-end gap-2 shrink-0">
-                      <span className="font-semibold text-primary">{formatPrice(s.price)}</span>
+                      <span className="font-semibold text-primary">{formatPriceRange(s.price, s.maxPrice)}</span>
                       <Button size="sm" onClick={() => handleBook(s)}>
                         Randevu Al
                       </Button>

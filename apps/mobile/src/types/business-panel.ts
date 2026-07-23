@@ -43,6 +43,7 @@ export interface PanelService {
   description?: string | null;
   durationMinutes: number;
   price: number;
+  maxPrice?: number | null;
   currency: string;
   isActive: boolean;
   categoryId?: string | null;

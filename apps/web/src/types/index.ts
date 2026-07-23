@@ -51,6 +51,7 @@ export interface BusinessService {
   description?: string | null;
   durationMinutes: number;
   price: number;
+  maxPrice?: number | null;
   categoryId?: string | null;
   category?: ServiceCategory | null;
 }

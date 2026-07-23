@@ -78,6 +78,7 @@ export class StaffService {
                 name: true,
                 durationMinutes: true,
                 price: true,
+                maxPrice: true,
                 currency: true,
                 isActive: true,
               },
@@ -100,6 +101,7 @@ export class StaffService {
         .map((ss) => ({
           ...ss.service!,
           price: decimalToNumber(ss.service!.price),
+          maxPrice: ss.service!.maxPrice == null ? null : decimalToNumber(ss.service!.maxPrice),
         })),
     }));
   }
@@ -113,7 +115,7 @@ export class StaffService {
           staffServices: {
             include: {
               service: {
-                select: { id: true, name: true, durationMinutes: true, price: true, currency: true, isActive: true },
+                select: { id: true, name: true, durationMinutes: true, price: true, maxPrice: true, currency: true, isActive: true },
               },
             },
           },
@@ -136,6 +138,7 @@ export class StaffService {
         services: me.staffServices.map((ss) => ({
           ...ss.service!,
           price: decimalToNumber(ss.service!.price),
+          maxPrice: ss.service!.maxPrice == null ? null : decimalToNumber(ss.service!.maxPrice),
         })),
       }];
     }
@@ -159,6 +162,7 @@ export class StaffService {
                 name: true,
                 durationMinutes: true,
                 price: true,
+                maxPrice: true,
                 currency: true,
                 isActive: true,
               },
@@ -185,6 +189,7 @@ export class StaffService {
       services: member.staffServices.map((ss) => ({
         ...ss.service!,
         price: decimalToNumber(ss.service!.price),
+        maxPrice: ss.service!.maxPrice == null ? null : decimalToNumber(ss.service!.maxPrice),
       })),
     }));
 
@@ -289,6 +294,7 @@ export class StaffService {
                 name: true,
                 durationMinutes: true,
                 price: true,
+                maxPrice: true,
                 currency: true,
               },
             },
@@ -308,6 +314,7 @@ export class StaffService {
       services: member.staffServices.map((ss) => ({
         ...ss.service,
         price: decimalToNumber(ss.service.price),
+        maxPrice: ss.service.maxPrice == null ? null : decimalToNumber(ss.service.maxPrice),
       })),
     };
   }

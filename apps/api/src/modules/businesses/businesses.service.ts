@@ -258,6 +258,7 @@ export class BusinessesService {
                     name: true,
                     durationMinutes: true,
                     price: true,
+                    maxPrice: true,
                     currency: true,
                   },
                 },
@@ -301,6 +302,7 @@ export class BusinessesService {
       services: business.services.map((s) => ({
         ...s,
         price: decimalToNumber(s.price),
+        maxPrice: s.maxPrice == null ? null : decimalToNumber(s.maxPrice),
       })),
       staff: business.staff.map((member) => ({
         id: member.id,
@@ -311,6 +313,7 @@ export class BusinessesService {
         services: member.staffServices.map((ss) => ({
           ...ss.service,
           price: decimalToNumber(ss.service.price),
+          maxPrice: ss.service.maxPrice == null ? null : decimalToNumber(ss.service.maxPrice),
         })),
       })),
       reviews: business.reviews.map((r) => ({

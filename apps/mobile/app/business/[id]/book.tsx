@@ -43,6 +43,7 @@ interface BusinessDetail {
     name: string;
     durationMinutes: number;
     price: number;
+    maxPrice?: number | null;
     currency: string;
   }>;
   staff: Staff[];
@@ -359,6 +360,9 @@ export default function BookAppointmentScreen() {
                     <Text style={styles.selectedServiceName}>{selectedService.name}</Text>
                     <Text style={styles.selectedServiceMeta}>
                       {selectedService.durationMinutes} dk · ₺{selectedService.price}
+                      {selectedService.maxPrice != null && selectedService.maxPrice !== selectedService.price
+                        ? ` – ₺${selectedService.maxPrice}`
+                        : ''}
                     </Text>
                   </View>
                   <TouchableOpacity
@@ -388,7 +392,11 @@ export default function BookAppointmentScreen() {
                       <Text style={styles.serviceName}>{item.name}</Text>
                       <Text style={styles.serviceDuration}>{`${item.durationMinutes} dakika`}</Text>
                     </View>
-                    <Text style={styles.servicePrice}>{`${item.price} TL`}</Text>
+                    <Text style={styles.servicePrice}>
+                      {item.maxPrice != null && item.maxPrice !== item.price
+                        ? `${item.price} – ${item.maxPrice} TL`
+                        : `${item.price} TL`}
+                    </Text>
                   </TouchableOpacity>
                 ))}
               </>
@@ -580,7 +588,11 @@ export default function BookAppointmentScreen() {
               </View>
               <View style={[styles.summaryRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
                 <Text style={styles.totalLabel}>Toplam Tutar</Text>
-                <Text style={styles.totalVal}>{`${selectedService.price} TL`}</Text>
+                <Text style={styles.totalVal}>
+                  {selectedService.maxPrice != null && selectedService.maxPrice !== selectedService.price
+                    ? `${selectedService.price} – ${selectedService.maxPrice} TL`
+                    : `${selectedService.price} TL`}
+                </Text>
               </View>
             </Card>
 

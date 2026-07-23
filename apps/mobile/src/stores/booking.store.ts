@@ -5,6 +5,7 @@ export interface BookingService {
   name: string;
   durationMinutes: number;
   price: number;
+  maxPrice?: number | null;
   currency: string;
 }
 

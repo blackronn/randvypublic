@@ -10,6 +10,12 @@ export function formatPrice(price: number | null | undefined, currency = '₺') 
   return `${currency}${price.toLocaleString('tr-TR')}`;
 }
 
+export function formatPriceRange(price: number | null | undefined, maxPrice?: number | null, currency = '₺') {
+  const minimum = formatPrice(price, currency);
+  if (maxPrice == null || maxPrice === price) return minimum;
+  return `${minimum} – ${formatPrice(maxPrice, currency)}`;
+}
+
 export function formatDuration(minutes: number) {
   if (minutes < 60) return `${minutes} dk`;
   const h = Math.floor(minutes / 60);
