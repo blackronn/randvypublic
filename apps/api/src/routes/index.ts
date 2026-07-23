@@ -61,6 +61,30 @@ router.get(
   })
 );
 
+router.get(
+  '/api/platform-stats',
+  asyncHandler(async (_req, res) => {
+    const now = new Date();
+    const [businessCount, appointmentCount, userCount] = await Promise.all([
+      prisma.business.count({
+        where: {
+          isActive: true,
+          isApproved: true,
+          subscription: {
+            status: { in: ['ACTIVE', 'CANCELLED'] },
+            endDate: { gt: now },
+          },
+        },
+      }),
+      prisma.appointment.count(),
+      prisma.user.count({ where: { isActive: true } }),
+    ]);
+
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
+    sendSuccess(res, { businessCount, appointmentCount, userCount });
+  }),
+);
+
 router.use('/api/auth', authRouter);
 router.use('/api/appointments', appointmentsRouter);
 router.use('/api/reviews', reviewsRouter);

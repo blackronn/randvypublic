@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { BusinessCard } from '@/components/business/BusinessCard';
 import { HeroParticles } from '@/components/HeroParticles';
 import { RotatingCategory } from '@/components/RotatingCategory';
+import { PlatformStats } from '@/components/home/PlatformStats';
 import { useBusinesses, useServiceCategories } from '@/hooks/useBusinesses';
 import { categoryImage } from '@/lib/category-images';
 
@@ -255,6 +256,7 @@ export default function HomePage() {
                 ))
               : popular.map((b) => <BusinessCard key={b.id} business={b} />)}
           </div>
+          <PlatformStats />
           <Link
             href="/search"
             className="sm:hidden mt-6 flex items-center justify-center gap-1 text-sm font-semibold text-primary"
