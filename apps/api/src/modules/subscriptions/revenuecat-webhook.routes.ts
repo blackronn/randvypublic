@@ -15,7 +15,7 @@ export const revenueCatWebhookRouter = Router();
 /**
  * RevenueCat Webhook
  *
- * RevenueCat, Apple'ın sunucu bildirimlerini bizim adımıza alıp normalize
+ * RevenueCat, Apple ve Google Play sunucu bildirimlerini bizim adımıza alıp normalize
  * ederek buraya yollar. Yenileme / iptal / iade / deneme dönüşümü gibi
  * olaylar böylece uygulama açılmasa da veritabanına yansır.
  *
@@ -65,6 +65,20 @@ function planForProduct(productId?: string): SubscriptionPlan | null {
   }
 }
 
+function storeSource(store?: string): {
+  source: SubscriptionSource;
+  provider: PaymentProvider;
+} | null {
+  const normalized = store?.toUpperCase();
+  if (normalized === 'APP_STORE' || normalized === 'MAC_APP_STORE') {
+    return { source: SubscriptionSource.APPLE, provider: PaymentProvider.APPLE };
+  }
+  if (normalized === 'PLAY_STORE') {
+    return { source: SubscriptionSource.GOOGLE_PLAY, provider: PaymentProvider.GOOGLE_PLAY };
+  }
+  return null;
+}
+
 revenueCatWebhookRouter.post('/', async (req, res) => {
   const secret = process.env.REVENUECAT_WEBHOOK_SECRET;
   if (!secret) {
@@ -106,13 +120,19 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
     });
 
     if (ACTIVATING_EVENTS.has(event.type)) {
+      const store = storeSource(event.store);
+      if (!store) {
+        console.warn('[rc-webhook] Desteklenmeyen mağaza:', event.store);
+        res.json({ received: true, ignored: 'unsupported_store' });
+        return;
+      }
       if (
         subscription
-        && subscription.source !== SubscriptionSource.APPLE
+        && subscription.source !== store.source
         && subscription.status !== SubscriptionStatus.EXPIRED
         && subscription.endDate > new Date()
       ) {
-        console.error('[rc-webhook] Kaynak cakismasi, Apple olayi uygulanmadi:', businessId, subscription.source);
+        console.error('[rc-webhook] Kaynak cakismasi, mağaza olayi uygulanmadi:', businessId, subscription.source);
         res.json({ received: true, ignored: 'active_other_source' });
         return;
       }
@@ -135,18 +155,22 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
       const paidAmount = event.price_in_purchased_currency ?? 0;
       const currency = (event.currency ?? 'TRY').toLowerCase();
       const transactionId = event.transaction_id ?? event.id ?? null;
+      const subscriptionStatus =
+        event.is_trial_period || event.period_type?.toUpperCase() === 'TRIAL'
+          ? SubscriptionStatus.TRIALING
+          : SubscriptionStatus.ACTIVE;
 
       const updated = subscription
         ? await prisma.subscription.update({
           where: { businessId },
           data: {
             plan,
-            status: SubscriptionStatus.ACTIVE,
+            status: subscriptionStatus,
             startDate: subscription.startDate < purchasedAt ? subscription.startDate : purchasedAt,
             endDate: expiresAt,
             price: paidAmount,
             isRecurring: true,
-            source: SubscriptionSource.APPLE,
+            source: store.source,
             cancelledAt: null,
           },
         })
@@ -154,12 +178,12 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
           data: {
             businessId,
             plan,
-            status: SubscriptionStatus.ACTIVE,
+            status: subscriptionStatus,
             startDate: purchasedAt,
             endDate: expiresAt,
             price: paidAmount,
             isRecurring: true,
-            source: SubscriptionSource.APPLE,
+            source: store.source,
           },
         });
 
@@ -168,7 +192,7 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
         const existing = await prisma.payment.findUnique({
           where: {
             provider_providerPaymentId: {
-              provider: PaymentProvider.APPLE,
+              provider: store.provider,
               providerPaymentId: transactionId,
             },
           },
@@ -177,7 +201,7 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
           await prisma.payment.create({
             data: {
               subscriptionId: updated.id,
-              provider: PaymentProvider.APPLE,
+              provider: store.provider,
               providerPaymentId: transactionId,
               amount: paidAmount,
               currency,
@@ -191,6 +215,7 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
                 periodType: event.period_type ?? null,
                 isTrial: event.is_trial_period ?? false,
                 environment: event.environment ?? null,
+                store: event.store ?? null,
                 originalTransactionId: event.original_transaction_id ?? null,
               },
             },
@@ -205,7 +230,8 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
     }
 
     if (TERMINATING_EVENTS.has(event.type)) {
-      if (subscription?.source === SubscriptionSource.APPLE) {
+      const store = storeSource(event.store);
+      if (store && subscription?.source === store.source) {
         await prisma.subscription.update({
           where: { businessId },
           data: { status: SubscriptionStatus.EXPIRED, isRecurring: false },
@@ -219,7 +245,8 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
 
     if (event.type === 'CANCELLATION') {
       // Otomatik yenileme kapatıldı — dönem sonuna kadar erişim SÜRER.
-      if (subscription?.source === SubscriptionSource.APPLE) {
+      const store = storeSource(event.store);
+      if (store && subscription?.source === store.source) {
         await prisma.subscription.update({
           where: { businessId },
           data: {

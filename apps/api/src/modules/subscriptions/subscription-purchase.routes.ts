@@ -36,8 +36,11 @@ function toAttemptRecord(record: {
   createdAt: Date;
   updatedAt: Date;
 }): PaymentAttemptRecord {
-  if (record.provider === PrismaPaymentProvider.APPLE) {
-    throw new AppError('Apple odemeleri payment attempt akisini kullanmaz', 500, ErrorCodes.INTERNAL_ERROR);
+  if (
+    record.provider === PrismaPaymentProvider.APPLE
+    || record.provider === PrismaPaymentProvider.GOOGLE_PLAY
+  ) {
+    throw new AppError('Mağaza ödemeleri payment attempt akışını kullanmaz', 500, ErrorCodes.INTERNAL_ERROR);
   }
   return {
     ...record,

@@ -1062,13 +1062,15 @@ export class AppointmentsService {
     });
     syncGoogleCalendarAsync(updated.id);
 
-    dispatchInAppNotification({
-      userId: updated.customerId,
-      type: 'APPOINTMENT_CONFIRMED',
-      title: 'Randevunuz onaylandı',
-      body: `${updated.business.name} işletmesindeki randevunuz onaylandı.`,
-      data: { appointmentId: updated.id },
-    });
+    if (updated.customerId) {
+      dispatchInAppNotification({
+        userId: updated.customerId,
+        type: 'APPOINTMENT_CONFIRMED',
+        title: 'Randevunuz onaylandı',
+        body: `${updated.business.name} işletmesindeki randevunuz onaylandı.`,
+        data: { appointmentId: updated.id },
+      });
+    }
 
     setImmediate(() => {
       const contact = updated.customer ?? updated.manualCustomer;
@@ -1204,13 +1206,15 @@ export class AppointmentsService {
     });
     syncGoogleCalendarAsync(updated.id);
 
-    dispatchInAppNotification({
-      userId: updated.customerId,
-      type: 'SYSTEM',
-      title: 'Randevun nasıldı?',
-      body: `${updated.business.name} deneyimini değerlendirerek diğer müşterilere yardımcı ol.`,
-      data: { appointmentId: updated.id, inviteReview: true, action: 'REVIEW_REQUEST' },
-    });
+    if (updated.customerId) {
+      dispatchInAppNotification({
+        userId: updated.customerId,
+        type: 'SYSTEM',
+        title: 'Randevun nasıldı?',
+        body: `${updated.business.name} deneyimini değerlendirerek diğer müşterilere yardımcı ol.`,
+        data: { appointmentId: updated.id, inviteReview: true, action: 'REVIEW_REQUEST' },
+      });
+    }
 
     return formatAppointment(updated as Appointment & Record<string, unknown>);
   }

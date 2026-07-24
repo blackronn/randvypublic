@@ -787,7 +787,7 @@ export class AdminService {
 
     return {
       ...business,
-      services: business.services.map((s) => ({
+      services: business.services.map((s: (typeof business.services)[number]) => ({
         ...s,
         price: decimalToNumber(s.price),
       })),
@@ -1599,11 +1599,16 @@ export class AdminService {
       });
       if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
       if (
-        business.subscription?.source === SubscriptionSource.APPLE
+        business.subscription
+        &&
+        (
+          business.subscription.source === SubscriptionSource.APPLE
+          || business.subscription.source === SubscriptionSource.GOOGLE_PLAY
+        )
         && business.subscription.endDate > new Date()
       ) {
         throw new AppError(
-          'Aktif Apple aboneliği varken manuel süre tanımlanamaz. Önce Apple aboneliğinin sona ermesini bekleyin',
+          'Aktif mağaza aboneliği varken manuel süre tanımlanamaz. Önce mağaza aboneliğinin sona ermesini bekleyin',
           400,
           ErrorCodes.BAD_REQUEST,
         );

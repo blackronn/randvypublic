@@ -16,13 +16,13 @@ import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme
 import { differenceInDays, format } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import { resolveAttemptId, supportsRecurring } from '@/utils/payment-checkout';
-import { useAppleBusinessIap } from '@/utils/revenuecat-business-iap';
+import { useBusinessStoreIap } from '@/utils/revenuecat-business-iap';
 import { RandvyLogo } from '@/components/brand/RandvyLogo';
 
 // ─── Tipler ───────────────────────────────────────────────────────────────────
-type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
+type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIALING';
 type PlanKey   = 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
-type SubscriptionSource = 'APPLE' | 'IYZICO' | 'ADMIN_GRANT' | 'STRIPE' | 'TAMI';
+type SubscriptionSource = 'APPLE' | 'GOOGLE_PLAY' | 'IYZICO' | 'ADMIN_GRANT' | 'STRIPE' | 'TAMI';
 const BUSINESS_SUBSCRIPTION_VERSION = '2026-07-10';
 const APP_STORE_PLAN_PRICES_KURUS: Record<'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL', number> = {
   MONTHLY: 115900,
@@ -69,7 +69,7 @@ interface PlanResponse {
 // ─── Yardımcılar ──────────────────────────────────────────────────────────────
 const STATUS_CONFIG: Record<SubStatus, { label: string; color: string; bg: string }> = {
   ACTIVE:    { label: 'Aktif',         color: '#059669', bg: '#d1fae5' },
-  TRIAL:     { label: 'Deneme',        color: '#d97706', bg: '#fef3c7' },
+  TRIALING:  { label: 'Deneme',        color: '#d97706', bg: '#fef3c7' },
   EXPIRED:   { label: 'Süresi Doldu',  color: '#dc2626', bg: '#fee2e2' },
   CANCELLED: { label: 'İptal Edildi',  color: '#6b7280', bg: '#f3f4f6' },
 };
@@ -198,7 +198,9 @@ export default function AbonelikScreen() {
   const qc           = useQueryClient();
   const { businessId } = useOwnedBusiness();
 
-  const [selectedPlan, setSelectedPlan] = useState(Platform.OS === 'ios' ? 'MONTHLY' : 'QUARTERLY');
+  const [selectedPlan, setSelectedPlan] = useState(
+    Platform.OS === 'ios' || Platform.OS === 'android' ? 'MONTHLY' : 'QUARTERLY',
+  );
   const [billingType, setBillingType]   = useState<'one_time' | 'recurring'>('one_time');
   const [paying, setPaying]             = useState(false);
   const [cancelling, setCancelling]     = useState(false);
@@ -228,22 +230,24 @@ export default function AbonelikScreen() {
     { key: 'BIANNUAL',  label: '6 Aylık',  months: 6,  amountKurus: APP_STORE_PLAN_PRICES_KURUS.BIANNUAL },
     { key: 'ANNUAL',    label: 'Yıllık',   months: 12, amountKurus: APP_STORE_PLAN_PRICES_KURUS.ANNUAL },
   ];
-  const useAppleCheckout = Platform.OS === 'ios';
+  const useStoreCheckout = Platform.OS === 'ios' || Platform.OS === 'android';
+  const storeName = Platform.OS === 'android' ? 'Google Play' : 'Apple App Store';
+  const storeSource: SubscriptionSource = Platform.OS === 'android' ? 'GOOGLE_PLAY' : 'APPLE';
   const rawPlans = (plansData?.plans?.length ?? 0) > 0 ? plansData!.plans : FALLBACK_PLANS;
-  const plans = useAppleCheckout
+  const plans = useStoreCheckout
     ? rawPlans.map((plan) => ({
       ...plan,
       amountKurus: APP_STORE_PLAN_PRICES_KURUS[plan.key as keyof typeof APP_STORE_PLAN_PRICES_KURUS] ?? plan.amountKurus,
     }))
     : rawPlans;
-  const recurringSupported = !useAppleCheckout && supportsRecurring(plansData?.capabilities);
+  const recurringSupported = !useStoreCheckout && supportsRecurring(plansData?.capabilities);
   const monthlyKurus = plans.find((p) => p.key === 'MONTHLY')?.amountKurus ?? APP_STORE_PLAN_PRICES_KURUS.MONTHLY;
   const daysLeft = sub ? differenceInDays(new Date(sub.endDate), new Date()) : 0;
   const isExpiring = sub?.status === 'ACTIVE' && daysLeft <= 7 && daysLeft >= 0;
   // Mevcut paid period var mı? (status ne olursa olsun, ödenen gün varsa korunur)
   const hasPaidDaysLeft = !!sub && sub.status !== 'EXPIRED' && daysLeft > 0;
-  const managedOutsideApple = useAppleCheckout && hasPaidDaysLeft && sub?.source !== 'APPLE';
-  const showRenew = !managedOutsideApple;
+  const managedOutsideStore = useStoreCheckout && hasPaidDaysLeft && sub?.source !== storeSource;
+  const showRenew = !managedOutsideStore;
   const cfg        = sub ? STATUS_CONFIG[sub.status] : null;
 
   const refreshSubscription = useCallback(async () => {
@@ -251,35 +255,34 @@ export default function AbonelikScreen() {
     await refetchSub();
   }, [businessId, qc, refetchSub]);
 
-  const appleIap = useAppleBusinessIap({
+  const storeIap = useBusinessStoreIap({
     businessId,
     agreementAccepted,
     agreementVersion: BUSINESS_SUBSCRIPTION_VERSION,
     onVerified: refreshSubscription,
   });
-  const selectedAppleProduct = appleIap.productForPlan(selectedPlan);
-  const isApplePlanReady = !useAppleCheckout || (!managedOutsideApple && !!selectedAppleProduct);
-  const selectedApplePrice =
-    selectedAppleProduct?.priceString ?? null;
-  const applePriceLabels = useMemo(() => {
-    if (!useAppleCheckout) return {};
+  const selectedStoreProduct = storeIap.productForPlan(selectedPlan);
+  const isStorePlanReady = !useStoreCheckout || (!managedOutsideStore && !!selectedStoreProduct);
+  const selectedStorePrice = selectedStoreProduct?.priceString ?? null;
+  const storePriceLabels = useMemo(() => {
+    if (!useStoreCheckout) return {};
     return plans.reduce<Record<string, string>>((acc, plan) => {
-      const product = appleIap.productForPlan(plan.key);
+      const product = storeIap.productForPlan(plan.key);
       const price = product?.priceString ?? null;
       if (price) acc[plan.key] = price;
       return acc;
     }, {});
-  }, [appleIap, plans, useAppleCheckout]);
-  const appleTrialInfos = useMemo(() => {
-    if (!useAppleCheckout) return {};
+  }, [plans, storeIap, useStoreCheckout]);
+  const storeTrialInfos = useMemo(() => {
+    if (!useStoreCheckout) return {};
     return plans.reduce<Record<string, TrialInfo | null>>((acc, plan) => {
-      const product = appleIap.productForPlan(plan.key);
+      const product = storeIap.productForPlan(plan.key);
       const price = product?.priceString ?? fmtTL(plan.amountKurus);
       acc[plan.key] = freeTrialInfo(product, plan, price);
       return acc;
     }, {});
-  }, [appleIap, plans, useAppleCheckout]);
-  const selectedAppleTrialInfo = appleTrialInfos[selectedPlan] ?? null;
+  }, [plans, storeIap, useStoreCheckout]);
+  const selectedStoreTrialInfo = storeTrialInfos[selectedPlan] ?? null;
 
   const handleCancel = () => {
     Alert.alert(
@@ -336,16 +339,18 @@ export default function AbonelikScreen() {
       Toast.show({ type: 'error', text1: 'Abonelik sözleşmesini kabul etmelisiniz' });
       return;
     }
-    if (useAppleCheckout) {
-      if (!appleIap.available) {
+    if (useStoreCheckout) {
+      if (!storeIap.available) {
         Toast.show({
           type: 'error',
-          text1: 'Apple ödeme bu build’de hazır değil',
-          text2: 'StoreKit için development build veya TestFlight gerekir.',
+          text1: `${storeName} ödemesi bu build’de hazır değil`,
+          text2: Platform.OS === 'android'
+            ? 'Uygulamayı Google Play test kanalından yükleyin.'
+            : 'StoreKit için development build veya TestFlight gerekir.',
         });
         return;
       }
-      await appleIap.purchasePlan(selectedPlan);
+      await storeIap.purchasePlan(selectedPlan);
       return;
     }
     setPaying(true);
@@ -438,7 +443,7 @@ export default function AbonelikScreen() {
             </View>
           )}
 
-          {useAppleCheckout && (
+          {useStoreCheckout && (
             <View style={s.appleHero}>
               <View style={s.appleHeroIcon}>
                 <RandvyLogo size={24} markOnly />
@@ -446,22 +451,22 @@ export default function AbonelikScreen() {
               <View style={s.appleHeroCopy}>
                 <Text style={s.appleHeroTitle}>Randvy İşletme aboneliği</Text>
                 <Text style={s.appleHeroText}>
-                  {managedOutsideApple
+                  {managedOutsideStore
                     ? sub?.source === 'ADMIN_GRANT'
                       ? 'Bu abonelik Randvy tarafından hediye edildi. Süre bitene kadar yeni ödeme alınmaz.'
                       : 'Aboneliğiniz web üzerinden devam ediyor. Ödeme alanı mevcut aboneliğiniz sona erene kadar kapalıdır.'
-                    : 'Ödeme Apple App Store üzerinden güvenle alınır. Aboneliğinizi Apple hesabınızdan istediğiniz zaman yönetebilirsiniz.'}
+                    : `Ödeme ${storeName} üzerinden güvenle alınır. Aboneliğinizi mağaza hesabınızdan istediğiniz zaman yönetebilirsiniz.`}
                 </Text>
               </View>
             </View>
           )}
 
-          {useAppleCheckout && !managedOutsideApple && appleIap.loadError && (
+          {useStoreCheckout && !managedOutsideStore && storeIap.loadError && (
             <View style={s.appleIapErrorBox}>
               <Feather name="alert-circle" size={16} color={colors.error} />
               <View style={{ flex: 1 }}>
-                <Text style={s.appleIapErrorTitle}>{appleIap.loadError.title}</Text>
-                <Text style={s.appleIapErrorText}>{appleIap.loadError.message}</Text>
+                <Text style={s.appleIapErrorTitle}>{storeIap.loadError.title}</Text>
+                <Text style={s.appleIapErrorText}>{storeIap.loadError.message}</Text>
               </View>
             </View>
           )}
@@ -523,7 +528,7 @@ export default function AbonelikScreen() {
               )}
 
               {/* Cancel button for active subscriptions */}
-              {sub.status === 'ACTIVE' && !useAppleCheckout && sub.source === 'STRIPE' && sub.isRecurring && (
+              {sub.status === 'ACTIVE' && !useStoreCheckout && sub.source === 'STRIPE' && sub.isRecurring && (
                 <TouchableOpacity
                   style={s.cancelBtn}
                   onPress={handleCancel}
@@ -538,19 +543,19 @@ export default function AbonelikScreen() {
                 </TouchableOpacity>
               )}
 
-              {sub.status === 'ACTIVE' && useAppleCheckout && sub.source === 'APPLE' && (
+              {sub.status === 'ACTIVE' && useStoreCheckout && sub.source === storeSource && (
                 <TouchableOpacity
                   style={s.appleManageBtn}
-                  onPress={() => void appleIap.manage()}
-                  disabled={!appleIap.available}
+                  onPress={() => void storeIap.manage()}
+                  disabled={!storeIap.available}
                 >
                   <Feather name="external-link" size={14} color={colors.primary} />
-                  <Text style={s.reactivateBtnText}>Apple aboneliğini yönet</Text>
+                  <Text style={s.reactivateBtnText}>{storeName} aboneliğini yönet</Text>
                 </TouchableOpacity>
               )}
 
               {/* Info: cancelled but still within period */}
-              {sub.status === 'CANCELLED' && daysLeft > 0 && !useAppleCheckout && (
+              {sub.status === 'CANCELLED' && daysLeft > 0 && !useStoreCheckout && (
                 <View style={s.autoRenewNote}>
                   <Feather name="info" size={14} color="#d97706" />
                   <Text style={[s.autoRenewText, { color: '#92400e' }]}>
@@ -559,19 +564,19 @@ export default function AbonelikScreen() {
                 </View>
               )}
 
-              {sub.status === 'CANCELLED' && daysLeft > 0 && useAppleCheckout && sub.source === 'APPLE' && (
+              {sub.status === 'CANCELLED' && daysLeft > 0 && useStoreCheckout && sub.source === storeSource && (
                 <TouchableOpacity
                   style={s.appleManageBtn}
-                  onPress={() => void appleIap.manage()}
-                  disabled={!appleIap.available}
+                  onPress={() => void storeIap.manage()}
+                  disabled={!storeIap.available}
                 >
                   <Feather name="external-link" size={14} color={colors.primary} />
-                  <Text style={s.reactivateBtnText}>Apple aboneliğini yeniden etkinleştir</Text>
+                  <Text style={s.reactivateBtnText}>{storeName} aboneliğini yeniden etkinleştir</Text>
                 </TouchableOpacity>
               )}
 
               {/* Reactivate button for cancelled subscriptions (still within period) */}
-              {sub.status === 'CANCELLED' && daysLeft > 0 && !useAppleCheckout && sub.source === 'STRIPE' && (
+              {sub.status === 'CANCELLED' && daysLeft > 0 && !useStoreCheckout && sub.source === 'STRIPE' && (
                 <TouchableOpacity
                   style={s.reactivateBtn}
                   onPress={handleReactivate}
@@ -610,7 +615,7 @@ export default function AbonelikScreen() {
               </Text>
 
               {/* Ödenen günler korunduğunu açıkça göster — Apple aboneliklerinde dönem eklenmez. */}
-              {hasPaidDaysLeft && !useAppleCheckout && (
+              {hasPaidDaysLeft && !useStoreCheckout && (
                 <View style={s.creditBox}>
                   <Feather name="shield" size={14} color="#059669" />
                   <View style={{ flex: 1 }}>
@@ -658,15 +663,15 @@ export default function AbonelikScreen() {
                 </View>
               ) : (
               <>
-              {useAppleCheckout && selectedAppleTrialInfo && (
+              {useStoreCheckout && selectedStoreTrialInfo && (
                 <View style={s.trialBanner}>
                   <View style={s.trialIcon}>
                     <Feather name="gift" size={16} color={colors.primary} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={s.trialTitle}>{selectedAppleTrialInfo.label}</Text>
+                    <Text style={s.trialTitle}>{selectedStoreTrialInfo.label}</Text>
                     <Text style={s.trialText}>
-                      {selectedAppleTrialInfo.description}
+                      {selectedStoreTrialInfo.description}
                     </Text>
                   </View>
                 </View>
@@ -675,12 +680,12 @@ export default function AbonelikScreen() {
                 plans={plans}
                 selected={selectedPlan}
                 onSelect={setSelectedPlan}
-                applePriceLabels={applePriceLabels}
-                trialInfos={appleTrialInfos}
+                applePriceLabels={storePriceLabels}
+                trialInfos={storeTrialInfos}
               />
 
               {/* Önizleme: ödedikten sonra ne olacak? */}
-              {(!useAppleCheckout) && (() => {
+              {(!useStoreCheckout) && (() => {
                 const selectedPlanData = plans.find((p) => p.key === selectedPlan);
                 if (!selectedPlanData) return null;
                 const monthsToAdd = selectedPlanData.months;
@@ -704,10 +709,10 @@ export default function AbonelikScreen() {
 
               <View style={s.agreementBox}>
                 <Text style={s.providerText}>
-                  {useAppleCheckout
-                    ? selectedAppleTrialInfo
-                      ? `Ödeme Apple hesabınızdan alınır. ${selectedAppleTrialInfo.description} Aboneliğinizi Apple hesabınızdan istediğiniz zaman iptal edebilirsiniz.`
-                      : 'Ödeme Apple hesabınızdan alınır. Abonelik dönem sonunda otomatik olarak yenilenir ve Apple hesabınızdan yönetilir.'
+                  {useStoreCheckout
+                    ? selectedStoreTrialInfo
+                      ? `Ödeme ${storeName} hesabınızdan alınır. ${selectedStoreTrialInfo.description} Aboneliğinizi mağaza hesabınızdan istediğiniz zaman iptal edebilirsiniz.`
+                      : `Ödeme ${storeName} hesabınızdan alınır. Abonelik dönem sonunda otomatik olarak yenilenir ve mağaza hesabınızdan yönetilir.`
                     : 'Tutar KDV dâhildir. Ödeme Tami / Garanti Ödeme ve Elektronik Para Hizmetleri A.Ş. altyapısıyla alınır.'}
                 </Text>
                 <TouchableOpacity
@@ -748,21 +753,21 @@ export default function AbonelikScreen() {
               </View>
 
               <TouchableOpacity
-                style={[s.payBtn, (paying || appleIap.processing || !agreementAccepted || !isApplePlanReady) && s.payBtnDisabled]}
+                style={[s.payBtn, (paying || storeIap.processing || !agreementAccepted || !isStorePlanReady) && s.payBtnDisabled]}
                 onPress={handlePay}
-                disabled={paying || appleIap.processing || !agreementAccepted || !isApplePlanReady}
+                disabled={paying || storeIap.processing || !agreementAccepted || !isStorePlanReady}
                 activeOpacity={0.85}
               >
-                {paying || appleIap.processing ? (
+                {paying || storeIap.processing ? (
                   <ActivityIndicator color="#fff" size="small" />
                 ) : (
                   <>
                     <Feather name="credit-card" size={17} color="#fff" />
                     <Text style={s.payBtnText}>
-                      {useAppleCheckout
-                        ? selectedAppleTrialInfo
-                          ? `Ücretsiz denemeyi başlat${selectedApplePrice ? ` · sonra ${selectedApplePrice}/${applePeriodLabel(plans.find((p) => p.key === selectedPlan)?.months ?? 1)}` : ''}`
-                          : `Apple ile devam et${selectedApplePrice ? ` · ${selectedApplePrice}` : ''}`
+                      {useStoreCheckout
+                        ? selectedStoreTrialInfo
+                          ? `Ücretsiz denemeyi başlat${selectedStorePrice ? ` · sonra ${selectedStorePrice}/${applePeriodLabel(plans.find((p) => p.key === selectedPlan)?.months ?? 1)}` : ''}`
+                          : `${Platform.OS === 'android' ? 'Google Play' : 'Apple'} ile devam et${selectedStorePrice ? ` · ${selectedStorePrice}` : ''}`
                         : billingType === 'recurring'
                         ? `${fmtTL(monthlyKurus)}/ay · Öde ve Başlat`
                         : `${fmtTL(plans.find((p) => p.key === selectedPlan)?.amountKurus ?? 0)} · Öde ve Başlat`}
@@ -772,18 +777,18 @@ export default function AbonelikScreen() {
               </TouchableOpacity>
 
               <Text style={s.payNote}>
-                {useAppleCheckout
-                  ? 'Güvenli ödeme · Apple App Store · İptal ve yönetim Apple hesabınızdan yapılır'
+                {useStoreCheckout
+                  ? `Güvenli ödeme · ${storeName} · İptal ve yönetim mağaza hesabınızdan yapılır`
                   : 'Güvenli ödeme · Tami altyapısı · Hiçbir gün kaybolmaz'}
               </Text>
 
-              {useAppleCheckout && (
+              {useStoreCheckout && (
                 <View style={s.appleActions}>
-                  <TouchableOpacity style={s.appleActionBtn} onPress={() => void appleIap.restore()} disabled={appleIap.processing}>
+                  <TouchableOpacity style={s.appleActionBtn} onPress={() => void storeIap.restore()} disabled={storeIap.processing}>
                     <Text style={s.appleActionText}>Satın alımları geri yükle</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={s.appleActionBtn} onPress={() => void appleIap.manage()} disabled={!appleIap.available}>
-                    <Text style={s.appleActionText}>Apple aboneliğini yönet</Text>
+                  <TouchableOpacity style={s.appleActionBtn} onPress={() => void storeIap.manage()} disabled={!storeIap.available}>
+                    <Text style={s.appleActionText}>{storeName} aboneliğini yönet</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -792,7 +797,7 @@ export default function AbonelikScreen() {
 
           {/* ── Ödeme geçmişi ── (Apple'da gizli: gösterilen tutar App Store'un
                tahsil ettiğiyle uyuşmuyor — backend plan fiyatını yazıyoruz) */}
-          {sub && sub.payments.length > 0 && sub.source !== 'APPLE' && (
+          {sub && sub.payments.length > 0 && sub.source !== 'APPLE' && sub.source !== 'GOOGLE_PLAY' && (
             <View style={s.section}>
               <Text style={s.sectionTitle}>Ödeme Geçmişi</Text>
               <View style={s.paymentList}>

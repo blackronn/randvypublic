@@ -2,13 +2,14 @@ import { useEffect, useRef } from 'react';
 import {
   AccessibilityInfo,
   Animated,
-  Dimensions,
   Easing,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fontWeight } from '@/constants/theme';
 
 interface RandvySplashAnimationProps {
@@ -16,11 +17,16 @@ interface RandvySplashAnimationProps {
 }
 
 const LETTERS = ['r', 'a', 'n', 'd', 'v', 'y'] as const;
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const STAGE_SCALE = SCREEN_WIDTH < 360 ? 0.9 : 1;
 const EASE_OUT = Easing.bezier(0.16, 1, 0.3, 1);
+const CURTAIN_EASE = Easing.bezier(0.7, 0, 0.2, 1);
+const STAGE_WIDTH = 340;
+const STAGE_HEIGHT = 230;
+const DOCK_SCALE = 0.3;
 
 export function RandvySplashAnimation({ onFinish }: RandvySplashAnimationProps) {
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const initialStageScale = screenWidth < 360 ? 0.9 : 1;
   const markOpacity = useRef(new Animated.Value(0)).current;
   const markX = useRef(new Animated.Value(92)).current;
   const markScale = useRef(new Animated.Value(0.72)).current;
@@ -28,6 +34,11 @@ export function RandvySplashAnimation({ onFinish }: RandvySplashAnimationProps) 
   const wordOpacity = useRef(new Animated.Value(0)).current;
   const wordX = useRef(new Animated.Value(-42)).current;
   const letterValues = useRef(LETTERS.map(() => new Animated.Value(0))).current;
+  const stageX = useRef(new Animated.Value(0)).current;
+  const stageY = useRef(new Animated.Value(0)).current;
+  const stageScale = useRef(new Animated.Value(initialStageScale)).current;
+  const stageOpacity = useRef(new Animated.Value(1)).current;
+  const curtainY = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     let cancelled = false;
@@ -38,20 +49,13 @@ export function RandvySplashAnimation({ onFinish }: RandvySplashAnimationProps) 
       if (cancelled) return;
 
       if (reduceMotion) {
-        markOpacity.setValue(1);
-        markX.setValue(0);
-        markScale.setValue(1);
-        markRotate.setValue(0);
-        wordOpacity.setValue(1);
-        wordX.setValue(0);
-        letterValues.forEach((value) => value.setValue(1));
         finishTimer = setTimeout(() => {
           if (!cancelled) onFinish?.();
-        }, 650);
+        }, 250);
         return;
       }
 
-      animation = Animated.parallel([
+      const revealAnimation = Animated.parallel([
         Animated.sequence([
           Animated.delay(100),
           Animated.timing(markOpacity, {
@@ -128,6 +132,56 @@ export function RandvySplashAnimation({ onFinish }: RandvySplashAnimationProps) 
         ])),
       ]);
 
+      // Keşfet header hedefi: soldan 20 px, üstten safe-area + 6 px.
+      // Stage merkezinden hedef ikon merkezine olan farkı ölçekli koordinatla kapatır.
+      const dockX = 63.2 - screenWidth / 2;
+      const dockY = insets.top + 19.3 - screenHeight / 2;
+
+      animation = Animated.sequence([
+        revealAnimation,
+        Animated.delay(120),
+        Animated.parallel([
+          Animated.parallel([
+            Animated.timing(stageX, {
+              toValue: dockX,
+              duration: 760,
+              easing: EASE_OUT,
+              useNativeDriver: true,
+            }),
+            Animated.timing(stageY, {
+              toValue: dockY,
+              duration: 760,
+              easing: EASE_OUT,
+              useNativeDriver: true,
+            }),
+            Animated.timing(stageScale, {
+              toValue: DOCK_SCALE,
+              duration: 760,
+              easing: EASE_OUT,
+              useNativeDriver: true,
+            }),
+          ]),
+          Animated.sequence([
+            Animated.delay(500),
+            Animated.timing(curtainY, {
+              toValue: -screenHeight - 8,
+              duration: 720,
+              easing: CURTAIN_EASE,
+              useNativeDriver: true,
+            }),
+          ]),
+          Animated.sequence([
+            Animated.delay(1000),
+            Animated.timing(stageOpacity, {
+              toValue: 0,
+              duration: 220,
+              easing: EASE_OUT,
+              useNativeDriver: true,
+            }),
+          ]),
+        ]),
+      ]);
+
       animation.start(({ finished }) => {
         if (!cancelled && finished) {
           finishTimer = setTimeout(() => {
@@ -149,6 +203,14 @@ export function RandvySplashAnimation({ onFinish }: RandvySplashAnimationProps) 
     markScale,
     markX,
     onFinish,
+    screenHeight,
+    screenWidth,
+    stageOpacity,
+    stageScale,
+    stageX,
+    stageY,
+    curtainY,
+    insets.top,
     wordOpacity,
     wordX,
   ]);
@@ -159,8 +221,27 @@ export function RandvySplashAnimation({ onFinish }: RandvySplashAnimationProps) 
   });
 
   return (
-    <View style={styles.container} accessibilityLabel="Randvy açılış animasyonu">
-      <View style={[styles.stage, { transform: [{ scale: STAGE_SCALE }] }]}>
+    <View
+      pointerEvents="none"
+      style={styles.container}
+      accessibilityLabel="Randvy açılış animasyonu"
+    >
+      <Animated.View
+        style={[styles.curtain, { transform: [{ translateY: curtainY }] }]}
+      />
+      <Animated.View
+        style={[
+          styles.stage,
+          {
+            opacity: stageOpacity,
+            transform: [
+              { translateX: stageX },
+              { translateY: stageY },
+              { scale: stageScale },
+            ],
+          },
+        ]}
+      >
         <Animated.View
           style={[
             styles.mark,
@@ -220,7 +301,7 @@ export function RandvySplashAnimation({ onFinish }: RandvySplashAnimationProps) 
             })}
           </Animated.View>
         </View>
-      </View>
+      </Animated.View>
     </View>
   );
 }
@@ -232,12 +313,16 @@ const styles = StyleSheet.create({
     elevation: 9999,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  curtain: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 1,
     backgroundColor: colors.white,
   },
   stage: {
-    position: 'relative',
-    width: 340,
-    height: 230,
+    zIndex: 2,
+    width: STAGE_WIDTH,
+    height: STAGE_HEIGHT,
   },
   mark: {
     position: 'absolute',

@@ -1,7 +1,7 @@
 /**
  * SİSTEM DURUMU KONTROLÜ (admin paneli "Sistem Durumu" sayfası için)
  * ═══════════════════════════════════════════════════════════════════════
- * Her dış bağımlılığı canlı ping'ler: Neon (DB), Stripe, Resend (e-posta),
+ * Her dış bağımlılığı canlı ping'ler: Neon (DB), İyzico, Resend (e-posta),
  * Cloudflare R2 (dosya depolama). Vercel ve Cloudflare için public status
  * sayfalarını (statuspage.io JSON API) sunucudan çeker — tarayıcıda CORS
  * derdi olmasın diye.
@@ -12,9 +12,7 @@
  */
 import { prisma } from '@appointly/database';
 import { S3Client, HeadBucketCommand } from '@aws-sdk/client-s3';
-import { isStripeConfigured, getStripe } from '../../lib/payment/stripe.client.js';
 import { getSelectedPaymentProviderName } from '../../lib/payment/index.js';
-import { getTamiConfig } from '../../lib/payment/tami.config.js';
 import { getIyzicoConfig } from '../../lib/payment/iyzico.config.js';
 
 export type HealthStatus = 'ok' | 'degraded' | 'down' | 'unconfigured';
@@ -72,38 +70,13 @@ async function checkDatabase() {
   return { message: 'Bağlantı ve sorgu başarılı' };
 }
 
-async function checkStripe() {
-  if (!isStripeConfigured()) {
-    return { status: 'unconfigured' as const, message: 'STRIPE_SECRET_KEY tanımlı değil' };
-  }
-  await getStripe().balance.retrieve();
-  return { message: 'API anahtarı geçerli, Stripe erişilebilir' };
-}
-
 function checkPaymentProvider() {
-  const provider = getSelectedPaymentProviderName();
-  if (provider === 'stripe') {
-    return Promise.resolve(
-      isStripeConfigured()
-        ? { message: 'Stripe seçili ve API anahtarı tanımlı' }
-        : { status: 'unconfigured' as const, message: 'Stripe seçili ama STRIPE_SECRET_KEY tanımlı değil' },
-    );
-  }
-
-  if (provider === 'iyzico') {
-    try {
-      getIyzicoConfig();
-      return Promise.resolve({ message: 'iyzico seçili ve API anahtarları tanımlı' });
-    } catch {
-      return Promise.resolve({ status: 'unconfigured' as const, message: 'iyzico seçili ama env ayarları eksik' });
-    }
-  }
-
+  getSelectedPaymentProviderName();
   try {
-    getTamiConfig();
-    return Promise.resolve({ message: 'Tami seçili ve gerekli env ayarları tanımlı' });
+    getIyzicoConfig();
+    return Promise.resolve({ message: 'iyzico seçili ve API anahtarları tanımlı' });
   } catch {
-    return Promise.resolve({ status: 'unconfigured' as const, message: 'Tami seçili ama env ayarları eksik' });
+    return Promise.resolve({ status: 'unconfigured' as const, message: 'iyzico seçili ama env ayarları eksik' });
   }
 }
 
@@ -182,7 +155,6 @@ export async function getSystemHealth() {
   const checks = await Promise.all([
     runCheck('database', 'Veritabanı (Neon)', checkDatabase),
     runCheck('payment-provider', 'Ödeme Sağlayıcısı', checkPaymentProvider),
-    runCheck('stripe', 'Ödeme (Stripe)', checkStripe),
     runCheck('email', 'E-posta (Resend)', checkResend),
     runCheck('storage', 'Dosya Depolama (Cloudflare R2)', checkR2),
     runCheck('places', 'Google Places', checkGooglePlaces),

@@ -40,22 +40,20 @@ async function resolveTicketBusinessId(
 
 const createSupportTicketMiddlewares = [
   authenticate,
-  [
-    body('subject')
-      .trim()
-      .notEmpty()
-      .withMessage('Konu zorunludur')
-      .isLength({ min: 3, max: 160 })
-      .withMessage('Konu 3-160 karakter olmalı'),
-    body('description')
-      .trim()
-      .notEmpty()
-      .withMessage('Mesaj zorunludur')
-      .isLength({ min: 10, max: 5000 })
-      .withMessage('Mesaj 10-5000 karakter olmalı'),
-    body('businessId').optional({ values: 'falsy' }).isUUID(),
-    body('priority').optional().isIn(['LOW', 'MEDIUM', 'HIGH', 'URGENT']),
-  ],
+  body('subject')
+    .trim()
+    .notEmpty()
+    .withMessage('Konu zorunludur')
+    .isLength({ min: 3, max: 160 })
+    .withMessage('Konu 3-160 karakter olmalı'),
+  body('description')
+    .trim()
+    .notEmpty()
+    .withMessage('Mesaj zorunludur')
+    .isLength({ min: 10, max: 5000 })
+    .withMessage('Mesaj 10-5000 karakter olmalı'),
+  body('businessId').optional({ values: 'falsy' }).isUUID(),
+  body('priority').optional().isIn(['LOW', 'MEDIUM', 'HIGH', 'URGENT']),
   validateRequest,
   asyncHandler(async (req, res) => {
     const user = req.user!;

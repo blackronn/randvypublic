@@ -6,7 +6,7 @@ export async function getAppointmentOrThrow(appointmentId: string): Promise<
   Appointment & {
     business: { ownerId: string; name: string };
     staff: { userId: string | null; firstName: string; lastName: string };
-    customer: { id: string; firstName: string; lastName: string };
+    customer: { id: string; firstName: string; lastName: string } | null;
   }
 > {
   const appointment = await prisma.appointment.findUnique({
@@ -27,7 +27,7 @@ export async function getAppointmentOrThrow(appointmentId: string): Promise<
 
 export async function assertCanViewAppointment(
   appointment: {
-    customerId: string;
+    customerId: string | null;
     business: { ownerId: string };
     staff: { userId: string | null };
   },

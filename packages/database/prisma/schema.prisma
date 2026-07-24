@@ -586,11 +586,13 @@ enum PaymentProvider {
   STRIPE
   TAMI
   APPLE
+  GOOGLE_PLAY
   IYZICO
 }
 
 enum SubscriptionSource {
   APPLE
+  GOOGLE_PLAY
   IYZICO
   ADMIN_GRANT
   STRIPE

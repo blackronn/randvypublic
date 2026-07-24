@@ -37,7 +37,6 @@
  *  test edilmesi gereken aksiyom.
  * ═══════════════════════════════════════════════════════════════════════
  */
-import Stripe from 'stripe';
 import { prisma } from '@appointly/database';
 import {
   SubscriptionPlan,
@@ -47,8 +46,6 @@ import {
   PaymentProvider,
   SubscriptionSource,
 } from '@prisma/client';
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-type _StripeInvoice = Stripe.Invoice;
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { getStripe } from '../../lib/payment/stripe.client.js';
 import { addCalendarMonths, planMonthsForKey } from './subscription-policy.js';
@@ -61,22 +58,10 @@ export interface CreateSubscriptionInput {
   customMonths?: number;
   provider?: PaymentProvider;
   providerPaymentId?: string;
-  /**
-   * Stripe PaymentIntent ID — sadece intent ile çalışan akışlarda kullan.
-   * Bu varsa create() bir kez daha Stripe'tan retrieve ile doğrular.
-   */
   stripePaymentIntentId?: string;
-  /**
-   * Stripe Checkout Session ID — checkout (verify) akışı kullanırsa.
-   * Buraya geldiğinde caller (verify endpoint) zaten doğrulamış olur,
-   * bu ID idempotency anahtarı + audit için payment kaydına yazılır.
-   */
   stripeSessionId?: string;
-  /** Recurring (aylık otomatik) abonelik mi? checkout verify recurring akışında true. */
   isRecurring?: boolean;
-  /** Stripe subscription ID (recurring) — webhook ile yenileme için saklanır. */
   stripeSubscriptionId?: string;
-  /** Stripe customer ID (recurring). */
   stripeCustomerId?: string;
 }
 
@@ -129,29 +114,19 @@ export class SubscriptionsService {
 
     const endDate = addCalendarMonths(baseDate, months);
 
-    let stripePaymentId: string | undefined;
-    const paymentProvider = input.provider ?? PaymentProvider.STRIPE;
+    const paymentProvider = input.provider ?? PaymentProvider.IYZICO;
     const subscriptionSource = paymentProvider === PaymentProvider.APPLE
       ? SubscriptionSource.APPLE
+      : paymentProvider === PaymentProvider.GOOGLE_PLAY
+        ? SubscriptionSource.GOOGLE_PLAY
       : paymentProvider === PaymentProvider.IYZICO
         ? SubscriptionSource.IYZICO
         : paymentProvider === PaymentProvider.TAMI
           ? SubscriptionSource.TAMI
-          : SubscriptionSource.STRIPE;
-    const providerPaymentId = input.providerPaymentId ?? input.stripeSessionId ?? input.stripePaymentIntentId;
-
-    if (input.method === PaymentMethod.CARD && input.stripePaymentIntentId) {
-      // PaymentIntent yolu — retrieve ile doğrula
-      const paymentIntent = await getStripe().paymentIntents.retrieve(input.stripePaymentIntentId);
-      if (paymentIntent.status !== 'succeeded') {
-        throw new AppError('Ödeme doğrulanamadı', 400, ErrorCodes.BAD_REQUEST);
-      }
-      stripePaymentId = paymentIntent.id;
-    } else if (input.method === PaymentMethod.CARD && input.stripeSessionId) {
-      // Checkout Session yolu — caller (verify endpoint) zaten doğruladı,
-      // burada idempotency için sessionId'yi payment audit'ine yaz
-      stripePaymentId = input.stripeSessionId;
-    }
+          : SubscriptionSource.IYZICO;
+    const providerPaymentId =
+      input.providerPaymentId ?? input.stripeSessionId ?? input.stripePaymentIntentId;
+    const stripePaymentId = input.stripeSessionId ?? input.stripePaymentIntentId;
 
     if (business.subscription) {
       const updated = await prisma.subscription.update({
@@ -178,8 +153,8 @@ export class SubscriptionsService {
               method: input.method,
               provider: paymentProvider,
               providerPaymentId,
-              status: PaymentStatus.SUCCESS,
               stripePaymentId,
+              status: PaymentStatus.SUCCESS,
               paidAt: new Date(),
             },
           },
@@ -208,8 +183,8 @@ export class SubscriptionsService {
             method: input.method,
             provider: paymentProvider,
             providerPaymentId,
-            status: PaymentStatus.SUCCESS,
             stripePaymentId,
+            status: PaymentStatus.SUCCESS,
             paidAt: new Date(),
           },
         },
@@ -452,8 +427,14 @@ export class SubscriptionsService {
       expand: ['latest_invoice.payment_intent'],
     });
 
-    const latestInvoice = stripeSub.latest_invoice as Stripe.Invoice | null;
-    const paymentIntent = latestInvoice?.payment_intent as Stripe.PaymentIntent | null;
+    const latestInvoice = stripeSub.latest_invoice as {
+      amount_due?: number | null;
+      payment_intent?: { client_secret?: string | null } | string | null;
+    } | null;
+    const paymentIntent =
+      latestInvoice?.payment_intent && typeof latestInvoice.payment_intent !== 'string'
+        ? latestInvoice.payment_intent
+        : null;
 
     const monthlyPrice = (latestInvoice?.amount_due ?? 0) / 100;
 
@@ -571,8 +552,8 @@ export class SubscriptionsService {
     if (sub.status === SubscriptionStatus.EXPIRED) {
       throw new AppError('Abonelik süresi dolmuş', 400, ErrorCodes.BAD_REQUEST);
     }
-    if (sub.source === SubscriptionSource.APPLE) {
-      throw new AppError('Apple aboneliğini Apple hesabınızdan yönetin', 409, ErrorCodes.CONFLICT);
+    if (sub.source === SubscriptionSource.APPLE || sub.source === SubscriptionSource.GOOGLE_PLAY) {
+      throw new AppError('Mağaza aboneliğini Apple veya Google Play hesabınızdan yönetin', 409, ErrorCodes.CONFLICT);
     }
     if (sub.source === SubscriptionSource.IYZICO || sub.source === SubscriptionSource.TAMI || sub.source === SubscriptionSource.ADMIN_GRANT) {
       throw new AppError('Peşin süreli abonelik dönem sonuna kadar devam eder', 409, ErrorCodes.CONFLICT);

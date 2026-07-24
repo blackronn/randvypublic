@@ -1,0 +1,11 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Randvy",
+    "NSLocationWhenInUseUsageDescription": "Yakındaki kuaför ve güzellik işletmelerini göstermek için konumunuza ihtiyacımız var.",
+    "NSCalendarsUsageDescription": "Randevularınızı takviminize aktarmak için takvim erişimi gerekir.",
+    "NSPhotoLibraryUsageDescription": "Profil fotoğrafı yüklemek için galeri erişimi gerekir."
+  },
+  "android": {
+    "app_name": "Randvy"
+  }
+}

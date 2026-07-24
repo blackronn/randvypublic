@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'crypto';
 import jwt from 'jsonwebtoken';
+import type { SignOptions } from 'jsonwebtoken';
 import { prisma } from '@appointly/database';
 
 // Güvenlik: JWT_SECRET şart. Yokken zayıf bir fallback kullanmak yerine boot'ta hata fırlat.
@@ -9,8 +10,10 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 16) {
   );
 }
 const JWT_SECRET = process.env.JWT_SECRET;
-const ACCESS_EXPIRES_IN = process.env.JWT_ACCESS_EXPIRES_IN ?? '15m';
-const REFRESH_EXPIRES_IN = process.env.JWT_REFRESH_EXPIRES_IN ?? '7d';
+const ACCESS_EXPIRES_IN =
+  (process.env.JWT_ACCESS_EXPIRES_IN ?? '15m') as SignOptions['expiresIn'];
+const REFRESH_EXPIRES_IN =
+  (process.env.JWT_REFRESH_EXPIRES_IN ?? '7d') as SignOptions['expiresIn'];
 
 // Refresh token DB'de düz metin yerine SHA-256 hash olarak saklanır. DB sızıntısında
 // token'ların kullanılması engellenir (hash → token reversal pratikte mümkün değil).

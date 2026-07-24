@@ -34,7 +34,7 @@
     "nodemailer": "^6.10.1",
     "rate-limit-redis": "^4.2.0",
     "sharp": "^0.34.2",
-    "stripe": "^22.2.0"
+    "stripe": "22.2.0"
   },
   "devDependencies": {
     "@appointly/config": "workspace:*",

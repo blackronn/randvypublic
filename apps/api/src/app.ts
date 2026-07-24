@@ -61,9 +61,6 @@ export function createApp(): express.Express {
   });
   app.use(morgan('dev'));
 
-  // Stripe webhook raw body — JSON parser'dan önce olmalı
-  app.use('/api/webhooks/stripe', express.raw({ type: 'application/json' }));
-
   app.use(express.json({
     verify: (req, _res, buffer) => {
       // Meta'nin X-Hub-Signature-256 imzasi ham HTTP govdesi uzerinden

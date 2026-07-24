@@ -12,17 +12,25 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.randvy.app",
       "infoPlist": {
+        "CFBundleDevelopmentRegion": "tr",
+        "CFBundleLocalizations": [
+          "tr"
+        ],
+        "CFBundleAllowMixedLocalizations": true,
         "NSLocationWhenInUseUsageDescription": "Yakındaki kuaför ve güzellik işletmelerini göstermek için konumunuza ihtiyacımız var.",
         "NSCalendarsUsageDescription": "Randevularınızı Google takviminize aktarmak için takvim erişimi gerekir.",
         "ITSAppUsesNonExemptEncryption": false
       }
+    },
+    "locales": {
+      "tr": "./locales/tr.json"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#085C44"
       },
-      "package": "com.appointly.mobile",
+      "package": "com.randvy.app",
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",

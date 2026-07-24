@@ -6,7 +6,7 @@ import Toast from 'react-native-toast-message';
 import type { PurchasesPackage, PurchasesStoreProduct } from 'react-native-purchases';
 
 /**
- * RevenueCat tabanlı işletme aboneliği.
+ * RevenueCat tabanlı iOS ve Android işletme aboneliği.
  *
  * Neden RevenueCat: Apple'ın sunucu bildirimlerini (yenileme, iptal, iade,
  * deneme dönüşümü) RevenueCat bizim adımıza alıp backend'e webhook olarak
@@ -18,14 +18,14 @@ import type { PurchasesPackage, PurchasesStoreProduct } from 'react-native-purch
  * yorumluyor. Bu eşleşme bozulursa abonelikler yanlış işletmeye yazılır.
  */
 
-export const APPLE_BUSINESS_PRODUCT_IDS = {
+export const BUSINESS_STORE_PRODUCT_IDS = {
   MONTHLY: 'com.randvy.business.monthly',
   QUARTERLY: 'com.randvy.business.quarterly',
   BIANNUAL: 'com.randvy.business.biannual',
   ANNUAL: 'com.randvy.business.annual',
 } as const;
 
-export type AppleBusinessPlanKey = keyof typeof APPLE_BUSINESS_PRODUCT_IDS;
+export type BusinessStorePlanKey = keyof typeof BUSINESS_STORE_PRODUCT_IDS;
 
 /** RevenueCat panelindeki entitlement identifier'ı */
 const ENTITLEMENT_ID = 'business_subscription';
@@ -48,10 +48,15 @@ function isExpoGo() {
 }
 
 function apiKey() {
-  return process.env.EXPO_PUBLIC_REVENUECAT_IOS_API_KEY?.trim() ?? '';
+  const value = Platform.select({
+    ios: process.env.EXPO_PUBLIC_REVENUECAT_IOS_API_KEY,
+    android: process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY,
+    default: '',
+  });
+  return value?.trim() ?? '';
 }
 
-export function useAppleBusinessIap({
+export function useBusinessStoreIap({
   businessId,
   agreementAccepted,
   onVerified,
@@ -64,10 +69,10 @@ export function useAppleBusinessIap({
   const [loadError, setLoadError] = useState<IapLoadError | null>(null);
   const purchasesRef = useRef<PurchasesModule | null>(null);
 
-  const productIds = useMemo(() => Object.values(APPLE_BUSINESS_PRODUCT_IDS), []);
+  const productIds = useMemo(() => Object.values(BUSINESS_STORE_PRODUCT_IDS), []);
 
   useEffect(() => {
-    if (Platform.OS !== 'ios' || isExpoGo() || !businessId) {
+    if ((Platform.OS !== 'ios' && Platform.OS !== 'android') || isExpoGo() || !businessId) {
       setAvailable(false);
       setConnected(false);
       setLoadError(null);
@@ -79,7 +84,9 @@ export function useAppleBusinessIap({
       setAvailable(false);
       setLoadError({
         title: 'Ödeme yapılandırılmamış',
-        message: 'EXPO_PUBLIC_REVENUECAT_IOS_API_KEY tanımlı değil.',
+        message: Platform.OS === 'android'
+          ? 'EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY tanımlı değil.'
+          : 'EXPO_PUBLIC_REVENUECAT_IOS_API_KEY tanımlı değil.',
       });
       return;
     }
@@ -130,7 +137,10 @@ export function useAppleBusinessIap({
           setConnected(false);
           setLoadError({
             title: 'Abonelik paketleri yüklenemedi',
-            message: error?.message ?? 'RevenueCat bağlantısı kurulamadı. TestFlight veya development build gerekir.',
+            message: error?.message
+              ?? (Platform.OS === 'android'
+                ? 'RevenueCat bağlantısı kurulamadı. Uygulamayı Google Play test kanalından yükleyin.'
+                : 'RevenueCat bağlantısı kurulamadı. TestFlight veya development build gerekir.'),
           });
         }
       } finally {
@@ -145,7 +155,7 @@ export function useAppleBusinessIap({
   }, [businessId, productIds]);
 
   const packageForPlan = useCallback((plan: string) => {
-    const productId = APPLE_BUSINESS_PRODUCT_IDS[plan as AppleBusinessPlanKey];
+    const productId = BUSINESS_STORE_PRODUCT_IDS[plan as BusinessStorePlanKey];
     return packages.find((p) => p.product.identifier === productId) ?? null;
   }, [packages]);
 
