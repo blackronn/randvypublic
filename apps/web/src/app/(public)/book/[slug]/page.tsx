@@ -152,8 +152,7 @@ export default function BookingPage() {
 
   const eligibleStaff = (business.staff ?? []).filter((s) => {
     if (!booking.service) return true;
-    if (!s.services || s.services.length === 0) return true;
-    return s.services.some((x) => x.id === booking.service!.id);
+    return (s.services ?? []).some((x) => x.id === booking.service!.id);
   });
 
   return (
