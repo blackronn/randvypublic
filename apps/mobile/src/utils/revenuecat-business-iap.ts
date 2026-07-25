@@ -43,6 +43,14 @@ type UseBusinessIapInput = {
 
 type IapLoadError = { title: string; message: string };
 
+/**
+ * Google Play RevenueCat ürün kimliklerini `productId:basePlanId` biçiminde
+ * döndürebilir. iOS kimlikleri ve eski Android yanıtları yalnızca productId'dir.
+ */
+function storeProductId(identifier: string): string {
+  return identifier.split(':', 1)[0];
+}
+
 function isExpoGo() {
   return Constants.appOwnership === 'expo';
 }
@@ -121,7 +129,8 @@ export function useBusinessStoreIap({
           });
         } else {
           const loadedIds = available.map((p) => p.product.identifier);
-          const missing = productIds.filter((id) => !loadedIds.includes(id));
+          const loadedProductIds = loadedIds.map(storeProductId);
+          const missing = productIds.filter((id) => !loadedProductIds.includes(id));
           setLoadError(
             missing.length > 0
               ? {
@@ -156,7 +165,7 @@ export function useBusinessStoreIap({
 
   const packageForPlan = useCallback((plan: string) => {
     const productId = BUSINESS_STORE_PRODUCT_IDS[plan as BusinessStorePlanKey];
-    return packages.find((p) => p.product.identifier === productId) ?? null;
+    return packages.find((p) => storeProductId(p.product.identifier) === productId) ?? null;
   }, [packages]);
 
   /** abonelik.tsx fiyat etiketleri için ürün nesnesi döndürür (priceString taşır) */

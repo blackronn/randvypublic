@@ -115,7 +115,11 @@ async function fetchTransactionFrom(baseUrl: string, transactionId: string) {
 }
 
 export function applePlanForProduct(productId: string): AppleSubscriptionPlan {
-  const plan = PRODUCT_TO_PLAN[productId as AppleProductId];
+  // RevenueCat, Google Play ürünlerini `productId:basePlanId` biçiminde
+  // gönderebilir. App Store kimliklerinde `:` bulunmadığından iki platform da
+  // aynı eşlemeyi güvenle kullanabilir.
+  const normalizedProductId = productId.split(':', 1)[0];
+  const plan = PRODUCT_TO_PLAN[normalizedProductId as AppleProductId];
   if (!plan) {
     throw new AppError('Apple urun ID gecersiz', 400, ErrorCodes.BAD_REQUEST);
   }
