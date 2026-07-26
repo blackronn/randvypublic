@@ -1,9 +1,31 @@
 import { create } from 'zustand';
 import { deleteSecureItem, getSecureItem, setSecureItem } from '@/utils/secure-storage';
+import { resolveApiBaseUrl } from '@/utils/api-config';
 
 const ACCESS_TOKEN_KEY = 'appointly_access_token';
 const REFRESH_TOKEN_KEY = 'appointly_refresh_token';
 const USER_KEY = 'appointly_user';
+const PUSH_TOKEN_KEY = 'randvy_expo_push_token';
+
+async function unregisterCurrentDevice(accessToken: string | null): Promise<void> {
+  if (!accessToken) return;
+
+  const pushToken = await getSecureItem(PUSH_TOKEN_KEY);
+  if (!pushToken) return;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 3_000);
+
+  try {
+    await fetch(`${resolveApiBaseUrl()}/api/device-tokens/${encodeURIComponent(pushToken)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 export type UserRole = 'CUSTOMER' | 'BUSINESS_OWNER' | 'STAFF' | 'ADMIN';
 
@@ -111,6 +133,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
+    const accessToken = get().accessToken ?? (await getSecureItem(ACCESS_TOKEN_KEY));
+    try {
+      await unregisterCurrentDevice(accessToken);
+    } catch {
+      // Ağ olmasa bile kullanıcı cihazdaki oturumdan çıkabilmeli.
+    }
     await clearSession();
     set({
       user: null,

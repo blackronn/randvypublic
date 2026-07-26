@@ -109,10 +109,18 @@ export class NotificationsService {
   }
 
   async registerDeviceToken(userId: string, token: string, platform: DevicePlatform) {
-    return prisma.deviceToken.upsert({
-      where: { userId_token: { userId, token } },
-      update: { platform, isActive: true },
-      create: { userId, token, platform },
+    return prisma.$transaction(async (tx) => {
+      // Aynı fiziksel cihaz başka bir hesaba geçtiyse eski hesabın pushlarını kes.
+      await tx.deviceToken.updateMany({
+        where: { token, userId: { not: userId }, isActive: true },
+        data: { isActive: false },
+      });
+
+      return tx.deviceToken.upsert({
+        where: { userId_token: { userId, token } },
+        update: { platform, isActive: true },
+        create: { userId, token, platform },
+      });
     });
   }
 

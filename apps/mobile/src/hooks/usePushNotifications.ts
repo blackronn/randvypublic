@@ -5,6 +5,9 @@ import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import { api } from '@/services/api';
 import { useAuthStore } from '@/stores/auth.store';
+import { setSecureItem } from '@/utils/secure-storage';
+
+export const PUSH_TOKEN_KEY = 'randvy_expo_push_token';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -64,6 +67,8 @@ async function registerCurrentDeviceForPush(): Promise<void> {
   const tokenResponse = await Notifications.getExpoPushTokenAsync(
     projectId ? { projectId } : undefined,
   );
+
+  await setSecureItem(PUSH_TOKEN_KEY, tokenResponse.data);
 
   await api.post('/api/device-tokens', {
     token: tokenResponse.data,
