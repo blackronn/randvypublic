@@ -66,7 +66,7 @@ businessesRouter.get(
   asyncHandler(async (req, res) => {
     const cityFilter = (req.query.city as string | undefined)?.trim();
 
-    // Sadece aktif aboneliği olan işletmelerden — public veri ile uyumlu
+    // Denemesi veya aboneliği aktif işletmelerden — public veri ile uyumlu
     const addresses = await prisma.businessAddress.findMany({
       where: {
         ...(cityFilter && { city: { contains: cityFilter, mode: 'insensitive' as const } }),
@@ -74,7 +74,7 @@ businessesRouter.get(
           isActive: true,
           isApproved: true,
           subscription: {
-            status: { in: ['ACTIVE', 'CANCELLED'] },
+            status: { in: ['TRIALING', 'ACTIVE', 'CANCELLED'] },
             endDate: { gt: new Date() },
           },
         },

@@ -1082,38 +1082,44 @@ function BusinessMapView({
         showsUserLocation
         showsMyLocationButton
       >
-        {withCoords.map((b) => (
-          <Marker
-            key={b.id}
-            coordinate={{
-              latitude: b.address!.latitude!,
-              longitude: b.address!.longitude!,
-            }}
-            onCalloutPress={() => router.push(`/business/${b.slug}` as any)}
-          >
-            <View style={styles.mapMarker}>
-              <Feather name="map-pin" size={15} color={colors.white} />
-            </View>
-            <Callout tooltip>
-              <View style={[styles.mapCallout, { backgroundColor: colors.white, borderRadius: radius.md }]}>
-                <Text style={styles.mapCalloutName} numberOfLines={1}>
-                  {b.name}
-                </Text>
-                {b.avgRating > 0 && (
-                  <Text style={styles.mapCalloutRating}>
-                    ⭐ {b.avgRating.toFixed(1)} ({b.reviewCount})
-                  </Text>
-                )}
-                {b.address?.city && (
-                  <Text style={styles.mapCalloutAddr}>
-                    {b.address.district ? `${b.address.district}, ` : ''}
-                    {b.address.city}
-                  </Text>
-                )}
+        {withCoords.map((b) => {
+          const coordinate = {
+            latitude: b.address!.latitude!,
+            longitude: b.address!.longitude!,
+          };
+          const address = [b.address?.district, b.address?.city].filter(Boolean).join(', ');
+          const openBusiness = () => router.push(`/business/${b.slug}` as any);
+
+          if (Platform.OS === 'android') {
+            return (
+              <Marker
+                key={b.id}
+                coordinate={coordinate}
+                pinColor={colors.primary}
+                title={b.name}
+                description={address || 'İşletmeyi görüntülemek için dokun'}
+                onCalloutPress={openBusiness}
+              />
+            );
+          }
+
+          return (
+            <Marker key={b.id} coordinate={coordinate} onCalloutPress={openBusiness}>
+              <View style={styles.mapMarker}>
+                <Feather name="map-pin" size={15} color={colors.white} />
               </View>
-            </Callout>
-          </Marker>
-        ))}
+              <Callout tooltip>
+                <View style={[styles.mapCallout, { backgroundColor: colors.white, borderRadius: radius.md }]}>
+                  <Text style={styles.mapCalloutName} numberOfLines={1}>{b.name}</Text>
+                  {b.avgRating > 0 && (
+                    <Text style={styles.mapCalloutRating}>⭐ {b.avgRating.toFixed(1)} ({b.reviewCount})</Text>
+                  )}
+                  {!!address && <Text style={styles.mapCalloutAddr}>{address}</Text>}
+                </View>
+              </Callout>
+            </Marker>
+          );
+        })}
       </MapView>
     </View>
   );

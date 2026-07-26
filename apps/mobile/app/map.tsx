@@ -127,39 +127,45 @@ export default function MapScreen() {
           showsUserLocation
           showsMyLocationButton
         >
-          {businesses.map((b) => (
-            <Marker
-              key={b.id}
-              coordinate={{
-                latitude: b.address!.latitude!,
-                longitude: b.address!.longitude!,
-              }}
-              onCalloutPress={() => router.push(`/business/${b.slug}` as any)}
-            >
-              <View style={s.marker}>
-                <Feather name="scissors" size={14} color={colors.white} />
-              </View>
-              <Callout tooltip>
-                <View style={s.callout}>
-                  <Text style={s.calloutName} numberOfLines={1}>
-                    {b.name}
-                  </Text>
-                  {b.avgRating > 0 && (
-                    <Text style={s.calloutMeta}>
-                      ⭐ {b.avgRating.toFixed(1)} ({b.reviewCount} yorum)
-                    </Text>
-                  )}
-                  {b.address?.city && (
-                    <Text style={s.calloutAddr}>
-                      {b.address.district ? `${b.address.district}, ` : ''}
-                      {b.address.city}
-                    </Text>
-                  )}
-                  <Text style={s.calloutAction}>Görüntülemek için dokun →</Text>
+          {businesses.map((b) => {
+            const coordinate = {
+              latitude: b.address!.latitude!,
+              longitude: b.address!.longitude!,
+            };
+            const address = [b.address?.district, b.address?.city].filter(Boolean).join(', ');
+            const openBusiness = () => router.push(`/business/${b.slug}` as any);
+
+            if (Platform.OS === 'android') {
+              return (
+                <Marker
+                  key={b.id}
+                  coordinate={coordinate}
+                  pinColor={colors.primary}
+                  title={b.name}
+                  description={address || 'İşletmeyi görüntülemek için dokun'}
+                  onCalloutPress={openBusiness}
+                />
+              );
+            }
+
+            return (
+              <Marker key={b.id} coordinate={coordinate} onCalloutPress={openBusiness}>
+                <View style={s.marker}>
+                  <Feather name="scissors" size={14} color={colors.white} />
                 </View>
-              </Callout>
-            </Marker>
-          ))}
+                <Callout tooltip>
+                  <View style={s.callout}>
+                    <Text style={s.calloutName} numberOfLines={1}>{b.name}</Text>
+                    {b.avgRating > 0 && (
+                      <Text style={s.calloutMeta}>⭐ {b.avgRating.toFixed(1)} ({b.reviewCount} yorum)</Text>
+                    )}
+                    {!!address && <Text style={s.calloutAddr}>{address}</Text>}
+                    <Text style={s.calloutAction}>Görüntülemek için dokun →</Text>
+                  </View>
+                </Callout>
+              </Marker>
+            );
+          })}
         </MapView>
       )}
 

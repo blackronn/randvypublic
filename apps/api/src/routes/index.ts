@@ -70,7 +70,7 @@ router.get(
           isActive: true,
           isApproved: true,
           subscription: {
-            status: { in: ['ACTIVE', 'CANCELLED'] },
+            status: { in: ['TRIALING', 'ACTIVE', 'CANCELLED'] },
             endDate: { gt: now },
           },
         },

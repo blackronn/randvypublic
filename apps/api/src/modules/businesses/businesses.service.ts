@@ -82,11 +82,11 @@ export class BusinessesService {
       where: {
         isActive: true,
         isApproved: true, // sadece admin onaylı işletmeler listelenir
-        // Aboneliği devam eden işletmeler listelenir.
+        // Ücretsiz denemesi veya aboneliği devam eden işletmeler listelenir.
         // İptal etmiş olsa bile ödediği gün bitene kadar görünür.
         // Sadece EXPIRED veya endDate geçmişse listeden düşer.
         subscription: {
-          status: { in: ['ACTIVE', 'CANCELLED'] },
+          status: { in: ['TRIALING', 'ACTIVE', 'CANCELLED'] },
           endDate: { gt: new Date() },
         },
         ...(query.search && {
