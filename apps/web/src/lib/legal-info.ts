@@ -19,6 +19,7 @@ export const LEGAL = {
 
 export const LEGAL_PAGES = [
   { href: '/legal/privacy', label: 'Gizlilik ve KVKK' },
+  { href: '/legal/account-deletion', label: 'Hesap ve Veri Silme' },
   { href: '/legal/cookies', label: 'Çerez Politikası' },
   { href: '/legal/terms', label: 'Kullanım ve Üyelik Koşulları' },
   { href: '/legal/distance-sales', label: 'İşletme Abonelik Sözleşmesi' },
