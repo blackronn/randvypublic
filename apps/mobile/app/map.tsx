@@ -17,7 +17,6 @@ import MapView, { Marker, Callout, PROVIDER_DEFAULT } from 'react-native-maps';
 import { Feather } from '@expo/vector-icons';
 import { useApiQuery } from '@/hooks/useApi';
 import { useUserLocation } from '@/hooks/useUserLocation';
-import { OSMTileLayer, OSM_ATTRIBUTION } from '@/components/maps/OSMTileLayer';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 
 interface Business {
@@ -128,7 +127,6 @@ export default function MapScreen() {
           showsUserLocation
           showsMyLocationButton
         >
-          <OSMTileLayer />
           {businesses.map((b) => (
             <Marker
               key={b.id}
@@ -165,12 +163,6 @@ export default function MapScreen() {
         </MapView>
       )}
 
-      {/* OSM attribution — telif zorunlu */}
-      {!isLoading && !error && businesses.length > 0 && (
-        <View style={s.osmBadge}>
-          <Text style={s.osmBadgeText}>{OSM_ATTRIBUTION}</Text>
-        </View>
-      )}
     </View>
   );
 }
@@ -206,17 +198,6 @@ const s = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing[2], padding: spacing[5] },
   emptyText: { color: colors.textTertiary, fontSize: fontSize.sm, textAlign: 'center' },
 
-  // OSM attribution badge — sağ altta
-  osmBadge: {
-    position: 'absolute',
-    bottom: 8,
-    right: 8,
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  osmBadgeText: { fontSize: 9, color: '#374151' },
   retryBtn: {
     marginTop: spacing[3],
     backgroundColor: colors.primary,
