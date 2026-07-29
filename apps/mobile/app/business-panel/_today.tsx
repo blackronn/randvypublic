@@ -259,7 +259,7 @@ export default function BugunScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
-  const { businessId, business, isOwner } = useOwnedBusiness();
+  const { businessId, business, isOwner, refetch: rBusiness } = useOwnedBusiness();
   const [refreshing, setRefreshing] = useState(false);
   const [pendingActionIds, setPendingActionIds] = useState<Set<string>>(new Set());
   const today = format(new Date(), 'yyyy-MM-dd');
@@ -287,11 +287,20 @@ export default function BugunScreen() {
     { enabled: !!businessId },
   );
 
+  // Admin onayı panel açıkken verilirse uyarı kısa süre içinde kendiliğinden
+  // kalksın. Aşağıdaki pull-to-refresh de aynı veriyi anında yeniler.
+  useEffect(() => {
+    const id = setInterval(() => {
+      void rBusiness();
+    }, 2 * 60_000);
+    return () => clearInterval(id);
+  }, [rBusiness]);
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.all([rStats(), rToday(), rPending()]);
+    await Promise.all([rBusiness(), rStats(), rToday(), rPending()]);
     setRefreshing(false);
-  }, [rStats, rToday, rPending]);
+  }, [rBusiness, rStats, rToday, rPending]);
 
   // ── Randevu listeleri ──────────────────────────────────────────────────────
   const todayAppts = useMemo(() =>
@@ -540,6 +549,21 @@ export default function BugunScreen() {
         </TouchableOpacity>
       </View>
 
+      {business?.isApproved === false && (
+        <View style={s.approvalNotice}>
+          <View style={s.approvalIcon}>
+            <Feather name="clock" size={18} color="#b45309" />
+          </View>
+          <View style={s.approvalCopy}>
+            <Text style={s.approvalTitle}>İşletmen onay bekliyor</Text>
+            <Text style={s.approvalText}>
+              Hizmetlerini, personelini ve çalışma saatlerini şimdiden hazırlayabilirsin.
+              Ekibimiz onayladıktan sonra işletmen aramada görünür ve randevu almaya başlar.
+            </Text>
+          </View>
+        </View>
+      )}
+
       {/* ── Bekleyen Onaylar (Swipe-to-confirm) ───────────────────────────── */}
       {pending.length > 0 && (
         <View style={s.section}>
@@ -713,6 +737,35 @@ const s = StyleSheet.create({
   },
   // Stat kartları header'a binsin
   statsOverlap: { marginTop: -36 },
+
+  approvalNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginTop: spacing[4],
+    marginHorizontal: spacing[4],
+    padding: spacing[4],
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: '#fcd34d',
+    backgroundColor: '#fffbeb',
+    gap: spacing[3],
+  },
+  approvalIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#fef3c7',
+  },
+  approvalCopy: { flex: 1 },
+  approvalTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: '#78350f' },
+  approvalText: {
+    marginTop: spacing[1],
+    fontSize: fontSize.xs,
+    lineHeight: 18,
+    color: '#92400e',
+  },
 
   section: { marginTop: spacing[6], paddingHorizontal: spacing[5] },
   sectionHeader: { marginBottom: spacing[3] },

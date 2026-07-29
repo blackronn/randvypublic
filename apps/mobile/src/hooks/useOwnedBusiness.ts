@@ -11,6 +11,9 @@ export interface OwnedBusiness {
   coverUrl?: string | null;
   avgRating: number;
   reviewCount: number;
+  isApproved: boolean;
+  whatsappConfirmationEnabled?: boolean;
+  whatsappReminderEnabled?: boolean;
   category?: { id: string; name: string; slug: string };
   address?: {
     street: string;
@@ -23,8 +26,10 @@ interface MeResponse {
   ownedBusiness: OwnedBusiness | null;
 }
 
-interface StaffMeResponse {
-  data?: { id: string; userId?: string }[];
+interface StaffProfile {
+  id: string;
+  userId?: string;
+  autoConfirmAppointments?: boolean;
 }
 
 export function useOwnedBusiness() {
@@ -41,16 +46,16 @@ export function useOwnedBusiness() {
   const business = meQuery.data?.ownedBusiness ?? null;
   const businessId = business?.id ?? null;
 
-  // STAFF için staff kaydını bul (kendi profilini düzenlemek için staffId gerekli)
-  const staffMeQuery = useApiQuery<{ id: string; userId?: string }[]>(
+  // Owner da işletme oluşturulurken bir staff kaydı alır. Her rol için oturum
+  // açan kişinin kendi kaydını bul; otomatik onay kişiye özeldir.
+  const staffMeQuery = useApiQuery<StaffProfile[]>(
     ['business-staff-me', businessId],
     `/api/businesses/${businessId}/staff/manage`,
-    { enabled: !!businessId && role === 'STAFF' },
+    { enabled: !!businessId && (role === 'BUSINESS_OWNER' || role === 'STAFF') },
   );
 
-  // Owner için tek staff kaydı yok; STAFF için userId eşleşeni bul
-  const myStaff = role === 'STAFF' && Array.isArray(staffMeQuery.data)
-    ? staffMeQuery.data.find((s) => s.userId === userId) ?? staffMeQuery.data[0]
+  const myStaff = Array.isArray(staffMeQuery.data)
+    ? staffMeQuery.data.find((s) => s.userId === userId) ?? null
     : null;
   const staffId = myStaff?.id ?? null;
 
@@ -58,6 +63,7 @@ export function useOwnedBusiness() {
     business,
     businessId,
     staffId,
+    staffProfile: myStaff,
     isLoading: meQuery.isLoading,
     isError: meQuery.isError,
     refetch: meQuery.refetch,

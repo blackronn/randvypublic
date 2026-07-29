@@ -77,7 +77,7 @@ staffRouter.patch(
   staffController.toggleAvailability,
 );
 
-// Personel bazlı otomatik onay — STAFF kendi ayarını, owner herhangi birininkini değiştirir
+// Personel bazlı otomatik onay — owner ve STAFF yalnızca kendi ayarını değiştirir.
 staffRouter.patch(
   '/:staffId/auto-confirm',
   authenticate,

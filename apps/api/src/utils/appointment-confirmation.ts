@@ -3,6 +3,7 @@ import { sendAppointmentConfirmationWhatsApp } from './whatsapp.service.js';
 import { notifyAppointmentConfirmed } from './notify.helpers.js';
 import { sendSMS, appointmentConfirmedSMS } from './sms.service.js';
 import { formatIstanbulDateTR, formatIstanbulTimeTR } from './time.js';
+import { canUseBusinessWhatsApp } from '../modules/businesses/business-whatsapp-settings.js';
 
 /**
  * "Güvenli C" teslim kararı: WhatsApp kabul edilirse yalnızca WhatsApp; aksi
@@ -78,9 +79,20 @@ export async function deliverAppointmentConfirmation(
   });
   const timeStr = formatIstanbulTimeTR(input.startTime);
 
-  const address = await prisma.businessAddress.findUnique({
-    where: { businessId: input.businessId },
+  const businessSettings = await prisma.business.findUnique({
+    where: { id: input.businessId },
+    select: {
+      isActive: true,
+      isApproved: true,
+      whatsappConfirmationEnabled: true,
+      subscription: { select: { status: true, endDate: true } },
+      address: true,
+    },
   });
+  const address = businessSettings?.address ?? null;
+  const whatsappAllowed = !!businessSettings
+    && businessSettings.whatsappConfirmationEnabled
+    && canUseBusinessWhatsApp(businessSettings);
   const addressText = address
     ? [address.street, address.district, address.city].filter(Boolean).join(', ')
     : '';
@@ -93,6 +105,7 @@ export async function deliverAppointmentConfirmation(
   const canPush = await customerCanReceivePush(input.customerId);
 
   const trySendWhatsApp = async (): Promise<boolean> => {
+    if (!whatsappAllowed) return false;
     if (canPush || input.suppressPaidCustomerChannels) return false;
     if (!input.customerPhone) return false;
     return sendAppointmentConfirmationWhatsApp({
@@ -124,9 +137,14 @@ export async function deliverAppointmentConfirmation(
         endTime: input.endTime,
         appointmentId: input.appointmentId,
         // Push alabilen veya mobil uygulamadan gelen kullanıcıya ücretli SMS gönderme
-        skipSms: canPush || input.suppressPaidCustomerChannels,
+        skipSms: canPush || input.suppressPaidCustomerChannels || !whatsappAllowed,
       });
-    } else if (input.customerPhone && !canPush && !input.suppressPaidCustomerChannels) {
+    } else if (
+      whatsappAllowed
+      && input.customerPhone
+      && !canPush
+      && !input.suppressPaidCustomerChannels
+    ) {
       await sendSMS(
         input.customerPhone,
         appointmentConfirmedSMS(input.businessName, dateStr, timeStr, input.serviceName),

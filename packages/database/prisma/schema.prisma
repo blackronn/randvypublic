@@ -168,6 +168,8 @@ model Business {
   avgRating               Float   @default(0) @map("avg_rating")
   reviewCount             Int     @default(0) @map("review_count")
   autoConfirmAppointments Boolean @default(false) @map("auto_confirm_appointments")
+  whatsappConfirmationEnabled Boolean @default(false) @map("whatsapp_confirmation_enabled")
+  whatsappReminderEnabled     Boolean @default(false) @map("whatsapp_reminder_enabled")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -306,8 +308,8 @@ model Staff {
   color                   String?  @default("#6C47FF")
   isAvailable             Boolean  @default(true) @map("is_available")
   isActive                Boolean  @default(true) @map("is_active")
-  // Personel bazlı otomatik randevu onayı. Etkin onay = işletme geneli VEYA bu personel.
-  // Personel kendisi açıp kapatabilir (belki bazı personeller istemez).
+  // Personel bazlı otomatik randevu onayı. Owner dahil herkes yalnızca kendi
+  // staff kaydındaki tercihi açıp kapatır.
   autoConfirmAppointments Boolean  @default(false) @map("auto_confirm_appointments")
   createdAt               DateTime @default(now()) @map("created_at")
   updatedAt               DateTime @updatedAt @map("updated_at")
@@ -375,6 +377,7 @@ model Appointment {
   currency           String            @default("TRY")
   reminderSentAt     DateTime?         @map("reminder_sent_at")
   twoHourReminderSentAt DateTime?      @map("two_hour_reminder_sent_at")
+  noShowMarkedAt     DateTime?         @map("no_show_marked_at")
   createdAt          DateTime          @default(now()) @map("created_at")
   updatedAt          DateTime          @updatedAt @map("updated_at")
 
@@ -393,6 +396,7 @@ model Appointment {
   @@index([manualCustomerId])
   @@index([staffId])
   @@index([businessId, startTime])
+  @@index([businessId, status, noShowMarkedAt])
   @@index([status])
   @@map("appointments")
 }

@@ -585,7 +585,7 @@ export class StaffService {
 
   /**
    * Personel bazlı otomatik randevu onayı ayarı.
-   * STAFF sadece KENDİ ayarını, owner/admin herhangi bir personelinkini değiştirebilir.
+   * Owner ve STAFF sadece KENDİ ayarını; admin herhangi bir personelinkini değiştirebilir.
    */
   async setAutoConfirm(
     businessId: string,
@@ -594,7 +594,7 @@ export class StaffService {
     role: string,
     enabled: boolean,
   ) {
-    if (role === 'STAFF') {
+    if (role !== 'ADMIN') {
       const me = await prisma.staff.findFirst({ where: { businessId, userId, isActive: true } });
       if (!me || me.id !== staffId) {
         throw new AppError('Sadece kendi ayarınızı değiştirebilirsiniz', 403, ErrorCodes.FORBIDDEN);

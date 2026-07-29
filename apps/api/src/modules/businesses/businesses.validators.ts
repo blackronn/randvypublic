@@ -50,6 +50,8 @@ export const updateBusinessValidator = [
   body('website').optional({ values: 'null' }).isURL({ protocols: ['http', 'https'], require_protocol: true }),
   body('avatarUrl').optional({ values: 'null' }).custom(isAllowedStoredImageUrl),
   body('coverUrl').optional({ values: 'null' }).custom(isAllowedStoredImageUrl),
+  body('whatsappConfirmationEnabled').optional().isBoolean(),
+  body('whatsappReminderEnabled').optional().isBoolean(),
 ];
 
 export const updateHoursValidator = [

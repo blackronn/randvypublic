@@ -6,11 +6,13 @@ import {
 } from './appointments.service.js';
 
 describe('appointment auto-confirm policy', () => {
-  it('auto-confirms only when the assigned staff enabled auto-confirm', () => {
+  it('auto-confirms when the assigned staff enabled auto-confirm', () => {
     expect(shouldAutoConfirmAppointment({
       assignedStaffAutoConfirm: true,
     })).toBe(true);
+  });
 
+  it('keeps the appointment pending when the assigned staff setting is disabled', () => {
     expect(shouldAutoConfirmAppointment({
       assignedStaffAutoConfirm: false,
     })).toBe(false);

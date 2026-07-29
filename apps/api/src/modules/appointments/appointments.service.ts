@@ -8,7 +8,6 @@ import { createHmac, randomInt, timingSafeEqual } from 'crypto';
 import jwt from 'jsonwebtoken';
 import {
   assertAssignedStaffOrAdmin,
-  assertBusinessOwnerForAppointment,
   assertCanViewAppointment,
   getAppointmentOrThrow,
 } from '../../lib/appointment-access.js';
@@ -37,6 +36,7 @@ import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { normalizePhone, phoneVariants, upsertManualCustomerForUser } from '../../utils/phone.js';
 import { sendGuestAppointmentVerificationWhatsApp } from '../../utils/whatsapp.service.js';
 import { syncAppointmentToGoogleCalendar } from '../calendar/google-calendar.service.js';
+import { assertNotNoShowBanned } from './no-show-policy.js';
 
 const ACTIVE_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.PENDING,
@@ -374,6 +374,8 @@ export class AppointmentsService {
       throw new AppError('Randevu geçmiş bir zamana alınamaz', 400, ErrorCodes.BAD_REQUEST);
     }
 
+    await assertNotNoShowBanned({ businessId: data.businessId, customerId });
+
     const [business, service, staff, staffService] = await Promise.all([
       prisma.business.findFirst({
         where: { id: data.businessId, isActive: true },
@@ -457,7 +459,8 @@ export class AppointmentsService {
           );
         }
 
-        // Otomatik onay yalnizca atanan personelin kendi tercihiyle calisir.
+        // Otomatik onay atanan personelin kendi tercihidir. İşletme sahibi de
+        // oluşturulurken açılan kendi staff kaydı üzerinden aynı kurala tabidir.
         const autoConfirm = shouldAutoConfirmAppointment({
           assignedStaffAutoConfirm: staff.autoConfirmAppointments,
         });
@@ -567,6 +570,8 @@ export class AppointmentsService {
     if (!phone || phone.replace(/\D/g, '').length < 10) {
       throw new AppError('Gecerli telefon zorunlu (en az 10 hane)', 422, ErrorCodes.VALIDATION_ERROR);
     }
+
+    await assertNotNoShowBanned({ businessId: data.businessId, phone });
 
     const otp = generateGuestOtp();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
@@ -716,6 +721,8 @@ export class AppointmentsService {
       throw new AppError('Geçerli telefon zorunlu (en az 10 hane)', 422, ErrorCodes.VALIDATION_ERROR);
     }
 
+    await assertNotNoShowBanned({ businessId: data.businessId, phone });
+
     const [business, service, staff, staffService] = await Promise.all([
       prisma.business.findFirst({
         where: { id: data.businessId, isActive: true },
@@ -800,7 +807,8 @@ export class AppointmentsService {
           console.log('[createGuest] Mevcut müşteri kullanıldı:', manualCustomer.id);
         }
 
-        // Otomatik onay yalnizca atanan personelin kendi tercihiyle calisir.
+        // Otomatik onay atanan personelin kendi tercihidir. İşletme sahibi de
+        // oluşturulurken açılan kendi staff kaydı üzerinden aynı kurala tabidir.
         const autoConfirm = shouldAutoConfirmAppointment({
           assignedStaffAutoConfirm: staff.autoConfirmAppointments,
         });
@@ -1361,15 +1369,26 @@ export class AppointmentsService {
 
   async markNoShow(appointmentId: string, userId: string, role: string) {
     const appointment = await getAppointmentOrThrow(appointmentId);
-    await assertBusinessOwnerForAppointment(appointment.businessId, userId, role);
+    await assertAssignedStaffOrAdmin(appointment, userId, role);
 
     if (appointment.status !== AppointmentStatus.CONFIRMED) {
       throw new AppError('Yalnızca onaylanmış randevular için no-show işaretlenebilir', 400, ErrorCodes.BAD_REQUEST);
     }
 
-    const updated = await prisma.appointment.update({
+    if (appointment.startTime > new Date()) {
+      throw new AppError('Randevu başlamadan müşteri gelmedi olarak işaretlenemez', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const changed = await prisma.appointment.updateMany({
+      where: { id: appointmentId, status: AppointmentStatus.CONFIRMED },
+      data: { status: AppointmentStatus.NO_SHOW, noShowMarkedAt: new Date() },
+    });
+    if (changed.count !== 1) {
+      throw new AppError('Randevu durumu başka bir işlem tarafından değiştirildi', 409, ErrorCodes.CONFLICT);
+    }
+
+    const updated = await prisma.appointment.findUniqueOrThrow({
       where: { id: appointmentId },
-      data: { status: AppointmentStatus.NO_SHOW },
       include: appointmentInclude,
     });
     syncGoogleCalendarAsync(updated.id);

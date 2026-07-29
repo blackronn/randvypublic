@@ -1,17 +1,25 @@
 /**
- * Geçmiş bekleyen randevuları otomatik NO_SHOW yapan cron job.
+ * Geçmiş randevular için bakım job'u.
  *
- * Sorun: Bir randevu PENDING durumunda kaldıysa ve saati geçtiyse,
- * panelde hala "Onay Bekliyor" gözüküyor. Halbuki o randevu fiili olarak geçmiş.
- *
- * Çözüm: Her 5 dakikada bir endTime < now olan PENDING'leri NO_SHOW'a çevir.
+ * - Süresi geçen PENDING kayıtları panelde bekletmemek için NO_SHOW'a taşır.
+ *   Bunlara noShowMarkedAt yazılmaz; müşteri engeline yalnızca personelin açıkça
+ *   "Gelmedi" işaretlediği randevular dahil edilir.
+ * - Bitişinden iki saat sonra hâlâ CONFIRMED olan randevuları COMPLETED yapar ve
+ *   hesap sahibi müşteriye işletmeyi puanlama bildirimi yollar.
  */
 import cron from 'node-cron';
 import { prisma } from '@appointly/database';
 import { AppointmentStatus } from '@prisma/client';
+import { notificationsService } from '../modules/notifications/notifications.service.js';
+import { syncAppointmentToGoogleCalendar } from '../modules/calendar/google-calendar.service.js';
 
-async function expirePendingAppointments() {
-  const now = new Date();
+export const AUTO_COMPLETE_DELAY_MS = 2 * 60 * 60 * 1000;
+
+export function automaticCompletionCutoff(now = new Date()): Date {
+  return new Date(now.getTime() - AUTO_COMPLETE_DELAY_MS);
+}
+
+async function expirePendingAppointments(now = new Date()) {
   const result = await prisma.appointment.updateMany({
     where: {
       status: AppointmentStatus.PENDING,
@@ -20,24 +28,79 @@ async function expirePendingAppointments() {
     data: { status: AppointmentStatus.NO_SHOW },
   });
   if (result.count > 0) {
-    console.log(
-      `[appointment-expire] ${result.count} geçmiş PENDING randevu NO_SHOW'a alındı`,
-    );
+    console.log(`[appointment-maintenance] ${result.count} geçmiş PENDING randevu kapatıldı`);
   }
 }
 
-export function startAppointmentExpireJob() {
-  // İlk başlangıçta bir kez çalıştır
-  void expirePendingAppointments().catch((err) => {
-    console.error('[appointment-expire] İlk çalıştırma hatası:', err);
+async function autoCompleteConfirmedAppointments(now = new Date()) {
+  const cutoff = automaticCompletionCutoff(now);
+  const appointments = await prisma.appointment.findMany({
+    where: {
+      status: AppointmentStatus.CONFIRMED,
+      endTime: { lte: cutoff },
+    },
+    select: {
+      id: true,
+      customerId: true,
+      business: { select: { name: true } },
+    },
   });
 
-  // Sonra her 5 dakikada bir tekrar
+  let completed = 0;
+  for (const appointment of appointments) {
+    // Birden fazla Railway instance'i aynı anda çalışsa bile yalnızca bir tanesi
+    // durumu değiştirsin ve tek puanlama bildirimi üretsin.
+    const changed = await prisma.appointment.updateMany({
+      where: {
+        id: appointment.id,
+        status: AppointmentStatus.CONFIRMED,
+        endTime: { lte: cutoff },
+      },
+      data: { status: AppointmentStatus.COMPLETED },
+    });
+    if (changed.count !== 1) continue;
+
+    completed += 1;
+    if (appointment.customerId) {
+      notificationsService.dispatchAsync({
+        userId: appointment.customerId,
+        type: 'SYSTEM',
+        title: 'Randevun nasıldı?',
+        body: `${appointment.business.name} deneyimini değerlendirerek diğer müşterilere yardımcı ol.`,
+        data: {
+          appointmentId: appointment.id,
+          inviteReview: true,
+          action: 'REVIEW_REQUEST',
+        },
+      });
+    }
+
+    void syncAppointmentToGoogleCalendar(appointment.id).catch(() => {
+      // Takvim entegrasyonu bakım job'unu durdurmasın.
+    });
+  }
+
+  if (completed > 0) {
+    console.log(`[appointment-maintenance] ${completed} randevu otomatik tamamlandı`);
+  }
+}
+
+async function runAppointmentMaintenance() {
+  const now = new Date();
+  await expirePendingAppointments(now);
+  await autoCompleteConfirmedAppointments(now);
+}
+
+export function startAppointmentExpireJob() {
+  void runAppointmentMaintenance().catch((err) => {
+    console.error('[appointment-maintenance] İlk çalıştırma hatası:', err);
+  });
+
   cron.schedule('*/5 * * * *', () => {
-    void expirePendingAppointments().catch((err) => {
-      console.error('[appointment-expire] Cron hatası:', err);
+    void runAppointmentMaintenance().catch((err) => {
+      console.error('[appointment-maintenance] Cron hatası:', err);
     });
   });
 
-  console.log('[appointment-expire] Job başlatıldı — her 5 dakikada çalışacak');
+  console.log('[appointment-maintenance] Job başlatıldı — her 5 dakikada çalışacak');
 }

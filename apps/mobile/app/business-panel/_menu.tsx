@@ -8,7 +8,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
-import { useApiQuery } from '@/hooks/useApi';
 import { api } from '@/services/api';
 
 interface MenuItem {
@@ -65,34 +64,34 @@ function Row({ item }: { item: MenuItem }) {
 
 // ─── Auto-confirm switch (kompakt, raporların üstünde) ───────────────────────
 function AutoConfirmToggle() {
-  const { businessId } = useOwnedBusiness();
+  const { businessId, staffId, staffProfile } = useOwnedBusiness();
   const qc = useQueryClient();
-  const { data: detail } = useApiQuery<{ autoConfirmAppointments?: boolean }>(
-    ['business-detail-settings', businessId],
-    `/api/businesses/${businessId}`,
-    { enabled: !!businessId },
-  );
 
   const [enabled, setEnabled] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (detail?.autoConfirmAppointments !== undefined) {
-      setEnabled(detail.autoConfirmAppointments);
+    if (staffProfile?.autoConfirmAppointments !== undefined) {
+      setEnabled(staffProfile.autoConfirmAppointments);
     }
-  }, [detail?.autoConfirmAppointments]);
+  }, [staffProfile?.autoConfirmAppointments]);
 
   const handleToggle = async (next: boolean) => {
-    if (!businessId) return;
+    if (!businessId || !staffId) {
+      Toast.show({ type: 'error', text1: 'Personel profili bulunamadı' });
+      return;
+    }
     setEnabled(next); // optimistic
     setSaving(true);
     try {
-      await api.put(`/api/businesses/${businessId}`, { autoConfirmAppointments: next });
-      void qc.invalidateQueries({ queryKey: ['business-detail-settings'] });
+      await api.patch(`/api/businesses/${businessId}/staff/${staffId}/auto-confirm`, {
+        autoConfirmAppointments: next,
+      });
+      await qc.invalidateQueries({ queryKey: ['business-staff-me', businessId] });
       Toast.show({
         type: 'success',
         text1: next ? 'Otomatik onay AÇIK' : 'Otomatik onay KAPALI',
-        text2: next ? 'Gelen randevular otomatik onaylanacak' : 'Manuel onaylama gerekecek',
+        text2: next ? 'Sana alınan randevular otomatik onaylanacak' : 'Manuel onaylama gerekecek',
       });
     } catch {
       setEnabled(!next);
@@ -115,7 +114,7 @@ function AutoConfirmToggle() {
       </View>
       <Switch
         value={enabled}
-        disabled={saving || !businessId}
+        disabled={saving || !businessId || !staffId}
         onValueChange={handleToggle}
         trackColor={{ false: colors.border, true: '#10b98155' }}
         thumbColor={enabled ? '#10b981' : (colors.outline ?? '#fff')}

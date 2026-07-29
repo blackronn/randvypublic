@@ -7,6 +7,7 @@ import { sendPushNotification } from '../utils/push.service.js';
 import { customerCanReceivePush } from '../utils/appointment-confirmation.js';
 import { notificationsService } from '../modules/notifications/notifications.service.js';
 import { formatIstanbulDateTR, formatIstanbulTimeTR } from '../utils/time.js';
+import { canUseBusinessWhatsApp } from '../modules/businesses/business-whatsapp-settings.js';
 
 function formatDateTR(date: Date): string {
   return formatIstanbulDateTR(date, {
@@ -43,7 +44,16 @@ async function sendTwoHourReminders(): Promise<void> {
     include: {
       customer: { select: { id: true, phone: true, firstName: true } },
       manualCustomer: { select: { phone: true, firstName: true } },
-      business: { select: { name: true, phone: true } },
+      business: {
+        select: {
+          name: true,
+          phone: true,
+          isActive: true,
+          isApproved: true,
+          whatsappReminderEnabled: true,
+          subscription: { select: { status: true, endDate: true } },
+        },
+      },
       service: { select: { name: true } },
     },
   });
@@ -70,8 +80,10 @@ async function sendTwoHourReminders(): Promise<void> {
 
       // Push alabilen uygulama kullanıcısına ücretli kanal gönderme.
       const canPush = await customerCanReceivePush(appointment.customer?.id ?? null);
+      const whatsappAllowed = appointment.business.whatsappReminderEnabled
+        && canUseBusinessWhatsApp(appointment.business);
 
-      if (!canPush) {
+      if (!canPush && whatsappAllowed) {
         const sentViaWhatsApp = await sendTwoHourAppointmentReminderWhatsApp({
           toPhoneE164: phone,
           customerName,

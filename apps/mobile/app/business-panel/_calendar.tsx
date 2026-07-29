@@ -1380,6 +1380,40 @@ export default function BusinessCalendarScreen() {
                       <Text style={styles.actionBtnText}>✓ Tamamlandı</Text>
                     </TouchableOpacity>
                   )}
+                  {appt.status === 'CONFIRMED' && start.getTime() <= Date.now() && (
+                    <TouchableOpacity
+                      style={[styles.actionBtn, { backgroundColor: '#dc2626' }]}
+                      onPress={() => {
+                        Alert.alert(
+                          'Müşteri gelmedi',
+                          'Bu randevuyu “Gelmedi” olarak işaretlemek istediğine emin misin?',
+                          [
+                            { text: 'Vazgeç', style: 'cancel' },
+                            {
+                              text: 'Gelmedi Olarak İşaretle',
+                              style: 'destructive',
+                              onPress: async () => {
+                                try {
+                                  await api.put(`/api/appointments/${appt.id}/no-show`);
+                                  Toast.show({ type: 'info', text1: 'Müşteri gelmedi olarak işaretlendi' });
+                                  detailSheetRef.current?.close();
+                                  void queryClient.invalidateQueries();
+                                } catch (error: any) {
+                                  Toast.show({
+                                    type: 'error',
+                                    text1: 'İşlem başarısız',
+                                    text2: error?.response?.data?.message,
+                                  });
+                                }
+                              },
+                            },
+                          ],
+                        );
+                      }}
+                    >
+                      <Text style={styles.actionBtnText}>Gelmedi</Text>
+                    </TouchableOpacity>
+                  )}
                   {appt.status !== 'COMPLETED' && (
                     <TouchableOpacity
                       style={[styles.actionBtn, styles.actionBtnOutline]}
@@ -2262,9 +2296,10 @@ const styles = StyleSheet.create({
   detailIcon: { fontSize: 14, width: 20 },
   detailText: { fontSize: fontSize.sm, color: colors.textPrimary },
   detailBadgeRow: { marginBottom: spacing[4] },
-  detailActions: { flexDirection: 'row', gap: spacing[3] },
+  detailActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[3] },
   actionBtn: {
     flex: 1,
+    minWidth: '45%',
     paddingVertical: 12,
     borderRadius: radius.md,
     alignItems: 'center',

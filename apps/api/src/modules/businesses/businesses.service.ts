@@ -12,6 +12,7 @@ import {
   parseDateOnlyUtc,
 } from '../../utils/time.js';
 import { generateAvailableSlots } from './availability-slots.js';
+import { canUseBusinessWhatsApp } from './business-whatsapp-settings.js';
 
 export interface ListBusinessesQuery {
   category?: string;
@@ -423,10 +424,33 @@ export class BusinessesService {
       website?: string | null;
       avatarUrl?: string | null;
       coverUrl?: string | null;
-      autoConfirmAppointments?: boolean;
+      whatsappConfirmationEnabled?: boolean;
+      whatsappReminderEnabled?: boolean;
     },
   ) {
     await assertBusinessOwnerOrAdmin(businessId, userId, role);
+
+    const changesWhatsAppPreferences =
+      data.whatsappConfirmationEnabled !== undefined
+      || data.whatsappReminderEnabled !== undefined;
+
+    if (changesWhatsAppPreferences && role !== 'ADMIN') {
+      const business = await prisma.business.findUnique({
+        where: { id: businessId },
+        select: {
+          isActive: true,
+          isApproved: true,
+          subscription: { select: { status: true, endDate: true } },
+        },
+      });
+      if (!business || !canUseBusinessWhatsApp(business)) {
+        throw new AppError(
+          'WhatsApp bildirimleri için işletme onayı ve aktif deneme veya abonelik gereklidir',
+          403,
+          ErrorCodes.FORBIDDEN,
+        );
+      }
+    }
 
     return prisma.business.update({
       where: { id: businessId },
@@ -438,7 +462,8 @@ export class BusinessesService {
         ...(data.website !== undefined && { website: data.website }),
         ...(data.avatarUrl !== undefined && { avatarUrl: data.avatarUrl }),
         ...(data.coverUrl !== undefined && { coverUrl: data.coverUrl }),
-        ...(data.autoConfirmAppointments !== undefined && { autoConfirmAppointments: data.autoConfirmAppointments }),
+        ...(data.whatsappConfirmationEnabled !== undefined && { whatsappConfirmationEnabled: data.whatsappConfirmationEnabled }),
+        ...(data.whatsappReminderEnabled !== undefined && { whatsappReminderEnabled: data.whatsappReminderEnabled }),
       },
       include: {
         category: { select: { id: true, name: true, slug: true } },
