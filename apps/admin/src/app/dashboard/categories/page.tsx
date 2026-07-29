@@ -131,7 +131,7 @@ export default function CategoriesPage() {
                       className="w-full rounded-lg border px-3 py-2 text-sm"
                     />
                     <p className="text-xs text-amber-600">
-                      Slug'ı değiştirirsen web'deki /{cat.slug}/... linkleri ve kategori görsel eşleşmesi etkilenir.
+                      Slug’ı değiştirirsen web’deki /{cat.slug}/... linkleri ve kategori görsel eşleşmesi etkilenir.
                     </p>
                     <div className="flex gap-2">
                       <button

@@ -10,8 +10,7 @@ import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { LegalConsent } from '@/components/auth/LegalConsent';
 import { LEGAL } from '@/lib/legal-info';
-import { api, unwrap } from '@/lib/api';
-import { useAuthStore } from '@/stores/auth.store';
+import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
 // ── Schemas ──────────────────────────────────────────────────────────────────
@@ -93,7 +92,6 @@ function StepDots({ step }: { step: 1 | 2 }) {
 
 export default function RegisterBusinessPage() {
   const router = useRouter();
-  const setAuth = useAuthStore((s) => s.setAuth);
   const [step, setStep] = useState<1 | 2>(1);
   const [accountData, setAccountData] = useState<AccountForm | null>(null);
   const [apiError, setApiError] = useState('');
@@ -280,7 +278,7 @@ export default function RegisterBusinessPage() {
             <ChevronLeft size={16} /> Geri
           </button>
           <h1 className="text-3xl font-bold mb-1">İşletme Bilgileri</h1>
-          <p className="text-ink-dim text-sm">Google'dan otomatik doldur, düzenle.</p>
+          <p className="text-ink-dim text-sm">Google’dan otomatik doldur, düzenle.</p>
         </div>
       )}
 
@@ -363,7 +361,7 @@ export default function RegisterBusinessPage() {
             {placeConfirmed && (
               <div className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-success bg-emerald-50 px-2.5 py-1 rounded-full">
                 <span className="w-1.5 h-1.5 rounded-full bg-success block shrink-0" />
-                Google'dan otomatik dolduruldu
+                Google’dan otomatik dolduruldu
               </div>
             )}
 
@@ -409,7 +407,7 @@ export default function RegisterBusinessPage() {
                   onClick={() => { setManualAddress(false); setAddress({ street: '', city: '', district: '', latitude: 0, longitude: 0 }); }}
                   className="text-xs text-ink-dim hover:text-primary"
                 >
-                  Vazgeç, Google'dan ara
+                  Vazgeç, Google’dan ara
                 </button>
               </div>
             )}

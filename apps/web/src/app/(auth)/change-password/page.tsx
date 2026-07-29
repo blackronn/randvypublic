@@ -37,7 +37,7 @@ export default function ChangePasswordPage() {
       // Taze token'ları her durumda persist et (user null/hidrasyon gecikse bile oturum düşmesin)
       setToken(tokens.accessToken);
       setRefreshToken(tokens.refreshToken);
-      const resolvedUser =
+      const resolvedUser: User =
         user ?? (await api.get<{ data: User }>('/api/auth/me').then(unwrap));
       const updatedUser = { ...resolvedUser, mustChangePassword: false };
       setAuth({

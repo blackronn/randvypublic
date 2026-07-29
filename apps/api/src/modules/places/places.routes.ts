@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { query } from 'express-validator';
 import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { validateRequest } from '../auth/auth.middleware.js';
+import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { placesRateLimiter } from '../../middleware/security-rate-limit.js';
 
 export const placesRouter = Router();
 
@@ -9,7 +11,8 @@ const PLACES_NEW_API = 'https://places.googleapis.com/v1/places';
 
 placesRouter.get(
   '/autocomplete',
-  [query('input').trim().notEmpty()],
+  placesRateLimiter,
+  [query('input').trim().isLength({ min: 3, max: 120 })],
   validateRequest,
   asyncHandler(async (req, res) => {
     const apiKey = process.env.GOOGLE_PLACES_API_KEY;
@@ -32,6 +35,10 @@ placesRouter.get(
         includedRegionCodes: ['tr'],
       }),
     });
+
+    if (!response.ok) {
+      throw new AppError('Konum arama servisine ulaşılamadı', 502, ErrorCodes.SERVICE_UNAVAILABLE);
+    }
 
     const data = await response.json() as {
       suggestions?: {
@@ -63,7 +70,8 @@ placesRouter.get(
 
 placesRouter.get(
   '/details',
-  [query('placeId').trim().notEmpty()],
+  placesRateLimiter,
+  [query('placeId').trim().matches(/^[A-Za-z0-9_-]{1,255}$/)],
   validateRequest,
   asyncHandler(async (req, res) => {
     const apiKey = process.env.GOOGLE_PLACES_API_KEY;
@@ -74,13 +82,17 @@ placesRouter.get(
 
     const placeId = req.query.placeId as string;
 
-    const response = await fetch(`${PLACES_NEW_API}/${placeId}`, {
+    const response = await fetch(`${PLACES_NEW_API}/${encodeURIComponent(placeId)}`, {
       headers: {
         'X-Goog-Api-Key': apiKey,
         'X-Goog-FieldMask':
           'displayName,formattedAddress,location,addressComponents,internationalPhoneNumber,websiteUri',
       },
     });
+
+    if (!response.ok) {
+      throw new AppError('Konum detay servisine ulaşılamadı', 502, ErrorCodes.SERVICE_UNAVAILABLE);
+    }
 
     const place = await response.json() as {
       displayName?: { text: string };

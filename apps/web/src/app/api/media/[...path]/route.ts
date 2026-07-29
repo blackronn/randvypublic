@@ -30,9 +30,10 @@ function fallbackImage() {
 
 export async function GET(
   request: Request,
-  { params }: { params: { path: string[] } },
+  { params }: { params: Promise<{ path: string[] }> },
 ) {
-  const rawSourceUrl = getR2ObjectUrl(params.path);
+  const { path } = await params;
+  const rawSourceUrl = getR2ObjectUrl(path);
   const cacheVersion = new URL(request.url).searchParams.get('v');
   const sourceUrl = rawSourceUrl && cacheVersion
     ? `${rawSourceUrl}?v=${encodeURIComponent(cacheVersion)}`

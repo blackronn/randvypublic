@@ -56,25 +56,26 @@ function fallbackImage(slug: string) {
 
 export async function GET(
   _request: Request,
-  { params }: { params: { slug: string } },
+  { params }: { params: Promise<{ slug: string }> },
 ) {
-  if (!ALLOWED_SLUGS.has(params.slug)) {
+  const { slug } = await params;
+  if (!ALLOWED_SLUGS.has(slug)) {
     return NextResponse.json({ message: 'Gorsel bulunamadi' }, { status: 404 });
   }
 
   let upstream: Response;
-  const r2Url = `${R2_ORIGIN}/categories/${encodeURIComponent(params.slug)}.jpg?v=${CATEGORY_IMAGE_VERSION}`;
+  const r2Url = `${R2_ORIGIN}/categories/${encodeURIComponent(slug)}.jpg?v=${CATEGORY_IMAGE_VERSION}`;
   try {
     upstream = await fetch(
-      IMAGE_OVERRIDES[params.slug] ?? r2Url,
+      IMAGE_OVERRIDES[slug] ?? r2Url,
       { next: { revalidate: 3600 } },
     );
   } catch {
-    return fallbackImage(params.slug);
+    return fallbackImage(slug);
   }
 
   if (!upstream.ok || !upstream.body) {
-    return fallbackImage(params.slug);
+    return fallbackImage(slug);
   }
 
   return new NextResponse(upstream.body, {

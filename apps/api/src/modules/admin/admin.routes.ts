@@ -143,7 +143,10 @@ adminRouter.patch(
     body('phone').optional().trim().notEmpty(),
     body('email').optional({ values: 'null' }).isEmail(),
     body('website').optional({ values: 'null' }).isString(),
-    body('googleReviewUrl').optional({ values: 'null' }).isString(),
+    body('googleReviewUrl').optional({ values: 'null' }).trim().isURL({
+      protocols: ['https'],
+      require_protocol: true,
+    }).isLength({ max: 2048 }),
     body('address').optional().isObject(),
     body('address.street').optional().trim().notEmpty(),
     body('address.city').optional().trim().notEmpty(),
@@ -320,7 +323,7 @@ adminRouter.post(
     body('categoryId').isUUID(),
     body('phone').trim().notEmpty(),
     body('email').optional({ values: 'falsy' }).isEmail(),
-    body('website').optional({ values: 'falsy' }).isURL(),
+    body('website').optional({ values: 'falsy' }).isURL({ protocols: ['http', 'https'], require_protocol: true }),
     body('googlePlaceId').optional({ values: 'falsy' }).isString(),
     body('address.street').trim().notEmpty(),
     body('address.city').trim().notEmpty(),
@@ -711,9 +714,9 @@ adminRouter.put(
   [
     param('code').isString().trim().notEmpty(),
     body('googleReviewUrl').optional({ values: 'null' }).trim().isURL({
-      protocols: ['https', 'http'],
+      protocols: ['https'],
       require_protocol: true,
-    }),
+    }).isLength({ max: 2048 }),
   ],
   validateRequest,
   asyncHandler(async (req, res) => {

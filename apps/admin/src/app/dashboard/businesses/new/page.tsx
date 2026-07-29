@@ -355,7 +355,7 @@ export default function NewBusinessPage() {
             Adres
             {form.googlePlaceId ? (
               <span className="ml-2 text-xs font-normal text-green-600">
-                Google'dan otomatik dolduruldu ({form.address.latitude.toFixed(4)}, {form.address.longitude.toFixed(4)})
+                Google’dan otomatik dolduruldu ({form.address.latitude.toFixed(4)}, {form.address.longitude.toFixed(4)})
               </span>
             ) : (
               <span className="ml-2 text-xs font-normal text-amber-500">

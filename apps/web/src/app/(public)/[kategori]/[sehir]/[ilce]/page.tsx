@@ -17,7 +17,7 @@ export const revalidate = 86400;
 export const dynamicParams = true;
 
 interface PageProps {
-  params: { kategori: string; sehir: string; ilce: string };
+  params: Promise<{ kategori: string; sehir: string; ilce: string }>;
 }
 
 // İlçe kombinasyonları çok fazla → ilk istekte üretilsin (build patlamasını önle).
@@ -26,10 +26,11 @@ export function generateStaticParams() {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { kategori, sehir, ilce } = await params;
   const [cats, locs] = await Promise.all([fetchCategories(), fetchLocations()]);
-  const cat = findCategoryBySlug(cats, params.kategori);
-  const loc = findLocationBySlug(locs, params.sehir);
-  const district = findDistrictBySlug(loc, params.ilce);
+  const cat = findCategoryBySlug(cats, kategori);
+  const loc = findLocationBySlug(locs, sehir);
+  const district = findDistrictBySlug(loc, ilce);
   if (!cat || !loc || !district) return { title: 'Bulunamadı', robots: { index: false, follow: false } };
 
   const biz = await fetchBusinessList({
@@ -49,17 +50,18 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   return {
     title,
     description,
-    alternates: { canonical: `/${cat.slug}/${params.sehir}/${params.ilce}` },
-    openGraph: { type: 'website', title, description, url: `/${cat.slug}/${params.sehir}/${params.ilce}` },
+    alternates: { canonical: `/${cat.slug}/${sehir}/${ilce}` },
+    openGraph: { type: 'website', title, description, url: `/${cat.slug}/${sehir}/${ilce}` },
     ...(n < 1 ? { robots: { index: false, follow: true } } : {}),
   };
 }
 
 export default async function Page({ params }: PageProps) {
+  const { kategori, sehir, ilce } = await params;
   const [cats, locs] = await Promise.all([fetchCategories(), fetchLocations()]);
-  const cat = findCategoryBySlug(cats, params.kategori);
-  const loc = findLocationBySlug(locs, params.sehir);
-  const district = findDistrictBySlug(loc, params.ilce);
+  const cat = findCategoryBySlug(cats, kategori);
+  const loc = findLocationBySlug(locs, sehir);
+  const district = findDistrictBySlug(loc, ilce);
   if (!cat || !loc || !district) notFound();
 
   const businesses = await fetchBusinessList({
@@ -75,10 +77,10 @@ export default async function Page({ params }: PageProps) {
   const nearbyDistricts = (loc.districts ?? [])
     .filter((d) => d !== district)
     .slice(0, 6)
-    .map((d) => ({ label: `${d} ${catName}`, href: `/${cat.slug}/${params.sehir}/${citySlug(d)}` }));
+    .map((d) => ({ label: `${d} ${catName}`, href: `/${cat.slug}/${sehir}/${citySlug(d)}` }));
   const otherCatsInDistrict = cats
     .filter((c) => c.slug !== cat.slug)
-    .map((c) => ({ label: `${district} ${c.name}`, href: `/${c.slug}/${params.sehir}/${params.ilce}` }));
+    .map((c) => ({ label: `${district} ${c.name}`, href: `/${c.slug}/${sehir}/${ilce}` }));
 
   const faqs = [
     {
@@ -98,15 +100,15 @@ export default async function Page({ params }: PageProps) {
   const breadcrumb = [
     { name: 'Anasayfa', path: '/' },
     { name: catName, path: `/${cat.slug}` },
-    { name: city, path: `/${cat.slug}/${params.sehir}` },
-    { name: district, path: `/${cat.slug}/${params.sehir}/${params.ilce}` },
+    { name: city, path: `/${cat.slug}/${sehir}` },
+    { name: district, path: `/${cat.slug}/${sehir}/${ilce}` },
   ];
 
   return (
     <>
       <JsonLd
         data={[
-          itemListJsonLd(businesses, `/${cat.slug}/${params.sehir}/${params.ilce}`),
+          itemListJsonLd(businesses, `/${cat.slug}/${sehir}/${ilce}`),
           faqJsonLd(faqs),
           breadcrumbJsonLd(breadcrumb),
         ]}
@@ -122,7 +124,7 @@ export default async function Page({ params }: PageProps) {
         sections={[
           { title: `${city}'de yakın ilçeler`, links: nearbyDistricts },
           { title: `${district}'de diğer kategoriler`, links: otherCatsInDistrict },
-          { title: city, links: [{ label: `${city} ${catName} (tümü)`, href: `/${cat.slug}/${params.sehir}` }] },
+          { title: city, links: [{ label: `${city} ${catName} (tümü)`, href: `/${cat.slug}/${sehir}` }] },
         ]}
         faqs={faqs}
         localText={`${district} (${city}) bölgesinde ${catLower} mı arıyorsun? Randvy, ${district} ve çevresindeki ${catLower} salonlarını tek sayfada toplar. İşletmelerin hizmetlerini, fiyatlarını, çalışma saatlerini ve gerçek müşteri puanlarını karşılaştırabilir; en yakın veya en beğenilen salonu kolayca seçebilirsin. Müsait saati belirleyip online randevunu birkaç saniyede, ücretsiz oluşturursun — telefonla uğraşmadan, 7/24.`}

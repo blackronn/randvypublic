@@ -22,7 +22,7 @@ async function getTransporter(): Promise<Transporter> {
   if (!etherealAccount) {
     const testAccount = await nodemailer.createTestAccount();
     etherealAccount = { user: testAccount.user, pass: testAccount.pass };
-    console.log('[email] Ethereal test hesabı oluşturuldu:', testAccount.user);
+    console.log('[email] Ethereal test hesabı oluşturuldu');
   }
 
   transporter = nodemailer.createTransport({
@@ -43,7 +43,7 @@ export interface SendEmailOptions {
 }
 
 export async function sendEmail(options: SendEmailOptions): Promise<void> {
-  console.log('[email] Gönderiliyor:', { to: options.to, subject: options.subject });
+  console.log('[email] Gönderim başlatıldı:', { subject: options.subject });
 
   // 1) Resend HTTP API — PaaS (Railway) giden SMTP portlarını engellediği için HTTPS (443) ile gönder.
   const RESEND_API_KEY = process.env.RESEND_API_KEY;
@@ -73,10 +73,10 @@ export async function sendEmail(options: SendEmailOptions): Promise<void> {
         }),
       });
       if (!res.ok) {
-        console.error('[email] Resend HATA:', res.status, await res.text());
+        console.error('[email] Resend HATA:', res.status);
       } else {
         const data = (await res.json().catch(() => ({}))) as { id?: string };
-        console.log('[email] Resend gönderildi:', { to: options.to, id: data?.id });
+        console.log('[email] Resend gönderildi:', { id: data?.id });
       }
     } catch (err) {
       console.error('[email] Resend HATA:', err);
@@ -104,7 +104,7 @@ export async function sendEmail(options: SendEmailOptions): Promise<void> {
     if (preview) {
       console.log('[email] Ethereal önizleme:', preview);
     } else {
-      console.log('[email] Gönderildi:', { to: options.to, subject: options.subject, messageId: info.messageId });
+      console.log('[email] Gönderildi:', { subject: options.subject, messageId: info.messageId });
     }
   } catch (err) {
     console.error('[email] HATA:', err);

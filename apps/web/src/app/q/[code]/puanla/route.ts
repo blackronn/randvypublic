@@ -7,10 +7,11 @@ import { API_URL } from '@/lib/resolve-url';
 // Link girilmemişse salon sayfasına, atanmamış/bilinmeyen kodda "yakında"ya düşer.
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: NextRequest, { params }: { params: { code: string } }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
   let target: string | null = null;
   try {
-    const res = await fetch(`${API_URL}/api/qr/${encodeURIComponent(params.code)}/review-scan`, {
+    const res = await fetch(`${API_URL}/api/qr/${encodeURIComponent(code)}/review-scan`, {
       cache: 'no-store',
       headers: { 'user-agent': req.headers.get('user-agent') ?? '' },
     });
@@ -22,7 +23,14 @@ export async function GET(req: NextRequest, { params }: { params: { code: string
     // API'ye ulaşılamadı — yakında sayfasına düş
   }
   // Google yorum linki mutlak URL'dir; iç hedefler (salon/yakında) origin'de kalır.
-  const dest =
-    target && /^https?:\/\//i.test(target) ? target : new URL(target ?? '/yakinda', req.url);
+  let dest: URL;
+  try {
+    const candidate = new URL(target ?? '/yakinda', req.url);
+    dest = candidate.protocol === 'https:' || candidate.origin === req.nextUrl.origin
+      ? candidate
+      : new URL('/yakinda', req.url);
+  } catch {
+    dest = new URL('/yakinda', req.url);
+  }
   return NextResponse.redirect(dest, 302);
 }

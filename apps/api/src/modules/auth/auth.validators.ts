@@ -1,5 +1,6 @@
 import { body } from 'express-validator';
 import { UserRole } from '@prisma/client';
+import { isAllowedStoredImageUrl } from '../../utils/url-validation.js';
 
 const ALLOWED_REGISTER_ROLES = [UserRole.CUSTOMER, UserRole.BUSINESS_OWNER] as const;
 
@@ -103,5 +104,8 @@ export const updateMeValidator = [
     .optional({ values: 'falsy' })
     .custom(isValidPhone)
     .withMessage('Gecerli bir telefon girin'),
-  body('avatarUrl').optional({ values: 'null' }).isURL().withMessage('Gecerli bir avatar URL girin'),
+  body('avatarUrl')
+    .optional({ values: 'null' })
+    .custom(isAllowedStoredImageUrl)
+    .withMessage('Avatar yalnızca Randvy görsel yükleme alanından seçilebilir'),
 ];

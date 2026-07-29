@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { body } from 'express-validator';
-import { Prisma, PaymentProvider as PrismaPaymentProvider, PaymentAttemptStatus, SubscriptionPlan } from '@prisma/client';
+import { Prisma, PaymentProvider as PrismaPaymentProvider } from '@prisma/client';
+import type { PaymentAttemptStatus, SubscriptionPlan } from '@prisma/client';
 import { prisma } from '@appointly/database';
 import { getPaymentProvider, getSelectedPaymentCapabilities, getSelectedPaymentProviderName } from '../../lib/payment/index.js';
 import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
@@ -13,10 +14,7 @@ import { subscriptionsService } from './subscriptions.service.js';
 import { createSubscriptionReturnState } from './subscription-return-state.js';
 import type { PaymentAttemptRecord } from './subscription-purchase.service.js';
 import { verifyAppleSubscriptionTransaction } from '../../lib/payment/apple-app-store.js';
-
-function getApiBaseUrl(req: { protocol: string; get(name: string): string | undefined }) {
-  return process.env.API_URL || `${req.protocol}://${req.get('host')}`;
-}
+import { getTrustedApiBaseUrl } from '../../utils/public-url.js';
 
 function toAttemptRecord(record: {
   id: string;
@@ -232,7 +230,7 @@ subscriptionPurchaseRouter.post(
           attemptId,
           returnTarget: req.body.returnTarget,
         });
-        return `${getApiBaseUrl(req)}/api/subscription-return/${getSelectedPaymentProviderName()}?state=${encodeURIComponent(state)}`;
+        return `${getTrustedApiBaseUrl()}/api/subscription-return/${getSelectedPaymentProviderName()}?state=${encodeURIComponent(state)}`;
       },
     });
 

@@ -9,6 +9,7 @@ import {
   type SubscriptionPlan,
 } from '@prisma/client';
 import { applePlanForProduct } from '../../lib/payment/apple-app-store.js';
+import { timingSafeEqual } from 'node:crypto';
 
 export const revenueCatWebhookRouter = Router();
 
@@ -56,6 +57,17 @@ const ACTIVATING_EVENTS = new Set([
 /** Erişimi sonlandıran olaylar */
 const TERMINATING_EVENTS = new Set(['EXPIRATION']);
 
+function safeSecretEquals(received: string | undefined, expected: string): boolean {
+  if (!received) return false;
+  const left = Buffer.from(received);
+  const right = Buffer.from(expected);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
 function planForProduct(productId?: string): SubscriptionPlan | null {
   if (!productId) return null;
   try {
@@ -86,7 +98,7 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
     res.status(503).json({ error: 'Webhook yapılandırılmamış' });
     return;
   }
-  if (req.headers.authorization !== secret) {
+  if (!safeSecretEquals(req.headers.authorization, secret)) {
     console.warn('[rc-webhook] Geçersiz Authorization header');
     res.status(401).json({ error: 'Yetkisiz' });
     return;
@@ -109,8 +121,8 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
   try {
     // app_user_id = businessId (mobil SDK bu şekilde yapılandırılıyor)
     const businessId = event.app_user_id;
-    if (!businessId) {
-      console.warn('[rc-webhook] app_user_id yok, atlandı');
+    if (!businessId || !isUuid(businessId)) {
+      console.warn('[rc-webhook] Gecerli app_user_id yok, atlandi');
       res.json({ received: true });
       return;
     }
@@ -167,7 +179,8 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
             plan,
             status: subscriptionStatus,
             startDate: subscription.startDate < purchasedAt ? subscription.startDate : purchasedAt,
-            endDate: expiresAt,
+            // Gecikmis/tekrar oynatilmis eski webhook aktif sureyi kisaltmasin.
+            endDate: subscription.endDate > expiresAt ? subscription.endDate : expiresAt,
             price: paidAmount,
             isRecurring: true,
             source: store.source,
@@ -232,6 +245,15 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
     if (TERMINATING_EVENTS.has(event.type)) {
       const store = storeSource(event.store);
       if (store && subscription?.source === store.source) {
+        const eventExpiration = event.expiration_at_ms
+          ? new Date(event.expiration_at_ms)
+          : null;
+        if (!eventExpiration || subscription.endDate > eventExpiration) {
+          // Daha yeni bir renewal veritabanina uygulanmis; eski EXPIRATION olayi
+          // gecerli aboneligi kapatamaz.
+          res.json({ received: true, ignored: 'stale_expiration' });
+          return;
+        }
         await prisma.subscription.update({
           where: { businessId },
           data: { status: SubscriptionStatus.EXPIRED, isRecurring: false },

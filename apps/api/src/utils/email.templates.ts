@@ -21,6 +21,27 @@ const BRAND = {
 
 const YEAR = new Date().getFullYear();
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function safeSubject(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim();
+}
+
+function escapeIcs(value: string): string {
+  return value
+    .replaceAll('\\', '\\\\')
+    .replaceAll(/\r?\n/g, '\\n')
+    .replaceAll(',', '\\,')
+    .replaceAll(';', '\\;');
+}
+
 /** Marka logosu (yeşil rozet + R + randvy) — header ve footer'da kullanılır. */
 function logoMark(size: 'lg' | 'sm'): string {
   const badge = size === 'lg' ? 34 : 22;
@@ -43,7 +64,7 @@ function shell(title: string, bodyHtml: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light only">
-<title>${title}</title>
+<title>${escapeHtml(title)}</title>
 </head>
 <body style="margin:0;padding:0;background:${BRAND.pageBg};-webkit-font-smoothing:antialiased;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${BRAND.pageBg};">
@@ -55,7 +76,7 @@ function shell(title: string, bodyHtml: string): string {
 
         <!-- Kart -->
         <tr><td style="background:#ffffff;border-radius:16px;padding:36px 32px;box-shadow:0 4px 20px -6px rgba(8,40,28,0.12);">
-          <h1 style="margin:0 0 18px;color:${BRAND.ink};font-size:22px;font-weight:800;letter-spacing:-0.3px;line-height:1.25;">${title}</h1>
+          <h1 style="margin:0 0 18px;color:${BRAND.ink};font-size:22px;font-weight:800;letter-spacing:-0.3px;line-height:1.25;">${escapeHtml(title)}</h1>
           ${bodyHtml}
         </td></tr>
 
@@ -82,7 +103,7 @@ function shell(title: string, bodyHtml: string): string {
 function button(href: string, label: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0;"><tr>
     <td style="background:${BRAND.green};border-radius:10px;">
-      <a href="${href}" target="_blank" style="display:inline-block;padding:13px 32px;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;border-radius:10px;">${label}</a>
+      <a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 32px;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;border-radius:10px;">${escapeHtml(label)}</a>
     </td></tr></table>`;
 }
 
@@ -91,8 +112,8 @@ function detailRows(rows: [string, string][]): string {
   const body = rows
     .map(
       ([k, v], i) => `<tr>
-      <td style="padding:11px 16px;font-size:13px;color:${BRAND.inkDim};width:38%;${i > 0 ? `border-top:1px solid ${BRAND.rowLine};` : ''}">${k}</td>
-      <td style="padding:11px 16px;font-size:14px;color:${BRAND.ink};font-weight:600;${i > 0 ? `border-top:1px solid ${BRAND.rowLine};` : ''}">${v}</td>
+      <td style="padding:11px 16px;font-size:13px;color:${BRAND.inkDim};width:38%;${i > 0 ? `border-top:1px solid ${BRAND.rowLine};` : ''}">${escapeHtml(k)}</td>
+      <td style="padding:11px 16px;font-size:14px;color:${BRAND.ink};font-weight:600;${i > 0 ? `border-top:1px solid ${BRAND.rowLine};` : ''}">${escapeHtml(v)}</td>
     </tr>`,
     )
     .join('');
@@ -103,7 +124,7 @@ const p = (html: string): string =>
   `<p style="margin:0 0 13px;color:${BRAND.inkMid};font-size:15px;line-height:1.6;">${html}</p>`;
 const muted = (html: string): string =>
   `<p style="margin:10px 0 0;color:${BRAND.faint};font-size:13px;line-height:1.5;word-break:break-all;">${html}</p>`;
-const strong = (s: string): string => `<strong style="color:${BRAND.ink};">${s}</strong>`;
+const strong = (s: string): string => `<strong style="color:${BRAND.ink};">${escapeHtml(s)}</strong>`;
 
 // ─── Şablonlar ────────────────────────────────────────────────────────────────
 
@@ -112,7 +133,7 @@ function codeBox(code: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:22px 0;"><tr>
     <td align="center" style="background:#f2f7f4;border:1px solid ${BRAND.line};border-radius:12px;padding:18px 24px;">
       <div style="font-size:12px;font-weight:600;letter-spacing:0.5px;color:${BRAND.inkDim};text-transform:uppercase;margin-bottom:8px;">Doğrulama Kodun</div>
-      <div style="font-size:34px;font-weight:800;letter-spacing:10px;text-indent:10px;color:${BRAND.ink};font-family:'SF Mono',SFMono-Regular,ui-monospace,Consolas,Menlo,monospace;">${code}</div>
+      <div style="font-size:34px;font-weight:800;letter-spacing:10px;text-indent:10px;color:${BRAND.ink};font-family:'SF Mono',SFMono-Regular,ui-monospace,Consolas,Menlo,monospace;">${escapeHtml(code)}</div>
     </td></tr></table>`;
 }
 
@@ -129,7 +150,7 @@ export function welcomeEmail(
        ${p('Hesabını aktifleştirmek için aşağıdaki 6 haneli kodu uygulamaya/siteye gir — ya da butona tıklayarak otomatik doğrula.')}
        ${codeBox(code)}
        ${button(verificationLink, 'E-postamı Doğrula')}
-       ${muted(`Buton çalışmıyorsa bu bağlantıyı tarayıcına yapıştır:<br>${verificationLink}`)}`,
+       ${muted(`Buton çalışmıyorsa bu bağlantıyı tarayıcına yapıştır:<br>${escapeHtml(verificationLink)}`)}`,
     ),
   };
 }
@@ -143,7 +164,7 @@ export function passwordResetEmail(firstName: string, resetLink: string): { subj
        ${p(`Şifre sıfırlama talebinde bulundun. Aşağıdaki bağlantı ${strong('1 saat')} geçerlidir.`)}
        ${button(resetLink, 'Şifremi Sıfırla')}
        ${p('Bu talebi sen yapmadıysan bu e-postayı görmezden gelebilirsin; şifren değişmez.')}
-       ${muted(resetLink)}`,
+       ${muted(escapeHtml(resetLink))}`,
     ),
   };
 }
@@ -158,7 +179,7 @@ export function appointmentConfirmedEmail(
   icsContent: string,
 ): { subject: string; html: string; icsAttachment?: { filename: string; content: string } } {
   return {
-    subject: `Randevun onaylandı — ${businessName}`,
+    subject: safeSubject(`Randevun onaylandı — ${businessName}`),
     html: shell(
       'Randevun onaylandı',
       `${p(`Merhaba ${strong(customerName)},`)}
@@ -211,7 +232,7 @@ export function appointmentCancelledEmail(
       'Randevun iptal edildi',
       `${p(`Merhaba ${strong(recipientName)},`)}
        ${p(`${strong(businessName)} işletmesindeki ${strong(appointmentDate)} tarihli randevun iptal edildi.`)}
-       ${p(`${strong('Sebep:')} ${reason}`)}
+       ${p(`${strong('Sebep:')} ${escapeHtml(reason)}`)}
        ${muted('Yeni bir randevu oluşturmak için Randvy uygulamasını kullanabilirsin.')}`,
     ),
   };
@@ -223,7 +244,7 @@ export function subscriptionExpiringEmail(
   endDate: string,
 ): { subject: string; html: string } {
   return {
-    subject: `Aboneliğin ${endDate} tarihinde sona eriyor`,
+    subject: safeSubject(`Aboneliğin ${endDate} tarihinde sona eriyor`),
     html: shell(
       'Aboneliğin sona eriyor',
       `${p(`Merhaba ${strong(firstName)},`)}
@@ -249,13 +270,13 @@ export function buildIcsEvent(params: {
 VERSION:2.0
 PRODID:-//Randvy//TR
 BEGIN:VEVENT
-UID:${params.uid}
+UID:${escapeIcs(params.uid)}
 DTSTAMP:${format(new Date())}
 DTSTART:${format(params.start)}
 DTEND:${format(params.end)}
-SUMMARY:${params.summary}
-DESCRIPTION:${params.description}
-LOCATION:${params.location}
+SUMMARY:${escapeIcs(params.summary)}
+DESCRIPTION:${escapeIcs(params.description)}
+LOCATION:${escapeIcs(params.location)}
 END:VEVENT
 END:VCALENDAR`;
 }

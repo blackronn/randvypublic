@@ -1,5 +1,6 @@
 import { prisma } from '@appointly/database';
-import admin from 'firebase-admin';
+import { cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getMessaging } from 'firebase-admin/messaging';
 
 let firebaseInitialized = false;
 
@@ -15,9 +16,9 @@ function initFirebase(): boolean {
   }
 
   try {
-    if (!admin.apps.length) {
-      admin.initializeApp({
-        credential: admin.credential.cert({
+    if (!getApps().length) {
+      initializeApp({
+        credential: cert({
           projectId,
           clientEmail,
           privateKey,
@@ -111,7 +112,7 @@ async function sendFirebasePushNotifications(
     return;
   }
 
-  const response = await admin.messaging().sendEachForMulticast({
+  const response = await getMessaging().sendEachForMulticast({
     tokens: tokens.map((t) => t.token),
     notification: { title, body },
     data: data ?? {},

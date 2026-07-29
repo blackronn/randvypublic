@@ -9,14 +9,14 @@ function requireJwtSecret() {
   return secret;
 }
 
-function isAllowedReturnTarget(raw: string) {
+export function isAllowedReturnTarget(raw: string) {
   const value = raw.trim();
   const lower = value.toLowerCase();
   if (
     lower.startsWith('randvy://') ||
     lower.startsWith('appointly://') ||
-    lower.startsWith('exp://') ||
-    lower.startsWith('exp+')
+    (process.env.NODE_ENV !== 'production'
+      && (lower.startsWith('exp://') || lower.startsWith('exp+')))
   ) {
     return true;
   }
@@ -26,7 +26,11 @@ function isAllowedReturnTarget(raw: string) {
     if (url.protocol === 'https:' && (url.hostname === 'randvy.com' || url.hostname.endsWith('.randvy.com'))) {
       return true;
     }
-    if (url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')) {
+    if (
+      process.env.NODE_ENV !== 'production'
+      && url.protocol === 'http:'
+      && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
+    ) {
       return true;
     }
   } catch {

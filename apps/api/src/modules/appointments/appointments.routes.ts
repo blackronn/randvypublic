@@ -8,6 +8,12 @@ import {
   createAppointmentValidator,
   listMyAppointmentsValidator,
 } from './appointments.validators.js';
+import {
+  guestBookingRateLimiter,
+  guestOtpConfirmRateLimiter,
+  guestOtpIpRateLimiter,
+  guestOtpPhoneRateLimiter,
+} from '../../middleware/security-rate-limit.js';
 
 export const appointmentsRouter = Router();
 
@@ -22,6 +28,8 @@ appointmentsRouter.post(
 // Misafir (üyeliği olmayan) randevu — auth gerekmez
 appointmentsRouter.post(
   '/guest/request-otp',
+  guestOtpIpRateLimiter,
+  guestOtpPhoneRateLimiter,
   [
     body('businessId').isUUID(),
     body('staffId').isUUID(),
@@ -32,6 +40,7 @@ appointmentsRouter.post(
     body('phone').trim().notEmpty().isString(),
     body('email').optional({ values: 'falsy' }).isEmail(),
     body('notes').optional({ values: 'falsy' }).isString().isLength({ max: 500 }),
+    body('verificationToken').optional({ values: 'falsy' }).isString().isLength({ max: 2048 }),
   ],
   validateRequest,
   appointmentsController.requestGuestOtp,
@@ -39,6 +48,7 @@ appointmentsRouter.post(
 
 appointmentsRouter.post(
   '/guest/confirm',
+  guestOtpConfirmRateLimiter,
   [
     body('verificationId').isUUID(),
     body('token').trim().isLength({ min: 6, max: 6 }).isNumeric(),
@@ -49,6 +59,7 @@ appointmentsRouter.post(
 
 appointmentsRouter.post(
   '/guest',
+  guestBookingRateLimiter,
   [
     body('businessId').isUUID(),
     body('staffId').isUUID(),
@@ -59,6 +70,7 @@ appointmentsRouter.post(
     body('phone').trim().notEmpty().isString(),
     body('email').optional({ values: 'falsy' }).isEmail(),
     body('notes').optional({ values: 'falsy' }).isString().isLength({ max: 500 }),
+    body('verificationToken').isString().isLength({ min: 20, max: 2048 }),
   ],
   validateRequest,
   appointmentsController.createGuest,

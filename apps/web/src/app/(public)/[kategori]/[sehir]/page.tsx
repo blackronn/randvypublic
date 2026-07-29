@@ -16,7 +16,7 @@ export const revalidate = 86400;
 export const dynamicParams = true;
 
 interface PageProps {
-  params: { kategori: string; sehir: string };
+  params: Promise<{ kategori: string; sehir: string }>;
 }
 
 export async function generateStaticParams() {
@@ -28,9 +28,10 @@ export async function generateStaticParams() {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { kategori, sehir } = await params;
   const [cats, locs] = await Promise.all([fetchCategories(), fetchLocations()]);
-  const cat = findCategoryBySlug(cats, params.kategori);
-  const loc = findLocationBySlug(locs, params.sehir);
+  const cat = findCategoryBySlug(cats, kategori);
+  const loc = findLocationBySlug(locs, sehir);
   if (!cat || !loc) return { title: 'Bulunamadı', robots: { index: false, follow: false } };
 
   const biz = await fetchBusinessList({ category: cat.slug, city: loc.city, limit: 24 });
@@ -48,17 +49,18 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   return {
     title,
     description,
-    alternates: { canonical: `/${cat.slug}/${params.sehir}` },
-    openGraph: { type: 'website', title, description, url: `/${cat.slug}/${params.sehir}` },
+    alternates: { canonical: `/${cat.slug}/${sehir}` },
+    openGraph: { type: 'website', title, description, url: `/${cat.slug}/${sehir}` },
     // İnce içerik koruması: hiç işletme yoksa indeksleme ama linkleri takip et.
     ...(n < 1 ? { robots: { index: false, follow: true } } : {}),
   };
 }
 
 export default async function Page({ params }: PageProps) {
+  const { kategori, sehir } = await params;
   const [cats, locs] = await Promise.all([fetchCategories(), fetchLocations()]);
-  const cat = findCategoryBySlug(cats, params.kategori);
-  const loc = findLocationBySlug(locs, params.sehir);
+  const cat = findCategoryBySlug(cats, kategori);
+  const loc = findLocationBySlug(locs, sehir);
   if (!cat || !loc) notFound();
 
   const businesses = await fetchBusinessList({ category: cat.slug, city: loc.city, limit: 24 });
@@ -68,11 +70,11 @@ export default async function Page({ params }: PageProps) {
 
   const districtLinks = (loc.districts ?? []).slice(0, 40).map((d) => ({
     label: `${d} ${catName}`,
-    href: `/${cat.slug}/${params.sehir}/${citySlug(d)}`,
+    href: `/${cat.slug}/${sehir}/${citySlug(d)}`,
   }));
   const otherCatsInCity = cats
     .filter((c) => c.slug !== cat.slug)
-    .map((c) => ({ label: `${city} ${c.name}`, href: `/${c.slug}/${params.sehir}` }));
+    .map((c) => ({ label: `${city} ${c.name}`, href: `/${c.slug}/${sehir}` }));
   const otherCities = locs
     .filter((l) => l.city !== city)
     .slice(0, 12)
@@ -96,14 +98,14 @@ export default async function Page({ params }: PageProps) {
   const breadcrumb = [
     { name: 'Anasayfa', path: '/' },
     { name: catName, path: `/${cat.slug}` },
-    { name: city, path: `/${cat.slug}/${params.sehir}` },
+    { name: city, path: `/${cat.slug}/${sehir}` },
   ];
 
   return (
     <>
       <JsonLd
         data={[
-          itemListJsonLd(businesses, `/${cat.slug}/${params.sehir}`),
+          itemListJsonLd(businesses, `/${cat.slug}/${sehir}`),
           faqJsonLd(faqs),
           breadcrumbJsonLd(breadcrumb),
         ]}

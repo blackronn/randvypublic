@@ -3,6 +3,7 @@ import { prisma } from '@appointly/database';
 import { AppointmentStatus } from '@prisma/client';
 import { assertBusinessMember } from '../../lib/business-access.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { needsSecretReseal, openSecret, sealSecret } from '../../utils/secret-box.js';
 
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -48,7 +49,29 @@ function getGoogleConfig() {
   };
 }
 
-function isAllowedReturnUrl(returnUrl: string): boolean {
+function matchesConfiguredReturnUrl(candidate: URL, configuredValue: string): boolean {
+  const value = configuredValue.trim();
+  if (!value) return false;
+  if (value.endsWith('://')) return candidate.protocol === value.toLowerCase().slice(0, -2);
+  try {
+    const allowed = new URL(value);
+    const localDevHost = allowed.protocol === 'http:'
+      && (allowed.hostname === 'localhost' || allowed.hostname === '127.0.0.1');
+    if (
+      candidate.protocol !== allowed.protocol
+      || candidate.hostname !== allowed.hostname
+      || (!localDevHost && candidate.port !== allowed.port)
+    ) return false;
+    const allowedPath = allowed.pathname.replace(/\/$/, '');
+    return !allowedPath
+      || candidate.pathname === allowedPath
+      || candidate.pathname.startsWith(`${allowedPath}/`);
+  } catch {
+    return false;
+  }
+}
+
+export function isAllowedGoogleCalendarReturnUrl(returnUrl: string): boolean {
   const configured = (process.env.GOOGLE_CALENDAR_RETURN_URL_PREFIXES ?? '')
     .split(',')
     .map((item) => item.trim())
@@ -56,12 +79,17 @@ function isAllowedReturnUrl(returnUrl: string): boolean {
   const allowed = [
     'appointly://',
     'randvy://',
-    'exp://',
-    'http://localhost',
-    'http://127.0.0.1',
+    ...(process.env.NODE_ENV === 'production'
+      ? []
+      : ['exp://', 'http://localhost/', 'http://127.0.0.1/']),
     ...configured,
   ];
-  return allowed.some((prefix) => returnUrl.startsWith(prefix));
+  try {
+    const candidate = new URL(returnUrl);
+    return allowed.some((value) => matchesConfiguredReturnUrl(candidate, value));
+  } catch {
+    return false;
+  }
 }
 
 function withGoogleCalendarStatus(returnUrl: string, status: string): string {
@@ -165,8 +193,20 @@ async function refreshAccessTokenIfNeeded(connection: {
   refreshToken: string;
   expiryDate: Date;
 }) {
+  const accessToken = openSecret(connection.accessToken);
+  const refreshToken = openSecret(connection.refreshToken);
+
   if (connection.expiryDate.getTime() - Date.now() > ACCESS_TOKEN_REFRESH_MARGIN_MS) {
-    return connection.accessToken;
+    if (needsSecretReseal(connection.accessToken) || needsSecretReseal(connection.refreshToken)) {
+      await prisma.googleCalendarConnection.update({
+        where: { id: connection.id },
+        data: {
+          accessToken: sealSecret(accessToken),
+          refreshToken: sealSecret(refreshToken),
+        },
+      });
+    }
+    return accessToken;
   }
 
   const config = getGoogleConfig();
@@ -178,7 +218,7 @@ async function refreshAccessTokenIfNeeded(connection: {
       body: new URLSearchParams({
         client_id: config.clientId,
         client_secret: config.clientSecret,
-        refresh_token: connection.refreshToken,
+        refresh_token: refreshToken,
         grant_type: 'refresh_token',
       }).toString(),
     },
@@ -188,7 +228,8 @@ async function refreshAccessTokenIfNeeded(connection: {
   await prisma.googleCalendarConnection.update({
     where: { id: connection.id },
     data: {
-      accessToken: token.access_token,
+      accessToken: sealSecret(token.access_token),
+      refreshToken: sealSecret(refreshToken),
       expiryDate: new Date(Date.now() + token.expires_in * 1000),
       scope: token.scope,
       tokenType: token.token_type,
@@ -250,7 +291,7 @@ export async function createGoogleCalendarAuthUrl(input: {
   returnUrl: string;
 }) {
   await assertBusinessMember(input.businessId, input.userId, input.role);
-  if (!isAllowedReturnUrl(input.returnUrl)) {
+  if (!isAllowedGoogleCalendarReturnUrl(input.returnUrl)) {
     throw new AppError('Geçersiz dönüş adresi', 400, ErrorCodes.BAD_REQUEST);
   }
 
@@ -325,7 +366,8 @@ export async function handleGoogleCalendarCallback(query: {
     },
     select: { refreshToken: true },
   });
-  const refreshToken = token.refresh_token ?? existing?.refreshToken;
+  const refreshToken = token.refresh_token
+    ?? (existing?.refreshToken ? openSecret(existing.refreshToken) : undefined);
   if (!refreshToken) {
     throw new AppError('Google refresh token alınamadı; lütfen erişimi tekrar onaylayın', 400, ErrorCodes.BAD_REQUEST);
   }
@@ -350,8 +392,8 @@ export async function handleGoogleCalendarCallback(query: {
       staffId: staff?.id ?? null,
       googleEmail: userInfo.email ?? null,
       calendarId: 'primary',
-      accessToken: token.access_token,
-      refreshToken,
+      accessToken: sealSecret(token.access_token),
+      refreshToken: sealSecret(refreshToken),
       scope: token.scope,
       tokenType: token.token_type,
       expiryDate: new Date(Date.now() + token.expires_in * 1000),
@@ -359,8 +401,8 @@ export async function handleGoogleCalendarCallback(query: {
     update: {
       staffId: staff?.id ?? null,
       googleEmail: userInfo.email ?? null,
-      accessToken: token.access_token,
-      refreshToken,
+      accessToken: sealSecret(token.access_token),
+      refreshToken: sealSecret(refreshToken),
       scope: token.scope,
       tokenType: token.token_type,
       expiryDate: new Date(Date.now() + token.expires_in * 1000),

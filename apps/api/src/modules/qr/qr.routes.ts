@@ -3,6 +3,7 @@ import { param } from 'express-validator';
 import { validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { qrService } from './qr.service.js';
+import { qrScanRateLimiter } from '../../middleware/security-rate-limit.js';
 
 export const qrRouter = Router();
 
@@ -10,6 +11,7 @@ export const qrRouter = Router();
 // sayaç artar, log yazılır, hedef path döner (atanmamışsa target=null → "yakında").
 qrRouter.get(
   '/:code/scan',
+  qrScanRateLimiter,
   param('code').isString().trim().notEmpty().isLength({ max: 20 }),
   validateRequest,
   asyncHandler(async (req, res) => {
@@ -22,6 +24,7 @@ qrRouter.get(
 // hedef Google yorum linki (linke girilmemişse salon sayfası, atanmamışsa null → "yakında").
 qrRouter.get(
   '/:code/review-scan',
+  qrScanRateLimiter,
   param('code').isString().trim().notEmpty().isLength({ max: 20 }),
   validateRequest,
   asyncHandler(async (req, res) => {

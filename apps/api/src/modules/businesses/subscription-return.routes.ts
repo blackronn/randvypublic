@@ -27,12 +27,16 @@ export const subscriptionReturnRouter = Router();
 
 // İzinli deep-link şemaları (mobil) — Expo Go (exp://), Expo dev client (exp+...),
 // prod custom scheme'ler (appointly://, randvy://).
-const ALLOWED_SCHEME_PREFIXES = ['exp://', 'exp+', 'appointly://', 'randvy://'];
+const ALLOWED_SCHEME_PREFIXES = ['appointly://', 'randvy://'];
 
 function isAllowedAppUrl(raw: string): boolean {
   const url = raw.trim();
   const lower = url.toLowerCase();
   if (ALLOWED_SCHEME_PREFIXES.some((p) => lower.startsWith(p))) return true;
+  if (
+    process.env.NODE_ENV !== 'production'
+    && (lower.startsWith('exp://') || lower.startsWith('exp+'))
+  ) return true;
   // HTTPS yalnızca randvy.com (ve alt alan adları) için; localhost dev'e izin.
   try {
     const parsed = new URL(url);
@@ -43,6 +47,7 @@ function isAllowedAppUrl(raw: string): boolean {
       return true;
     }
     if (
+      process.env.NODE_ENV !== 'production' &&
       parsed.protocol === 'http:' &&
       (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
     ) {

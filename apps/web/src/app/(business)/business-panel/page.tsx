@@ -16,7 +16,7 @@ interface Stats {
 }
 
 export default function TodayPage() {
-  const { data: business, summary, isOwner, staffId } = useOwnedBusiness();
+  const { data: business, summary, staffId } = useOwnedBusiness();
   const queryClient = useQueryClient();
   const [autoConfirm, setAutoConfirm] = useState(false);
   const [autoSaving, setAutoSaving] = useState(false);

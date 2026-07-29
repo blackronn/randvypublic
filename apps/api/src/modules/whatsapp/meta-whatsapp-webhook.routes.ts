@@ -69,7 +69,6 @@ metaWhatsAppWebhookRouter.post('/', (req: RawBodyRequest, res) => {
         if (status?.status === 'failed') {
           console.error('[meta-whatsapp] Mesaj teslim edilemedi', {
             messageId: status.id,
-            recipientId: status.recipient_id,
             errors: status.errors,
           });
         }

@@ -22,10 +22,15 @@ function normalizeUrl(url: string, platform: string): string {
       case 'TWITTER':   return `https://twitter.com/${handle}`;
       case 'FACEBOOK':  return `https://facebook.com/${handle}`;
       case 'YOUTUBE':   return `https://youtube.com/@${handle}`;
-      default: return u;
+      default:
+        throw new AppError('@kullanıcı adı bu platform için desteklenmiyor', 422, ErrorCodes.VALIDATION_ERROR);
     }
   }
-  return u;
+  const parsed = new URL(u);
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new AppError('Sosyal medya bağlantısı http veya https olmalıdır', 422, ErrorCodes.VALIDATION_ERROR);
+  }
+  return parsed.toString();
 }
 
 // GET /api/businesses/:businessId/social-links
@@ -48,9 +53,9 @@ socialLinksRouter.put(
   requireRole('BUSINESS_OWNER'),
   [
     param('businessId').isUUID(),
-    body('links').isArray(),
+    body('links').isArray({ max: ALLOWED_PLATFORMS.length }),
     body('links.*.platform').isIn(ALLOWED_PLATFORMS),
-    body('links.*.url').isString().trim().notEmpty(),
+    body('links.*.url').isString().trim().notEmpty().isLength({ max: 2048 }),
   ],
   validateRequest,
   asyncHandler(async (req, res) => {

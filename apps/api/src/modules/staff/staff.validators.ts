@@ -1,4 +1,5 @@
 import { body, param } from 'express-validator';
+import { isAllowedStoredImageUrl } from '../../utils/url-validation.js';
 
 export const businessIdParamValidator = [
   param('businessId').isUUID().withMessage('Geçerli bir işletme ID girin'),
@@ -14,7 +15,7 @@ export const createStaffValidator = [
   body('firstName').trim().notEmpty().isLength({ max: 100 }),
   body('lastName').trim().notEmpty().isLength({ max: 100 }),
   body('bio').optional({ values: 'null' }).isString().isLength({ max: 1000 }),
-  body('avatarUrl').optional({ values: 'null' }).isURL(),
+  body('avatarUrl').optional({ values: 'null' }).custom(isAllowedStoredImageUrl),
   body('email').optional({ values: 'falsy' }).isEmail().withMessage('Geçerli e-posta girin'),
   body('phone').optional({ values: 'falsy' }).isString(),
   body('serviceIds').isArray({ min: 1 }).withMessage('En az bir hizmet seçilmelidir'),
@@ -27,7 +28,7 @@ export const updateStaffValidator = [
   body('firstName').optional().trim().notEmpty().isLength({ max: 100 }),
   body('lastName').optional().trim().notEmpty().isLength({ max: 100 }),
   body('bio').optional({ values: 'null' }).isString(),
-  body('avatarUrl').optional({ values: 'null' }).isURL(),
+  body('avatarUrl').optional({ values: 'null' }).custom(isAllowedStoredImageUrl),
   body('color').optional({ values: 'null' }).isString().isLength({ max: 20 }),
   body('serviceIds').optional().isArray({ min: 1 }),
   body('serviceIds.*').optional().isUUID(),

@@ -2,24 +2,30 @@
 const nextConfig = {
   transpilePackages: ['@appointly/shared'],
   reactStrictMode: true,
-  // Build sırasında lint/tip kontrolünü atla. Proje hep `dev` ile çalıştırıldı,
-  // kullanılmayan import gibi tip/lint borçları var; runtime test edildi ve derleme
-  // başarılı. Bunlar production build'i durdurmasın (ayrıca temizlenebilir).
+  poweredByHeader: false,
+  // Mevcut genel lint borcu production build'i durdurmasın. TypeScript kontrolu
+  // ise build'de aktiftir; guvenlik-kritik tip hatalari gizlenmez.
   eslint: { ignoreDuringBuilds: true },
-  typescript: { ignoreBuildErrors: true },
-  // Next 14'ün dahili lucide-react barrel optimizer'ı bozuk olduğu için
+  // Dahili lucide-react barrel optimizer'ı sorunlu olduğu için
   // optimizePackageImports'tan lucide-react'i çıkar (boş liste = default'lar geçerli ama
   // bizim kullandığımız icon'lar için bu yetmiyor → per-file fallback gerekiyor)
   experimental: {
     optimizePackageImports: ['date-fns'],
   },
-  images: {
-    remotePatterns: [
-      { protocol: 'http', hostname: 'localhost' },
-      { protocol: 'http', hostname: '127.0.0.1' },
-      { protocol: 'http', hostname: '**' },
-      { protocol: 'https', hostname: '**' },
-    ],
+  // Uygulama next/image kullanmıyor. Her hostu kabul eden eski remotePatterns,
+  // /_next/image üzerinden iç ağ adreslerine SSRF yüzeyi açıyordu.
+  images: { unoptimized: true },
+  async headers() {
+    return [{
+      source: '/:path*',
+      headers: [
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'X-Frame-Options', value: 'DENY' },
+        { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self)' },
+        { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+      ],
+    }];
   },
 };
 

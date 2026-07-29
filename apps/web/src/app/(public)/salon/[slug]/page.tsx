@@ -10,7 +10,7 @@ import { absUrl, businessJsonLd, breadcrumbJsonLd } from '@/lib/seo';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 }
 
 class BusinessFetchNotFoundError extends Error {}
@@ -30,7 +30,8 @@ async function fetchBusiness(slug: string): Promise<BusinessDetail> {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  if (params.slug.startsWith('mock-')) {
+  const { slug } = await params;
+  if (slug.startsWith('mock-')) {
     return {
       title: 'Isletme bulunamadi',
       robots: { index: false, follow: false },
@@ -38,7 +39,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
 
   try {
-    const business = await fetchBusiness(params.slug);
+    const business = await fetchBusiness(slug);
     const city = business.address?.city ?? '';
     const district = business.address?.district ?? '';
     const cat = business.category?.name ?? 'Randevu';
@@ -79,18 +80,19 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     return {
       title: 'Randvy Isletme Sayfasi',
       description: 'Randvy uzerinden isletme detaylari, hizmetler ve uygun randevu saatlerini inceleyin.',
-      alternates: { canonical: `/salon/${params.slug}` },
+      alternates: { canonical: `/salon/${slug}` },
     };
   }
 }
 
 export default async function Page({ params }: PageProps) {
-  if (params.slug.startsWith('mock-')) {
+  const { slug } = await params;
+  if (slug.startsWith('mock-')) {
     notFound();
   }
 
   try {
-    const business = await fetchBusiness(params.slug);
+    const business = await fetchBusiness(slug);
     const city = business.address?.city;
 
     return (

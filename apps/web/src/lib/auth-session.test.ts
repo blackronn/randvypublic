@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import { expect, test } from 'vitest';
 import { validatePersistedSession } from './auth-session';
 
 test('refreshes the cached user from the server', async () => {
@@ -17,8 +16,8 @@ test('refreshes the cached user from the server', async () => {
     },
   });
 
-  assert.equal(cachedUser, serverUser);
-  assert.equal(logoutCalls, 0);
+  expect(cachedUser).toBe(serverUser);
+  expect(logoutCalls).toBe(0);
 });
 
 test('clears the persisted session when server validation fails', async () => {
@@ -36,7 +35,7 @@ test('clears the persisted session when server validation fails', async () => {
     },
   });
 
-  assert.equal(logoutCalls, 1);
+  expect(logoutCalls).toBe(1);
 });
 
 test('clears a persisted session when the server user is inactive', async () => {
@@ -54,8 +53,8 @@ test('clears a persisted session when the server user is inactive', async () => 
     },
   });
 
-  assert.equal(logoutCalls, 1);
-  assert.equal(setUserCalls, 0);
+  expect(logoutCalls).toBe(1);
+  expect(setUserCalls).toBe(0);
 });
 
 test('marks validation complete after the server check settles', async () => {
@@ -72,7 +71,7 @@ test('marks validation complete after the server check settles', async () => {
     },
   });
 
-  assert.equal(settled, true);
+  expect(settled).toBe(true);
 });
 
 test('keeps the persisted session on a transient network error', async () => {
@@ -89,5 +88,5 @@ test('keeps the persisted session on a transient network error', async () => {
     },
   });
 
-  assert.equal(logoutCalls, 0);
+  expect(logoutCalls).toBe(0);
 });

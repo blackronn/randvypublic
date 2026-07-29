@@ -5,6 +5,7 @@ import morgan from 'morgan';
 import { globalErrorHandler } from './utils/errors.js';
 import { getUploadsDirectory } from './utils/upload.js';
 import { router } from './routes/index.js';
+import { globalApiRateLimiter } from './middleware/security-rate-limit.js';
 
 export function createApp(): express.Express {
   const app = express();
@@ -59,9 +60,15 @@ export function createApp(): express.Express {
     }
     appCors(req, res, next);
   });
-  app.use(morgan('dev'));
+  // Query string'lerde OAuth code/state veya ödeme dönüş tokenları bulunabilir.
+  // İstek loguna yalnızca path yaz; hassas query değerlerini Railway loguna taşıma.
+  morgan.token('safe-path', (req) => (req.url ?? '/').split('?')[0]);
+  app.use(morgan(':method :safe-path :status :response-time ms - :res[content-length]'));
+
+  app.use('/api', globalApiRateLimiter);
 
   app.use(express.json({
+    limit: '100kb',
     verify: (req, _res, buffer) => {
       // Meta'nin X-Hub-Signature-256 imzasi ham HTTP govdesi uzerinden
       // hesaplanir. Yalnizca bu endpoint icin kopyalayarak diger isteklerde
@@ -71,7 +78,7 @@ export function createApp(): express.Express {
       }
     },
   }));
-  app.use(express.urlencoded({ extended: true }));
+  app.use(express.urlencoded({ extended: true, limit: '50kb', parameterLimit: 100 }));
 
   // Cross-Origin-Resource-Policy: cross-origin → farklı origin'den (mobil uygulama)
   // görsel yüklenebilsin. Helmet varsayılan olarak same-origin koyuyor.

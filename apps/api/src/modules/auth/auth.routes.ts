@@ -1,7 +1,17 @@
 import { Router } from 'express';
 import { authenticate, validateRequest } from './auth.middleware.js';
 import { authController } from './auth.controller.js';
-import { loginRateLimiter, forgotPasswordRateLimiter, verifyEmailRateLimiter, registerRateLimiter } from './auth.rate-limit.js';
+import {
+  forgotPasswordIpRateLimiter,
+  forgotPasswordRateLimiter,
+  loginAccountRateLimiter,
+  loginRateLimiter,
+  refreshTokenRateLimiter,
+  registerRateLimiter,
+  resetPasswordRateLimiter,
+  verifyEmailAccountRateLimiter,
+  verifyEmailRateLimiter,
+} from './auth.rate-limit.js';
 import {
   changePasswordValidator,
   forgotPasswordValidator,
@@ -25,7 +35,8 @@ authRouter.post(
 
 authRouter.post(
   '/verify-email',
-  verifyEmailRateLimiter, // OTP brute-force koruması (IP başına 10/15dk)
+  verifyEmailRateLimiter,
+  verifyEmailAccountRateLimiter,
   verifyEmailValidator,
   validateRequest,
   authController.verifyEmail,
@@ -33,7 +44,8 @@ authRouter.post(
 
 authRouter.post(
   '/resend-verification',
-  forgotPasswordRateLimiter, // email enumeration + spam koruması
+  forgotPasswordIpRateLimiter,
+  forgotPasswordRateLimiter,
   forgotPasswordValidator,
   validateRequest,
   authController.resendVerification,
@@ -41,7 +53,8 @@ authRouter.post(
 
 authRouter.post(
   '/login',
-  loginRateLimiter, // brute-force koruması (IP başına 15dk/5)
+  loginRateLimiter,
+  loginAccountRateLimiter,
   loginValidator,
   validateRequest,
   authController.login,
@@ -49,6 +62,7 @@ authRouter.post(
 
 authRouter.post(
   '/refresh-token',
+  refreshTokenRateLimiter,
   refreshTokenValidator,
   validateRequest,
   authController.refreshToken,
@@ -58,7 +72,8 @@ authRouter.post('/logout', authenticate, authController.logout);
 
 authRouter.post(
   '/forgot-password',
-  forgotPasswordRateLimiter, // email enumeration + spam koruması (saatte 3)
+  forgotPasswordIpRateLimiter,
+  forgotPasswordRateLimiter,
   forgotPasswordValidator,
   validateRequest,
   authController.forgotPassword,
@@ -66,6 +81,7 @@ authRouter.post(
 
 authRouter.post(
   '/reset-password',
+  resetPasswordRateLimiter,
   resetPasswordValidator,
   validateRequest,
   authController.resetPassword,

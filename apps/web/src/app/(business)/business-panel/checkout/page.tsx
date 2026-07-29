@@ -8,7 +8,6 @@ import { PanelHeader } from '@/components/business/PanelHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
 import { cn } from '@/lib/utils';
 
 type Period = 'today' | 'week' | 'month' | 'all';
@@ -48,7 +47,6 @@ const fmt = (kurus: number) =>
   `₺${(kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 function periodRange(p: Period) {
-  const now = new Date();
   const start = (d: Date) => { d.setHours(0,0,0,0); return d; };
   const end = (d: Date) => { d.setHours(23,59,59,999); return d; };
   if (p === 'today') {

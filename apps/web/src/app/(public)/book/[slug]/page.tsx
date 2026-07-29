@@ -158,7 +158,7 @@ export default function BookingPage() {
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
       <Link href={`/salon/${slug}`} className="inline-flex items-center gap-1 text-sm text-ink-dim hover:text-primary mb-4 sm:mb-6">
-        <ArrowLeft size={14} /> {business.name}'e dön
+        <ArrowLeft size={14} /> {business.name}’e dön
       </Link>
 
       <Stepper current={step} />
@@ -272,6 +272,10 @@ export default function BookingPage() {
                     phone,
                     email: guestEmail.trim() || undefined,
                     notes: booking.notes || undefined,
+                    verificationToken:
+                      typeof window !== 'undefined'
+                        ? localStorage.getItem(`randvy_guest_verification:${phone}`) ?? undefined
+                        : undefined,
                   };
 
                   if (!guestVerificationId) {
@@ -299,10 +303,14 @@ export default function BookingPage() {
                     return;
                   }
 
-                  await api.post('/api/appointments/guest/confirm', {
+                  const confirmResponse = await api.post('/api/appointments/guest/confirm', {
                     verificationId: guestVerificationId,
                     token: guestOtp,
                   });
+                  const verificationToken = confirmResponse.data?.data?.verificationToken;
+                  if (typeof window !== 'undefined' && typeof verificationToken === 'string') {
+                    localStorage.setItem(`randvy_guest_verification:${phone}`, verificationToken);
+                  }
                   setDone({
                     serviceName: booking.service!.name,
                     staffName: `${booking.staff!.firstName} ${booking.staff!.lastName}`.trim(),

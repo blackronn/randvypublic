@@ -3,6 +3,8 @@ import path from 'path';
 import multer from 'multer';
 import sharp from 'sharp';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { randomUUID } from 'node:crypto';
+import { getTrustedApiBaseUrl } from './public-url.js';
 export type ImageUploadType = 'avatar' | 'cover' | 'gallery';
 
 // Cloudflare R2 (S3 uyumlu, kalıcı). R2 env'leri set'liyse oraya yüklenir; değilse yerel disk (dev).
@@ -29,6 +31,7 @@ function getR2(): S3Client | null {
 const UPLOAD_DIR = path.resolve(process.cwd(), 'uploads');
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_INPUT_PIXELS = 40_000_000;
 
 const RESIZE_CONFIG: Record<ImageUploadType, { width: number; height: number }> = {
   avatar: { width: 400, height: 400 },
@@ -72,19 +75,19 @@ const ALLOWED_SHARP_FORMATS = new Set(['jpeg', 'jpg', 'png', 'webp']);
 export async function processAndSaveImage(
   buffer: Buffer,
   type: ImageUploadType,
-  originalName: string,
+  _originalName: string,
 ): Promise<{ url: string; filename: string }> {
   const { width, height } = RESIZE_CONFIG[type];
-  const filename = `${type}-${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`;
+  const filename = `${type}-${Date.now()}-${randomUUID()}.jpg`;
 
   // Güvenlik: client-trust'lı mimetype yerine GERÇEK içeriği Sharp ile doğrula.
   // sharp.metadata() image header'ı parse eder; format ALLOWED listede değilse reddet.
-  const meta = await sharp(buffer).metadata().catch(() => null);
+  const meta = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS }).metadata().catch(() => null);
   if (!meta || !meta.format || !ALLOWED_SHARP_FORMATS.has(meta.format)) {
     throw new Error('Geçersiz veya desteklenmeyen görsel formatı');
   }
 
-  const output = await sharp(buffer)
+  const output = await sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS })
     .resize(width, height, { fit: 'cover', position: 'centre' })
     .flatten({ background: '#ffffff' }) // JPEG'in alfası yok — şeffaflığı beyaza düzleştir (alfa yoksa etkisiz)
     .jpeg({ quality: 82, mozjpeg: true })
@@ -103,14 +106,14 @@ export async function processAndSaveImage(
       }),
     );
     const url = `${R2_PUBLIC_URL}/${objectPath}`;
-    console.log('[upload] R2:', { type, originalName, url });
+    console.log('[upload] R2 görseli kaydedildi:', { type, filename });
     return { url, filename };
   }
 
   // Fallback: yerel disk (dev)
   fs.writeFileSync(path.join(UPLOAD_DIR, filename), output);
-  const baseUrl = process.env.API_URL ?? 'http://localhost:4000';
+  const baseUrl = getTrustedApiBaseUrl();
   const url = `${baseUrl}/uploads/${filename}`;
-  console.log('[upload] disk:', { type, originalName, url });
+  console.log('[upload] yerel görsel kaydedildi:', { type, filename });
   return { url, filename };
 }

@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
-import { Calendar, Clock, X, MapPin, User } from '@/components/icons';
+import { Calendar, Clock, X, User } from '@/components/icons';
 import { useMyAppointments, useCancelAppointment } from '@/hooks/useAppointments';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
@@ -68,11 +68,11 @@ export default function AppointmentsPage() {
             const statusKey = String(a.status ?? '').toUpperCase();
             const status = STATUS_LABELS[statusKey] ?? DEFAULT_STATUS;
             const canCancel = statusKey === 'PENDING' || statusKey === 'CONFIRMED';
-            const serviceName = a.service?.name ?? 'Hizmet';
+            const serviceName = a.services.map((service) => service.name).join(', ') || 'Hizmet';
             const staffName = a.staff
               ? `${a.staff.firstName} ${a.staff.lastName}`
               : null;
-            const duration = a.service?.durationMinutes ?? null;
+            const duration = a.services.reduce((total, service) => total + service.durationMinutes, 0) || null;
             return (
               <div key={a.id} className="bg-white rounded-xl border border-border-soft p-4 sm:p-5 hover:shadow-soft transition-shadow">
                 <div className="flex items-start justify-between gap-3 mb-3">

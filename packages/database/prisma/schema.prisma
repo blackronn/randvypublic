@@ -401,6 +401,7 @@ model GuestAppointmentVerification {
   id        String    @id @default(uuid()) @db.Uuid
   phone     String
   token     String
+  attemptCount Int      @default(0) @map("attempt_count")
   payload   Json
   expiresAt DateTime  @map("expires_at")
   usedAt    DateTime? @map("used_at")

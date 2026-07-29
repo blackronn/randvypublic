@@ -6,10 +6,11 @@ import { API_URL } from '@/lib/resolve-url';
 // hatasında "yakında" sayfasına düşer — basılı QR asla kırık link göstermez.
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: NextRequest, { params }: { params: { code: string } }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
   let target: string | null = null;
   try {
-    const res = await fetch(`${API_URL}/api/qr/${encodeURIComponent(params.code)}/scan`, {
+    const res = await fetch(`${API_URL}/api/qr/${encodeURIComponent(code)}/scan`, {
       cache: 'no-store',
       headers: { 'user-agent': req.headers.get('user-agent') ?? '' },
     });

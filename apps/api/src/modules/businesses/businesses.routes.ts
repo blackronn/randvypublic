@@ -35,8 +35,11 @@ import { StripePaymentProvider } from '../../lib/payment/stripe.provider.js';
 import { assertBusinessOwnerOrAdmin, assertBusinessMember } from '../../lib/business-access.js';
 import { prisma } from '@appointly/database';
 import { body } from 'express-validator';
+import { PaymentMethod, type SubscriptionPlan } from '@prisma/client';
 import { requireCurrentLegalAcceptance } from '../legal/legal-policy.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
+import { getTrustedApiBaseUrl } from '../../utils/public-url.js';
+import { isAllowedReturnTarget } from '../subscriptions/subscription-return-state.js';
 
 export const businessesRouter = Router();
 
@@ -274,8 +277,8 @@ businessesRouter.post(
       .custom((value) => value === true)
       .withMessage('Abonelik sözleşmesinin kabul edilmesi zorunludur'),
     body('agreementVersion').isString().trim().notEmpty(),
-    body('successUrl').isString().notEmpty(),
-    body('cancelUrl').isString().notEmpty(),
+    body('successUrl').isString().notEmpty().custom(isAllowedReturnTarget),
+    body('cancelUrl').isString().notEmpty().custom(isAllowedReturnTarget),
   ],
   validateRequest,
   asyncHandler(async (req, res) => {
@@ -313,7 +316,7 @@ businessesRouter.post(
     if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
 
     // Eğer mobile özel scheme (exp/appointly) ise — backend proxy kullan
-    const apiBase = process.env.API_URL || `http://${req.get('host')}`;
+    const apiBase = getTrustedApiBaseUrl();
     const wrapMobileUrl = (rawUrl: string, kind: 'success' | 'cancel') => {
       if (/^https?:\/\//i.test(rawUrl)) return rawUrl; // Web zaten HTTPS
       // Stripe {CHECKOUT_SESSION_ID} placeholder'ı korumalı — kullanıcı kaldırırsa biz ekleyelim
@@ -434,9 +437,9 @@ businessesRouter.post(
 
     const sub = await subscriptionsService.create({
       businessId,
-      plan: plan as any,
+      plan: plan as SubscriptionPlan,
       price: planDef.amountKurus / 100,
-      method: 'CARD' as any,
+      method: PaymentMethod.CARD,
       stripeSessionId: sessionId, // payment kaydı bu ID ile → idempotency anahtarı
       ...(isRecurring
         ? {

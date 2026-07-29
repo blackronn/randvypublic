@@ -339,8 +339,8 @@ export default function QrCodesPage() {
       </div>
 
       <p className="mb-4 text-sm text-slate-500">
-        QR'lar <code className="rounded bg-slate-100 px-1">{QR_BASE}/q/&#123;kod&#125;</code> adresine
-        basılır. Atanmamış QR okutulursa "yakında" sayfasına gider; sahada işletme bağlayınca aynı QR
+        QR’lar <code className="rounded bg-slate-100 px-1">{QR_BASE}/q/&#123;kod&#125;</code> adresine
+        basılır. Atanmamış QR okutulursa “yakında” sayfasına gider; sahada işletme bağlayınca aynı QR
         işletmenin randevu sayfasına yönlenir. Afişteki 2. QR{' '}
         <code className="rounded bg-slate-100 px-1">/q/&#123;kod&#125;/puanla</code> adresine basılır ve
         işletmenin Google yorum linkine yönlenir. <strong>Baskıdan sonra domain değişemez.</strong>

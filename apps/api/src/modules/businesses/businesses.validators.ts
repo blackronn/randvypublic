@@ -1,4 +1,5 @@
 import { body, param, query } from 'express-validator';
+import { isAllowedStoredImageUrl } from '../../utils/url-validation.js';
 
 export const listBusinessesValidator = [
   query('category').optional().isString().trim(),
@@ -31,7 +32,7 @@ export const createBusinessValidator = [
   body('categoryId').isUUID().withMessage('Geçerli bir kategori ID girin'),
   body('phone').trim().notEmpty(),
   body('email').optional({ values: 'null' }).isEmail().normalizeEmail(),
-  body('website').optional({ values: 'null' }).isURL(),
+  body('website').optional({ values: 'null' }).isURL({ protocols: ['http', 'https'], require_protocol: true }),
   body('address.street').trim().notEmpty(),
   body('address.city').trim().notEmpty(),
   body('address.district').optional({ values: 'null' }).isString(),
@@ -46,9 +47,9 @@ export const updateBusinessValidator = [
   body('description').optional({ values: 'null' }).isString().isLength({ max: 2000 }),
   body('phone').optional().trim().notEmpty(),
   body('email').optional({ values: 'null' }).isEmail().normalizeEmail(),
-  body('website').optional({ values: 'null' }).isURL(),
-  body('avatarUrl').optional({ values: 'null' }).isURL(),
-  body('coverUrl').optional({ values: 'null' }).isURL(),
+  body('website').optional({ values: 'null' }).isURL({ protocols: ['http', 'https'], require_protocol: true }),
+  body('avatarUrl').optional({ values: 'null' }).custom(isAllowedStoredImageUrl),
+  body('coverUrl').optional({ values: 'null' }).custom(isAllowedStoredImageUrl),
 ];
 
 export const updateHoursValidator = [

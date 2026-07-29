@@ -4,7 +4,8 @@ import {
   Prisma,
   type Appointment,
 } from '@prisma/client';
-import { randomInt } from 'crypto';
+import { createHmac, randomInt, timingSafeEqual } from 'crypto';
+import jwt from 'jsonwebtoken';
 import {
   assertAssignedStaffOrAdmin,
   assertBusinessOwnerForAppointment,
@@ -45,6 +46,17 @@ const ACTIVE_STATUSES: AppointmentStatus[] = [
 const CANCELLATION_MIN_HOURS = 2;
 export const GUEST_OTP_WHATSAPP_DELAY_MS = 5_000;
 const GUEST_PHONE_VERIFICATION_TTL_DAYS = 30;
+const GUEST_TOKEN_AUDIENCE = 'randvy-guest-booking';
+const GUEST_TOKEN_ISSUER = 'randvy-api';
+const MAX_GUEST_OTP_ATTEMPTS = 5;
+
+function positiveIntegerEnv(name: string, fallback: number): number {
+  const parsed = Number(process.env[name]);
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= 100 ? parsed : fallback;
+}
+
+const MAX_ACTIVE_CUSTOMER_APPOINTMENTS = positiveIntegerEnv('MAX_ACTIVE_CUSTOMER_APPOINTMENTS', 8);
+const MAX_ACTIVE_GUEST_APPOINTMENTS = positiveIntegerEnv('MAX_ACTIVE_GUEST_APPOINTMENTS', 5);
 
 function syncGoogleCalendarAsync(appointmentId: string): void {
   setImmediate(() => {
@@ -193,6 +205,7 @@ export interface CreateGuestAppointmentInput {
   phone: string;
   email?: string;
   notes?: string;
+  verificationToken?: string;
 }
 
 export interface ConfirmGuestAppointmentInput {
@@ -212,6 +225,49 @@ function guestPhoneVerificationExpiry(now = new Date()): Date {
   return new Date(now.getTime() + GUEST_PHONE_VERIFICATION_TTL_DAYS * 24 * 60 * 60 * 1000);
 }
 
+function getGuestTokenSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error('JWT_SECRET is required');
+  return secret;
+}
+
+function issueGuestVerificationToken(phone: string): string {
+  return jwt.sign(
+    { purpose: 'guest-phone-verification', phone },
+    getGuestTokenSecret(),
+    {
+      algorithm: 'HS256',
+      audience: GUEST_TOKEN_AUDIENCE,
+      issuer: GUEST_TOKEN_ISSUER,
+      expiresIn: `${GUEST_PHONE_VERIFICATION_TTL_DAYS}d`,
+    },
+  );
+}
+
+function hasValidGuestVerificationToken(token: string | undefined, phone: string): boolean {
+  if (!token) return false;
+  try {
+    const payload = jwt.verify(token, getGuestTokenSecret(), {
+      algorithms: ['HS256'],
+      audience: GUEST_TOKEN_AUDIENCE,
+      issuer: GUEST_TOKEN_ISSUER,
+    }) as { purpose?: string; phone?: string };
+    return payload.purpose === 'guest-phone-verification' && payload.phone === phone;
+  } catch {
+    return false;
+  }
+}
+
+function safeTokenEquals(left: string, right: string): boolean {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function hashGuestOtp(token: string): string {
+  return createHmac('sha256', getGuestTokenSecret()).update(token).digest('hex');
+}
+
 async function findValidGuestPhoneVerification(phone: string): Promise<{ expiresAt: Date } | null> {
   return prisma.guestPhoneVerification.findFirst({
     where: { phone, expiresAt: { gt: new Date() } },
@@ -226,6 +282,46 @@ export function shouldAutoConfirmAppointment(input: {
 }
 
 export class AppointmentsService {
+  private async assertRegisteredCustomerQuota(
+    customerId: string,
+    db: Prisma.TransactionClient | typeof prisma = prisma,
+  ) {
+    const activeCount = await db.appointment.count({
+      where: {
+        customerId,
+        startTime: { gt: new Date() },
+        status: { in: ACTIVE_STATUSES },
+      },
+    });
+    if (activeCount >= MAX_ACTIVE_CUSTOMER_APPOINTMENTS) {
+      throw new AppError(
+        'Aynı anda çok fazla aktif randevunuz var. Yeni randevu almadan önce mevcut randevularınızı yönetin.',
+        429,
+        ErrorCodes.TOO_MANY_REQUESTS,
+      );
+    }
+  }
+
+  private async assertGuestQuota(
+    phone: string,
+    db: Prisma.TransactionClient | typeof prisma = prisma,
+  ) {
+    const activeCount = await db.appointment.count({
+      where: {
+        startTime: { gt: new Date() },
+        status: { in: ACTIVE_STATUSES },
+        manualCustomer: { phone: { in: phoneVariants(phone) } },
+      },
+    });
+    if (activeCount >= MAX_ACTIVE_GUEST_APPOINTMENTS) {
+      throw new AppError(
+        'Bu telefon numarasıyla çok fazla aktif randevu bulunuyor.',
+        429,
+        ErrorCodes.TOO_MANY_REQUESTS,
+      );
+    }
+  }
+
   private async validateTimeOff(businessId: string, staffId: string, startTime: Date) {
     const appointmentDate = parseDateOnlyUtc(getLocalDateString(startTime));
     const blockingTimeOff = await prisma.timeOff.findFirst({
@@ -325,6 +421,10 @@ export class AppointmentsService {
 
     const appointment = await prisma.$transaction(
       async (tx) => {
+        // Kota kontrolu ve create ayni Serializable transaction'da: paralel
+        // isteklerle once sayip sonra limiti asma yarisi engellenir.
+        await this.assertRegisteredCustomerQuota(customerId, tx);
+
         const staffConflicts = await tx.$queryRaw<{ id: string }[]>`
           SELECT id FROM appointments
           WHERE staff_id = ${data.staffId}::uuid
@@ -472,6 +572,7 @@ export class AppointmentsService {
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
     const payload = {
       ...data,
+      verificationToken: undefined,
       phone,
       firstName: data.firstName.trim(),
       lastName: data.lastName?.trim() || undefined,
@@ -481,12 +582,16 @@ export class AppointmentsService {
 
     const existingVerification = await findValidGuestPhoneVerification(phone);
 
-    if (existingVerification) {
+    if (
+      existingVerification
+      && hasValidGuestVerificationToken(data.verificationToken, phone)
+    ) {
       const result = await this.createGuest(payload);
       return {
         ...result,
         otpRequired: false,
         phoneVerifiedUntil: existingVerification.expiresAt,
+        verificationToken: data.verificationToken,
       };
     }
 
@@ -504,7 +609,8 @@ export class AppointmentsService {
     const verification = await prisma.guestAppointmentVerification.create({
       data: {
         phone,
-        token: otp,
+        // OTP'yi duz metin saklama. DB sizintisinda aktif kod dogrudan kullanilamasin.
+        token: hashGuestOtp(otp),
         payload: payload as unknown as Prisma.InputJsonValue,
         expiresAt,
       },
@@ -515,23 +621,47 @@ export class AppointmentsService {
   }
 
   async confirmGuestOtp(data: ConfirmGuestAppointmentInput) {
-    const verification = await prisma.guestAppointmentVerification.findFirst({
-      where: {
-        id: data.verificationId,
-        token: data.token,
-        usedAt: null,
-        expiresAt: { gt: new Date() },
-      },
+    const verification = await prisma.guestAppointmentVerification.findUnique({
+      where: { id: data.verificationId },
     });
 
-    if (!verification) {
+    if (
+      !verification
+      || verification.usedAt
+      || verification.expiresAt <= new Date()
+      || verification.attemptCount >= MAX_GUEST_OTP_ATTEMPTS
+    ) {
       throw new AppError('Gecersiz veya suresi dolmus dogrulama kodu', 400, ErrorCodes.VALIDATION_ERROR);
     }
 
-    await prisma.guestAppointmentVerification.update({
-      where: { id: verification.id },
+    const submittedHash = hashGuestOtp(data.token);
+    const isValidToken = safeTokenEquals(verification.token, submittedHash)
+      // Deploy oncesinde uretilmis, en fazla 10 dakika yasayan eski kayitlar.
+      || safeTokenEquals(verification.token, data.token);
+    if (!isValidToken) {
+      const nextAttemptCount = verification.attemptCount + 1;
+      await prisma.guestAppointmentVerification.updateMany({
+        where: { id: verification.id, usedAt: null },
+        data: {
+          attemptCount: { increment: 1 },
+          ...(nextAttemptCount >= MAX_GUEST_OTP_ATTEMPTS ? { usedAt: new Date() } : {}),
+        },
+      });
+      throw new AppError('Gecersiz veya suresi dolmus dogrulama kodu', 400, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const claimed = await prisma.guestAppointmentVerification.updateMany({
+      where: {
+        id: verification.id,
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+        attemptCount: { lt: MAX_GUEST_OTP_ATTEMPTS },
+      },
       data: { usedAt: new Date() },
     });
+    if (claimed.count !== 1) {
+      throw new AppError('Gecersiz veya suresi dolmus dogrulama kodu', 400, ErrorCodes.VALIDATION_ERROR);
+    }
 
     await prisma.guestPhoneVerification.upsert({
       where: { phone: verification.phone },
@@ -545,7 +675,12 @@ export class AppointmentsService {
       },
     });
 
-    return this.createGuest(verification.payload as unknown as CreateGuestAppointmentInput);
+    const result = await this.createGuest(verification.payload as unknown as CreateGuestAppointmentInput);
+    return {
+      ...result,
+      verificationToken: issueGuestVerificationToken(verification.phone),
+      phoneVerifiedUntil: guestPhoneVerificationExpiry(),
+    };
   }
 
   async createGuestForVerifiedPhone(data: CreateGuestAppointmentInput) {
@@ -555,11 +690,14 @@ export class AppointmentsService {
     }
 
     const existingVerification = await findValidGuestPhoneVerification(phone);
-    if (!existingVerification) {
+    if (
+      !existingVerification
+      || !hasValidGuestVerificationToken(data.verificationToken, phone)
+    ) {
       throw new AppError('Telefon dogrulamasi gerekli', 403, ErrorCodes.FORBIDDEN);
     }
 
-    return this.createGuest({ ...data, phone });
+    return this.createGuest({ ...data, phone, verificationToken: undefined });
   }
 
   async createGuest(data: CreateGuestAppointmentInput) {
@@ -616,6 +754,8 @@ export class AppointmentsService {
 
     const appointment = await prisma.$transaction(
       async (tx) => {
+        await this.assertGuestQuota(normalizePhone(phone) ?? phone, tx);
+
         // Çakışma kontrolü
         const conflicts = await tx.$queryRaw<{ id: string }[]>`
           SELECT id FROM appointments
@@ -655,9 +795,9 @@ export class AppointmentsService {
               isActive: true,
             },
           });
-          console.log(`[createGuest] Yeni misafir müşteri oluşturuldu: ${manualCustomer.id} (${manualCustomer.firstName} ${manualCustomer.lastName ?? ''} - ${phoneNormalized})`);
+          console.log('[createGuest] Yeni misafir müşteri oluşturuldu:', manualCustomer.id);
         } else {
-          console.log(`[createGuest] Mevcut müşteri kullanıldı: ${manualCustomer.id} (${manualCustomer.firstName} ${manualCustomer.lastName ?? ''})`);
+          console.log('[createGuest] Mevcut müşteri kullanıldı:', manualCustomer.id);
         }
 
         // Otomatik onay yalnizca atanan personelin kendi tercihiyle calisir.

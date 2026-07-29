@@ -3,12 +3,14 @@ import { query } from 'express-validator';
 import { authenticate, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { imageUpload, processAndSaveImage, type ImageUploadType } from '../../utils/upload.js';
+import { uploadRateLimiter } from '../../middleware/security-rate-limit.js';
 
 export const uploadRouter = Router();
 
 uploadRouter.post(
   '/image',
   authenticate,
+  uploadRateLimiter,
   query('type')
     .isIn(['avatar', 'cover', 'gallery'])
     .withMessage('type query parametresi avatar, cover veya gallery olmalıdır'),

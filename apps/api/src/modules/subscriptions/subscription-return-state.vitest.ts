@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { createSubscriptionReturnState, verifySubscriptionReturnState } from './subscription-return-state.js';
 
 describe('subscription return state', () => {
+  const originalNodeEnv = process.env.NODE_ENV;
+
+  afterEach(() => {
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+  });
+
   it('accepts allowlisted web, localhost and app-scheme targets', () => {
     process.env.JWT_SECRET = 'subscription-return-secret';
 
@@ -53,5 +60,19 @@ describe('subscription return state', () => {
     })).toString('base64url');
 
     expect(() => verifySubscriptionReturnState(parts.join('.'))).toThrow();
+  });
+
+  it('rejects development-only return targets in production', () => {
+    process.env.JWT_SECRET = 'subscription-return-secret';
+    process.env.NODE_ENV = 'production';
+
+    expect(() => createSubscriptionReturnState({
+      attemptId: 'attempt-1',
+      returnTarget: 'exp://127.0.0.1:8081/--/subscription/success',
+    })).toThrow(/return target/i);
+    expect(() => createSubscriptionReturnState({
+      attemptId: 'attempt-1',
+      returnTarget: 'http://localhost:3001/business-panel/subscription',
+    })).toThrow(/return target/i);
   });
 });

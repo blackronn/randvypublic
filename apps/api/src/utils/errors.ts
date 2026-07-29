@@ -10,6 +10,7 @@ export const ErrorCodes = {
   BAD_REQUEST: 'BAD_REQUEST',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
   SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
+  TOO_MANY_REQUESTS: 'TOO_MANY_REQUESTS',
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
@@ -54,6 +55,19 @@ export function globalErrorHandler(
   res: Response,
   _next: NextFunction,
 ): void {
+  if (err.name === 'MulterError') {
+    const uploadError = err as Error & { code?: string };
+    res.status(uploadError.code === 'LIMIT_FILE_SIZE' ? 413 : 422).json({
+      success: false,
+      data: null,
+      error: ErrorCodes.VALIDATION_ERROR,
+      message: uploadError.code === 'LIMIT_FILE_SIZE'
+        ? 'Dosya boyutu izin verilen sınırı aşıyor'
+        : 'Dosya yükleme isteği geçersiz',
+    });
+    return;
+  }
+
   if (err instanceof AppError) {
     res.status(err.statusCode).json({
       success: false,

@@ -30,6 +30,11 @@ function normalizeWhatsAppNumber(phone: string): string {
   return phone.replace(/\D/g, '');
 }
 
+function maskWhatsAppNumber(phone: string): string {
+  const number = normalizeWhatsAppNumber(phone);
+  return number.length > 4 ? `${'*'.repeat(number.length - 4)}${number.slice(-4)}` : '****';
+}
+
 function getEvolutionConfig():
   | { apiUrl: string; apiKey: string; instanceName: string }
   | null {
@@ -119,7 +124,7 @@ async function sendMetaPayload(payload: Record<string, unknown>): Promise<boolea
     );
 
     if (!res.ok) {
-      console.error('[meta-whatsapp] Gonderim reddedildi:', res.status, await res.text());
+      console.error('[meta-whatsapp] Gonderim reddedildi:', res.status);
       return false;
     }
 
@@ -200,7 +205,7 @@ async function sendEvolutionTextMessage(
 ): Promise<boolean> {
   const config = getEvolutionConfig();
   if (!config) {
-    console.log('[whatsapp] Yapilandirilmamis, atlaniyor:', toPhoneE164);
+    console.log('[whatsapp] Yapilandirilmamis, atlaniyor');
     return false;
   }
 
@@ -228,11 +233,11 @@ async function sendEvolutionTextMessage(
     );
 
     if (!res.ok) {
-      console.error('[whatsapp] Gonderim reddedildi:', res.status, await res.text());
+      console.error('[whatsapp] Gonderim reddedildi:', res.status);
       return false;
     }
 
-    console.log('[whatsapp] Gonderildi:', number);
+    console.log('[whatsapp] Gonderildi:', maskWhatsAppNumber(number));
     return true;
   } catch (err) {
     console.error('[whatsapp] Gonderim hatasi:', err);
@@ -249,7 +254,7 @@ async function sendEvolutionLocationMessage(params: {
 }): Promise<boolean> {
   const config = getEvolutionConfig();
   if (!config) {
-    console.log('[whatsapp] Yapilandirilmamis, konum atlaniyor:', params.toPhoneE164);
+    console.log('[whatsapp] Yapilandirilmamis, konum atlaniyor');
     return false;
   }
 
@@ -279,11 +284,11 @@ async function sendEvolutionLocationMessage(params: {
     );
 
     if (!res.ok) {
-      console.error('[whatsapp] Konum gonderimi reddedildi:', res.status, await res.text());
+      console.error('[whatsapp] Konum gonderimi reddedildi:', res.status);
       return false;
     }
 
-    console.log('[whatsapp] Konum gonderildi:', number);
+    console.log('[whatsapp] Konum gonderildi:', maskWhatsAppNumber(number));
     return true;
   } catch (err) {
     console.error('[whatsapp] Konum gonderim hatasi:', err);
@@ -294,7 +299,7 @@ async function sendEvolutionLocationMessage(params: {
 async function sendWahaTextMessage(toPhoneE164: string, text: string): Promise<boolean> {
   const config = getWahaConfig();
   if (!config) {
-    console.log('[whatsapp] WAHA yapilandirilmamis, atlaniyor:', toPhoneE164);
+    console.log('[whatsapp] WAHA yapilandirilmamis, atlaniyor');
     return false;
   }
 
@@ -307,7 +312,7 @@ async function sendWahaTextMessage(toPhoneE164: string, text: string): Promise<b
   try {
     const chatId = await resolveWahaChatId(config, number);
     if (!chatId) {
-      console.warn('[whatsapp] WAHA numara bulunamadi, atlaniyor:', number);
+      console.warn('[whatsapp] WAHA numara bulunamadi, atlaniyor:', maskWhatsAppNumber(number));
       return false;
     }
 
@@ -325,11 +330,11 @@ async function sendWahaTextMessage(toPhoneE164: string, text: string): Promise<b
     });
 
     if (!res.ok) {
-      console.error('[whatsapp] WAHA gonderim reddedildi:', res.status, await res.text());
+      console.error('[whatsapp] WAHA gonderim reddedildi:', res.status);
       return false;
     }
 
-    console.log('[whatsapp] WAHA gonderildi:', number);
+    console.log('[whatsapp] WAHA gonderildi:', maskWhatsAppNumber(number));
     return true;
   } catch (err) {
     console.error('[whatsapp] WAHA gonderim hatasi:', err);
@@ -345,7 +350,7 @@ async function sendWahaLocationMessage(params: {
 }): Promise<boolean> {
   const config = getWahaConfig();
   if (!config) {
-    console.log('[whatsapp] WAHA yapilandirilmamis, konum atlaniyor:', params.toPhoneE164);
+    console.log('[whatsapp] WAHA yapilandirilmamis, konum atlaniyor');
     return false;
   }
 
@@ -358,7 +363,7 @@ async function sendWahaLocationMessage(params: {
   try {
     const chatId = await resolveWahaChatId(config, number);
     if (!chatId) {
-      console.warn('[whatsapp] WAHA konum icin numara bulunamadi, atlaniyor:', number);
+      console.warn('[whatsapp] WAHA konum icin numara bulunamadi, atlaniyor:', maskWhatsAppNumber(number));
       return false;
     }
 
@@ -378,11 +383,11 @@ async function sendWahaLocationMessage(params: {
     });
 
     if (!res.ok) {
-      console.error('[whatsapp] WAHA konum gonderimi reddedildi:', res.status, await res.text());
+      console.error('[whatsapp] WAHA konum gonderimi reddedildi:', res.status);
       return false;
     }
 
-    console.log('[whatsapp] WAHA konum gonderildi:', number);
+    console.log('[whatsapp] WAHA konum gonderildi:', maskWhatsAppNumber(number));
     return true;
   } catch (err) {
     console.error('[whatsapp] WAHA konum gonderim hatasi:', err);
@@ -401,7 +406,7 @@ async function resolveWahaChatId(
     });
 
     if (!res.ok) {
-      console.error('[whatsapp] WAHA numara kontrolu reddedildi:', res.status, await res.text());
+      console.error('[whatsapp] WAHA numara kontrolu reddedildi:', res.status);
       return `${number}@c.us`;
     }
 

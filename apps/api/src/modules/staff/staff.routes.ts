@@ -10,6 +10,7 @@ import {
   updateStaffHoursValidator,
   updateStaffValidator,
 } from './staff.validators.js';
+import { uploadRateLimiter } from '../../middleware/security-rate-limit.js';
 
 export const staffRouter = Router({ mergeParams: true });
 
@@ -97,6 +98,7 @@ staffRouter.patch(
 staffRouter.post(
   '/:staffId/avatar',
   authenticate,
+  uploadRateLimiter,
   staffIdParamValidator,
   validateRequest,
   imageUpload.single('image'),

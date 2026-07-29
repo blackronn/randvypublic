@@ -15,7 +15,7 @@ export const revalidate = 86400;
 export const dynamicParams = true;
 
 interface PageProps {
-  params: { kategori: string };
+  params: Promise<{ kategori: string }>;
 }
 
 export async function generateStaticParams() {
@@ -24,7 +24,8 @@ export async function generateStaticParams() {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const cat = findCategoryBySlug(await fetchCategories(), params.kategori);
+  const { kategori } = await params;
+  const cat = findCategoryBySlug(await fetchCategories(), kategori);
   if (!cat) return { title: 'Bulunamadı', robots: { index: false, follow: false } };
   const title = `${cat.name} Randevu — Online Randevu Al | Türkiye Geneli`;
   const description = `Türkiye genelinde ${cat.name.toLocaleLowerCase('tr')} salonlarından online randevu al. Fiyatları gör, gerçek yorumları oku, sana en yakın salonu bul. Randvy ile ücretsiz ve anında.`;
@@ -37,8 +38,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 export default async function Page({ params }: PageProps) {
+  const { kategori } = await params;
   const cats = await fetchCategories();
-  const cat = findCategoryBySlug(cats, params.kategori);
+  const cat = findCategoryBySlug(cats, kategori);
   if (!cat) notFound();
 
   const [businesses, locs] = await Promise.all([

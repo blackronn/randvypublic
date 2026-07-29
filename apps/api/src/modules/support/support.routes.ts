@@ -5,6 +5,7 @@ import { SupportTicketPriority, SupportTicketSource } from '@prisma/client';
 import { authenticate, validateRequest } from '../auth/auth.middleware.js';
 import { assertBusinessMember } from '../../lib/business-access.js';
 import { asyncHandler, sendSuccess } from '../../utils/errors.js';
+import { supportTicketRateLimiter } from '../../middleware/security-rate-limit.js';
 
 export const supportRouter: Router = Router();
 
@@ -40,6 +41,7 @@ async function resolveTicketBusinessId(
 
 const createSupportTicketMiddlewares = [
   authenticate,
+  supportTicketRateLimiter,
   body('subject')
     .trim()
     .notEmpty()

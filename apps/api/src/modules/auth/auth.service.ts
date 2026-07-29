@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt } from 'crypto';
+import { createHash, createHmac, randomBytes, randomInt } from 'crypto';
 import { prisma } from '@appointly/database';
 import { UserRole } from '@prisma/client';
 import {
@@ -13,6 +13,7 @@ import {
   registrationDocumentForRole,
   requireCurrentLegalAcceptance,
 } from '../legal/legal-policy.js';
+import { getTrustedWebBaseUrl } from '../../utils/public-url.js';
 
 const EMAIL_VERIFICATION_HOURS = 1;
 const PASSWORD_RESET_HOURS = 1;
@@ -22,12 +23,7 @@ const PASSWORD_RESET_HOURS = 1;
 // APP_URL boşsa VEYA localhost/127.0.0.1/0.0.0.0 içeriyorsa (deploy env'i yanlış
 // ayarlanmış olsa bile) canlı domaine düşülür. Yalnızca gerçek bir http(s) adresi
 // olduğu gibi kullanılır (ör. staging domaini).
-function resolveWebAppUrl(): string {
-  const raw = process.env.APP_URL?.trim();
-  if (!raw || /localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(raw)) return 'https://randvy.com';
-  return raw;
-}
-const WEB_APP_URL = resolveWebAppUrl();
+const WEB_APP_URL = getTrustedWebBaseUrl();
 
 async function notifyVerificationCode(params: {
   email: string;
@@ -85,6 +81,12 @@ export interface UpdateMeInput {
 
 function generateOtp(): string {
   return String(randomInt(100000, 999999));
+}
+
+function hashEmailOtp(otp: string): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error('JWT_SECRET is required');
+  return createHmac('sha256', secret).update(`email-verification:${otp}`).digest('hex');
 }
 
 function generateResetToken(): string {
@@ -166,7 +168,7 @@ export class AuthService {
       await tx.emailVerification.create({
         data: {
           userId: createdUser.id,
-          token: otp,
+          token: hashEmailOtp(otp),
           expiresAt,
         },
       });
@@ -192,7 +194,7 @@ export class AuthService {
     // tahmin eden saldırgana o kodun sahibi hesabın oturum token'larını verirdi.
     const verification = await prisma.emailVerification.findFirst({
       where: {
-        token,
+        token: { in: [hashEmailOtp(token), token] },
         usedAt: null,
         expiresAt: { gt: new Date() },
         user: { email },
@@ -204,16 +206,19 @@ export class AuthService {
       throw new AppError('Geçersiz veya süresi dolmuş doğrulama kodu', 400, ErrorCodes.VALIDATION_ERROR);
     }
 
-    await prisma.$transaction([
-      prisma.user.update({
+    await prisma.$transaction(async (tx) => {
+      const claimed = await tx.emailVerification.updateMany({
+        where: { id: verification.id, usedAt: null, expiresAt: { gt: new Date() } },
+        data: { usedAt: new Date() },
+      });
+      if (claimed.count !== 1) {
+        throw new AppError('Geçersiz veya süresi dolmuş doğrulama kodu', 400, ErrorCodes.VALIDATION_ERROR);
+      }
+      await tx.user.update({
         where: { id: verification.userId },
         data: { isVerified: true },
-      }),
-      prisma.emailVerification.update({
-        where: { id: verification.id },
-        data: { usedAt: new Date() },
-      }),
-    ]);
+      });
+    });
 
     const user = await prisma.user.findUniqueOrThrow({
       where: { id: verification.userId },
@@ -243,7 +248,7 @@ export class AuthService {
           data: { usedAt: new Date() },
         }),
         prisma.emailVerification.create({
-          data: { userId: user.id, token: otp, expiresAt },
+          data: { userId: user.id, token: hashEmailOtp(otp), expiresAt },
         }),
       ]);
       const appUrl = WEB_APP_URL;

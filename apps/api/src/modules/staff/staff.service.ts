@@ -4,6 +4,7 @@ import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { hashPassword } from '../../utils/hash.js';
 import { normalizePhone } from '../../utils/phone.js';
+import { randomInt } from 'node:crypto';
 
 function decimalToNumber(value: { toNumber(): number } | number): number {
   return typeof value === 'number' ? value : value.toNumber();
@@ -37,14 +38,20 @@ export interface CreateStaffInput {
 }
 
 function generateTempPassword(): string {
-  // 8 hane: 2 büyük harf + 4 küçük harf + 2 rakam
+  // Kriptografik RNG: personel geçici şifresi Math.random ile tahmin edilemez.
   const upper = 'ABCDEFGHJKMNPQRSTUVWXYZ';
   const lower = 'abcdefghjkmnpqrstuvwxyz';
   const digits = '23456789';
-  const pick = (s: string) => s[Math.floor(Math.random() * s.length)];
-  return [pick(upper), pick(upper), pick(lower), pick(lower), pick(lower), pick(lower), pick(digits), pick(digits)]
-    .sort(() => Math.random() - 0.5)
-    .join('');
+  const symbols = '!@#$%';
+  const all = upper + lower + digits + symbols;
+  const pick = (source: string) => source[randomInt(source.length)];
+  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+  while (chars.length < 14) chars.push(pick(all));
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
 }
 
 export interface UpdateStaffInput {
@@ -231,8 +238,14 @@ export class StaffService {
         where: { OR: [{ email }, ...(normalizedPhone ? [{ phone: normalizedPhone }] : [])] },
       });
       if (existing) {
-        // Mevcut kullanıcı: hesap oluşturmayız, sadece link kurarız (rolü değiştirmeden)
-        createdUserId = existing.id;
+        // Yalnızca e-posta/telefonu bilmek bir hesabı başka işletmeye personel
+        // olarak bağlamak için yeterli kanıt değildir. Güvenli davet/kabul akışı
+        // gelene kadar mevcut hesapları otomatik bağlama.
+        throw new AppError(
+          'Bu e-posta veya telefon başka bir hesaba ait. Mevcut kullanıcılar güvenli davet akışıyla eklenmelidir.',
+          409,
+          ErrorCodes.CONFLICT,
+        );
       } else {
         tempPassword = generateTempPassword();
         const passwordHash = await hashPassword(tempPassword);
