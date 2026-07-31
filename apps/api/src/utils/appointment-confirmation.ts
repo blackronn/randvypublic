@@ -114,6 +114,7 @@ export async function deliverAppointmentConfirmation(
       toPhoneE164: input.customerPhone,
       customerName: input.customerName,
       businessName: input.businessName,
+      staffName: input.staffName,
       dateStr,
       timeStr,
       serviceName: input.serviceName,

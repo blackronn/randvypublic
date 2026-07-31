@@ -2,6 +2,7 @@ export interface WhatsAppConfirmationParams {
   toPhoneE164: string;
   customerName: string;
   businessName: string;
+  staffName: string;
   dateStr: string;
   timeStr: string;
   serviceName: string;
@@ -481,6 +482,7 @@ export async function sendAppointmentConfirmationWhatsApp(
         params.customerName,
         params.businessName,
         params.serviceName,
+        params.staffName,
         params.dateStr,
         params.timeStr,
         params.mapsUrl,
@@ -525,6 +527,7 @@ export async function sendAppointmentConfirmationWhatsApp(
     `Merhaba ${params.customerName}, randevunuz onaylandi.`,
     `Isletme: ${params.businessName}`,
     `Hizmet: ${params.serviceName}`,
+    `Personel: ${params.staffName}`,
     `Tarih: ${params.dateStr} ${params.timeStr}`,
     params.addressText ? `Adres: ${params.addressText}` : '',
     params.businessPhone ? `Isletme telefonu: ${params.businessPhone}` : '',
