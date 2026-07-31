@@ -153,6 +153,13 @@ export default function ProfileScreen() {
           onPress: () => router.push('/profile-edit' as any),
         },
         {
+          icon: 'mail',
+          iconColor: '#0ea5e9',
+          label: 'E-posta Değiştir',
+          subtitle: 'Yeni e-postanı doğrula',
+          onPress: () => router.push('/email-change' as any),
+        },
+        {
           icon: 'lock',
           iconColor: '#8b5cf6',
           label: 'Şifre Değiştir',

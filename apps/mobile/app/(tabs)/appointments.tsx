@@ -21,6 +21,7 @@ import { resolveImageUrl } from '@/utils/resolve-url';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { useApiQuery } from '@/hooks/useApi';
+import { appointmentDurationMinutes, appointmentServiceNames } from '@/utils/appointment-display';
 
 interface Appointment {
   id: string;
@@ -30,6 +31,8 @@ interface Appointment {
   totalPrice: number;
   currency: string;
   service: { id: string; name: string; durationMinutes: number };
+  services?: Array<{ id: string; name: string; durationMinutes: number; price?: number }>;
+  totalDurationMinutes?: number;
   staff: { id: string; firstName: string; lastName: string };
   business: { id: string; name: string; slug: string; avatarUrl?: string | null; coverUrl?: string | null };
 }
@@ -139,11 +142,15 @@ export default function AppointmentsScreen() {
             </LinearGradient>
           )}
           <View style={styles.cardInfo}>
-            <Text style={styles.svcName} numberOfLines={1}>{item.service?.name ?? 'Hizmet'}</Text>
+            <Text style={styles.svcName} numberOfLines={1}>
+              {appointmentServiceNames(item, ' + ')}
+            </Text>
             <Text style={styles.bizName} numberOfLines={1}>{item.business.name}</Text>
             <View style={styles.dateRow}>
               <Feather name="calendar" size={13} color={colors.primary} />
-              <Text style={styles.dateText}>{fmtDate(item.startTime)} · {fmtTime(item.startTime)}</Text>
+              <Text style={styles.dateText}>
+                {fmtDate(item.startTime)} · {fmtTime(item.startTime)} · {appointmentDurationMinutes(item)} dk
+              </Text>
             </View>
           </View>
         </View>

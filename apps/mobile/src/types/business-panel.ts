@@ -26,6 +26,20 @@ export interface PanelAppointment {
     avatarUrl?: string | null;
   } | null;
   service: { id: string; name: string; durationMinutes: number; price: number };
+  services?: Array<{
+    id: string;
+    appointmentServiceId?: string;
+    name: string;
+    sortOrder?: number;
+    durationMinutes: number;
+    price: number;
+    maxPrice?: number | null;
+    currency?: string;
+    startTime?: string;
+    endTime?: string;
+  }>;
+  totalDurationMinutes?: number;
+  totalMaxPrice?: number;
   staff: { id: string; firstName: string; lastName: string; avatarUrl?: string | null; color?: string | null };
 }
 

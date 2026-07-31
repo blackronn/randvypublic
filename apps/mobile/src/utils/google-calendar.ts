@@ -7,6 +7,7 @@ import * as Calendar from 'expo-calendar';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import type { PanelAppointment } from '@/types/business-panel';
+import { appointmentDurationMinutes, appointmentServiceNames } from '@/utils/appointment-display';
 
 const CALENDAR_NAME = 'Randvy';
 const CALENDAR_COLOR = '#0c8a5c';
@@ -210,11 +211,13 @@ export async function exportAppointmentsToCalendar(
 
     const staffName = `${appt.staff.firstName} ${appt.staff.lastName}`;
 
-    const title = `${customerName} – ${appt.service.name}`;
+    const serviceNames = appointmentServiceNames(appt);
+    const totalDuration = appointmentDurationMinutes(appt);
+    const title = `${customerName} – ${serviceNames}`;
     const notes = [
       `İşletme: ${businessName}`,
       `Personel: ${staffName}`,
-      `Hizmet: ${appt.service.name} (${appt.service.durationMinutes} dk)`,
+      `Hizmetler: ${serviceNames} (${totalDuration} dk)`,
       `Ücret: ₺${appt.totalPrice}`,
       `apptId:${appt.id}`,  // tekrar ekleme kontrolü için
     ].join('\n');

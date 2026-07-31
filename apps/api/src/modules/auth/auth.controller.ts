@@ -26,7 +26,7 @@ export class AuthController {
       userAgent: req.get('user-agent'),
     });
 
-    sendSuccess(res, user, 201, 'Kayıt başarılı. E-postanıza doğrulama kodu gönderildi.');
+    sendSuccess(res, user, 201, 'Kayıt başarılı. Doğrulama kodunu WhatsApp veya e-posta ile gönderdik.');
   });
 
   /**
@@ -127,6 +127,20 @@ export class AuthController {
       req.body.newPassword,
     );
     sendSuccess(res, tokens, 200, 'Şifre başarıyla güncellendi');
+  });
+
+  requestEmailChange = asyncHandler(async (req: Request, res: Response) => {
+    const result = await authService.requestEmailChange(
+      req.user!.userId,
+      req.body.currentPassword,
+      req.body.newEmail,
+    );
+    sendSuccess(res, result, 200, 'Yeni e-posta adresine doğrulama kodu gönderildi');
+  });
+
+  confirmEmailChange = asyncHandler(async (req: Request, res: Response) => {
+    const result = await authService.confirmEmailChange(req.user!.userId, req.body.token);
+    sendSuccess(res, result, 200, 'E-posta adresi güncellendi');
   });
 
   /**

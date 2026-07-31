@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { formatPrice, cn } from '@/lib/utils';
 import { formatIstanbulDate, formatIstanbulTime } from '@/lib/local-date';
+import { appointmentDurationMinutes, appointmentServiceNames } from '@/lib/appointment-display';
 
 type StatusVariant = 'primary' | 'success' | 'danger' | 'warning' | 'neutral';
 
@@ -42,6 +43,8 @@ interface Appointment {
   walkInName?: string | null;
   customer?: { firstName: string; lastName: string } | null;
   service?: { name: string; durationMinutes?: number };
+  services?: Array<{ name: string; durationMinutes?: number }>;
+  totalDurationMinutes?: number;
   staff?: { id: string; firstName: string; lastName: string };
 }
 
@@ -170,7 +173,7 @@ export default function AllAppointmentsPage() {
                           )}
                         </div>
                         <p className="text-sm text-ink-dim mt-1">
-                          {a.service?.name}
+                          {appointmentServiceNames(a, ' + ')} · {appointmentDurationMinutes(a)} dk
                           {a.staff && ` · ${a.staff.firstName} ${a.staff.lastName}`}
                         </p>
                       </div>

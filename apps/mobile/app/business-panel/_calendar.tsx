@@ -50,6 +50,11 @@ import {
 } from '@/utils/google-calendar';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { PanelAppointment, PanelService, PanelStaff } from '@/types/business-panel';
+import {
+  appointmentDurationMinutes,
+  appointmentServiceNames,
+  appointmentServiceSummary,
+} from '@/utils/appointment-display';
 
 // ─── Grid Constants ────────────────────────────────────────────────────────────
 const START_HOUR = 7;
@@ -272,7 +277,7 @@ function AppointmentCard({
       </Text>
       {showService && !isCancelled && (
         <Text style={styles.apptCardService} numberOfLines={1}>
-          {appt.service.name}
+          {appointmentServiceNames(appt, ' + ')}
         </Text>
       )}
       {showTime && !isCancelled && (
@@ -1315,7 +1320,8 @@ export default function BusinessCalendarScreen() {
               <View style={[styles.detailAccent, { backgroundColor: staffColor }]} />
               <Text style={styles.detailName}>{name}</Text>
               <Text style={styles.detailService}>
-                {appt.service.name} · {appt.service.durationMinutes} dk
+                {appointmentServiceSummary(appt)}
+                {'\n'}Toplam · {appointmentDurationMinutes(appt)} dk
               </Text>
               <View style={styles.detailInfo}>
                 <View style={styles.detailRow}>
@@ -1459,7 +1465,7 @@ export default function BusinessCalendarScreen() {
                       mode: 'new',
                       appointmentId: appt.id,
                       staffId: appt.staff.id,
-                      serviceName: appt.service.name,
+                      serviceName: appointmentServiceNames(appt),
                       subtotal: String(appt.totalPrice),
                       ...(appt.customer?.id ? { customerId: appt.customer.id } : {}),
                     });

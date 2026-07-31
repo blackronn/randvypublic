@@ -27,6 +27,10 @@ async function checkPendingCheckouts(): Promise<void> {
       business: { select: { id: true, name: true, ownerId: true } },
       customer: { select: { firstName: true, lastName: true } },
       service:  { select: { name: true } },
+      services: {
+        orderBy: { sortOrder: 'asc' },
+        select: { service: { select: { name: true } } },
+      },
     },
     take: 50,
   });
@@ -58,12 +62,15 @@ async function checkPendingCheckouts(): Promise<void> {
     const customerName = appt.customer
       ? `${appt.customer.firstName} ${appt.customer.lastName}`
       : 'Müşteri';
+    const serviceName = appt.services.length
+      ? appt.services.map((service) => service.service.name).join(', ')
+      : appt.service.name;
 
     notificationsService.dispatchAsync({
       userId: appt.business.ownerId,
       type: 'SYSTEM',
       title: 'Checkout Bekliyor',
-      body: `${customerName} – ${appt.service.name} randevusu bitti. Checkout almayı unuttun mu?`,
+      body: `${customerName} – ${serviceName} randevusu bitti. Checkout almayı unuttun mu?`,
       data: { kind: 'CHECKOUT_PENDING', appointmentId: appt.id, businessId: appt.business.id },
     });
     notified++;

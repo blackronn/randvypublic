@@ -41,6 +41,18 @@ describe('generateAvailableSlots', () => {
     ]);
   });
 
+  it('omits the current start when added services extend into another appointment', () => {
+    const slots = generateAvailableSlots({
+      openMinute: at(13),
+      closeMinute: at(16),
+      durationMinutes: 90,
+      occupiedRanges: [{ startMinute: at(14), endMinute: at(14, 30) }],
+    });
+
+    expect(slots.map((slot) => slot.startTime)).not.toContain('13:00');
+    expect(slots.map((slot) => slot.startTime)).toContain('14:30');
+  });
+
   it('allows a service to touch an appointment boundary without overlap', () => {
     const slots = generateAvailableSlots({
       openMinute: at(9, 30),

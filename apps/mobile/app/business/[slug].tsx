@@ -34,10 +34,11 @@ import Toast from 'react-native-toast-message';
 import { useBookingStore } from '@/stores/booking.store';
 import { Button } from '@/components/ui/Button';
 import { Avatar } from '@/components/ui/Avatar';
+import { StarRating } from '@/components/ui/StarRating';
 
 const { width: W, height: H } = Dimensions.get('window');
 const GALLERY_H = 260;
-type Tab = 'services' | 'reviews' | 'team' | 'details';
+type Tab = 'services' | 'portfolio' | 'reviews' | 'team' | 'details';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface BusinessDetail {
@@ -93,6 +94,7 @@ interface BusinessDetail {
     createdAt: string;
   }>;
   images: Array<{ id: string; url: string; sortOrder: number }>;
+  portfolioImages?: Array<{ id: string; url: string; caption?: string | null; sortOrder: number }>;
 }
 
 const DAY_NAMES = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
@@ -260,11 +262,7 @@ function ReviewsTab({ reviews, avgRating, reviewCount }: { reviews: BusinessDeta
       <View style={rv.summary}>
         <Text style={rv.big}>{avgRating.toFixed(1)}</Text>
         <View>
-          <View style={{ flexDirection: 'row', gap: 2 }}>
-            {[1, 2, 3, 4, 5].map(i => (
-              <Feather key={i} name="star" size={16} color={i <= Math.round(avgRating) ? '#f59e0b' : colors.border} />
-            ))}
-          </View>
+          <StarRating value={avgRating} size={17} readonly />
           <Text style={rv.total}>{reviewCount} değerlendirme</Text>
         </View>
       </View>
@@ -282,6 +280,31 @@ function ReviewsTab({ reviews, avgRating, reviewCount }: { reviews: BusinessDeta
           {r.comment && <Text style={rv.comment}>{r.comment}</Text>}
           <Text style={rv.date}>{new Date(r.createdAt).toLocaleDateString('tr-TR')}</Text>
         </View>
+      ))}
+    </View>
+  );
+}
+
+// ─── Portfolio Tab ───────────────────────────────────────────────────────────
+function PortfolioTab({
+  images,
+  onOpen,
+}: {
+  images: Array<{ id: string; url: string; caption?: string | null }>;
+  onOpen: (index: number) => void;
+}) {
+  if (images.length === 0) return <Text style={st.empty}>Henüz portfolyo fotoğrafı eklenmedi.</Text>;
+  return (
+    <View style={pf.grid}>
+      {images.map((image, index) => (
+        <TouchableOpacity key={image.id} activeOpacity={0.9} style={pf.item} onPress={() => onOpen(index)}>
+          <Image source={{ uri: image.url }} style={pf.image} resizeMode="cover" />
+          {image.caption ? (
+            <View style={pf.captionOverlay}>
+              <Text style={pf.caption} numberOfLines={2}>{image.caption}</Text>
+            </View>
+          ) : null}
+        </TouchableOpacity>
       ))}
     </View>
   );
@@ -417,6 +440,7 @@ export default function BusinessProfileScreen() {
   const [galIdx, setGalIdx] = useState(0);
   const [lbIdx, setLbIdx] = useState(0);
   const [lbVisible, setLbVisible] = useState(false);
+  const [lightboxImages, setLightboxImages] = useState<Array<{ id: string; url: string }>>([]);
 
   const { data: business, isLoading, error } = useApiQuery<BusinessDetail>(
     ['business-detail', slug],
@@ -490,6 +514,11 @@ export default function BusinessProfileScreen() {
   const images = business.images?.length > 0
     ? business.images.map(i => ({ id: i.id, url: resolveImageUrl(i.url) }))
     : business.coverUrl ? [{ id: 'cover', url: resolveImageUrl(business.coverUrl) }] : [];
+  const portfolioImages = (business.portfolioImages ?? []).map((image) => ({
+    id: image.id,
+    url: resolveImageUrl(image.url),
+    caption: image.caption,
+  }));
 
   const handleSelectService = (svc: ServiceItem) => {
     setBusiness(business.id, business.slug, business.name);
@@ -506,6 +535,7 @@ export default function BusinessProfileScreen() {
 
   const TABS: { key: Tab; label: string }[] = [
     { key: 'services', label: 'Hizmetler' },
+    ...(portfolioImages.length > 0 ? [{ key: 'portfolio' as const, label: 'Portfolyo' }] : []),
     { key: 'reviews', label: 'Yorumlar' },
     { key: 'team', label: 'Ekip' },
     { key: 'details', label: 'Detaylar' },
@@ -513,7 +543,7 @@ export default function BusinessProfileScreen() {
 
   return (
     <View style={[s.root, { paddingBottom: insets.bottom }]}>
-      <Lightbox images={images} index={lbIdx} visible={lbVisible} onClose={() => setLbVisible(false)} />
+      <Lightbox images={lightboxImages.length > 0 ? lightboxImages : images} index={lbIdx} visible={lbVisible} onClose={() => setLbVisible(false)} />
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
@@ -541,7 +571,7 @@ export default function BusinessProfileScreen() {
                 scrollEventThrottle={16}
                 onScroll={e => setGalIdx(Math.round(e.nativeEvent.contentOffset.x / W))}
                 renderItem={({ item, index }) => (
-                  <TouchableOpacity activeOpacity={0.9} onPress={() => { setLbIdx(index); setLbVisible(true); }}>
+                  <TouchableOpacity activeOpacity={0.9} onPress={() => { setLightboxImages(images); setLbIdx(index); setLbVisible(true); }}>
                     <Image source={{ uri: item.url }} style={s.galSlide} resizeMode="cover" />
                   </TouchableOpacity>
                 )}
@@ -584,7 +614,7 @@ export default function BusinessProfileScreen() {
             )}
             {business.avgRating > 0 && (
               <TouchableOpacity style={s.ratingRow} activeOpacity={0.7} onPress={() => setTab('reviews')}>
-                <Feather name="star" size={14} color="#f59e0b" />
+                <StarRating value={business.avgRating} size={14} readonly />
                 <Text style={s.ratingTxt}>{business.avgRating.toFixed(1)}</Text>
                 <Text style={s.ratingCnt}>({business.reviewCount} yorum)</Text>
               </TouchableOpacity>
@@ -595,14 +625,14 @@ export default function BusinessProfileScreen() {
           </View>
 
           {/* ── Tabs ─────────────────────────────────────────────── */}
-          <View style={s.tabBar}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabBar} contentContainerStyle={s.tabBarContent}>
             {TABS.map(t => (
               <TouchableOpacity key={t.key} style={s.tabBtn} onPress={() => { Keyboard.dismiss(); setTab(t.key); }}>
                 <Text style={[s.tabTxt, tab === t.key && s.tabTxtActive]}>{t.label}</Text>
                 {tab === t.key && <View style={s.tabUnder} />}
               </TouchableOpacity>
             ))}
-          </View>
+          </ScrollView>
 
           {/* ── Tab Content ───────────────────────────────────────── */}
           <View style={s.tabContent}>
@@ -611,6 +641,16 @@ export default function BusinessProfileScreen() {
             )}
             {tab === 'reviews' && (
               <ReviewsTab reviews={business.reviews} avgRating={business.avgRating} reviewCount={business.reviewCount} />
+            )}
+            {tab === 'portfolio' && (
+              <PortfolioTab
+                images={portfolioImages}
+                onOpen={(index) => {
+                  setLightboxImages(portfolioImages);
+                  setLbIdx(index);
+                  setLbVisible(true);
+                }}
+              />
             )}
             {tab === 'team' && <TeamTab staff={business.staff} />}
             {tab === 'details' && <DetailsTab business={business} />}
@@ -666,8 +706,9 @@ const s = StyleSheet.create({
   catTag: { fontSize: fontSize.xs, color: colors.textTertiary },
 
   // Tabs
-  tabBar: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.border + '30', backgroundColor: '#fff' },
-  tabBtn: { flex: 1, alignItems: 'center', paddingVertical: 12, position: 'relative' },
+  tabBar: { borderBottomWidth: 1, borderBottomColor: colors.border + '30', backgroundColor: '#fff' },
+  tabBarContent: { flexGrow: 1 },
+  tabBtn: { minWidth: 92, flex: 1, alignItems: 'center', paddingVertical: 12, position: 'relative' },
   tabTxt: { fontSize: fontSize.sm, color: colors.textTertiary, fontWeight: fontWeight.medium },
   tabTxtActive: { color: colors.primary, fontWeight: fontWeight.semibold },
   tabUnder: { position: 'absolute', bottom: 0, left: 12, right: 12, height: 2, borderRadius: 1, backgroundColor: colors.primary },
@@ -728,6 +769,28 @@ const rv = StyleSheet.create({
   score: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: colors.textPrimary },
   comment: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 20 },
   date: { fontSize: 11, color: colors.textTertiary, marginTop: 6 },
+});
+
+// ─── Portfolio styles ────────────────────────────────────────────────────────
+const pf = StyleSheet.create({
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] },
+  item: {
+    width: (W - spacing[4] * 2 - spacing[2]) / 2,
+    aspectRatio: 1,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    backgroundColor: colors.surface,
+  },
+  image: { width: '100%', height: '100%' },
+  captionOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    padding: spacing[2],
+    backgroundColor: 'rgba(0,0,0,0.42)',
+  },
+  caption: { fontSize: fontSize.xs, color: '#fff', fontWeight: fontWeight.medium },
 });
 
 // ─── Team styles ──────────────────────────────────────────────────────────────

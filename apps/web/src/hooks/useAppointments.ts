@@ -24,6 +24,7 @@ export function useCreateAppointment() {
       businessId: string;
       staffId: string;
       serviceId: string;
+      serviceIds?: string[];
       startTime: string; // ISO
       notes?: string;
     }) => api.post('/api/appointments', payload).then((r) => r.data?.data),

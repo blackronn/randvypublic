@@ -19,6 +19,7 @@ import { Badge, Button, Card, EmptyState, LoadingSpinner, ScreenHeader } from '@
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { AppointmentStatus, PanelAppointment } from '@/types/business-panel';
 import { formatAppointmentDate } from '@/utils/date';
+import { appointmentDurationMinutes, appointmentServiceNames } from '@/utils/appointment-display';
 
 const STATUS_FILTERS: { key: AppointmentStatus | 'ALL'; label: string }[] = [
   { key: 'ALL', label: 'Tümü' },
@@ -146,7 +147,9 @@ export default function BusinessAppointmentsScreen() {
                 </Text>
                 <Badge label={statusLabel(item.status)} variant={statusVariant(item.status)} />
               </View>
-              <Text style={styles.meta}>{item.service.name}</Text>
+              <Text style={styles.meta}>
+                {appointmentServiceNames(item, ' + ')} · {appointmentDurationMinutes(item)} dk
+              </Text>
               <Text style={styles.meta}>
                 {item.staff.firstName} {item.staff.lastName} · {formatAppointmentDate(item.startTime)}
               </Text>

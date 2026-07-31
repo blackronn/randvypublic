@@ -1,10 +1,10 @@
 import React from 'react';
 import { StyleSheet, Text, View, TouchableOpacity } from 'react-native';
 import { router } from 'expo-router';
-import { Feather } from '@expo/vector-icons';
 import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
 import { Avatar } from '../ui/Avatar';
 import { Badge } from '../ui/Badge';
+import { StarRating } from '../ui/StarRating';
 
 export interface BusinessListItemProps {
   business: {
@@ -58,7 +58,7 @@ export function BusinessListItem({ business }: BusinessListItemProps) {
         </View>
 
         <View style={styles.ratingRow}>
-          <Feather name="star" size={14} color={colors.star} style={styles.starIcon} />
+          <StarRating value={business.avgRating} size={13} readonly />
           <Text style={styles.ratingText}>
             {business.avgRating.toFixed(1)}
           </Text>
@@ -123,9 +123,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: spacing[2],
-  },
-  starIcon: {
-    marginRight: 4,
   },
   ratingText: {
     fontSize: fontSize.sm,

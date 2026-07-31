@@ -45,6 +45,7 @@ import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme
 import { LoadingSpinner } from '@/components/ui';
 import { RandvyLogo } from '@/components/brand/RandvyLogo';
 import type { DashboardStats, PanelAppointment } from '@/types/business-panel';
+import { appointmentDurationMinutes, appointmentServiceNames } from '@/utils/appointment-display';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function apptName(ap: PanelAppointment): string {
@@ -228,7 +229,7 @@ function PendingCard({
             <Text style={sw.price}>₺{appt.totalPrice}</Text>
           </View>
           <Text style={sw.service}>
-            {appt.service.name} · {appt.service.durationMinutes} dk
+            {appointmentServiceNames(appt, ' + ')} · {appointmentDurationMinutes(appt)} dk
           </Text>
           <View style={sw.metaRow}>
             <Feather name="clock" size={11} color={colors.textTertiary} />
@@ -605,7 +606,7 @@ export default function BugunScreen() {
             <View style={now.body}>
               <Text style={now.name}>{apptName(ongoingAppt)}</Text>
               <Text style={now.service}>
-                {ongoingAppt.service.name} · {ongoingAppt.staff.firstName}
+                {appointmentServiceNames(ongoingAppt, ' + ')} · {ongoingAppt.staff.firstName}
               </Text>
               <View style={now.timeRow}>
                 <Text style={now.time}>
@@ -687,7 +688,7 @@ function TimelineRow({ appt }: { appt: PanelAppointment }) {
           <Text style={tl.price}>₺{appt.totalPrice}</Text>
         </View>
         <Text style={tl.service} numberOfLines={1}>
-          {appt.service.name} · {appt.service.durationMinutes} dk
+          {appointmentServiceNames(appt, ' + ')} · {appointmentDurationMinutes(appt)} dk
         </Text>
         <Text style={tl.staffName}>
           {appt.staff.firstName} {appt.staff.lastName}

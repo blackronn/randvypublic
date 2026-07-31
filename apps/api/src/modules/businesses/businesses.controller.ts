@@ -60,6 +60,7 @@ export class BusinessesController {
       req.query.staffId as string,
       req.query.serviceId as string,
       req.query.date as string,
+      Array.isArray(req.query.serviceIds) ? req.query.serviceIds.map(String) : undefined,
     );
     sendSuccess(res, slots);
   });

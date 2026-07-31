@@ -55,6 +55,10 @@ async function sendTwoHourReminders(): Promise<void> {
         },
       },
       service: { select: { name: true } },
+      services: {
+        orderBy: { sortOrder: 'asc' },
+        select: { service: { select: { name: true } } },
+      },
     },
   });
 
@@ -77,6 +81,9 @@ async function sendTwoHourReminders(): Promise<void> {
 
       const dateStr = formatDateTR(appointment.startTime);
       const timeStr = formatTimeTR(appointment.startTime);
+      const serviceName = appointment.services.length
+        ? appointment.services.map((service) => service.service.name).join(', ')
+        : appointment.service.name;
 
       // Push alabilen uygulama kullanıcısına ücretli kanal gönderme.
       const canPush = await customerCanReceivePush(appointment.customer?.id ?? null);
@@ -90,7 +97,7 @@ async function sendTwoHourReminders(): Promise<void> {
           toPhoneE164: phone,
           customerName,
           businessName: appointment.business.name,
-          serviceName: appointment.service.name,
+          serviceName,
           dateStr,
           timeStr,
           businessPhone: appointment.business.phone,

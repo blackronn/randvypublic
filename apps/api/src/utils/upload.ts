@@ -5,7 +5,7 @@ import sharp from 'sharp';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { randomUUID } from 'node:crypto';
 import { getTrustedApiBaseUrl } from './public-url.js';
-export type ImageUploadType = 'avatar' | 'cover' | 'gallery';
+export type ImageUploadType = 'avatar' | 'cover' | 'gallery' | 'portfolio';
 
 // Cloudflare R2 (S3 uyumlu, kalıcı). R2 env'leri set'liyse oraya yüklenir; değilse yerel disk (dev).
 const R2_ACCOUNT_ID = process.env.R2_ACCOUNT_ID;
@@ -37,6 +37,7 @@ const RESIZE_CONFIG: Record<ImageUploadType, { width: number; height: number }> 
   avatar: { width: 400, height: 400 },
   cover: { width: 1200, height: 400 },
   gallery: { width: 1200, height: 900 },
+  portfolio: { width: 1200, height: 1200 },
 };
 
 if (!fs.existsSync(UPLOAD_DIR)) {

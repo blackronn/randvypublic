@@ -242,6 +242,7 @@ export class BusinessesService {
         address: true,
         hours: { orderBy: { dayOfWeek: 'asc' } },
         images: { orderBy: { sortOrder: 'asc' } },
+        portfolioImages: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
         socialLinks: { orderBy: { platform: 'asc' } },
         services: {
           where: { isActive: true },
@@ -327,6 +328,15 @@ export class BusinessesService {
         id: img.id,
         url: img.url,
         sortOrder: img.sortOrder,
+      })),
+      portfolioImages: business.portfolioImages.map((img) => ({
+        id: img.id,
+        url: img.url,
+        caption: img.caption,
+        sortOrder: img.sortOrder,
+        staffId: img.staffId,
+        serviceId: img.serviceId,
+        createdAt: img.createdAt,
       })),
       socialLinks: business.socialLinks.map((l) => ({ platform: l.platform, url: l.url })),
     };
@@ -529,12 +539,18 @@ export class BusinessesService {
     staffId: string,
     serviceId: string,
     dateStr: string,
+    serviceIds?: string[],
   ) {
     const business = await getBusinessOrThrow(businessId);
+    const orderedServiceIds = Array.from(new Set([serviceId, ...(serviceIds ?? [])].filter(Boolean)));
+    if (orderedServiceIds.length > 5) {
+      throw new AppError('Tek randevuda en fazla 5 hizmet seçilebilir', 400, ErrorCodes.BAD_REQUEST);
+    }
 
-    const [service, staff, dayHours] = await Promise.all([
-      prisma.service.findFirst({
-        where: { id: serviceId, businessId, isActive: true },
+    const [services, staff, dayHours] = await Promise.all([
+      prisma.service.findMany({
+        where: { id: { in: orderedServiceIds }, businessId, isActive: true },
+        select: { id: true, durationMinutes: true },
       }),
       prisma.staff.findFirst({
         where: { id: staffId, businessId, isActive: true },
@@ -549,21 +565,22 @@ export class BusinessesService {
       }),
     ]);
 
-    if (!service) {
+    if (services.length !== orderedServiceIds.length) {
       throw new AppError('Hizmet bulunamadı', 404, ErrorCodes.NOT_FOUND);
     }
     if (!staff) {
       throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
     }
 
-    const staffService = await prisma.staffService.findUnique({
-      where: { staffId_serviceId: { staffId, serviceId } },
+    const staffServices = await prisma.staffService.findMany({
+      where: { staffId, serviceId: { in: orderedServiceIds } },
+      select: { serviceId: true },
     });
-    if (!staffService) {
-      const staffServiceCount = await prisma.staffService.count({
-        where: { staffId },
-      });
-      if (staffServiceCount > 0) {
+    const staffServiceCount = await prisma.staffService.count({ where: { staffId } });
+    if (staffServiceCount > 0) {
+      const allowed = new Set(staffServices.map((item) => item.serviceId));
+      const missing = orderedServiceIds.find((id) => !allowed.has(id));
+      if (missing) {
         throw new AppError('Bu personel secilen hizmeti vermiyor', 400, ErrorCodes.BAD_REQUEST);
       }
     }
@@ -572,7 +589,8 @@ export class BusinessesService {
       return [];
     }
 
-    const duration = service.durationMinutes;
+    const durationById = new Map(services.map((service) => [service.id, service.durationMinutes]));
+    const duration = orderedServiceIds.reduce((sum, id) => sum + (durationById.get(id) ?? 0), 0);
     const openMin = parseTimeToMinutes(dayHours.openTime);
     const closeMin = parseTimeToMinutes(dayHours.closeTime);
 

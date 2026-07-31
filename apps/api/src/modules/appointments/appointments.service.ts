@@ -57,6 +57,7 @@ function positiveIntegerEnv(name: string, fallback: number): number {
 
 const MAX_ACTIVE_CUSTOMER_APPOINTMENTS = positiveIntegerEnv('MAX_ACTIVE_CUSTOMER_APPOINTMENTS', 8);
 const MAX_ACTIVE_GUEST_APPOINTMENTS = positiveIntegerEnv('MAX_ACTIVE_GUEST_APPOINTMENTS', 5);
+const MAX_APPOINTMENT_SERVICES = 5;
 
 function syncGoogleCalendarAsync(appointmentId: string): void {
   setImmediate(() => {
@@ -69,6 +70,14 @@ function syncGoogleCalendarAsync(appointmentId: string): void {
 const appointmentInclude = {
   service: {
     select: { id: true, name: true, durationMinutes: true, price: true, maxPrice: true, currency: true },
+  },
+  services: {
+    orderBy: { sortOrder: 'asc' },
+    include: {
+      service: {
+        select: { id: true, name: true, durationMinutes: true, price: true, maxPrice: true, currency: true },
+      },
+    },
   },
   staff: { select: { id: true, firstName: true, lastName: true, avatarUrl: true } },
   business: {
@@ -118,7 +127,7 @@ export function resolveBusinessAppointmentImage(business: AppointmentBusinessIma
   return business.avatarUrl ?? business.coverUrl ?? business.images?.find((image) => !!image.url)?.url ?? null;
 }
 
-function formatAppointment(appointment: Appointment & Record<string, unknown>) {
+export function formatAppointment(appointment: Appointment & Record<string, unknown>) {
   const service = appointment.service as {
     id: string;
     name: string;
@@ -129,6 +138,53 @@ function formatAppointment(appointment: Appointment & Record<string, unknown>) {
   };
   const business = appointment.business as (AppointmentBusinessImageSource & Record<string, unknown>) | undefined;
   const businessImageUrl = business ? resolveBusinessAppointmentImage(business) : null;
+  const appointmentServices = Array.isArray(appointment.services)
+    ? (appointment.services as Array<{
+        id: string;
+        serviceId: string;
+        sortOrder: number;
+        durationMinutesSnapshot: number;
+        priceSnapshot: { toNumber(): number } | number;
+        maxPriceSnapshot: { toNumber(): number } | number | null;
+        currency: string;
+        startTime: Date;
+        endTime: Date;
+        service?: {
+          id: string;
+          name: string;
+          durationMinutes: number;
+          price: { toNumber(): number } | number;
+          maxPrice: { toNumber(): number } | number | null;
+          currency: string;
+        };
+      }>)
+    : [];
+  const formattedServices = appointmentServices.length > 0
+    ? appointmentServices.map((item) => ({
+        id: item.serviceId,
+        appointmentServiceId: item.id,
+        name: item.service?.name ?? 'Hizmet',
+        sortOrder: item.sortOrder,
+        durationMinutes: item.durationMinutesSnapshot,
+        price: decimalToNumber(item.priceSnapshot),
+        maxPrice: item.maxPriceSnapshot == null ? null : decimalToNumber(item.maxPriceSnapshot),
+        currency: item.currency,
+        startTime: item.startTime,
+        endTime: item.endTime,
+      }))
+    : service
+      ? [{
+          id: service.id,
+          name: service.name,
+          sortOrder: 0,
+          durationMinutes: service.durationMinutes,
+          price: decimalToNumber(service.price),
+          maxPrice: service.maxPrice == null ? null : decimalToNumber(service.maxPrice),
+          currency: service.currency,
+          startTime: appointment.startTime,
+          endTime: appointment.endTime,
+        }]
+      : [];
 
   return {
     id: appointment.id,
@@ -144,6 +200,10 @@ function formatAppointment(appointment: Appointment & Record<string, unknown>) {
     isManual: appointment.isManual,
     cancellationReason: appointment.cancellationReason,
     totalPrice: decimalToNumber(appointment.totalPrice as { toNumber(): number }),
+    totalDurationMinutes: Math.max(0, Math.round((appointment.endTime.getTime() - appointment.startTime.getTime()) / 60000)),
+    totalMaxPrice: formattedServices.some((item) => item.maxPrice != null)
+      ? formattedServices.reduce((sum, item) => sum + (item.maxPrice ?? item.price), 0)
+      : decimalToNumber(appointment.totalPrice as { toNumber(): number }),
     currency: appointment.currency,
     createdAt: appointment.createdAt,
     updatedAt: appointment.updatedAt,
@@ -154,6 +214,7 @@ function formatAppointment(appointment: Appointment & Record<string, unknown>) {
           maxPrice: service.maxPrice == null ? null : decimalToNumber(service.maxPrice),
         }
       : undefined,
+    services: formattedServices,
     staff: appointment.staff,
     business: business
       ? {
@@ -167,10 +228,23 @@ function formatAppointment(appointment: Appointment & Record<string, unknown>) {
   };
 }
 
+function appointmentServiceNames(appointment: Record<string, unknown>): string {
+  const services = Array.isArray(appointment.services)
+    ? (appointment.services as Array<{ service?: { name?: string | null } | null; serviceName?: string | null }>)
+    : [];
+  const names = services
+    .map((item) => item.service?.name ?? item.serviceName)
+    .filter((name): name is string => !!name);
+  if (names.length > 0) return names.join(', ');
+  const service = appointment.service as { name?: string } | undefined;
+  return service?.name ?? 'Hizmet';
+}
+
 export interface CreateAppointmentInput {
   businessId: string;
   staffId: string;
   serviceId: string;
+  serviceIds?: string[];
   startTime: string;
   notes?: string;
 }
@@ -199,6 +273,7 @@ export interface CreateGuestAppointmentInput {
   businessId: string;
   staffId: string;
   serviceId: string;
+  serviceIds?: string[];
   startTime: string;
   firstName: string;
   lastName?: string;
@@ -279,6 +354,91 @@ export function shouldAutoConfirmAppointment(input: {
   assignedStaffAutoConfirm?: boolean | null;
 }): boolean {
   return input.assignedStaffAutoConfirm === true;
+}
+
+type ResolvedAppointmentService = {
+  id: string;
+  name: string;
+  durationMinutes: number;
+  price: Prisma.Decimal;
+  maxPrice: Prisma.Decimal | null;
+  currency: string;
+};
+
+function orderedUniqueServiceIds(primaryServiceId: string, serviceIds?: string[]): string[] {
+  const ordered = [primaryServiceId, ...(serviceIds ?? [])].filter(Boolean);
+  const unique: string[] = [];
+  for (const id of ordered) {
+    if (!unique.includes(id)) unique.push(id);
+  }
+  if (unique.length < 1) {
+    throw new AppError('En az bir hizmet seçilmelidir', 422, ErrorCodes.VALIDATION_ERROR);
+  }
+  if (unique.length > MAX_APPOINTMENT_SERVICES) {
+    throw new AppError(
+      `Bir randevuya en fazla ${MAX_APPOINTMENT_SERVICES} hizmet eklenebilir`,
+      422,
+      ErrorCodes.VALIDATION_ERROR,
+    );
+  }
+  return unique;
+}
+
+async function resolveAppointmentServices(input: {
+  businessId: string;
+  staffId: string;
+  serviceId: string;
+  serviceIds?: string[];
+}): Promise<ResolvedAppointmentService[]> {
+  const ids = orderedUniqueServiceIds(input.serviceId, input.serviceIds);
+  const services = await prisma.service.findMany({
+    where: { id: { in: ids }, businessId: input.businessId, isActive: true },
+  });
+  if (services.length !== ids.length) {
+    throw new AppError('Hizmet bulunamadı veya bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+  }
+
+  const staffServices = await prisma.staffService.findMany({
+    where: {
+      staffId: input.staffId,
+      serviceId: { in: ids },
+    },
+    select: { serviceId: true },
+  });
+  const allowed = new Set(staffServices.map((item) => item.serviceId));
+  if (ids.some((id) => !allowed.has(id))) {
+    throw new AppError('Bu personel seçilen hizmetlerden birini vermiyor', 400, ErrorCodes.BAD_REQUEST);
+  }
+
+  const byId = new Map(services.map((service) => [service.id, service]));
+  return ids.map((id) => byId.get(id)!);
+}
+
+function buildAppointmentServiceSnapshots(input: {
+  services: ResolvedAppointmentService[];
+  staffId: string;
+  startTime: Date;
+}) {
+  let cursor = new Date(input.startTime);
+  const rows = input.services.map((service, index) => {
+    const startTime = cursor;
+    const endTime = new Date(startTime.getTime() + service.durationMinutes * 60 * 1000);
+    cursor = endTime;
+    return {
+      serviceId: service.id,
+      staffId: input.staffId,
+      sortOrder: index,
+      durationMinutesSnapshot: service.durationMinutes,
+      priceSnapshot: service.price,
+      maxPriceSnapshot: service.maxPrice,
+      currency: service.currency,
+      startTime,
+      endTime,
+    };
+  });
+  const totalPrice = input.services.reduce((sum, service) => sum + decimalToNumber(service.price), 0);
+  const serviceNames = input.services.map((service) => service.name).join(', ');
+  return { rows, endTime: cursor, totalPrice, serviceNames };
 }
 
 export class AppointmentsService {
@@ -376,38 +536,31 @@ export class AppointmentsService {
 
     await assertNotNoShowBanned({ businessId: data.businessId, customerId });
 
-    const [business, service, staff, staffService] = await Promise.all([
+    const [business, staff, appointmentServices] = await Promise.all([
       prisma.business.findFirst({
         where: { id: data.businessId, isActive: true },
         include: { owner: { select: { id: true } } },
       }) as Promise<({ autoConfirmAppointments?: boolean; owner: { id: string }; name: string; id: string } | null)>,
-      prisma.service.findFirst({
-        where: { id: data.serviceId, businessId: data.businessId, isActive: true },
-      }),
       prisma.staff.findFirst({
         where: { id: data.staffId, businessId: data.businessId, isActive: true },
       }),
-      prisma.staffService.findUnique({
-        where: {
-          staffId_serviceId: { staffId: data.staffId, serviceId: data.serviceId },
-        },
-      }),
+      resolveAppointmentServices(data),
     ]);
 
     if (!business) {
       throw new AppError('İşletme bulunamadı veya aktif değil', 404, ErrorCodes.NOT_FOUND);
     }
-    if (!service) {
-      throw new AppError('Hizmet bulunamadı veya bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
-    }
     if (!staff) {
       throw new AppError('Personel bulunamadı veya bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
     }
-    if (!staffService) {
-      throw new AppError('Bu personel seçilen hizmeti vermiyor', 400, ErrorCodes.BAD_REQUEST);
-    }
 
-    const endTime = new Date(startTime.getTime() + service.durationMinutes * 60 * 1000);
+    const snapshot = buildAppointmentServiceSnapshots({
+      services: appointmentServices,
+      staffId: data.staffId,
+      startTime,
+    });
+    const primaryService = appointmentServices[0];
+    const endTime = snapshot.endTime;
 
     const dayHours = await prisma.businessHour.findUnique({
       where: {
@@ -465,19 +618,25 @@ export class AppointmentsService {
           assignedStaffAutoConfirm: staff.autoConfirmAppointments,
         });
 
-        return tx.appointment.create({
+        const created = await tx.appointment.create({
           data: {
             customerId,
             businessId: data.businessId,
             staffId: data.staffId,
-            serviceId: data.serviceId,
+            serviceId: primaryService.id,
             startTime,
             endTime,
             notes: data.notes,
-            totalPrice: service.price,
-            currency: service.currency,
+            totalPrice: snapshot.totalPrice,
+            currency: primaryService.currency,
             status: autoConfirm ? AppointmentStatus.CONFIRMED : AppointmentStatus.PENDING,
           },
+        });
+        await tx.appointmentService.createMany({
+          data: snapshot.rows.map((row) => ({ ...row, appointmentId: created.id })),
+        });
+        return tx.appointment.findUniqueOrThrow({
+          where: { id: created.id },
           include: appointmentInclude,
         });
       },
@@ -505,7 +664,7 @@ export class AppointmentsService {
         userId: staff.userId,
         type: 'SYSTEM',
         title: wasAutoConfirmed ? 'Yeni randevunuz var' : 'Yeni randevu isteği',
-        body: `${appointment.customer?.firstName ?? ''} ${appointment.customer?.lastName ?? ''} — ${service.name} (${formatIstanbulDateTimeTR(startTime)})`,
+        body: `${appointment.customer?.firstName ?? ''} ${appointment.customer?.lastName ?? ''} — ${snapshot.serviceNames} (${formatIstanbulDateTimeTR(startTime)})`,
         data: { appointmentId: appointment.id, businessId: business.id },
       });
     }
@@ -532,7 +691,7 @@ export class AppointmentsService {
           customerEmail: appointment.customer?.email ?? null,
           customerPhone: appointment.customer?.phone ?? null,
           customerName: appointment.customer?.firstName ?? '',
-          serviceName: service.name,
+          serviceName: snapshot.serviceNames,
           staffName: `${staff.firstName} ${staff.lastName}`,
           startTime,
           endTime,
@@ -548,7 +707,7 @@ export class AppointmentsService {
           if (!phone) return;
           const dateStr = formatIstanbulDateTR(startTime, {});
           const timeStr = formatIstanbulTimeTR(startTime);
-          await sendSMS(phone, appointmentRequestedSMS(business.name, dateStr, timeStr, service.name));
+          await sendSMS(phone, appointmentRequestedSMS(business.name, dateStr, timeStr, snapshot.serviceNames));
         })();
       });
     }
@@ -723,28 +882,27 @@ export class AppointmentsService {
 
     await assertNotNoShowBanned({ businessId: data.businessId, phone });
 
-    const [business, service, staff, staffService] = await Promise.all([
+    const [business, staff, appointmentServices] = await Promise.all([
       prisma.business.findFirst({
         where: { id: data.businessId, isActive: true },
         include: { owner: { select: { id: true } } },
       }) as Promise<({ autoConfirmAppointments?: boolean; owner: { id: string }; name: string; id: string } | null)>,
-      prisma.service.findFirst({
-        where: { id: data.serviceId, businessId: data.businessId, isActive: true },
-      }),
       prisma.staff.findFirst({
         where: { id: data.staffId, businessId: data.businessId, isActive: true },
       }),
-      prisma.staffService.findUnique({
-        where: { staffId_serviceId: { staffId: data.staffId, serviceId: data.serviceId } },
-      }),
+      resolveAppointmentServices(data),
     ]);
 
     if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
-    if (!service) throw new AppError('Hizmet bulunamadı', 404, ErrorCodes.NOT_FOUND);
     if (!staff) throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
-    if (!staffService) throw new AppError('Bu personel seçilen hizmeti vermiyor', 400, ErrorCodes.BAD_REQUEST);
 
-    const endTime = new Date(startTime.getTime() + service.durationMinutes * 60 * 1000);
+    const snapshot = buildAppointmentServiceSnapshots({
+      services: appointmentServices,
+      staffId: data.staffId,
+      startTime,
+    });
+    const primaryService = appointmentServices[0];
+    const endTime = snapshot.endTime;
 
     const dayHours = await prisma.businessHour.findUnique({
       where: {
@@ -813,21 +971,27 @@ export class AppointmentsService {
           assignedStaffAutoConfirm: staff.autoConfirmAppointments,
         });
 
-        return tx.appointment.create({
+        const created = await tx.appointment.create({
           data: {
             businessId: data.businessId,
             staffId: data.staffId,
-            serviceId: data.serviceId,
+            serviceId: primaryService.id,
             startTime,
             endTime,
             notes: data.notes,
             walkInName: fullName,
             manualCustomerId: manualCustomer.id,
             isManual: false, // online kanaldan ama misafir
-            totalPrice: service.price,
-            currency: service.currency,
+            totalPrice: snapshot.totalPrice,
+            currency: primaryService.currency,
             status: autoConfirm ? AppointmentStatus.CONFIRMED : AppointmentStatus.PENDING,
           },
+        });
+        await tx.appointmentService.createMany({
+          data: snapshot.rows.map((row) => ({ ...row, appointmentId: created.id })),
+        });
+        return tx.appointment.findUniqueOrThrow({
+          where: { id: created.id },
           include: appointmentInclude,
         });
       },
@@ -843,7 +1007,7 @@ export class AppointmentsService {
         title: appointment.status === AppointmentStatus.CONFIRMED
           ? 'Yeni misafir randevunuz var'
           : 'Yeni misafir randevu isteği',
-        body: `${fullName} — ${service.name} (${formatIstanbulDateTimeTR(startTime)})`,
+        body: `${fullName} — ${snapshot.serviceNames} (${formatIstanbulDateTimeTR(startTime)})`,
         data: { appointmentId: appointment.id, businessId: business.id },
       });
     }
@@ -861,7 +1025,7 @@ export class AppointmentsService {
           customerEmail: data.email?.trim() || null,
           customerPhone: guestPhoneE164,
           customerName: data.firstName.trim(),
-          serviceName: service.name,
+          serviceName: snapshot.serviceNames,
           staffName: `${staff.firstName} ${staff.lastName}`,
           startTime,
           endTime,
@@ -998,37 +1162,39 @@ export class AppointmentsService {
       ? (normalizePhone(rawCustomerPhone) ?? rawCustomerPhone)
       : null;
 
-    const [service, staff, staffService] = await Promise.all([
-      prisma.service.findFirst({
-        where: { id: data.serviceId, businessId, isActive: true },
-      }),
+    const [staff, appointmentServices] = await Promise.all([
       prisma.staff.findFirst({
         where: { id: staffId, businessId, isActive: true },
       }),
-      prisma.staffService.findUnique({
-        where: { staffId_serviceId: { staffId, serviceId: data.serviceId } },
+      resolveAppointmentServices({
+        businessId,
+        staffId,
+        serviceId: data.serviceId,
+        serviceIds: data.serviceIds,
       }),
     ]);
 
-    if (!service) throw new AppError('Hizmet bulunamadı', 404, ErrorCodes.NOT_FOUND);
     if (!staff) throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
-    if (!staffService) throw new AppError('Bu personel seçilen hizmeti vermiyor', 400, ErrorCodes.BAD_REQUEST);
 
-    // Çoklu hizmet (basit mod): seçili tüm hizmetlerin fiyatını topla + isimleri nota ekle.
-    let finalPrice: number | typeof service.price = service.price;
-    let multiNote = '';
-    if (data.serviceIds && data.serviceIds.length > 1) {
-      const allServices = await prisma.service.findMany({
-        where: { id: { in: data.serviceIds }, businessId, isActive: true },
-      });
-      if (allServices.length > 1) {
-        finalPrice = allServices.reduce((sum, s) => sum + Number(s.price), 0);
-        multiNote = 'Hizmetler: ' + allServices.map((s) => s.name).join(', ');
-      }
-    }
+    const snapshot = buildAppointmentServiceSnapshots({
+      services: appointmentServices,
+      staffId,
+      startTime,
+    });
+    const primaryService = appointmentServices[0];
+    const multiNote = appointmentServices.length > 1 ? `Hizmetler: ${snapshot.serviceNames}` : '';
     const finalNotes = [data.notes, multiNote].filter(Boolean).join(' — ') || undefined;
 
-    const endTime = new Date(startTime.getTime() + (data.durationMinutes ?? service.durationMinutes) * 60 * 1000);
+    const endTime = data.durationMinutes
+      ? new Date(startTime.getTime() + data.durationMinutes * 60 * 1000)
+      : snapshot.endTime;
+    const serviceRows = data.durationMinutes && appointmentServices.length === 1
+      ? [{
+          ...snapshot.rows[0],
+          durationMinutesSnapshot: data.durationMinutes,
+          endTime,
+        }]
+      : snapshot.rows;
 
     const appointment = await prisma.$transaction(
       async (tx) => {
@@ -1044,22 +1210,28 @@ export class AppointmentsService {
           throw new AppError('Bu saat diliminde çakışan bir randevu var', 409, ErrorCodes.CONFLICT);
         }
 
-        return tx.appointment.create({
+        const created = await tx.appointment.create({
           data: {
             businessId,
             staffId,
-            serviceId: data.serviceId,
+            serviceId: primaryService.id,
             startTime,
             endTime,
             notes: finalNotes,
             walkInName: data.walkInName,
             isManual: true,
-            totalPrice: finalPrice,
-            currency: service.currency,
+            totalPrice: snapshot.totalPrice,
+            currency: primaryService.currency,
             status: AppointmentStatus.CONFIRMED,
             ...(appointmentCustomerId ? { customerId: appointmentCustomerId } : {}),
             ...(data.manualCustomerId ? { manualCustomerId: data.manualCustomerId } : {}),
           },
+        });
+        await tx.appointmentService.createMany({
+          data: serviceRows.map((row) => ({ ...row, appointmentId: created.id })),
+        });
+        return tx.appointment.findUniqueOrThrow({
+          where: { id: created.id },
           include: appointmentInclude,
         });
       },
@@ -1072,7 +1244,7 @@ export class AppointmentsService {
         userId: staff.userId,
         type: 'SYSTEM',
         title: 'Size yeni randevu atandı',
-        body: `${customerName} — ${service.name} (${formatIstanbulDateTimeTR(startTime)})`,
+        body: `${customerName} — ${snapshot.serviceNames} (${formatIstanbulDateTimeTR(startTime)})`,
         data: { appointmentId: appointment.id, businessId },
       });
     }
@@ -1097,7 +1269,7 @@ export class AppointmentsService {
           customerEmail,
           customerPhone,
           customerName,
-          serviceName: appointment.service.name,
+          serviceName: snapshot.serviceNames,
           staffName: `${appointment.staff.firstName} ${appointment.staff.lastName}`,
           startTime: appointment.startTime,
           endTime: appointment.endTime,
@@ -1240,7 +1412,7 @@ export class AppointmentsService {
         customerEmail: contact?.email ?? null,
         customerPhone: contact?.phone ?? null,
         customerName: contact?.firstName ?? updated.walkInName ?? 'Musteri',
-        serviceName: updated.service.name,
+        serviceName: appointmentServiceNames(updated as unknown as Record<string, unknown>),
         staffName: `${updated.staff.firstName} ${updated.staff.lastName}`,
         startTime: updated.startTime,
         endTime: updated.endTime,

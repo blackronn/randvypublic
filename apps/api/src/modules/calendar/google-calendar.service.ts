@@ -143,6 +143,11 @@ function googleEventBody(appointment: {
   };
   staff: { firstName: string; lastName: string };
   service: { name: string; durationMinutes: number };
+  services?: Array<{
+    durationMinutesSnapshot: number;
+    sortOrder: number;
+    service: { name: string };
+  }>;
   customer: { firstName: string; lastName: string; phone: string | null; email: string | null } | null;
   manualCustomer: { firstName: string; lastName: string | null; phone: string | null; email: string | null } | null;
   walkInName: string | null;
@@ -156,15 +161,20 @@ function googleEventBody(appointment: {
   const phone = appointment.customer?.phone ?? appointment.manualCustomer?.phone ?? null;
   const email = appointment.customer?.email ?? appointment.manualCustomer?.email ?? null;
   const pendingPrefix = appointment.status === AppointmentStatus.PENDING ? 'Onay bekliyor · ' : '';
+  const services = appointment.services?.length
+    ? appointment.services
+    : [{ service: { name: appointment.service.name }, durationMinutesSnapshot: appointment.service.durationMinutes, sortOrder: 0 }];
+  const serviceNames = services.map((service) => service.service.name).join(', ');
+  const serviceLines = services.map((service) => `- ${service.service.name} (${service.durationMinutesSnapshot} dk)`);
 
   return {
-    summary: `${pendingPrefix}${customerName} – ${appointment.service.name}`,
+    summary: `${pendingPrefix}${customerName} – ${serviceNames}`,
     location,
     description: [
       `Randvy randevusu`,
       `İşletme: ${appointment.business.name}`,
       `Personel: ${staffName}`,
-      `Hizmet: ${appointment.service.name} (${appointment.service.durationMinutes} dk)`,
+      services.length > 1 ? `Hizmetler:\n${serviceLines.join('\n')}` : `Hizmet: ${serviceLines[0]?.slice(2)}`,
       `Durum: ${appointment.status}`,
       `Ücret: ${appointment.totalPrice} ${appointment.currency}`,
       phone ? `Telefon: ${phone}` : null,
@@ -456,6 +466,14 @@ export async function syncAppointmentToGoogleCalendar(appointmentId: string) {
       business: { include: { address: true } },
       staff: { select: { id: true, userId: true, firstName: true, lastName: true } },
       service: { select: { name: true, durationMinutes: true } },
+      services: {
+        orderBy: { sortOrder: 'asc' },
+        select: {
+          durationMinutesSnapshot: true,
+          sortOrder: true,
+          service: { select: { name: true } },
+        },
+      },
       customer: { select: { firstName: true, lastName: true, phone: true, email: true } },
       manualCustomer: { select: { firstName: true, lastName: true, phone: true, email: true } },
     },

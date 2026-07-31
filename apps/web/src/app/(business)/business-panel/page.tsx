@@ -7,6 +7,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { formatPrice } from '@/lib/utils';
 import { formatIstanbulDate, formatIstanbulTime, formatLocalDate } from '@/lib/local-date';
+import { appointmentServiceNames } from '@/lib/appointment-display';
 
 interface Stats {
   todayAppointments: number;
@@ -172,7 +173,7 @@ function PendingAppointments({ businessId, onError }: { businessId?: string; onE
   return <div className="divide-y divide-border-soft">{items.map((appointment: any) => (
     <div key={appointment.id} className="flex flex-wrap items-center gap-3 py-3">
       <div className="w-14 shrink-0 font-semibold text-primary">{formatIstanbulTime(appointment.startTime)}</div>
-      <div className="min-w-0 flex-1"><p className="text-sm font-medium">{appointment.customer?.firstName ?? appointment.walkInName ?? 'Müşteri'} {appointment.customer?.lastName ?? ''}</p><p className="text-xs text-ink-dim">{appointment.service?.name} · {appointment.staff?.firstName}</p></div>
+      <div className="min-w-0 flex-1"><p className="text-sm font-medium">{appointment.customer?.firstName ?? appointment.walkInName ?? 'Müşteri'} {appointment.customer?.lastName ?? ''}</p><p className="text-xs text-ink-dim">{appointmentServiceNames(appointment, ' + ')} · {appointment.staff?.firstName}</p></div>
       <button title="Onayla" disabled={processingId === appointment.id} onClick={() => void act(appointment.id, 'confirm')} className="grid h-9 w-9 place-items-center rounded-lg bg-emerald-100 text-emerald-700 disabled:opacity-50"><Check size={17} /></button>
       <button title="Reddet" disabled={processingId === appointment.id} onClick={() => void act(appointment.id, 'cancel')} className="grid h-9 w-9 place-items-center rounded-lg bg-rose-100 text-rose-700 disabled:opacity-50"><X size={17} /></button>
     </div>
@@ -245,7 +246,7 @@ function UpcomingAppointments({ businessId }: { businessId?: string }) {
                 {a.customer?.firstName} {a.customer?.lastName}
               </p>
               <p className="text-xs text-ink-dim">
-                {a.service?.name} · {a.staff?.firstName} {a.staff?.lastName}
+                {appointmentServiceNames(a, ' + ')} · {a.staff?.firstName} {a.staff?.lastName}
               </p>
             </div>
             <span className="text-sm font-semibold">{formatPrice(a.totalPrice)}</span>

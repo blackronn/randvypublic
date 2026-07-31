@@ -18,6 +18,7 @@ import { useApiQuery, useApiMutation } from '@/hooks/useApi';
 import { ScreenShell } from '@/components/ScreenShell';
 import { Badge, EmptyState, Avatar, Button, StarRating, AppBottomSheet } from '@/components/ui';
 import { formatAppointmentDate } from '@/utils/date';
+import { appointmentDurationMinutes, appointmentServices } from '@/utils/appointment-display';
 
 interface Service {
   id: string;
@@ -71,6 +72,9 @@ interface Appointment {
   createdAt: string;
   updatedAt: string;
   service: Service;
+  services?: Service[];
+  totalDurationMinutes?: number;
+  totalMaxPrice?: number;
   staff: Staff;
   business: Business;
   review?: Review | null;
@@ -165,6 +169,8 @@ export default function AppointmentDetailScreen() {
   }
 
   const appointment = detailData.appointment;
+  const selectedServices = appointmentServices(appointment);
+  const totalDuration = appointmentDurationMinutes(appointment);
 
   const handleCallBusiness = () => {
     if (appointment.business.phone) {
@@ -374,7 +380,7 @@ export default function AppointmentDetailScreen() {
                 {formatAppointmentDate(appointment.startTime)}
               </Text>
               <Text style={styles.durationText}>
-                Süre: {appointment.service.durationMinutes} Dakika
+                Toplam süre: {totalDuration} dakika
               </Text>
             </View>
           </View>
@@ -384,11 +390,26 @@ export default function AppointmentDetailScreen() {
         <View style={styles.sectionCard}>
           <Text style={styles.sectionTitle}>Hizmet ve Personel</Text>
           
-          {/* Service detail */}
+          {/* Service details */}
           <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Seçilen Hizmet</Text>
-            <View style={styles.infoValueRow}>
-              <Text style={styles.infoValueBold}>{appointment.service.name}</Text>
+            <Text style={styles.infoLabel}>
+              {selectedServices.length > 1 ? `Seçilen Hizmetler (${selectedServices.length})` : 'Seçilen Hizmet'}
+            </Text>
+            {selectedServices.map((service, index) => (
+              <View key={`${service.id ?? service.name}-${index}`} style={styles.serviceDetailRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.infoValueBold}>{service.name}</Text>
+                  <Text style={styles.serviceDuration}>{service.durationMinutes} dakika</Text>
+                </View>
+                {service.price != null && (
+                  <Text style={styles.servicePrice}>
+                    {service.price} {appointment.currency === 'TRY' ? 'TL' : appointment.currency}
+                  </Text>
+                )}
+              </View>
+            ))}
+            <View style={styles.serviceTotalRow}>
+              <Text style={styles.serviceTotalLabel}>Toplam · {totalDuration} dakika</Text>
               <Text style={styles.infoPrice}>
                 {appointment.totalPrice} {appointment.currency === 'TRY' ? 'TL' : appointment.currency}
               </Text>
@@ -780,6 +801,36 @@ const styles = StyleSheet.create({
     fontSize: fontSize.md,
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
+  },
+  serviceDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    paddingVertical: spacing[2],
+  },
+  serviceDuration: {
+    marginTop: 2,
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+  },
+  servicePrice: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.textPrimary,
+  },
+  serviceTotalRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: spacing[2],
+    paddingTop: spacing[3],
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  serviceTotalLabel: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.textSecondary,
   },
   infoPrice: {
     fontSize: fontSize.lg,

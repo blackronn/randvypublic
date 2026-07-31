@@ -2,6 +2,8 @@ import {
   appointmentCancelledEmail,
   appointmentConfirmedEmail,
   buildIcsEvent,
+  emailChangedSecurityEmail,
+  emailChangeCodeEmail,
   passwordResetEmail,
   sendEmail,
   welcomeEmail,
@@ -31,6 +33,24 @@ export async function notifyPasswordResetEmail(
   resetLink: string,
 ): Promise<void> {
   const tpl = passwordResetEmail(firstName, resetLink);
+  await sendEmail({ to: email, subject: tpl.subject, html: tpl.html });
+}
+
+export async function notifyEmailChangeCode(
+  email: string,
+  firstName: string,
+  code: string,
+): Promise<void> {
+  const tpl = emailChangeCodeEmail(firstName, code);
+  await sendEmail({ to: email, subject: tpl.subject, html: tpl.html });
+}
+
+export async function notifyEmailChangedSecurity(
+  email: string,
+  firstName: string,
+  newEmail: string,
+): Promise<void> {
+  const tpl = emailChangedSecurityEmail(firstName, newEmail);
   await sendEmail({ to: email, subject: tpl.subject, html: tpl.html });
 }
 

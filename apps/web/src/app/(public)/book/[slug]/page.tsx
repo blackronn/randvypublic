@@ -49,6 +49,8 @@ export default function BookingPage() {
 
   const [step, setStep] = useState<Step>('service');
   const [error, setError] = useState<string | null>(null);
+  const [timeNotice, setTimeNotice] = useState<string | null>(null);
+  const [extraServiceIds, setExtraServiceIds] = useState<string[]>([]);
 
   // Misafir checkout state
   const [guestMode, setGuestMode] = useState(false);
@@ -96,6 +98,31 @@ export default function BookingPage() {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialServiceId, entryMode, business, router]);
+
+  useEffect(() => {
+    setExtraServiceIds([]);
+  }, [booking.service?.id, booking.staff?.id]);
+
+  const selectedServices = useMemo(() => {
+    if (!business || !booking.service) return [];
+    const ids = [booking.service.id, ...extraServiceIds];
+    return ids
+      .map((id) => (business.services ?? []).find((service) => service.id === id))
+      .filter(Boolean) as BusinessService[];
+  }, [business, booking.service, extraServiceIds]);
+
+  const addableServices = useMemo(() => {
+    if (!business || !booking.service || !booking.staff) return [];
+    const staffServiceIds = new Set((booking.staff.services ?? []).map((service) => service.id));
+    return (business.services ?? []).filter((service) => staffServiceIds.has(service.id));
+  }, [business, booking.service, booking.staff]);
+
+  const totals = useMemo(() => {
+    const totalDuration = selectedServices.reduce((sum, service) => sum + service.durationMinutes, 0);
+    const minPrice = selectedServices.reduce((sum, service) => sum + service.price, 0);
+    const maxPrice = selectedServices.reduce((sum, service) => sum + (service.maxPrice ?? service.price), 0);
+    return { totalDuration, minPrice, maxPrice };
+  }, [selectedServices]);
 
   if (isLoading || !business) {
     return (
@@ -155,6 +182,21 @@ export default function BookingPage() {
     return (s.services ?? []).some((x) => x.id === booking.service!.id);
   });
 
+  const toggleExtraService = (serviceId: string) => {
+    if (booking.service?.id === serviceId) return;
+    setExtraServiceIds((prev) =>
+      prev.includes(serviceId)
+        ? prev.filter((id) => id !== serviceId)
+        : prev.length >= 4
+          ? prev
+          : [...prev, serviceId],
+    );
+    if (step === 'confirm') {
+      setTimeNotice('Ek hizmet değişti. Aynı başlangıç saati uygunsa seçili kalır; değilse yeni saat seçmelisin.');
+      setStep('datetime');
+    }
+  };
+
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
       <Link href={`/salon/${slug}`} className="inline-flex items-center gap-1 text-sm text-ink-dim hover:text-primary mb-4 sm:mb-6">
@@ -210,11 +252,14 @@ export default function BookingPage() {
           <DateTimeStep
             businessId={business.id}
             serviceId={booking.service.id}
+            serviceIds={selectedServices.map((service) => service.id)}
             staffId={booking.staff.id}
             selectedDate={booking.date}
             selectedTime={booking.startTime}
+            notice={timeNotice}
             onBack={() => setStep('staff')}
             onPick={(date, isoStart) => {
+              setTimeNotice(null);
               booking.set({ date, startTime: isoStart });
               setStep('confirm');
             }}
@@ -225,10 +270,15 @@ export default function BookingPage() {
           <ConfirmStep
             business={business}
             service={booking.service}
+            selectedServices={selectedServices}
+            addableServices={addableServices}
+            extraServiceIds={extraServiceIds}
+            totals={totals}
             staff={booking.staff}
             startTime={booking.startTime}
             notes={booking.notes}
             onNotesChange={(v) => booking.set({ notes: v })}
+            onToggleExtraService={toggleExtraService}
             onBack={() => setStep('datetime')}
             error={error}
             loading={create.isPending || guestSubmitting}
@@ -266,6 +316,7 @@ export default function BookingPage() {
                     businessId: business.id,
                     staffId: booking.staff!.id,
                     serviceId: booking.service!.id,
+                    serviceIds: selectedServices.map((service) => service.id),
                     startTime: booking.startTime!,
                     firstName: guestFirstName.trim(),
                     lastName: guestLastName.trim() || undefined,
@@ -283,7 +334,7 @@ export default function BookingPage() {
                     const result = data.data;
                     if (result.appointment && result.otpRequired === false) {
                       setDone({
-                        serviceName: booking.service!.name,
+                        serviceName: selectedServices.map((service) => service.name).join(', '),
                         staffName: `${booking.staff!.firstName} ${booking.staff!.lastName}`.trim(),
                         startTime: booking.startTime!,
                         businessName: business.name,
@@ -312,7 +363,7 @@ export default function BookingPage() {
                     localStorage.setItem(`randvy_guest_verification:${phone}`, verificationToken);
                   }
                   setDone({
-                    serviceName: booking.service!.name,
+                    serviceName: selectedServices.map((service) => service.name).join(', '),
                     staffName: `${booking.staff!.firstName} ${booking.staff!.lastName}`.trim(),
                     startTime: booking.startTime!,
                     businessName: business.name,
@@ -339,6 +390,7 @@ export default function BookingPage() {
                   businessId: business.id,
                   staffId: booking.staff!.id,
                   serviceId: booking.service!.id,
+                  serviceIds: selectedServices.map((service) => service.id),
                   startTime: booking.startTime!,
                   notes: booking.notes || undefined,
                 });
@@ -444,12 +496,14 @@ function StaffStep({ staff, selectedId, onBack, onPick }: { staff: BusinessStaff
   );
 }
 
-function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTime, onBack, onPick }: {
+function DateTimeStep({ businessId, serviceId, serviceIds, staffId, selectedDate, selectedTime, notice, onBack, onPick }: {
   businessId: string;
   serviceId: string;
+  serviceIds?: string[];
   staffId: string;
   selectedDate: string | null;
   selectedTime: string | null;
+  notice?: string | null;
   onBack: () => void;
   onPick: (date: string, isoStart: string) => void;
 }) {
@@ -464,7 +518,7 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
     });
   }, [today]);
 
-  const { data: slots, isLoading } = useAvailability({ businessId, serviceId, staffId, date });
+  const { data: slots, isLoading } = useAvailability({ businessId, serviceId, serviceIds, staffId, date });
 
   // Backend "HH:mm" döner — date ile birleştir, gruplara ayır
   const grouped = useMemo(() => {
@@ -512,6 +566,11 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
         <h2 className="text-lg sm:text-xl font-semibold">Tarih ve Saat seç</h2>
         <button onClick={onBack} className="text-sm text-ink-dim hover:text-primary">← Geri</button>
       </div>
+      {notice && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          {notice}
+        </div>
+      )}
 
       <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2 mb-4 -mx-1 px-1">
         {next14.map((d) => {
@@ -564,16 +623,22 @@ function DateTimeStep({ businessId, serviceId, staffId, selectedDate, selectedTi
 }
 
 function ConfirmStep({
-  business, service, staff, startTime, notes, onNotesChange, onBack, onConfirm, loading, error,
+  business, service, selectedServices, addableServices, extraServiceIds, totals, staff, startTime, notes, onNotesChange,
+  onToggleExtraService, onBack, onConfirm, loading, error,
   isLoggedIn, guestMode, onToggleGuest,
   guestFirstName, guestLastName, guestPhone, guestEmail, guestOtp, guestOtpSent, onGuestChange,
 }: {
   business: { name: string };
   service: BusinessService;
+  selectedServices: BusinessService[];
+  addableServices: BusinessService[];
+  extraServiceIds: string[];
+  totals: { totalDuration: number; minPrice: number; maxPrice: number };
   staff: BusinessStaff;
   startTime: string;
   notes: string;
   onNotesChange: (v: string) => void;
+  onToggleExtraService: (serviceId: string) => void;
   onBack: () => void;
   onConfirm: () => void;
   loading: boolean;
@@ -607,10 +672,49 @@ function ConfirmStep({
         <div className="flex justify-between items-start gap-3">
           <div className="min-w-0">
             <div className="text-sm text-ink-dim truncate">{business.name}</div>
-            <div className="font-semibold truncate">{service.name}</div>
-            <div className="text-xs text-ink-dim mt-1">{formatDuration(service.durationMinutes)}</div>
+            <div className="font-semibold">{selectedServices.map((item) => item.name).join(', ')}</div>
+            <div className="text-xs text-ink-dim mt-1">{formatDuration(totals.totalDuration)}</div>
           </div>
-          <div className="text-lg font-bold text-primary shrink-0">{formatPriceRange(service.price, service.maxPrice)}</div>
+          <div className="text-lg font-bold text-primary shrink-0">{formatPriceRange(totals.minPrice, totals.maxPrice)}</div>
+        </div>
+      </div>
+
+      <div className="mb-5">
+        <div className="flex items-center justify-between mb-2">
+          <div>
+            <h3 className="text-sm font-semibold text-ink">Ek Hizmetler</h3>
+            <p className="text-xs text-ink-dim">Aynı personelin sunduğu hizmetleri randevunun peşine ekle.</p>
+          </div>
+          <span className="text-xs text-ink-dim">{selectedServices.length}/5</span>
+        </div>
+        <div className="rounded-xl border border-border-soft overflow-hidden divide-y divide-border-soft">
+          {addableServices.map((item) => {
+            const isPrimary = item.id === service.id;
+            const selected = isPrimary || extraServiceIds.includes(item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                disabled={isPrimary}
+                onClick={() => onToggleExtraService(item.id)}
+                className={cn(
+                  'w-full flex items-center justify-between gap-3 p-3 text-left transition-colors',
+                  selected ? 'bg-primary-100/30' : 'bg-white hover:bg-surface-low',
+                  isPrimary && 'cursor-default',
+                )}
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-ink truncate">
+                    {item.name}{isPrimary ? ' (seçili)' : ''}
+                  </div>
+                  <div className="text-xs text-ink-dim">{formatDuration(item.durationMinutes)} · {formatPriceRange(item.price, item.maxPrice)}</div>
+                </div>
+                <span className={cn('w-5 h-5 rounded-full border grid place-items-center shrink-0', selected ? 'border-primary bg-primary text-white' : 'border-border-soft text-transparent')}>
+                  <Check size={12} />
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -712,7 +816,7 @@ function ConfirmStep({
             ? 'Giriş Yap ve Onayla'
             : !isLoggedIn && guestMode && !guestOtpSent
               ? 'WhatsApp Kodu Gonder'
-            : `Randevuyu Onayla · ${formatPriceRange(service.price, service.maxPrice)}`}
+            : `Randevuyu Onayla · ${formatPriceRange(totals.minPrice, totals.maxPrice)}`}
         </Button>
       </div>
     </div>

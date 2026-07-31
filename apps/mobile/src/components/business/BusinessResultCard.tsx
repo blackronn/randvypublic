@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { resolveImageUrl } from '@/utils/resolve-url';
+import { StarRating } from '../ui/StarRating';
 
 export interface BusinessResultCardProps {
   business: {
@@ -39,7 +40,7 @@ export function BusinessResultCard({ business }: BusinessResultCardProps) {
         ) : null}
 
         <View style={styles.ratingRow}>
-          <Feather name="star" size={13} color={colors.star} />
+          <StarRating value={business.avgRating} size={12} readonly />
           <Text style={styles.rating}>{business.avgRating.toFixed(1)}</Text>
           <Text style={styles.reviews}>({business.reviewCount})</Text>
         </View>

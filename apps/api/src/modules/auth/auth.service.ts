@@ -1,7 +1,9 @@
-import { createHash, createHmac, randomBytes, randomInt } from 'crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import { prisma } from '@appointly/database';
 import { UserRole } from '@prisma/client';
 import {
+  notifyEmailChangedSecurity,
+  notifyEmailChangeCode,
   notifyPasswordResetEmail,
   notifyWelcomeEmail,
 } from '../../utils/notify.helpers.js';
@@ -16,6 +18,8 @@ import {
 import { getTrustedWebBaseUrl } from '../../utils/public-url.js';
 
 const EMAIL_VERIFICATION_HOURS = 1;
+const EMAIL_CHANGE_MINUTES = 15;
+const MAX_EMAIL_CHANGE_ATTEMPTS = 5;
 const PASSWORD_RESET_HOURS = 1;
 
 // E-posta içindeki doğrulama/sıfırlama linkleri WEB uygulamasına gider (randvy.com).
@@ -87,6 +91,18 @@ function hashEmailOtp(otp: string): string {
   const secret = process.env.JWT_SECRET;
   if (!secret) throw new Error('JWT_SECRET is required');
   return createHmac('sha256', secret).update(`email-verification:${otp}`).digest('hex');
+}
+
+function hashEmailChangeOtp(otp: string): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error('JWT_SECRET is required');
+  return createHmac('sha256', secret).update(`email-change:${otp}`).digest('hex');
+}
+
+function safeTokenEquals(left: string, right: string): boolean {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 function generateResetToken(): string {
@@ -335,6 +351,118 @@ export class AuthService {
     // Sifre degisikliginde diger cihazlardaki oturumlari guvenlik icin kapat.
     await revokeRefreshToken(user.id);
     return generateTokens(user.id, user.email, user.role);
+  }
+
+  async requestEmailChange(userId: string, currentPassword: string, newEmail: string) {
+    const normalizedEmail = newEmail.trim().toLowerCase();
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new AppError('Kullanıcı bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    const valid = await comparePassword(currentPassword, user.passwordHash);
+    if (!valid) {
+      throw new AppError('Mevcut şifreniz hatalı', 400, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    if (user.email.toLowerCase() === normalizedEmail) {
+      throw new AppError('Yeni e-posta mevcut e-posta ile aynı olamaz', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+    if (existing) {
+      throw new AppError('Bu e-posta adresi başka bir hesapta kayıtlı', 409, ErrorCodes.CONFLICT);
+    }
+
+    const otp = generateOtp();
+    const expiresAt = new Date(Date.now() + EMAIL_CHANGE_MINUTES * 60 * 1000);
+
+    await prisma.$transaction([
+      prisma.emailChangeRequest.updateMany({
+        where: { userId, usedAt: null },
+        data: { usedAt: new Date() },
+      }),
+      prisma.emailChangeRequest.create({
+        data: {
+          userId,
+          newEmail: normalizedEmail,
+          tokenHash: hashEmailChangeOtp(otp),
+          expiresAt,
+        },
+      }),
+    ]);
+
+    void notifyEmailChangeCode(normalizedEmail, user.firstName, otp);
+    return {
+      newEmail: normalizedEmail,
+      expiresAt,
+      message: 'Yeni e-posta adresine doğrulama kodu gönderdik.',
+    };
+  }
+
+  async confirmEmailChange(userId: string, token: string) {
+    const request = await prisma.emailChangeRequest.findFirst({
+      where: {
+        userId,
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { createdAt: 'desc' },
+      include: { user: true },
+    });
+
+    if (!request || request.attemptCount >= MAX_EMAIL_CHANGE_ATTEMPTS) {
+      throw new AppError('Geçersiz veya süresi dolmuş doğrulama kodu', 400, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const submittedHash = hashEmailChangeOtp(token);
+    if (!safeTokenEquals(request.tokenHash, submittedHash)) {
+      const nextAttemptCount = request.attemptCount + 1;
+      await prisma.emailChangeRequest.updateMany({
+        where: { id: request.id, usedAt: null },
+        data: {
+          attemptCount: { increment: 1 },
+          ...(nextAttemptCount >= MAX_EMAIL_CHANGE_ATTEMPTS ? { usedAt: new Date() } : {}),
+        },
+      });
+      throw new AppError('Geçersiz veya süresi dolmuş doğrulama kodu', 400, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const duplicate = await prisma.user.findUnique({ where: { email: request.newEmail } });
+    if (duplicate && duplicate.id !== userId) {
+      throw new AppError('Bu e-posta adresi başka bir hesapta kayıtlı', 409, ErrorCodes.CONFLICT);
+    }
+
+    const oldEmail = request.user.email;
+    const firstName = request.user.firstName;
+    const updated = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.emailChangeRequest.updateMany({
+        where: {
+          id: request.id,
+          usedAt: null,
+          expiresAt: { gt: new Date() },
+          attemptCount: { lt: MAX_EMAIL_CHANGE_ATTEMPTS },
+        },
+        data: { usedAt: new Date() },
+      });
+      if (claimed.count !== 1) {
+        throw new AppError('Geçersiz veya süresi dolmuş doğrulama kodu', 400, ErrorCodes.VALIDATION_ERROR);
+      }
+      await tx.emailChangeRequest.updateMany({
+        where: { userId, id: { not: request.id }, usedAt: null },
+        data: { usedAt: new Date() },
+      });
+      return tx.user.update({
+        where: { id: userId },
+        data: { email: request.newEmail, isVerified: true },
+        select: publicUserSelect,
+      });
+    });
+
+    await revokeRefreshToken(userId);
+    void notifyEmailChangedSecurity(oldEmail, firstName, request.newEmail);
+    const tokens = await generateTokens(updated.id, updated.email, updated.role);
+    return { user: updated, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
   }
 
   async refreshToken(refreshToken: string) {

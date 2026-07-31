@@ -41,6 +41,7 @@ import {
   getIstanbulMinutes,
 } from '@/lib/local-date';
 import { WeekView, MonthView } from './CalendarViews';
+import { appointmentDurationMinutes, appointmentServiceNames, appointmentServices } from '@/lib/appointment-display';
 
 interface CalendarAppointment {
   id: string;
@@ -52,6 +53,8 @@ interface CalendarAppointment {
   walkInName?: string | null;
   customer?: { id?: string; firstName: string; lastName: string } | null;
   service?: { id?: string; name: string; durationMinutes?: number };
+  services?: Array<{ id?: string; name: string; durationMinutes?: number; price?: number }>;
+  totalDurationMinutes?: number;
   staff?: { id: string; firstName: string; lastName: string };
 }
 
@@ -1015,7 +1018,7 @@ export default function CalendarPage() {
                                 <span className="text-ink-dim">{formatPrice(a.totalPrice)}</span>
                               </div>
                               <div className="text-ink-dim mt-0.5">
-                                {a.service?.name} · {a.staff?.firstName}
+                                {appointmentServiceNames(a, ' + ')} · {a.staff?.firstName}
                               </div>
                             </div>
                           );
@@ -1102,7 +1105,7 @@ export default function CalendarPage() {
               mode: 'new',
               appointmentId: a.id,
               subtotal: String(a.totalPrice ?? 0),
-              serviceName: a.service?.name ?? '',
+              serviceName: appointmentServiceNames(a),
             });
             if (a.staff?.id) params.set('staffId', a.staff.id);
             if (a.customer?.id) params.set('customerId', a.customer.id);
@@ -1115,7 +1118,7 @@ export default function CalendarPage() {
                 <div>
                   <p className="text-lg font-semibold">{apptCustomerName(a)}</p>
                   <p className="text-sm text-ink-dim">
-                    {a.service?.name}{a.service?.durationMinutes ? ` · ${a.service.durationMinutes} dk` : ''}
+                    {appointmentServiceNames(a, ' + ')} · {appointmentDurationMinutes(a)} dk
                   </p>
                 </div>
                 <Badge variant={st.v}>{st.label}</Badge>
@@ -1130,6 +1133,21 @@ export default function CalendarPage() {
                   <span className="text-ink-dim">Saat</span>
                   <span className="font-medium">{formatIstanbulTime(a.startTime)} - {formatIstanbulTime(a.endTime)}</span>
                 </div>
+                {appointmentServices(a).length > 1 && (
+                  <div className="pt-1.5 space-y-1">
+                    <span className="text-ink-dim">Hizmetler</span>
+                    {appointmentServices(a).map((service, index) => (
+                      <div key={`${service.id ?? service.name}-${index}`} className="flex justify-between gap-3 pl-3">
+                        <span>{service.name}</span>
+                        <span className="font-medium whitespace-nowrap">{service.durationMinutes ?? 0} dk</span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between gap-3 pl-3 font-semibold">
+                      <span>Toplam</span>
+                      <span>{appointmentDurationMinutes(a)} dk</span>
+                    </div>
+                  </div>
+                )}
                 {a.staff && (
                   <div className="flex justify-between">
                     <span className="text-ink-dim">Personel</span>
@@ -1453,7 +1471,7 @@ function layoutColumn(appts: CalendarAppointment[]) {
     .map((a) => {
       const startMin = gMinutes(a.startTime);
       let endMin = gMinutes(a.endTime);
-      if (!(endMin > startMin)) endMin = startMin + (a.service?.durationMinutes ?? 30);
+      if (!(endMin > startMin)) endMin = startMin + (appointmentDurationMinutes(a) || 30);
       return { a, startMin, endMin };
     })
     .sort((x, y) => x.startMin - y.startMin || x.endMin - y.endMin);
@@ -1608,8 +1626,8 @@ function StaffDayGrid({
                         {formatIstanbulTime(a.startTime)}{' '}
                         {apptCustomerName(a)}
                       </span>
-                      {height > 32 && a.service?.name && (
-                        <span className="block truncate text-ink-dim">{a.service.name}</span>
+                      {height > 32 && (
+                        <span className="block truncate text-ink-dim">{appointmentServiceNames(a, ' + ')}</span>
                       )}
                     </button>
                   );

@@ -17,9 +17,10 @@ import { BusinessLocationMap } from '@/components/business/BusinessLocationMap';
 import { cn } from '@/lib/utils';
 import type { BusinessDetail } from '@/types';
 
-type SectionId = 'services' | 'staff' | 'reviews';
+type SectionId = 'services' | 'portfolio' | 'staff' | 'reviews';
 const ALL_SECTIONS: { id: SectionId; label: string }[] = [
   { id: 'services', label: 'Hizmetler' },
+  { id: 'portfolio', label: 'Portfolyo' },
   { id: 'staff', label: 'Personel' },
   { id: 'reviews', label: 'Yorumlar' },
 ];
@@ -75,14 +76,28 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
     });
     return list;
   }, [cover, business.images]);
+  const portfolioPhotos = useMemo(
+    () => (business.portfolioImages ?? []).map((image) => ({
+      id: image.id,
+      url: resolveImageUrl(image.url),
+      caption: image.caption ?? null,
+    })).filter((image): image is { id: string; url: string; caption: string | null } => !!image.url),
+    [business.portfolioImages],
+  );
 
   const [lightbox, setLightbox] = useState<number | null>(null);
+  const [lightboxPhotos, setLightboxPhotos] = useState<string[]>(photos);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [hoursOpen, setHoursOpen] = useState(false);
   const [heroIdx, setHeroIdx] = useState(0);
 
   const hasStaff = (business.staff ?? []).length > 0;
-  const navSections = ALL_SECTIONS.filter((s) => s.id !== 'staff' || hasStaff);
+  const hasPortfolio = portfolioPhotos.length > 0;
+  const navSections = ALL_SECTIONS.filter((s) => {
+    if (s.id === 'staff') return hasStaff;
+    if (s.id === 'portfolio') return hasPortfolio;
+    return true;
+  });
 
   const filteredServices = useMemo(() => {
     if (!serviceSearch) return business.services ?? [];
@@ -94,6 +109,7 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
 
   const sectionRefs = {
     services: useRef<HTMLElement>(null),
+    portfolio: useRef<HTMLElement>(null),
     staff: useRef<HTMLElement>(null),
     reviews: useRef<HTMLElement>(null),
   };
@@ -101,7 +117,7 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
   // Sticky nav underline tracking
   useEffect(() => {
     const observers: IntersectionObserver[] = [];
-    (['services', 'staff', 'reviews'] as SectionId[]).forEach((id) => {
+    (['services', 'portfolio', 'staff', 'reviews'] as SectionId[]).forEach((id) => {
       const el = sectionRefs[id].current;
       if (!el) return;
       const obs = new IntersectionObserver(
@@ -120,8 +136,8 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
     if (lightbox === null) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setLightbox(null);
-      else if (e.key === 'ArrowRight') setLightbox((i) => (i === null ? i : (i + 1) % photos.length));
-      else if (e.key === 'ArrowLeft') setLightbox((i) => (i === null ? i : (i - 1 + photos.length) % photos.length));
+      else if (e.key === 'ArrowRight') setLightbox((i) => (i === null ? i : (i + 1) % lightboxPhotos.length));
+      else if (e.key === 'ArrowLeft') setLightbox((i) => (i === null ? i : (i - 1 + lightboxPhotos.length) % lightboxPhotos.length));
     };
     window.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
@@ -129,7 +145,11 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
     };
-  }, [lightbox, photos.length]);
+  }, [lightbox, lightboxPhotos.length]);
+
+  useEffect(() => {
+    setLightboxPhotos(photos);
+  }, [photos]);
 
   const scrollTo = (id: SectionId) => {
     const el = sectionRefs[id].current;
@@ -158,14 +178,15 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
 
   const todayHours = (business.workingHours ?? []).find((h) => h.dayOfWeek === new Date().getDay());
 
+  const ratingValue = business.avgRating ?? business.ratingAvg ?? 0;
   const RatingPill = ({ size = 'md' }: { size?: 'sm' | 'md' }) =>
-    business.ratingAvg ? (
+    ratingValue > 0 ? (
       <span className={cn(
         'inline-flex items-center gap-1 rounded-full bg-primary-50 font-bold text-primary-700',
         size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-sm',
       )}>
         <Star size={size === 'sm' ? 12 : 14} className="fill-star text-star" />
-        {business.ratingAvg.toFixed(1)}
+        {ratingValue.toFixed(1)}
         <span className="font-medium text-primary-700/60">({business.reviewCount ?? 0})</span>
       </span>
     ) : (
@@ -180,7 +201,7 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
         {photos.length > 0 ? (
           <div className="mb-5 space-y-2">
             <div className="relative w-full h-60 sm:h-80 md:h-[26rem] rounded-2xl overflow-hidden bg-surface-dim group">
-              <button type="button" onClick={() => setLightbox(heroIdx)} className="block w-full h-full" aria-label="Fotoğrafı büyüt">
+              <button type="button" onClick={() => { setLightboxPhotos(photos); setLightbox(heroIdx); }} className="block w-full h-full" aria-label="Fotoğrafı büyüt">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={photos[heroIdx]} alt={business.name} className="w-full h-full object-cover transition-opacity duration-300" />
               </button>
@@ -207,7 +228,7 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
                   </span>
                   <button
                     type="button"
-                    onClick={(e) => { e.stopPropagation(); setLightbox(heroIdx); }}
+                    onClick={(e) => { e.stopPropagation(); setLightboxPhotos(photos); setLightbox(heroIdx); }}
                     className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 bg-white/95 backdrop-blur rounded-full px-3 py-1.5 text-sm font-semibold text-ink shadow hover:bg-white"
                   >
                     <ImageIcon size={15} /> {photos.length} fotoğraf
@@ -225,7 +246,7 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
                     <button
                       key={i}
                       type="button"
-                      onClick={() => (showMore ? setLightbox(heroIdx) : setHeroIdx(i))}
+                      onClick={() => (showMore ? (setLightboxPhotos(photos), setLightbox(heroIdx)) : setHeroIdx(i))}
                       className={cn(
                         'relative h-16 sm:h-20 rounded-xl overflow-hidden bg-surface-dim group transition-all',
                         active ? 'ring-2 ring-primary ring-offset-2 ring-offset-surface' : 'opacity-80 hover:opacity-100',
@@ -357,6 +378,36 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
                   <ServiceAccordion business={business} services={filteredServices} />
                 </section>
               </Reveal>
+
+              {/* PORTFOLYO */}
+              {hasPortfolio && (
+                <Reveal>
+                  <section ref={sectionRefs.portfolio} id="portfolio" className="scroll-mt-32">
+                    <SectionHeading title="Portfolyo" subtitle="İşletmenin tamamladığı işlerden örnekler." />
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {portfolioPhotos.map((photo, index) => (
+                        <button
+                          key={photo.id}
+                          type="button"
+                          onClick={() => {
+                            setLightboxPhotos(portfolioPhotos.map((item) => item.url));
+                            setLightbox(index);
+                          }}
+                          className="group relative aspect-square overflow-hidden rounded-2xl bg-surface-dim text-left"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={photo.url} alt={photo.caption ?? 'Portfolyo fotoğrafı'} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+                          {photo.caption && (
+                            <span className="absolute inset-x-0 bottom-0 bg-black/45 px-3 py-2 text-xs font-medium text-white line-clamp-2">
+                              {photo.caption}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                </Reveal>
+              )}
 
               {/* PERSONEL */}
               {hasStaff && (
@@ -561,7 +612,7 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
       </div>
 
       {/* ── LIGHTBOX ── */}
-      {lightbox !== null && photos[lightbox] && (
+      {lightbox !== null && lightboxPhotos[lightbox] && (
         <div
           className="fixed inset-0 z-[60] bg-black/92 flex items-center justify-center"
           onClick={() => setLightbox(null)}
@@ -571,16 +622,16 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
           <button type="button" onClick={() => setLightbox(null)} aria-label="Kapat" className="absolute top-4 right-4 h-11 w-11 rounded-full bg-white/10 hover:bg-white/20 text-white grid place-items-center z-10">
             <X size={22} />
           </button>
-          <span className="absolute top-5 left-1/2 -translate-x-1/2 text-white/80 text-sm font-medium">{lightbox + 1} / {photos.length}</span>
-          {photos.length > 1 && (
-            <button type="button" onClick={(e) => { e.stopPropagation(); setLightbox((i) => (i === null ? i : (i - 1 + photos.length) % photos.length)); }} aria-label="Önceki" className="absolute left-3 sm:left-6 h-12 w-12 rounded-full bg-white/10 hover:bg-white/20 text-white grid place-items-center">
+          <span className="absolute top-5 left-1/2 -translate-x-1/2 text-white/80 text-sm font-medium">{lightbox + 1} / {lightboxPhotos.length}</span>
+          {lightboxPhotos.length > 1 && (
+            <button type="button" onClick={(e) => { e.stopPropagation(); setLightbox((i) => (i === null ? i : (i - 1 + lightboxPhotos.length) % lightboxPhotos.length)); }} aria-label="Önceki" className="absolute left-3 sm:left-6 h-12 w-12 rounded-full bg-white/10 hover:bg-white/20 text-white grid place-items-center">
               <ChevronLeft size={26} />
             </button>
           )}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={photos[lightbox]} alt="" onClick={(e) => e.stopPropagation()} className="max-h-[85vh] max-w-[92vw] object-contain rounded-lg" />
-          {photos.length > 1 && (
-            <button type="button" onClick={(e) => { e.stopPropagation(); setLightbox((i) => (i === null ? i : (i + 1) % photos.length)); }} aria-label="Sonraki" className="absolute right-3 sm:right-6 h-12 w-12 rounded-full bg-white/10 hover:bg-white/20 text-white grid place-items-center">
+          <img src={lightboxPhotos[lightbox]} alt="" onClick={(e) => e.stopPropagation()} className="max-h-[85vh] max-w-[92vw] object-contain rounded-lg" />
+          {lightboxPhotos.length > 1 && (
+            <button type="button" onClick={(e) => { e.stopPropagation(); setLightbox((i) => (i === null ? i : (i + 1) % lightboxPhotos.length)); }} aria-label="Sonraki" className="absolute right-3 sm:right-6 h-12 w-12 rounded-full bg-white/10 hover:bg-white/20 text-white grid place-items-center">
               <ChevronRight size={26} />
             </button>
           )}

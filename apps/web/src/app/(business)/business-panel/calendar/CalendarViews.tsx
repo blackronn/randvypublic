@@ -6,6 +6,7 @@ import {
   getIstanbulMinutes,
   isSameIstanbulDay,
 } from '@/lib/local-date';
+import { appointmentServiceNames } from '@/lib/appointment-display';
 
 /** Takvim Hafta/Ay görünümleri — günlük görünüm page.tsx'te kalıyor. */
 
@@ -17,6 +18,8 @@ export interface CalAppt {
   walkInName?: string | null;
   customer?: { firstName: string; lastName: string } | null;
   service?: { name: string } | null;
+  services?: Array<{ name: string; durationMinutes?: number }> | null;
+  totalDurationMinutes?: number;
   staff?: { id: string; firstName: string; lastName: string } | null;
 }
 
@@ -148,11 +151,9 @@ export function WeekView({
                       <div className="text-[10px] font-semibold leading-tight truncate">
                         {fmtTime(a.startTime)} {apptName(a)}
                       </div>
-                      {a.service?.name && (
-                        <div className="text-[9px] leading-tight truncate opacity-80">
-                          {a.service.name}
-                        </div>
-                      )}
+                      <div className="text-[9px] leading-tight truncate opacity-80">
+                        {appointmentServiceNames(a, ' + ')}
+                      </div>
                     </button>
                   );
                 })}

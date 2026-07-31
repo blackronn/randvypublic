@@ -69,5 +69,11 @@ export const availabilityValidator = [
   param('id').isUUID(),
   query('staffId').isUUID().withMessage('staffId zorunludur'),
   query('serviceId').isUUID().withMessage('serviceId zorunludur'),
+  query('serviceIds').optional().customSanitizer((value) => {
+    if (Array.isArray(value)) return value;
+    if (typeof value === 'string') return value.split(',').map((item) => item.trim()).filter(Boolean);
+    return value;
+  }).isArray({ min: 1, max: 5 }).withMessage('serviceIds en fazla 5 hizmet içerebilir'),
+  query('serviceIds.*').optional().isUUID().withMessage('Geçerli hizmet ID girin'),
   query('date').matches(/^\d{4}-\d{2}-\d{2}$/).withMessage('date YYYY-MM-DD formatında olmalı'),
 ];

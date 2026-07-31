@@ -71,6 +71,7 @@ model User {
   updatedAt          DateTime @updatedAt @map("updated_at")
 
   emailVerifications     EmailVerification[]
+  emailChangeRequests    EmailChangeRequest[]
   passwordResets         PasswordReset[]
   ownedBusiness          Business?           @relation("BusinessOwner")
   staffProfiles          Staff[]
@@ -110,6 +111,24 @@ model EmailVerification {
   @@index([userId])
   @@index([expiresAt])
   @@map("email_verifications")
+}
+
+model EmailChangeRequest {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  newEmail     String    @map("new_email")
+  tokenHash    String    @map("token_hash")
+  attemptCount Int       @default(0) @map("attempt_count")
+  expiresAt    DateTime  @map("expires_at")
+  usedAt       DateTime? @map("used_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, usedAt])
+  @@index([newEmail])
+  @@index([expiresAt])
+  @@map("email_change_requests")
 }
 
 model PasswordReset {
@@ -183,6 +202,7 @@ model Business {
   appointments      Appointment[]
   reviews           Review[]
   images            BusinessImage[]
+  portfolioImages   BusinessPortfolioImage[]
   serviceCategories ServiceCategory[]
   subscription      Subscription?
   socialLinks       BusinessSocialLink[]
@@ -257,6 +277,26 @@ model BusinessImage {
   @@map("business_images")
 }
 
+model BusinessPortfolioImage {
+  id         String   @id @default(uuid()) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  staffId    String?  @map("staff_id") @db.Uuid
+  serviceId  String?  @map("service_id") @db.Uuid
+  url        String
+  caption    String?
+  sortOrder  Int      @default(0) @map("sort_order")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  staff    Staff?   @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  service  Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, sortOrder])
+  @@index([staffId])
+  @@index([serviceId])
+  @@map("business_portfolio_images")
+}
+
 model ServiceCategory {
   id         String   @id @default(uuid()) @db.Uuid
   businessId String   @map("business_id") @db.Uuid
@@ -291,6 +331,8 @@ model Service {
   category      ServiceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   staffServices StaffService[]
   appointments  Appointment[]
+  appointmentServices AppointmentService[]
+  portfolioImages BusinessPortfolioImage[]
 
   @@index([businessId, isActive])
   @@index([categoryId])
@@ -318,6 +360,8 @@ model Staff {
   user          User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
   staffServices StaffService[]
   appointments  Appointment[]
+  appointmentServices AppointmentService[]
+  portfolioImages BusinessPortfolioImage[]
   workHours     StaffWorkHour[]
   checkouts     Checkout[]
   timeOffs      TimeOff[]
@@ -388,6 +432,7 @@ model Appointment {
   service  Service   @relation(fields: [serviceId], references: [id])
   review   Review?
   checkout Checkout?
+  services AppointmentService[]
   googleCalendarEvents GoogleCalendarEvent[]
 
   @@index([startTime])
@@ -399,6 +444,31 @@ model Appointment {
   @@index([businessId, status, noShowMarkedAt])
   @@index([status])
   @@map("appointments")
+}
+
+model AppointmentService {
+  id                      String   @id @default(uuid()) @db.Uuid
+  appointmentId           String   @map("appointment_id") @db.Uuid
+  serviceId               String   @map("service_id") @db.Uuid
+  staffId                 String   @map("staff_id") @db.Uuid
+  sortOrder               Int      @map("sort_order")
+  durationMinutesSnapshot Int      @map("duration_minutes_snapshot")
+  priceSnapshot           Decimal  @map("price_snapshot") @db.Decimal(10, 2)
+  maxPriceSnapshot        Decimal? @map("max_price_snapshot") @db.Decimal(10, 2)
+  currency                String   @default("TRY")
+  startTime               DateTime @map("start_time")
+  endTime                 DateTime @map("end_time")
+  createdAt               DateTime @default(now()) @map("created_at")
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  service     Service     @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  staff       Staff       @relation(fields: [staffId], references: [id], onDelete: Restrict)
+
+  @@unique([appointmentId, sortOrder])
+  @@unique([appointmentId, serviceId])
+  @@index([serviceId])
+  @@index([staffId])
+  @@map("appointment_services")
 }
 
 model GuestAppointmentVerification {

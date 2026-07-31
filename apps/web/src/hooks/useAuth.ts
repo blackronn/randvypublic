@@ -46,11 +46,32 @@ export function useVerifyEmail() {
 }
 
 export function useChangePassword() {
+  const user = useAuthStore((s) => s.user);
+  const setAuth = useAuthStore((s) => s.setAuth);
   return useMutation({
     mutationFn: (data: { currentPassword: string; newPassword: string }) =>
       api
         .post<{ data: { accessToken: string; refreshToken: string } }>('/api/auth/change-password', data)
         .then(unwrap),
+    onSuccess: (tokens) => {
+      if (user) setAuth({ user, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken });
+    },
+  });
+}
+
+export function useRequestEmailChange() {
+  return useMutation({
+    mutationFn: (data: { currentPassword: string; newEmail: string }) =>
+      api.post<{ data: { newEmail: string; expiresAt: string; message: string } }>('/api/auth/email-change/request', data).then(unwrap),
+  });
+}
+
+export function useConfirmEmailChange() {
+  const setAuth = useAuthStore((s) => s.setAuth);
+  return useMutation({
+    mutationFn: (data: { token: string }) =>
+      api.post<{ data: AuthResponse }>('/api/auth/email-change/confirm', data).then(unwrap),
+    onSuccess: (data) => setAuth(data),
   });
 }
 

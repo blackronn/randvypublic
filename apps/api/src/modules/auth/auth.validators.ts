@@ -97,6 +97,22 @@ export const changePasswordValidator = [
     .withMessage('Yeni sifre en az bir rakam icermelidir'),
 ];
 
+export const requestEmailChangeValidator = [
+  body('currentPassword').isString().notEmpty().withMessage('Mevcut sifre zorunludur'),
+  body('newEmail').isEmail().withMessage('Gecerli bir e-posta adresi girin').normalizeEmail(),
+];
+
+export const confirmEmailChangeValidator = [
+  body('token')
+    .trim()
+    .notEmpty()
+    .withMessage('Dogrulama kodu zorunludur')
+    .isLength({ min: 6, max: 6 })
+    .withMessage('Dogrulama kodu 6 haneli olmalidir')
+    .isNumeric()
+    .withMessage('Dogrulama kodu yalnizca rakam icermelidir'),
+];
+
 export const updateMeValidator = [
   body('firstName').optional().trim().notEmpty().isLength({ max: 100 }),
   body('lastName').optional().trim().notEmpty().isLength({ max: 100 }),

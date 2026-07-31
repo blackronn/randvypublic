@@ -4,6 +4,8 @@ import { authController } from './auth.controller.js';
 import {
   forgotPasswordIpRateLimiter,
   forgotPasswordRateLimiter,
+  emailChangeConfirmRateLimiter,
+  emailChangeRequestRateLimiter,
   loginAccountRateLimiter,
   loginRateLimiter,
   refreshTokenRateLimiter,
@@ -14,10 +16,12 @@ import {
 } from './auth.rate-limit.js';
 import {
   changePasswordValidator,
+  confirmEmailChangeValidator,
   forgotPasswordValidator,
   loginValidator,
   refreshTokenValidator,
   registerValidator,
+  requestEmailChangeValidator,
   resetPasswordValidator,
   updateMeValidator,
   verifyEmailValidator,
@@ -93,6 +97,24 @@ authRouter.post(
   changePasswordValidator,
   validateRequest,
   authController.changePassword,
+);
+
+authRouter.post(
+  '/email-change/request',
+  authenticate,
+  emailChangeRequestRateLimiter,
+  requestEmailChangeValidator,
+  validateRequest,
+  authController.requestEmailChange,
+);
+
+authRouter.post(
+  '/email-change/confirm',
+  authenticate,
+  emailChangeConfirmRateLimiter,
+  confirmEmailChangeValidator,
+  validateRequest,
+  authController.confirmEmailChange,
 );
 
 authRouter.get('/me', authenticate, authController.getMe);

@@ -53,15 +53,16 @@ export function useAvailability(args: {
   businessId?: string;
   staffId?: string;
   serviceId?: string;
+  serviceIds?: string[];
   date?: string;
 }) {
-  const { businessId, staffId, serviceId, date } = args;
+  const { businessId, staffId, serviceId, serviceIds, date } = args;
   return useQuery({
     queryKey: ['availability', args],
     queryFn: () =>
       api
         .get<{ data: TimeSlot[] }>(`/api/businesses/${businessId}/availability`, {
-          params: { staffId, serviceId, date },
+          params: { staffId, serviceId, serviceIds, date },
         })
         .then(unwrap),
     enabled: !!businessId && !!staffId && !!serviceId && !!date,

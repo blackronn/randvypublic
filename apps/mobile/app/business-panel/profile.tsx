@@ -34,6 +34,12 @@ interface BusinessSubscription {
 }
 
 type WhatsAppPreference = 'whatsappConfirmationEnabled' | 'whatsappReminderEnabled';
+interface PortfolioImage {
+  id: string;
+  url: string;
+  caption?: string | null;
+  sortOrder: number;
+}
 
 // ─── Profil Tamamlama ─────────────────────────────────────────────────────────
 function CompletionCard({
@@ -96,6 +102,7 @@ export default function BusinessProfileScreen() {
   const logout = useAuthStore((s) => s.logout);
   const { business, businessId, isOwner } = useOwnedBusiness();
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadingPortfolio, setUploadingPortfolio] = useState(false);
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
   const [whatsappConfirmation, setWhatsappConfirmation] = useState(false);
   const [whatsappReminder, setWhatsappReminder] = useState(false);
@@ -110,6 +117,12 @@ export default function BusinessProfileScreen() {
   const { data: galleryImages, refetch: refetchImages } = useApiQuery<BusinessImage[]>(
     ['business-images', businessId],
     `/api/businesses/${businessId}/images`,
+    { enabled: !!businessId },
+  );
+
+  const { data: portfolioImages, refetch: refetchPortfolio } = useApiQuery<PortfolioImage[]>(
+    ['business-portfolio', businessId],
+    `/api/businesses/${businessId}/portfolio`,
     { enabled: !!businessId },
   );
 
@@ -218,6 +231,58 @@ export default function BusinessProfileScreen() {
         onPress: async () => {
           await api.delete(`/api/businesses/${businessId}/images/${imageId}`);
           void refetchImages();
+        },
+      },
+    ]);
+  };
+
+  const handleAddPortfolioPhoto = async () => {
+    if ((portfolioImages ?? []).length >= 10) {
+      Toast.show({ type: 'error', text1: 'Portfolyo en fazla 10 fotoğraf olabilir' });
+      return;
+    }
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Toast.show({ type: 'error', text1: 'Galeri erişimi gerekli' });
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.85,
+    });
+    if (result.canceled) return;
+
+    setUploadingPortfolio(true);
+    try {
+      const asset = result.assets[0];
+      const formData = new FormData();
+      formData.append('image', { uri: asset.uri, name: 'portfolio.jpg', type: 'image/jpeg' } as any);
+      const uploadRes = await api.post('/api/upload/image?type=portfolio', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      const url = (uploadRes.data as any)?.data?.url;
+      if (!url) throw new Error('URL alınamadı');
+      await api.post(`/api/businesses/${businessId}/portfolio`, { url });
+      Toast.show({ type: 'success', text1: 'Portfolyo fotoğrafı eklendi' });
+      void refetchPortfolio();
+    } catch (error: any) {
+      Toast.show({ type: 'error', text1: 'Portfolyo fotoğrafı eklenemedi', text2: error?.response?.data?.message });
+    } finally {
+      setUploadingPortfolio(false);
+    }
+  };
+
+  const handleDeletePortfolioPhoto = (imageId: string) => {
+    Alert.alert('Portfolyo Fotoğrafı Sil', 'Bu portfolyo fotoğrafı silinsin mi?', [
+      { text: 'İptal', style: 'cancel' },
+      {
+        text: 'Sil',
+        style: 'destructive',
+        onPress: async () => {
+          await api.delete(`/api/businesses/${businessId}/portfolio/${imageId}`);
+          void refetchPortfolio();
         },
       },
     ]);
@@ -365,6 +430,35 @@ export default function BusinessProfileScreen() {
           </View>
         )}
 
+        {/* ── Portfolyo ── */}
+        {isOwner && (
+          <View style={s.gallerySection}>
+            <View style={s.sectionHeaderRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.sectionTitle}>Portfolyo</Text>
+                <Text style={s.sectionSubtitle}>Yaptığınız işleri müşterilerinize gösterin.</Text>
+              </View>
+              <Text style={s.sectionCounter}>{(portfolioImages ?? []).length}/10</Text>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.galleryScroll}>
+              {(portfolioImages ?? []).map((img) => (
+                <View key={img.id} style={s.portfolioItem}>
+                  <Image source={{ uri: resolveImageUrl(img.url) }} style={s.galleryImg} resizeMode="cover" />
+                  <TouchableOpacity style={s.galleryDelete} onPress={() => handleDeletePortfolioPhoto(img.id)}>
+                    <Feather name="x" size={11} color={colors.white} />
+                  </TouchableOpacity>
+                </View>
+              ))}
+              {(portfolioImages ?? []).length < 10 && (
+                <TouchableOpacity style={s.galleryAdd} onPress={handleAddPortfolioPhoto} disabled={uploadingPortfolio}>
+                  <Feather name={uploadingPortfolio ? 'loader' : 'plus'} size={22} color={colors.textTertiary} />
+                  <Text style={s.galleryAddCount}>{(portfolioImages ?? []).length}/10</Text>
+                </TouchableOpacity>
+              )}
+            </ScrollView>
+          </View>
+        )}
+
         {isOwner && (
           <View style={s.whatsappSection}>
             <Text style={s.sectionTitle}>WhatsApp Bildirimleri</Text>
@@ -438,6 +532,17 @@ export default function BusinessProfileScreen() {
               </View>
             </View>
           </View>
+
+          <TouchableOpacity style={s.accountAction} onPress={() => router.push('/email-change' as any)}>
+            <Feather name="mail" size={16} color={colors.primary} />
+            <Text style={s.accountActionText}>E-posta Değiştir</Text>
+            <Feather name="chevron-right" size={16} color={colors.textTertiary} />
+          </TouchableOpacity>
+          <TouchableOpacity style={s.accountAction} onPress={() => router.push('/change-password' as any)}>
+            <Feather name="lock" size={16} color={colors.primary} />
+            <Text style={s.accountActionText}>Şifre Değiştir</Text>
+            <Feather name="chevron-right" size={16} color={colors.textTertiary} />
+          </TouchableOpacity>
 
           <TouchableOpacity style={s.logoutBtn} onPress={handleLogout}>
             <Feather name="log-out" size={16} color={colors.error} />
@@ -567,16 +672,19 @@ const s = StyleSheet.create({
 
   // Gallery
   gallerySection: { marginTop: spacing[5], paddingHorizontal: spacing[4] },
+  sectionHeaderRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing[3], marginBottom: spacing[3] },
   sectionTitle: {
     fontSize: fontSize.xs,
     fontWeight: fontWeight.semibold,
     color: colors.textTertiary,
     textTransform: 'uppercase',
     letterSpacing: 0.8,
-    marginBottom: spacing[3],
   },
+  sectionSubtitle: { marginTop: 4, fontSize: fontSize.sm, color: colors.textSecondary },
+  sectionCounter: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold },
   galleryScroll: { gap: spacing[2] },
   galleryItem: { width: 96, height: 96, borderRadius: radius.md, overflow: 'hidden', position: 'relative' },
+  portfolioItem: { width: 112, height: 112, borderRadius: radius.lg, overflow: 'hidden', position: 'relative' },
   galleryImg: { width: '100%', height: '100%' },
   galleryDelete: {
     position: 'absolute', top: 4, right: 4,
@@ -657,6 +765,19 @@ const s = StyleSheet.create({
   },
   accountLabel: { fontSize: fontSize.xs, color: colors.textTertiary, marginBottom: 1 },
   accountValue: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: fontWeight.medium },
+  accountAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+    marginTop: spacing[2],
+    paddingHorizontal: spacing[4],
+    paddingVertical: 13,
+    borderRadius: radius.lg,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border + '33',
+  },
+  accountActionText: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: fontWeight.semibold },
   logoutBtn: {
     flexDirection: 'row',
     alignItems: 'center',

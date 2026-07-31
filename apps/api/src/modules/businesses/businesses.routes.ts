@@ -15,6 +15,7 @@ import { businessImagesRouter } from '../business-images/business-images.routes.
 import { socialLinksRouter } from './social-links.routes.js';
 import { checkoutRouter } from './checkout.routes.js';
 import { customersRouter } from './customers.routes.js';
+import { portfolioRouter } from './portfolio.routes.js';
 import { timeOffRouter } from '../time-off/time-off.routes.js';
 import { businessesController } from './businesses.controller.js';
 import {
@@ -459,6 +460,7 @@ businessesRouter.use('/:businessId/services', servicesRouter);
 businessesRouter.use('/:businessId/staff', staffRouter);
 businessesRouter.use('/:businessId/service-categories', serviceCategoriesRouter);
 businessesRouter.use('/:businessId/images', businessImagesRouter);
+businessesRouter.use('/:businessId/portfolio', portfolioRouter);
 businessesRouter.use('/:businessId/social-links', socialLinksRouter);
 businessesRouter.use('/:businessId/checkouts', checkoutRouter);
 businessesRouter.use('/:businessId/customers', customersRouter);

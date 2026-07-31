@@ -121,3 +121,23 @@ export const resetPasswordRateLimiter = rateLimit({
   message: tooMany('Çok fazla şifre değiştirme denemesi yapıldı.'),
   keyGenerator: ipKey,
 });
+
+export const emailChangeRequestRateLimiter = rateLimit({
+  store: createRateLimitStore('email-change-request-ip'),
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: tooMany('Çok fazla e-posta değişikliği isteği. 1 saat sonra tekrar deneyin.'),
+  keyGenerator: ipKey,
+});
+
+export const emailChangeConfirmRateLimiter = rateLimit({
+  store: createRateLimitStore('email-change-confirm-ip'),
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: tooMany('Çok fazla doğrulama denemesi. 15 dakika sonra tekrar deneyin.'),
+  keyGenerator: ipKey,
+});

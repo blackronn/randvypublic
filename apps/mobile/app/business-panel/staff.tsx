@@ -36,6 +36,7 @@ export default function BusinessStaffScreen() {
   const [bio, setBio] = useState('');
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingStaff, setEditingStaff] = useState<PanelStaff | null>(null);
   // Yeni hesap oluşturulduğunda gösterilecek geçici şifre + email modali
   const [credentials, setCredentials] = useState<{ email: string; tempPassword: string } | null>(null);
@@ -215,6 +216,43 @@ export default function BusinessStaffScreen() {
     }
   };
 
+  const handleDeleteStaff = (member: PanelStaff) => {
+    if (!businessId || member.isOwner || deletingId) return;
+    Alert.alert(
+      'Personeli kaldır',
+      `${member.firstName} ${member.lastName} pasifleştirilecek. Eski randevu ve rapor kayıtları korunur.`,
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: 'Kaldır',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setDeletingId(member.id);
+              try {
+                await api.delete(`/api/businesses/${businessId}/staff/${member.id}`);
+                Toast.show({ type: 'success', text1: 'Personel kaldırıldı' });
+                void queryClient.invalidateQueries({ queryKey: ['business-staff-manage', businessId] });
+              } catch (e: any) {
+                const msg = e?.response?.data?.message ?? 'Personel kaldırılamadı';
+                const appointments = e?.response?.data?.details?.appointments;
+                const count = Array.isArray(appointments) ? appointments.length : 0;
+                Alert.alert(
+                  'Personel kaldırılamadı',
+                  count > 0
+                    ? `${msg}\n\nEngelleyen randevu sayısı: ${count}. Önce bu randevuları iptal edin veya başka personele aktarın.`
+                    : msg,
+                );
+              } finally {
+                setDeletingId(null);
+              }
+            })();
+          },
+        },
+      ],
+    );
+  };
+
   if (isLoading) return <LoadingSpinner fullScreen />;
 
   return (
@@ -247,9 +285,8 @@ export default function BusinessStaffScreen() {
         ) : null}
         ListEmptyComponent={<EmptyState title="Personel yok" description="Ekibinizi oluşturun." />}
         renderItem={({ item }) => {
-          const isMe = item.services !== undefined && !!currentUser &&
-            staffList.find((s) => s.id === item.id);
-          const canEditServices = isOwner || true; // staff always sees edit services button
+          const canManageMember = !!isOwner;
+          const canEditServices = !!isOwner || item.userId === currentUser?.id;
           return (
             <Card padding="md" style={styles.card}>
               <View style={styles.row}>
@@ -283,7 +320,7 @@ export default function BusinessStaffScreen() {
                     {item.isAvailable === false ? ' · Müsait değil' : ''}
                   </Text>
                 </View>
-                {(isOwner || true) && (
+                {canEditServices && (
                   <Switch
                     value={item.isAvailable !== false}
                     onValueChange={() => toggleAvailable(item)}
@@ -318,6 +355,18 @@ export default function BusinessStaffScreen() {
                 onPress={() => openEditServices(item)}
                 style={{ alignSelf: 'flex-start', marginTop: spacing[2] }}
               />
+              {canManageMember && !item.isOwner && (
+                <TouchableOpacity
+                  style={styles.deleteBtn}
+                  onPress={() => handleDeleteStaff(item)}
+                  disabled={deletingId === item.id}
+                >
+                  <Feather name="trash-2" size={14} color={colors.error} />
+                  <Text style={styles.deleteBtnText}>
+                    {deletingId === item.id ? 'Kaldırılıyor...' : 'Personeli Kaldır'}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </Card>
           );
         }}
@@ -554,4 +603,14 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: colors.white,
   },
+  deleteBtn: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: spacing[1],
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+  },
+  deleteBtnText: { fontSize: fontSize.sm, color: colors.error, fontWeight: fontWeight.semibold as any },
 });

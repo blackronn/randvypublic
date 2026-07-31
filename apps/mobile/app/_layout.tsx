@@ -110,6 +110,8 @@ export default function RootLayout() {
           <Stack.Screen name="business" />
           <Stack.Screen name="appointment" />
           <Stack.Screen name="business-panel" />
+          <Stack.Screen name="email-change" />
+          <Stack.Screen name="change-password" />
           <Stack.Screen name="profile-help" />
         </Stack>
       </AuthGate>

@@ -92,6 +92,7 @@ export default function BookAppointmentScreen() {
 
   const [bookingSuccess, setBookingSuccess] = useState(false);
   const [createdAppointmentId, setCreatedAppointmentId] = useState<string | null>(null);
+  const [extraServiceIds, setExtraServiceIds] = useState<string[]>([]);
 
   // Fetch business details
   const { data: business, isLoading: businessLoading } = useApiQuery<BusinessDetail>(
@@ -132,21 +133,28 @@ export default function BookAppointmentScreen() {
     async function fetchSlots() {
       setSlotsLoading(true);
       try {
+        const params = new URLSearchParams({
+          staffId: activeStaffId,
+          serviceId,
+          date: selectedDate ?? '',
+        });
+        [serviceId, ...extraServiceIds].forEach((id) => params.append('serviceIds', id));
         const res = await api.get<{ data: Slot[] }>(
-          `/api/businesses/${businessId}/availability?staffId=${activeStaffId}&serviceId=${serviceId}&date=${selectedDate}`
+          `/api/businesses/${businessId}/availability?${params.toString()}`
         );
         const nextSlots = res.data.data.filter((slot) => slot.isAvailable !== false);
         setSlots(nextSlots);
 
         const currentSlot = useBookingStore.getState().timeSlot;
-        if (
-          currentSlot &&
-          !nextSlots.some(
-            (slot) =>
-              slot.startTime === currentSlot.startTime && slot.endTime === currentSlot.endTime,
-          )
-        ) {
-          setTimeSlot(null);
+        if (currentSlot) {
+          const updatedSlot = nextSlots.find((slot) => slot.startTime === currentSlot.startTime);
+          if (updatedSlot) {
+            if (updatedSlot.endTime !== currentSlot.endTime) {
+              setTimeSlot(updatedSlot);
+            }
+          } else {
+            setTimeSlot(null);
+          }
         }
       } catch {
         setSlots([]);
@@ -157,7 +165,7 @@ export default function BookAppointmentScreen() {
     }
 
     void fetchSlots();
-  }, [businessId, selectedService, selectedDate, activeStaffId, setTimeSlot]);
+  }, [businessId, selectedService, selectedDate, activeStaffId, extraServiceIds, setTimeSlot]);
 
   const calendarDates = useMemo(
     () => Array.from({ length: 7 }, (_, index) => addDays(new Date(), index)),
@@ -179,6 +187,51 @@ export default function BookAppointmentScreen() {
     () => TIME_PERIODS.filter((period) => groupedSlots[period.key].length > 0),
     [groupedSlots],
   );
+
+  useEffect(() => {
+    setExtraServiceIds([]);
+  }, [selectedService?.id, activeStaffId]);
+
+  const selectedServices = useMemo(() => {
+    if (!business || !selectedService) return [];
+    const ids = [selectedService.id, ...extraServiceIds];
+    return ids
+      .map((id) => business.services.find((service) => service.id === id))
+      .filter(Boolean) as BusinessDetail['services'];
+  }, [business, selectedService, extraServiceIds]);
+
+  const addableServices = useMemo(() => {
+    if (!business || !selectedService || !activeStaffId) return [];
+    const staffMember = business.staff.find((member) => member.id === activeStaffId);
+    const staffServiceIds = new Set((staffMember?.services ?? []).map((service) => service.id));
+    return business.services.filter((service) => staffServiceIds.has(service.id));
+  }, [business, selectedService, activeStaffId]);
+
+  const totals = useMemo(() => {
+    const totalDuration = selectedServices.reduce((sum, service) => sum + service.durationMinutes, 0);
+    const minPrice = selectedServices.reduce((sum, service) => sum + service.price, 0);
+    const maxPrice = selectedServices.reduce((sum, service) => sum + (service.maxPrice ?? service.price), 0);
+    return { totalDuration, minPrice, maxPrice };
+  }, [selectedServices]);
+
+  const toggleExtraService = (serviceId: string) => {
+    if (selectedService?.id === serviceId) return;
+    setExtraServiceIds((prev) =>
+      prev.includes(serviceId)
+        ? prev.filter((id) => id !== serviceId)
+        : prev.length >= 4
+          ? prev
+          : [...prev, serviceId],
+    );
+    if (step === 3) {
+      Toast.show({
+        type: 'info',
+        text1: 'Saatini tekrar kontrol et',
+        text2: 'Ek hizmet değişti. Mevcut saat uygunsa seçili kalır.',
+      });
+      setStep(2);
+    }
+  };
 
   useEffect(() => {
     if (
@@ -256,6 +309,7 @@ export default function BookAppointmentScreen() {
       const res = await createAppointmentMutation.mutateAsync({
         businessId: business.id,
         serviceId: serviceToBook.id,
+        serviceIds: selectedServices.map((service) => service.id),
         staffId: finalStaffId,
         startTime: startTimeIso,
         notes: notesToBook || undefined,
@@ -519,8 +573,7 @@ export default function BookAppointmentScreen() {
                     <View style={styles.slotGrid}>
                       {groupedSlots[activePeriod].map((slot) => {
                         const isSelected =
-                          selectedSlot?.startTime === slot.startTime &&
-                          selectedSlot.endTime === slot.endTime;
+                          selectedSlot?.startTime === slot.startTime;
                         return (
                           <TouchableOpacity
                             key={slot.startTime}
@@ -545,7 +598,7 @@ export default function BookAppointmentScreen() {
                         <Feather name="clock" size={16} color={colors.primary} />
                         <Text style={styles.selectedTimeSummaryText}>
                           {selectedSlot.startTime} - {selectedSlot.endTime} |{' '}
-                          {selectedService.durationMinutes} dk
+                          {totals.totalDuration} dk
                         </Text>
                       </View>
                     )}
@@ -568,11 +621,11 @@ export default function BookAppointmentScreen() {
               </View>
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Hizmet</Text>
-                <Text style={styles.summaryVal}>{selectedService.name}</Text>
+                <Text style={styles.summaryVal}>{selectedServices.map((service) => service.name).join(', ')}</Text>
               </View>
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Süre</Text>
-                <Text style={styles.summaryVal}>{`${selectedService.durationMinutes} dk`}</Text>
+                <Text style={styles.summaryVal}>{`${totals.totalDuration} dk`}</Text>
               </View>
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Uzman</Text>
@@ -589,12 +642,35 @@ export default function BookAppointmentScreen() {
               <View style={[styles.summaryRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
                 <Text style={styles.totalLabel}>Toplam Tutar</Text>
                 <Text style={styles.totalVal}>
-                  {selectedService.maxPrice != null && selectedService.maxPrice !== selectedService.price
-                    ? `${selectedService.price} – ${selectedService.maxPrice} TL`
-                    : `${selectedService.price} TL`}
+                  {totals.maxPrice !== totals.minPrice
+                    ? `${totals.minPrice} – ${totals.maxPrice} TL`
+                    : `${totals.minPrice} TL`}
                 </Text>
               </View>
             </Card>
+
+            <Text style={[styles.stepTitle, { marginTop: spacing[6] }]}>Ek Hizmetler</Text>
+            <Text style={styles.stepSubtitle}>Aynı personelin sunduğu hizmetleri randevunun peşine ekleyebilirsin.</Text>
+            <View style={styles.extraServicesBox}>
+              {addableServices.map((service) => {
+                const isPrimary = service.id === selectedService.id;
+                const selected = isPrimary || extraServiceIds.includes(service.id);
+                return (
+                  <TouchableOpacity
+                    key={service.id}
+                    style={[styles.extraServiceRow, selected && styles.extraServiceRowSelected]}
+                    onPress={() => toggleExtraService(service.id)}
+                    disabled={isPrimary}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.extraServiceName}>{service.name}{isPrimary ? ' (seçili)' : ''}</Text>
+                      <Text style={styles.extraServiceMeta}>{service.durationMinutes} dk · {service.maxPrice != null && service.maxPrice !== service.price ? `${service.price} – ${service.maxPrice} TL` : `${service.price} TL`}</Text>
+                    </View>
+                    <Feather name={selected ? 'check-circle' : 'circle'} size={18} color={selected ? colors.primary : colors.textTertiary} />
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
 
             <Text style={[styles.stepTitle, { marginTop: spacing[6] }]}>Randevu Notu (İsteğe Bağlı)</Text>
             <TextInput
@@ -1000,6 +1076,35 @@ const styles = StyleSheet.create({
     fontSize: fontSize.lg,
     fontWeight: fontWeight.bold,
     color: colors.primary,
+  },
+  extraServicesBox: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    backgroundColor: colors.surface,
+    marginBottom: spacing[2],
+  },
+  extraServiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+    padding: spacing[3],
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  extraServiceRowSelected: {
+    backgroundColor: colors.primaryLight,
+  },
+  extraServiceName: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.textPrimary,
+  },
+  extraServiceMeta: {
+    marginTop: 2,
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
   },
   notesInput: {
     height: 100,

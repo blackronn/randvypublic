@@ -58,6 +58,22 @@ export const authService = {
     return data.data;
   },
 
+  async requestEmailChange(currentPassword: string, newEmail: string) {
+    const { data } = await api.post<ApiSuccessResponse<{ newEmail: string; expiresAt: string; message: string }>>(
+      '/api/auth/email-change/request',
+      { currentPassword, newEmail },
+    );
+    return data.data;
+  },
+
+  async confirmEmailChange(token: string) {
+    const { data } = await api.post<ApiSuccessResponse<AuthTokensResponse>>(
+      '/api/auth/email-change/confirm',
+      { token },
+    );
+    return data.data;
+  },
+
   async updateMe(payload: { firstName?: string; lastName?: string; phone?: string | null; avatarUrl?: string | null }) {
     const { data } = await api.put<ApiSuccessResponse<AuthUser>>('/api/auth/me', payload);
     return data.data;

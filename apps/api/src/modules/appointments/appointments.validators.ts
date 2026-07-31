@@ -7,6 +7,8 @@ export const createAppointmentValidator = [
   body('businessId').isUUID().withMessage('Geçerli bir işletme ID girin'),
   body('staffId').isUUID().withMessage('Geçerli bir personel ID girin'),
   body('serviceId').isUUID().withMessage('Geçerli bir hizmet ID girin'),
+  body('serviceIds').optional().isArray({ min: 1, max: 5 }).withMessage('serviceIds en fazla 5 hizmet içerebilir'),
+  body('serviceIds.*').optional().isUUID().withMessage('Geçerli hizmet ID girin'),
   body('startTime').isISO8601().withMessage('startTime ISO 8601 formatında olmalıdır'),
   body('notes').optional({ values: 'null' }).isString().isLength({ max: 500 }),
 ];
@@ -53,5 +55,6 @@ export const createManualAppointmentValidator = [
   body('notes').optional({ values: 'null' }).isString().isLength({ max: 500 }),
   body('allowOverlap').optional().isBoolean(),
   body('durationMinutes').optional().isInt({ min: 5, max: 600 }),
-  body('serviceIds').optional().isArray(),
+  body('serviceIds').optional().isArray({ min: 1, max: 5 }),
+  body('serviceIds.*').optional().isUUID(),
 ];

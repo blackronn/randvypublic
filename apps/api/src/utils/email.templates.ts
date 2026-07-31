@@ -169,6 +169,31 @@ export function passwordResetEmail(firstName: string, resetLink: string): { subj
   };
 }
 
+export function emailChangeCodeEmail(firstName: string, code: string): { subject: string; html: string } {
+  return {
+    subject: 'E-posta değişikliği doğrulama kodu',
+    html: shell(
+      'E-posta değişikliğini doğrula',
+      `${p(`Merhaba ${strong(firstName)},`)}
+       ${p(`Randvy hesabının giriş e-postasını bu adrese taşımak için aşağıdaki ${strong('6 haneli kodu')} uygulamaya/siteye gir.`)}
+       ${codeBox(code)}
+       ${p('Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; hesabındaki e-posta değişmez.')}`,
+    ),
+  };
+}
+
+export function emailChangedSecurityEmail(firstName: string, newEmail: string): { subject: string; html: string } {
+  return {
+    subject: 'Randvy e-posta adresiniz değiştirildi',
+    html: shell(
+      'E-posta adresin değiştirildi',
+      `${p(`Merhaba ${strong(firstName)},`)}
+       ${p(`Randvy hesabının giriş e-postası ${strong(newEmail)} olarak değiştirildi.`)}
+       ${p('Bu işlemi sen yaptıysan ek bir işlem gerekmez. Sen yapmadıysan hemen şifreni sıfırla ve destek ekibimizle iletişime geç.')}`,
+    ),
+  };
+}
+
 export function appointmentConfirmedEmail(
   customerName: string,
   businessName: string,

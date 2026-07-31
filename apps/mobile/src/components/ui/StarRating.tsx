@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Feather } from '@expo/vector-icons';
+import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing } from '@/constants/theme';
 
 export interface StarRatingProps {
@@ -23,17 +23,16 @@ export function StarRating({
     const filled = value >= index;
     const half = !filled && value >= index - 0.5;
 
-    const iconName = filled ? 'star' : half ? 'star' : 'star';
+    const iconName = filled ? 'star' : half ? 'star-half' : 'star-border';
     const color = filled || half ? colors.star : colors.border;
 
     if (readonly) {
       return (
-        <Feather
+        <MaterialIcons
           key={index}
           name={iconName}
           size={size}
           color={color}
-          style={half ? styles.half : undefined}
         />
       );
     }
@@ -45,7 +44,7 @@ export function StarRating({
         onLongPress={() => onChange?.(index - 0.5)}
         hitSlop={4}
       >
-        <Feather name="star" size={size} color={value >= index ? colors.star : colors.border} />
+        <MaterialIcons name={value >= index ? 'star' : 'star-border'} size={size} color={value >= index ? colors.star : colors.border} />
       </Pressable>
     );
   };
@@ -55,5 +54,4 @@ export function StarRating({
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: spacing[1] },
-  half: { opacity: 0.55 },
 });
