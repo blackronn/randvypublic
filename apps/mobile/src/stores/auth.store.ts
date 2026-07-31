@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import * as Notifications from 'expo-notifications';
 import { deleteSecureItem, getSecureItem, setSecureItem } from '@/utils/secure-storage';
 import { resolveApiBaseUrl } from '@/utils/api-config';
 
@@ -11,17 +12,36 @@ async function unregisterCurrentDevice(accessToken: string | null): Promise<void
   if (!accessToken) return;
 
   const pushToken = await getSecureItem(PUSH_TOKEN_KEY);
-  if (!pushToken) return;
-
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 3_000);
+  const timeout = setTimeout(() => controller.abort(), 5_000);
 
   try {
-    await fetch(`${resolveApiBaseUrl()}/api/device-tokens/${encodeURIComponent(pushToken)}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${accessToken}` },
+    let tokenRemoved = !pushToken;
+    if (pushToken) {
+      const removeResponse = await fetch(
+        `${resolveApiBaseUrl()}/api/device-tokens/${encodeURIComponent(pushToken)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${accessToken}` },
+          signal: controller.signal,
+        },
+      );
+      tokenRemoved = removeResponse.ok;
+    }
+
+    const logoutResponse = await fetch(`${resolveApiBaseUrl()}/api/auth/logout`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(pushToken ? { deviceToken: pushToken } : {}),
       signal: controller.signal,
     });
+
+    if (!logoutResponse.ok && !tokenRemoved) {
+      throw new Error(`REMOTE_LOGOUT_FAILED_${logoutResponse.status}`);
+    }
   } finally {
     clearTimeout(timeout);
   }
@@ -140,6 +160,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // Ağ olmasa bile kullanıcı cihazdaki oturumdan çıkabilmeli.
     }
     await clearSession();
+    await Promise.allSettled([
+      Notifications.dismissAllNotificationsAsync(),
+      Notifications.setBadgeCountAsync(0),
+    ]);
     set({
       user: null,
       accessToken: null,

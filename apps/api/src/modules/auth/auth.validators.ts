@@ -65,6 +65,15 @@ export const refreshTokenValidator = [
   body('refreshToken').trim().notEmpty().withMessage('Refresh token zorunludur'),
 ];
 
+export const logoutValidator = [
+  body('deviceToken')
+    .optional({ values: 'falsy' })
+    .isString()
+    .trim()
+    .isLength({ max: 512 })
+    .withMessage('Gecersiz cihaz tokeni'),
+];
+
 export const forgotPasswordValidator = [
   body('email').isEmail().withMessage('Gecerli bir e-posta adresi girin').normalizeEmail(),
 ];

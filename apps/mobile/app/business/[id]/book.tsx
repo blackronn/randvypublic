@@ -44,6 +44,14 @@ interface BusinessDetail {
     durationMinutes: number;
     price: number;
     maxPrice?: number | null;
+    originalPrice?: number | null;
+    originalMaxPrice?: number | null;
+    campaign?: {
+      id: string;
+      name: string;
+      discountType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+      discountValue: number;
+    } | null;
     currency: string;
   }>;
   staff: Staff[];
@@ -211,7 +219,9 @@ export default function BookAppointmentScreen() {
     const totalDuration = selectedServices.reduce((sum, service) => sum + service.durationMinutes, 0);
     const minPrice = selectedServices.reduce((sum, service) => sum + service.price, 0);
     const maxPrice = selectedServices.reduce((sum, service) => sum + (service.maxPrice ?? service.price), 0);
-    return { totalDuration, minPrice, maxPrice };
+    const originalMinPrice = selectedServices.reduce((sum, service) => sum + (service.originalPrice ?? service.price), 0);
+    const originalMaxPrice = selectedServices.reduce((sum, service) => sum + (service.originalMaxPrice ?? service.originalPrice ?? service.maxPrice ?? service.price), 0);
+    return { totalDuration, minPrice, maxPrice, originalMinPrice, originalMaxPrice, hasDiscount: originalMinPrice > minPrice };
   }, [selectedServices]);
 
   const toggleExtraService = (serviceId: string) => {
@@ -412,6 +422,13 @@ export default function BookAppointmentScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.selectedServiceName}>{selectedService.name}</Text>
+                    {selectedService.originalPrice != null && (
+                      <Text style={styles.originalPrice}>
+                        {selectedService.originalMaxPrice != null && selectedService.originalMaxPrice !== selectedService.originalPrice
+                          ? `₺${selectedService.originalPrice} – ₺${selectedService.originalMaxPrice}`
+                          : `₺${selectedService.originalPrice}`}
+                      </Text>
+                    )}
                     <Text style={styles.selectedServiceMeta}>
                       {selectedService.durationMinutes} dk · ₺{selectedService.price}
                       {selectedService.maxPrice != null && selectedService.maxPrice !== selectedService.price
@@ -445,12 +462,22 @@ export default function BookAppointmentScreen() {
                     <View style={{ flex: 1 }}>
                       <Text style={styles.serviceName}>{item.name}</Text>
                       <Text style={styles.serviceDuration}>{`${item.durationMinutes} dakika`}</Text>
+                      {item.campaign && <Text style={styles.campaignText}>{item.campaign.name}</Text>}
                     </View>
-                    <Text style={styles.servicePrice}>
-                      {item.maxPrice != null && item.maxPrice !== item.price
-                        ? `${item.price} – ${item.maxPrice} TL`
-                        : `${item.price} TL`}
-                    </Text>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      {item.originalPrice != null && (
+                        <Text style={styles.originalPrice}>
+                          {item.originalMaxPrice != null && item.originalMaxPrice !== item.originalPrice
+                            ? `${item.originalPrice} – ${item.originalMaxPrice} TL`
+                            : `${item.originalPrice} TL`}
+                        </Text>
+                      )}
+                      <Text style={styles.servicePrice}>
+                        {item.maxPrice != null && item.maxPrice !== item.price
+                          ? `${item.price} – ${item.maxPrice} TL`
+                          : `${item.price} TL`}
+                      </Text>
+                    </View>
                   </TouchableOpacity>
                 ))}
               </>
@@ -641,11 +668,20 @@ export default function BookAppointmentScreen() {
               </View>
               <View style={[styles.summaryRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
                 <Text style={styles.totalLabel}>Toplam Tutar</Text>
-                <Text style={styles.totalVal}>
-                  {totals.maxPrice !== totals.minPrice
-                    ? `${totals.minPrice} – ${totals.maxPrice} TL`
-                    : `${totals.minPrice} TL`}
-                </Text>
+                <View style={{ alignItems: 'flex-end' }}>
+                  {totals.hasDiscount && (
+                    <Text style={styles.originalPrice}>
+                      {totals.originalMaxPrice !== totals.originalMinPrice
+                        ? `${totals.originalMinPrice} – ${totals.originalMaxPrice} TL`
+                        : `${totals.originalMinPrice} TL`}
+                    </Text>
+                  )}
+                  <Text style={styles.totalVal}>
+                    {totals.maxPrice !== totals.minPrice
+                      ? `${totals.minPrice} – ${totals.maxPrice} TL`
+                      : `${totals.minPrice} TL`}
+                  </Text>
+                </View>
               </View>
             </Card>
 
@@ -664,6 +700,7 @@ export default function BookAppointmentScreen() {
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={styles.extraServiceName}>{service.name}{isPrimary ? ' (seçili)' : ''}</Text>
+                      {service.originalPrice != null && <Text style={styles.originalPrice}>{service.originalPrice} TL</Text>}
                       <Text style={styles.extraServiceMeta}>{service.durationMinutes} dk · {service.maxPrice != null && service.maxPrice !== service.price ? `${service.price} – ${service.maxPrice} TL` : `${service.price} TL`}</Text>
                     </View>
                     <Feather name={selected ? 'check-circle' : 'circle'} size={18} color={selected ? colors.primary : colors.textTertiary} />
@@ -834,6 +871,18 @@ const styles = StyleSheet.create({
     fontSize: fontSize.md,
     fontWeight: fontWeight.bold,
     color: colors.primary,
+  },
+  originalPrice: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    textDecorationLine: 'line-through',
+    marginBottom: 2,
+  },
+  campaignText: {
+    fontSize: 11,
+    color: '#E11D48',
+    fontWeight: fontWeight.bold,
+    marginTop: 3,
   },
   serviceTextSelected: {
     color: colors.primary,

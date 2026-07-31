@@ -6,6 +6,14 @@ export interface BookingService {
   durationMinutes: number;
   price: number;
   maxPrice?: number | null;
+  originalPrice?: number | null;
+  originalMaxPrice?: number | null;
+  campaign?: {
+    id: string;
+    name: string;
+    discountType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+    discountValue: number;
+  } | null;
   currency: string;
 }
 

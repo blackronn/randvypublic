@@ -220,6 +220,7 @@ model Business {
   googleCalendarConnections GoogleCalendarConnection[]
   googleCalendarOAuthStates GoogleCalendarOAuthState[]
   googleCalendarEvents      GoogleCalendarEvent[]
+  campaigns                 Campaign[]
 
   @@index([categoryId])
   @@index([isActive, isVerified])
@@ -333,10 +334,50 @@ model Service {
   appointments  Appointment[]
   appointmentServices AppointmentService[]
   portfolioImages BusinessPortfolioImage[]
+  campaignServices CampaignService[]
 
   @@index([businessId, isActive])
   @@index([categoryId])
   @@map("services")
+}
+
+enum CampaignDiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
+model Campaign {
+  id                   String               @id @default(uuid()) @db.Uuid
+  businessId           String               @map("business_id") @db.Uuid
+  name                 String
+  description          String?
+  discountType         CampaignDiscountType @map("discount_type")
+  discountValue        Decimal              @map("discount_value") @db.Decimal(10, 2)
+  appliesToAllServices Boolean              @default(false) @map("applies_to_all_services")
+  startAt              DateTime             @map("start_at")
+  endAt                DateTime             @map("end_at")
+  isActive             Boolean              @default(true) @map("is_active")
+  createdAt            DateTime             @default(now()) @map("created_at")
+  updatedAt            DateTime             @updatedAt @map("updated_at")
+
+  business Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  services CampaignService[]
+
+  @@index([businessId, isActive, startAt, endAt])
+  @@map("campaigns")
+}
+
+model CampaignService {
+  id         String @id @default(uuid()) @db.Uuid
+  campaignId String @map("campaign_id") @db.Uuid
+  serviceId  String @map("service_id") @db.Uuid
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  service  Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, serviceId])
+  @@index([serviceId])
+  @@map("campaign_services")
 }
 
 model Staff {
@@ -611,17 +652,18 @@ model Notification {
 
 model DeviceToken {
   id        String         @id @default(uuid()) @db.Uuid
-  userId    String         @map("user_id") @db.Uuid
-  token     String
+  userId    String?        @map("user_id") @db.Uuid
+  sessionId String?        @map("session_id") @db.Uuid
+  token     String         @unique
   platform  DevicePlatform
   isActive  Boolean        @default(true) @map("is_active")
   createdAt DateTime       @default(now()) @map("created_at")
   updatedAt DateTime       @updatedAt @map("updated_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
-  @@unique([userId, token])
   @@index([userId, isActive])
+  @@index([userId, sessionId, isActive])
   @@map("device_tokens")
 }
 

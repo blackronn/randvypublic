@@ -79,7 +79,13 @@ export function ServiceAccordion({ business, services }: Props) {
                       </div>
                     </div>
                     <div className="text-right flex flex-col items-end gap-2 shrink-0">
+                      {s.originalPrice != null && (
+                        <span className="text-xs text-ink-dim line-through">
+                          {formatPriceRange(s.originalPrice, s.originalMaxPrice)}
+                        </span>
+                      )}
                       <span className="font-semibold text-primary">{formatPriceRange(s.price, s.maxPrice)}</span>
+                      {s.campaign && <span className="text-[11px] font-semibold text-rose-600">{s.campaign.name}</span>}
                       <Button size="sm" onClick={() => handleBook(s)}>
                         Randevu Al
                       </Button>

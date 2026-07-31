@@ -17,6 +17,7 @@ import {
   Umbrella,
   Share2,
   Briefcase,
+  Tag,
   LogOut,
   Menu,
   X,
@@ -55,6 +56,7 @@ const NAV_GROUPS: NavGroup[] = [
     ownerOnly: true,
     items: [
       { href: '/business-panel/services', label: 'Hizmetler', icon: Scissors },
+      { href: '/business-panel/campaigns', label: 'Kampanyalar', icon: Tag },
       { href: '/business-panel/staff', label: 'Personel', icon: UserCheck },
       { href: '/business-panel/time-off', label: 'İzinler & Tatiller', icon: Umbrella },
       { href: '/business-panel/profile', label: 'İşletme Bilgileri', icon: Briefcase },

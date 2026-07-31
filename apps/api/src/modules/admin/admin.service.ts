@@ -20,6 +20,7 @@ import { hashPassword } from '../../utils/hash.js';
 import { generateUniqueSlug } from '../../utils/slug.js';
 import { businessOwnerCredentialsSMS, sendSMSOrThrow } from '../../utils/sms.service.js';
 import { notificationsService } from '../notifications/notifications.service.js';
+import { sendAnonymousPushNotification } from '../../utils/push.service.js';
 import {
   calculateAdjustedEndDate,
   calculateGrantPeriod,
@@ -1491,6 +1492,14 @@ export class AdminService {
       }),
     );
 
+    const anonymousDeviceCount =
+      (!input.targetRole || input.targetRole === 'ALL') && input.sendPush !== false
+        ? await sendAnonymousPushNotification(input.title, input.body, {
+            kind: 'admin-broadcast',
+            targetRole: 'ALL',
+          })
+        : 0;
+
     await this.recordAuditLog({
       actorAdminId,
       targetType: AdminAuditTargetType.NOTIFICATION,
@@ -1498,11 +1507,12 @@ export class AdminService {
       action: 'notification.broadcast.sent',
       metadata: {
         recipients: users.length,
+        anonymousDeviceCount,
         targetRole: input.targetRole ?? 'ALL',
       },
     });
 
-    return { recipientCount: users.length };
+    return { recipientCount: users.length, anonymousDeviceCount };
   }
 
   async listReviews(query: {

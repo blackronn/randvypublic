@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { validationResult } from 'express-validator';
-import { registerValidator, updateMeValidator } from './auth.validators.js';
+import { logoutValidator, registerValidator, updateMeValidator } from './auth.validators.js';
 
-async function collectErrors(validators: typeof registerValidator, body: Record<string, unknown>) {
+async function collectErrors(
+  validators: Array<{ run(req: any): Promise<unknown> }>,
+  body: Record<string, unknown>,
+) {
   const req = { body } as any;
   for (const validator of validators) {
     await validator.run(req);
@@ -31,6 +34,15 @@ describe('auth phone validation', () => {
       phone: '+90 232 444 55 66',
     });
 
+    expect(errors).toEqual([]);
+  });
+});
+
+describe('logout validation', () => {
+  it('accepts an Expo device token', async () => {
+    const errors = await collectErrors(logoutValidator, {
+      deviceToken: 'ExponentPushToken[test-device-token]',
+    });
     expect(errors).toEqual([]);
   });
 });

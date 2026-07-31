@@ -76,6 +76,14 @@ interface BusinessDetail {
     durationMinutes: number;
     price: number;
     maxPrice?: number | null;
+    originalPrice?: number | null;
+    originalMaxPrice?: number | null;
+    campaign?: {
+      id: string;
+      name: string;
+      discountType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+      discountValue: number;
+    } | null;
     currency: string;
     categoryId?: string | null;
     category?: { id: string; name: string; icon?: string | null } | null;
@@ -234,12 +242,21 @@ function ServicesTab({ services, onSelect }: { services: ServiceItem[]; onSelect
                     <Text style={st.svcMeta}>{svc.durationMinutes} dk</Text>
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
+                    {svc.originalPrice != null && (
+                      <Text style={st.svcOriginalPrice}>
+                        {svc.originalMaxPrice != null && svc.originalMaxPrice !== svc.originalPrice
+                          ? `${svc.originalPrice} – ${svc.originalMaxPrice}`
+                          : svc.originalPrice}{' '}
+                        {svc.currency === 'TRY' ? '₺' : svc.currency}
+                      </Text>
+                    )}
                     <Text style={st.svcPrice}>
                       {svc.maxPrice != null && svc.maxPrice !== svc.price
                         ? `${svc.price} – ${svc.maxPrice}`
                         : svc.price}{' '}
                       {svc.currency === 'TRY' ? '₺' : svc.currency}
                     </Text>
+                    {svc.campaign && <Text style={st.campaignBadge}>{svc.campaign.name}</Text>}
                     <TouchableOpacity style={st.selectBtn} onPress={() => onSelect(svc)} activeOpacity={0.8}>
                       <Text style={st.selectBtnText}>Seç</Text>
                     </TouchableOpacity>
@@ -528,6 +545,9 @@ export default function BusinessProfileScreen() {
       durationMinutes: svc.durationMinutes,
       price: svc.price,
       maxPrice: svc.maxPrice,
+      originalPrice: svc.originalPrice,
+      originalMaxPrice: svc.originalMaxPrice,
+      campaign: svc.campaign,
       currency: svc.currency,
     });
     router.push(`/business/${business.id}/book`);
@@ -755,6 +775,8 @@ const st = StyleSheet.create({
   svcDesc: { fontSize: 12, color: colors.textSecondary, marginTop: 3, lineHeight: 17 },
   svcMeta: { fontSize: 12, color: colors.textTertiary, marginTop: 4 },
   svcPrice: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.primary, marginBottom: 8 },
+  svcOriginalPrice: { fontSize: 11, color: colors.textTertiary, textDecorationLine: 'line-through', marginBottom: 2 },
+  campaignBadge: { fontSize: 10, color: '#E11D48', fontWeight: fontWeight.bold, marginTop: -4, marginBottom: 7 },
   selectBtn: { backgroundColor: colors.primary, paddingHorizontal: 16, paddingVertical: 7, borderRadius: radius.md },
   selectBtnText: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: '#fff' },
 });

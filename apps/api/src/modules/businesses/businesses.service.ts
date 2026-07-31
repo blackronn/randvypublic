@@ -13,6 +13,7 @@ import {
 } from '../../utils/time.js';
 import { generateAvailableSlots } from './availability-slots.js';
 import { canUseBusinessWhatsApp } from './business-whatsapp-settings.js';
+import { resolveCampaignPrice } from '../campaigns/campaign-pricing.js';
 
 export interface ListBusinessesQuery {
   category?: string;
@@ -231,6 +232,7 @@ export class BusinessesService {
   }
 
   async getBySlug(slugOrId: string) {
+    const now = new Date();
     const where = isUuid(slugOrId)
       ? { id: slugOrId, isActive: true, isApproved: true }
       : { slug: slugOrId, isActive: true, isApproved: true };
@@ -244,6 +246,11 @@ export class BusinessesService {
         images: { orderBy: { sortOrder: 'asc' } },
         portfolioImages: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
         socialLinks: { orderBy: { platform: 'asc' } },
+        campaigns: {
+          where: { isActive: true, startAt: { lte: now }, endAt: { gte: now } },
+          include: { services: { select: { serviceId: true } } },
+          orderBy: { endAt: 'asc' },
+        },
         services: {
           where: { isActive: true },
           orderBy: { name: 'asc' },
@@ -284,6 +291,23 @@ export class BusinessesService {
       throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
     }
 
+    const pricedServices = new Map(
+      business.services.map((service) => {
+        const originalPrice = decimalToNumber(service.price);
+        const originalMaxPrice = service.maxPrice == null ? null : decimalToNumber(service.maxPrice);
+        const pricing = resolveCampaignPrice(
+          { id: service.id, price: originalPrice, maxPrice: originalMaxPrice },
+          business.campaigns,
+        );
+        return [service.id, {
+          ...service,
+          ...pricing,
+          originalPrice: pricing.originalPrice,
+          originalMaxPrice: pricing.originalMaxPrice,
+        }] as const;
+      }),
+    );
+
     return {
       id: business.id,
       name: business.name,
@@ -301,18 +325,14 @@ export class BusinessesService {
       category: business.category,
       address: business.address,
       businessHours: business.hours,
-      services: business.services.map((s) => ({
-        ...s,
-        price: decimalToNumber(s.price),
-        maxPrice: s.maxPrice == null ? null : decimalToNumber(s.maxPrice),
-      })),
+      services: business.services.map((service) => pricedServices.get(service.id)!),
       staff: business.staff.map((member) => ({
         id: member.id,
         firstName: member.firstName,
         lastName: member.lastName,
         avatarUrl: member.avatarUrl,
         bio: member.bio,
-        services: member.staffServices.map((ss) => ({
+        services: member.staffServices.map((ss) => pricedServices.get(ss.service.id) ?? ({
           ...ss.service,
           price: decimalToNumber(ss.service.price),
           maxPrice: ss.service.maxPrice == null ? null : decimalToNumber(ss.service.maxPrice),
@@ -337,6 +357,17 @@ export class BusinessesService {
         staffId: img.staffId,
         serviceId: img.serviceId,
         createdAt: img.createdAt,
+      })),
+      campaigns: business.campaigns.map((campaign) => ({
+        id: campaign.id,
+        name: campaign.name,
+        description: campaign.description,
+        discountType: campaign.discountType,
+        discountValue: decimalToNumber(campaign.discountValue),
+        appliesToAllServices: campaign.appliesToAllServices,
+        serviceIds: campaign.services.map((item) => item.serviceId),
+        startAt: campaign.startAt,
+        endAt: campaign.endAt,
       })),
       socialLinks: business.socialLinks.map((l) => ({ platform: l.platform, url: l.url })),
     };

@@ -179,3 +179,17 @@ export async function revokeSession(userId: string, sessionId?: string): Promise
     sessions.filter((session) => session.id !== sessionId),
   );
 }
+
+export async function getActiveSessionIds(userId: string): Promise<Set<string>> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { refreshToken: true },
+  });
+  const now = Date.now();
+  const sessions = parseSessionState(user?.refreshToken ?? null)?.sessions ?? [];
+  return new Set(
+    sessions
+      .filter((session) => Date.parse(session.expiresAt) > now)
+      .map((session) => session.id),
+  );
+}

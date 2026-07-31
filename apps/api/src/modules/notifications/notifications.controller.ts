@@ -36,6 +36,7 @@ export class NotificationsController {
       req.user!.userId,
       req.body.token,
       req.body.platform as DevicePlatform,
+      req.user!.sessionId,
     );
     sendSuccess(res, { deviceToken }, 201, 'Cihaz token kaydedildi');
   });

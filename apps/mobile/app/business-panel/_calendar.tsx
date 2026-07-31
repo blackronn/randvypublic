@@ -809,7 +809,14 @@ export default function BusinessCalendarScreen() {
         >
           <Feather name="chevron-left" size={20} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.monthTitle} numberOfLines={1}>{monthLabel}</Text>
+        <Text
+          style={styles.monthTitle}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.78}
+        >
+          {monthLabel}
+        </Text>
         <TouchableOpacity
           style={styles.navArrow}
           onPress={() => setSelectedDate(addDays(selectedDate, 30))}
@@ -1608,7 +1615,7 @@ const styles = StyleSheet.create({
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing[4],
+    paddingHorizontal: spacing[2],
     paddingTop: spacing[3],
     paddingBottom: spacing[2],
     backgroundColor: colors.white,
@@ -1617,7 +1624,7 @@ const styles = StyleSheet.create({
     gap: spacing[1],
   },
   navArrow: {
-    width: 36,
+    width: 32,
     height: 36,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1626,7 +1633,8 @@ const styles = StyleSheet.create({
   },
   monthTitle: {
     flex: 1,
-    fontSize: fontSize.md,
+    minWidth: 72,
+    fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold as any,
     color: colors.textPrimary,
     textAlign: 'center',

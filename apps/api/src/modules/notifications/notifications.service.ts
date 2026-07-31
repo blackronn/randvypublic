@@ -108,34 +108,25 @@ export class NotificationsService {
     return { updated: result.count };
   }
 
-  async registerDeviceToken(userId: string, token: string, platform: DevicePlatform) {
+  async registerDeviceToken(
+    userId: string,
+    token: string,
+    platform: DevicePlatform,
+    sessionId?: string,
+  ) {
     return prisma.$transaction(async (tx) => {
-      // Aynı fiziksel cihaz başka bir hesaba geçtiyse eski hesabın pushlarını kes.
-      await tx.deviceToken.updateMany({
-        where: { token, userId: { not: userId }, isActive: true },
-        data: { isActive: false },
-      });
-
       return tx.deviceToken.upsert({
-        where: { userId_token: { userId, token } },
-        update: { platform, isActive: true },
-        create: { userId, token, platform },
+        where: { token },
+        update: { userId, platform, sessionId: sessionId ?? null, isActive: true },
+        create: { userId, token, platform, sessionId: sessionId ?? null },
       });
     });
   }
 
   async removeDeviceToken(userId: string, token: string) {
-    const existing = await prisma.deviceToken.findUnique({
-      where: { userId_token: { userId, token } },
-    });
-
-    if (!existing) {
-      throw new AppError('Cihaz token\'ı bulunamadı', 404, ErrorCodes.NOT_FOUND);
-    }
-
-    await prisma.deviceToken.update({
-      where: { userId_token: { userId, token } },
-      data: { isActive: false },
+    await prisma.deviceToken.updateMany({
+      where: { userId, token, isActive: true },
+      data: { userId: null, sessionId: null },
     });
 
     return { removed: true };

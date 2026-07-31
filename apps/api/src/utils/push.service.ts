@@ -1,6 +1,8 @@
 import { prisma } from '@appointly/database';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
+import { getActiveSessionIds } from './jwt.js';
+import { resolveSessionBoundPushTokens } from './push-token-policy.js';
 
 let firebaseInitialized = false;
 
@@ -157,7 +159,7 @@ export async function sendPushNotification(
   try {
     const tokens = await prisma.deviceToken.findMany({
       where: { userId, isActive: true },
-      select: { id: true, token: true },
+      select: { id: true, token: true, sessionId: true },
     });
 
     if (tokens.length === 0) {
@@ -165,12 +167,53 @@ export async function sendPushNotification(
       return;
     }
 
-    const expoTokens = tokens.filter((item) => isExpoPushToken(item.token));
-    const firebaseTokens = tokens.filter((item) => !isExpoPushToken(item.token));
+    const activeSessionIds = await getActiveSessionIds(userId);
+    const { deliverable: deliverableTokens, staleIds: staleSessionTokenIds } =
+      resolveSessionBoundPushTokens(tokens, activeSessionIds);
+    if (staleSessionTokenIds.length > 0) {
+      await prisma.deviceToken.updateMany({
+        where: { id: { in: staleSessionTokenIds } },
+        // Oturum kapanınca kişisel push kesilir; cihaz genel duyurular için korunur.
+        data: { userId: null, sessionId: null },
+      });
+    }
+
+    // sessionId=null olanlar eski uygulama sürümleriyle geriye uyumluluk içindir.
+    // Güncel istemci tokenı her açılışta mevcut oturuma bağlar.
+    if (deliverableTokens.length === 0) {
+      console.log('[push] Geçerli oturuma bağlı aktif token yok:', userId);
+      return;
+    }
+
+    const expoTokens = deliverableTokens.filter((item) => isExpoPushToken(item.token));
+    const firebaseTokens = deliverableTokens.filter((item) => !isExpoPushToken(item.token));
 
     await sendExpoPushNotifications(expoTokens, title, body, data);
     await sendFirebasePushNotifications(firebaseTokens, userId, title, body, data);
   } catch (err) {
     console.error('[push] Gönderim hatası:', err);
+  }
+}
+
+export async function sendAnonymousPushNotification(
+  title: string,
+  body: string,
+  data?: Record<string, string>,
+): Promise<number> {
+  try {
+    const tokens = await prisma.deviceToken.findMany({
+      where: { userId: null, isActive: true },
+      select: { id: true, token: true },
+    });
+    if (tokens.length === 0) return 0;
+
+    const expoTokens = tokens.filter((item) => isExpoPushToken(item.token));
+    const firebaseTokens = tokens.filter((item) => !isExpoPushToken(item.token));
+    await sendExpoPushNotifications(expoTokens, title, body, data);
+    await sendFirebasePushNotifications(firebaseTokens, 'anonymous', title, body, data);
+    return tokens.length;
+  } catch (err) {
+    console.error('[push] Anonim genel bildirim hatası:', err);
+    return 0;
   }
 }

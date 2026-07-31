@@ -37,6 +37,7 @@ import { normalizePhone, phoneVariants, upsertManualCustomerForUser } from '../.
 import { sendGuestAppointmentVerificationWhatsApp } from '../../utils/whatsapp.service.js';
 import { syncAppointmentToGoogleCalendar } from '../calendar/google-calendar.service.js';
 import { assertNotNoShowBanned } from './no-show-policy.js';
+import { resolveCampaignPrice } from '../campaigns/campaign-pricing.js';
 
 const ACTIVE_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.PENDING,
@@ -411,7 +412,36 @@ async function resolveAppointmentServices(input: {
   }
 
   const byId = new Map(services.map((service) => [service.id, service]));
-  return ids.map((id) => byId.get(id)!);
+  const now = new Date();
+  const campaigns = await prisma.campaign.findMany({
+    where: {
+      businessId: input.businessId,
+      isActive: true,
+      startAt: { lte: now },
+      endAt: { gte: now },
+      OR: [
+        { appliesToAllServices: true },
+        { services: { some: { serviceId: { in: ids } } } },
+      ],
+    },
+    include: { services: { select: { serviceId: true } } },
+  });
+  return ids.map((id) => {
+    const service = byId.get(id)!;
+    const pricing = resolveCampaignPrice(
+      {
+        id: service.id,
+        price: decimalToNumber(service.price),
+        maxPrice: service.maxPrice == null ? null : decimalToNumber(service.maxPrice),
+      },
+      campaigns,
+    );
+    return {
+      ...service,
+      price: new Prisma.Decimal(pricing.price),
+      maxPrice: pricing.maxPrice == null ? null : new Prisma.Decimal(pricing.maxPrice),
+    };
+  });
 }
 
 function buildAppointmentServiceSnapshots(input: {

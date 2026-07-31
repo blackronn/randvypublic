@@ -19,6 +19,7 @@ import {
   confirmEmailChangeValidator,
   forgotPasswordValidator,
   loginValidator,
+  logoutValidator,
   refreshTokenValidator,
   registerValidator,
   requestEmailChangeValidator,
@@ -72,7 +73,7 @@ authRouter.post(
   authController.refreshToken,
 );
 
-authRouter.post('/logout', authenticate, authController.logout);
+authRouter.post('/logout', authenticate, logoutValidator, validateRequest, authController.logout);
 
 authRouter.post(
   '/forgot-password',

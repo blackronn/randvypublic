@@ -123,7 +123,7 @@ customersRouter.post(
       .notEmpty()
       .withMessage('Telefon zorunludur'),
     body('email').optional({ values: 'falsy' }).isEmail(),
-    body('notes').optional({ values: 'falsy' }).isString(),
+    body('notes').optional({ values: 'falsy' }).isString().isLength({ max: 1000 }),
     body('tags').optional().isArray(),
   ],
   validateRequest,
@@ -196,7 +196,7 @@ customersRouter.patch(
     body('lastName').optional({ values: 'falsy' }).isString(),
     body('phone').optional({ values: 'falsy' }).isString(),
     body('email').optional({ values: 'falsy' }).isEmail(),
-    body('notes').optional({ values: 'falsy' }).isString(),
+    body('notes').optional({ values: 'falsy' }).isString().isLength({ max: 1000 }),
     body('tags').optional().isArray(),
   ],
   validateRequest,

@@ -35,6 +35,7 @@ interface Customer {
   totalAppointments?: number;
   lastAppointmentAt?: string | null;
   totalSpent?: number;
+  notes?: string | null;
 }
 
 interface CustomersResp {
@@ -187,7 +188,15 @@ export default function MusterilerScreen() {
       />
 
       {/* ── Müşteri Detay Modal ── */}
-      <CustomerDetailModal customer={selected} onClose={() => setSelected(null)} />
+      <CustomerDetailModal
+        customer={selected}
+        businessId={businessId}
+        onClose={() => setSelected(null)}
+        onUpdated={(updated) => {
+          setSelected(updated);
+          refresh();
+        }}
+      />
     </View>
   );
 }
@@ -341,7 +350,24 @@ function Field({
 }
 
 // ─── Müşteri Detay Modal ─────────────────────────────────────────────────────
-function CustomerDetailModal({ customer, onClose }: { customer: Customer | null; onClose: () => void }) {
+function CustomerDetailModal({
+  customer,
+  businessId,
+  onClose,
+  onUpdated,
+}: {
+  customer: Customer | null;
+  businessId: string | null;
+  onClose: () => void;
+  onUpdated: (customer: Customer) => void;
+}) {
+  const [note, setNote] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+
+  useEffect(() => {
+    setNote(customer?.notes ?? '');
+  }, [customer?.id, customer?.notes]);
+
   if (!customer) return null;
   const color = avatarColor(customer.id);
   const cleanPhone = customer.phone?.replace(/[^\d+]/g, '') ?? '';
@@ -354,6 +380,21 @@ function CustomerDetailModal({ customer, onClose }: { customer: Customer | null;
   };
   const sms = () => {
     if (cleanPhone) void Linking.openURL(`sms:${cleanPhone}`);
+  };
+  const saveNote = async () => {
+    if (!businessId) return;
+    setSavingNote(true);
+    try {
+      await api.patch(`/api/businesses/${businessId}/customers/${customer.id}`, {
+        notes: note.trim(),
+      });
+      onUpdated({ ...customer, notes: note.trim() || null });
+      Alert.alert('Kaydedildi', 'Müşteri notu güncellendi.');
+    } catch (error: any) {
+      Alert.alert('Hata', error?.response?.data?.message ?? 'Müşteri notu kaydedilemedi.');
+    } finally {
+      setSavingNote(false);
+    }
   };
 
   return (
@@ -430,6 +471,33 @@ function CustomerDetailModal({ customer, onClose }: { customer: Customer | null;
             </View>
           ) : null}
 
+          <View style={d.noteSection}>
+            <View style={d.noteTitleRow}>
+              <Feather name="file-text" size={16} color={colors.primary} />
+              <Text style={d.noteTitle}>İşletme Notu</Text>
+            </View>
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              placeholder="Bu müşteriye özel not ekle..."
+              placeholderTextColor={colors.textTertiary}
+              multiline
+              maxLength={1000}
+              style={d.noteInput}
+              textAlignVertical="top"
+            />
+            <View style={d.noteFooter}>
+              <Text style={d.noteCount}>{note.length}/1000</Text>
+              <TouchableOpacity
+                style={[d.noteSave, savingNote && { opacity: 0.55 }]}
+                onPress={() => void saveNote()}
+                disabled={savingNote || note.trim() === (customer.notes ?? '').trim()}
+              >
+                <Text style={d.noteSaveText}>{savingNote ? 'Kaydediliyor...' : 'Notu Kaydet'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
           {/* Aksiyonlar */}
           <View style={m.actions}>
             <TouchableOpacity
@@ -468,6 +536,27 @@ const d = StyleSheet.create({
   rowLabel: { fontSize: fontSize.xs, color: colors.textTertiary },
   rowValue: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: fontWeight.medium, marginTop: 1 },
   btnRow: { flexDirection: 'row', gap: 6 },
+  noteSection: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border + '30',
+    paddingTop: spacing[3],
+  },
+  noteTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: spacing[2] },
+  noteTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  noteInput: {
+    minHeight: 88,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.background,
+    padding: spacing[3],
+    fontSize: fontSize.sm,
+    color: colors.textPrimary,
+  },
+  noteFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing[2] },
+  noteCount: { fontSize: fontSize.xs, color: colors.textTertiary },
+  noteSave: { backgroundColor: colors.primary, borderRadius: radius.md, paddingHorizontal: spacing[3], paddingVertical: 9 },
+  noteSaveText: { color: colors.white, fontSize: fontSize.xs, fontWeight: fontWeight.semibold },
 });
 
 const s = StyleSheet.create({

@@ -484,7 +484,24 @@ export class AuthService {
     return tokens;
   }
 
-  async logout(userId: string, sessionId?: string) {
+  async logout(userId: string, sessionId?: string, deviceToken?: string) {
+    const tokenFilter = sessionId && deviceToken
+      ? { OR: [{ sessionId }, { token: deviceToken }] }
+      : sessionId
+        ? { sessionId }
+        : deviceToken
+          ? { token: deviceToken }
+          : {};
+
+    await prisma.deviceToken.updateMany({
+      where: {
+        userId,
+        isActive: true,
+        ...tokenFilter,
+      },
+      // Cihaz genel duyuruları almaya devam eder; yalnızca hesaptan ayrılır.
+      data: { userId: null, sessionId: null },
+    });
     await revokeSession(userId, sessionId);
   }
 
