@@ -960,6 +960,13 @@ export class AppointmentsService {
       if (!manualCustomer) {
         throw new AppError('Seçilen müşteri bu işletmeye ait değil', 403, ErrorCodes.FORBIDDEN);
       }
+      if (!manualCustomer.phone) {
+        throw new AppError(
+          'Manuel randevu için müşterinin telefon numarası zorunludur',
+          422,
+          ErrorCodes.VALIDATION_ERROR,
+        );
+      }
     }
 
     const appointmentCustomerId = data.customerId ?? manualCustomer?.linkedUserId ?? undefined;
@@ -1095,6 +1102,9 @@ export class AppointmentsService {
           startTime: appointment.startTime,
           endTime: appointment.endTime,
           appointmentId: appointment.id,
+          // İşletme takvimden manuel eklediyse, ayar açıksa müşterinin
+          // telefonuna WhatsApp gönder; bağlı hesap push alıyor olsa da atlama.
+          sendWhatsAppAlongsidePush: true,
         });
       });
     }

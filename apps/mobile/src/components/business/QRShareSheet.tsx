@@ -36,7 +36,7 @@ export function QRShareSheet({ visible, onClose, slug, name }: Props) {
   const [copied, setCopied] = useState(false);
   const [qrLoading, setQrLoading] = useState(true);
 
-  const bookingUrl = `${SITE_URL}/salon/${slug}`;
+  const bookingUrl = `${SITE_URL}/book/${slug}`;
   const qrUrl = `https://quickchart.io/qr?text=${encodeURIComponent(bookingUrl)}&size=320&margin=2&ecLevel=Q`;
 
   useEffect(() => {

@@ -116,7 +116,12 @@ customersRouter.post(
     param('businessId').isUUID(),
     body('firstName').trim().notEmpty(),
     body('lastName').optional({ values: 'falsy' }).isString(),
-    body('phone').optional({ values: 'falsy' }).isString(),
+    body('phone')
+      .isString()
+      .withMessage('Telefon zorunludur')
+      .trim()
+      .notEmpty()
+      .withMessage('Telefon zorunludur'),
     body('email').optional({ values: 'falsy' }).isEmail(),
     body('notes').optional({ values: 'falsy' }).isString(),
     body('tags').optional().isArray(),
@@ -126,12 +131,16 @@ customersRouter.post(
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
     const { firstName, lastName, phone, email, notes, tags } = req.body as {
-      firstName: string; lastName?: string; phone?: string; email?: string;
+      firstName: string; lastName?: string; phone: string; email?: string;
       notes?: string; tags?: string[];
     };
 
     // Telefon normalize: daima +90XXXXXXXXXX
-    const normalizedPhone = phone ? normalizePhone(phone) ?? undefined : undefined;
+    const normalizedPhone = normalizePhone(phone) ?? undefined;
+    const phoneDigits = normalizedPhone?.replace(/\D/g, '') ?? '';
+    if (!normalizedPhone || phoneDigits.length < 10 || phoneDigits.length > 15) {
+      throw new AppError('Geçerli bir telefon numarası girin', 422, ErrorCodes.VALIDATION_ERROR);
+    }
 
     // Aynı business'ta aynı telefon var mı? (eski farklı formatları da yakala)
     if (normalizedPhone) {

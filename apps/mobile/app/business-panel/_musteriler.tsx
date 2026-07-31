@@ -219,12 +219,17 @@ function AddCustomerModal({ visible, businessId, onClose, onCreated }: AddProps)
       Alert.alert('Eksik bilgi', 'Ad zorunludur.');
       return;
     }
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+      Alert.alert('Eksik bilgi', 'Geçerli bir telefon numarası zorunludur.');
+      return;
+    }
     setSubmitting(true);
     try {
       await api.post(`/api/businesses/${businessId}/customers`, {
         firstName: firstName.trim(),
         lastName: lastName.trim() || undefined,
-        phone: phone.trim() || undefined,
+        phone: phone.trim(),
         email: email.trim() || undefined,
         notes: notes.trim() || undefined,
       });
@@ -263,7 +268,7 @@ function AddCustomerModal({ visible, businessId, onClose, onCreated }: AddProps)
             <Field label="Ad *" value={firstName} onChangeText={setFirstName} placeholder="Adı" autoCapitalize="words" />
             <Field label="Soyad" value={lastName} onChangeText={setLastName} placeholder="Soyadı" autoCapitalize="words" />
             <Field
-              label="Telefon"
+              label="Telefon *"
               value={phone}
               onChangeText={setPhone}
               placeholder="+90 5XX XXX XX XX"

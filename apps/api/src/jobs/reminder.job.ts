@@ -83,7 +83,9 @@ async function sendTwoHourReminders(): Promise<void> {
       const whatsappAllowed = appointment.business.whatsappReminderEnabled
         && canUseBusinessWhatsApp(appointment.business);
 
-      if (!canPush && whatsappAllowed) {
+      // İşletmenin takvimden eklediği manuel randevularda, ayar açıksa
+      // müşterinin telefonuna WhatsApp gönder; bağlı hesap push alsa da atlama.
+      if ((!canPush || appointment.isManual) && whatsappAllowed) {
         const sentViaWhatsApp = await sendTwoHourAppointmentReminderWhatsApp({
           toPhoneE164: phone,
           customerName,

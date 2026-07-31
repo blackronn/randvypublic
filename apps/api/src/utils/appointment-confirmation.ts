@@ -60,6 +60,8 @@ export interface AppointmentConfirmationInput {
   endTime: Date;
   appointmentId: string;
   suppressPaidCustomerChannels?: boolean;
+  /** Manuel işletme randevularında push'a ek olarak WhatsApp da gönder. */
+  sendWhatsAppAlongsidePush?: boolean;
 }
 
 /**
@@ -106,7 +108,7 @@ export async function deliverAppointmentConfirmation(
 
   const trySendWhatsApp = async (): Promise<boolean> => {
     if (!whatsappAllowed) return false;
-    if (canPush || input.suppressPaidCustomerChannels) return false;
+    if ((canPush && !input.sendWhatsAppAlongsidePush) || input.suppressPaidCustomerChannels) return false;
     if (!input.customerPhone) return false;
     return sendAppointmentConfirmationWhatsApp({
       toPhoneE164: input.customerPhone,

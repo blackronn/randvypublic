@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   Image,
@@ -6,6 +6,7 @@ import {
   ScrollView,
   Share,
   StyleSheet,
+  Switch,
   Text,
   TouchableOpacity,
   View,
@@ -26,6 +27,13 @@ import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constan
 import type { BusinessImage } from '@/types/business-panel';
 
 const COVER_HEIGHT = 200;
+
+interface BusinessSubscription {
+  status: 'TRIALING' | 'ACTIVE' | 'CANCELLED' | 'EXPIRED';
+  endDate: string;
+}
+
+type WhatsAppPreference = 'whatsappConfirmationEnabled' | 'whatsappReminderEnabled';
 
 // ─── Profil Tamamlama ─────────────────────────────────────────────────────────
 function CompletionCard({
@@ -87,9 +95,17 @@ export default function BusinessProfileScreen() {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const { business, businessId, isOwner } = useOwnedBusiness();
-  const [uploadingCover, setUploadingCover] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
+  const [whatsappConfirmation, setWhatsappConfirmation] = useState(false);
+  const [whatsappReminder, setWhatsappReminder] = useState(false);
+  const [whatsappSaving, setWhatsappSaving] = useState<WhatsAppPreference | null>(null);
+
+  const { data: subscription, isLoading: subscriptionLoading } = useApiQuery<BusinessSubscription | null>(
+    ['business-subscription', businessId],
+    `/api/businesses/${businessId}/subscription`,
+    { enabled: !!businessId && isOwner },
+  );
 
   const { data: galleryImages, refetch: refetchImages } = useApiQuery<BusinessImage[]>(
     ['business-images', businessId],
@@ -107,46 +123,56 @@ export default function BusinessProfileScreen() {
   ];
   const completedCount = steps.filter((s) => s.done).length;
 
+  useEffect(() => {
+    setWhatsappConfirmation(business?.whatsappConfirmationEnabled === true);
+    setWhatsappReminder(business?.whatsappReminderEnabled === true);
+  }, [business?.whatsappConfirmationEnabled, business?.whatsappReminderEnabled]);
+
+  const subscriptionEligible = !!subscription
+    && ['TRIALING', 'ACTIVE', 'CANCELLED'].includes(subscription.status)
+    && new Date(subscription.endDate).getTime() > Date.now();
+  const whatsappAvailable = isOwner && business?.isApproved === true && subscriptionEligible;
+  const whatsappLockReason = business?.isApproved !== true
+    ? 'İşletmeniz onaylandıktan sonra kullanılabilir.'
+    : !subscriptionEligible
+      ? 'Aktif deneme veya abonelik gereklidir.'
+      : null;
+
+  const handleToggleWhatsApp = async (preference: WhatsAppPreference, next: boolean) => {
+    if (!businessId || !whatsappAvailable) return;
+    const previous = preference === 'whatsappConfirmationEnabled'
+      ? whatsappConfirmation
+      : whatsappReminder;
+
+    if (preference === 'whatsappConfirmationEnabled') setWhatsappConfirmation(next);
+    else setWhatsappReminder(next);
+    setWhatsappSaving(preference);
+
+    try {
+      await api.put(`/api/businesses/${businessId}`, { [preference]: next });
+      await queryClient.invalidateQueries({ queryKey: ['auth', 'me', 'business'] });
+      Toast.show({
+        type: 'success',
+        text1: next ? 'WhatsApp bildirimi açıldı' : 'WhatsApp bildirimi kapatıldı',
+      });
+    } catch (error: any) {
+      if (preference === 'whatsappConfirmationEnabled') setWhatsappConfirmation(previous);
+      else setWhatsappReminder(previous);
+      Toast.show({
+        type: 'error',
+        text1: 'Ayar güncellenemedi',
+        text2: error?.response?.data?.message,
+      });
+    } finally {
+      setWhatsappSaving(null);
+    }
+  };
+
   // ── Cover fotoğrafı ────────────────────────────────────────────────────────
   const coverUri =
     (galleryImages?.length ?? 0) > 0
       ? galleryImages![0].url
       : business?.coverUrl ?? null;
-
-  // ── Cover yükle ───────────────────────────────────────────────────────────
-  const handleAddCover = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      Toast.show({ type: 'error', text1: 'Galeri erişimi gerekli' });
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      aspect: [16, 9],
-      quality: 0.85,
-    });
-    if (result.canceled) return;
-
-    setUploadingCover(true);
-    try {
-      const asset = result.assets[0];
-      const formData = new FormData();
-      formData.append('image', { uri: asset.uri, name: 'cover.jpg', type: 'image/jpeg' } as any);
-      const uploadRes = await api.post('/api/upload/image?type=cover', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      const url = (uploadRes.data as any)?.data?.url;
-      if (!url) throw new Error('URL alınamadı');
-      await api.patch(`/api/businesses/${businessId}`, { coverUrl: url });
-      Toast.show({ type: 'success', text1: 'Kapak fotoğrafı güncellendi' });
-      void queryClient.invalidateQueries();
-    } catch {
-      Toast.show({ type: 'error', text1: 'Yükleme başarısız' });
-    } finally {
-      setUploadingCover(false);
-    }
-  };
 
   // ── Galeri fotoğrafı ekle ─────────────────────────────────────────────────
   const handleAddPhoto = async () => {
@@ -227,6 +253,19 @@ export default function BusinessProfileScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <View style={[s.header, { paddingTop: insets.top + 8 }]}>
+        <TouchableOpacity
+          onPress={() => router.back()}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel="Geri dön"
+        >
+          <Feather name="arrow-left" size={22} color={colors.textPrimary} />
+        </TouchableOpacity>
+        <Text style={s.headerTitle}>İşletme Bilgileri &amp; Galeri</Text>
+        <View style={{ width: 22 }} />
+      </View>
+
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 120 }}
@@ -245,14 +284,8 @@ export default function BusinessProfileScreen() {
           {/* Gradient overlay */}
           <View style={s.coverOverlay} />
 
-          {/* Safe-area top buttons */}
-          <View style={[s.coverActions, { paddingTop: insets.top + 8 }]}>
-            {isOwner && (
-              <TouchableOpacity style={s.coverBtn} onPress={handleAddCover} disabled={uploadingCover}>
-                <Feather name="camera" size={14} color={colors.textPrimary} />
-                <Text style={s.coverBtnText}>Kapak Ekle +</Text>
-              </TouchableOpacity>
-            )}
+          {/* Cover actions */}
+          <View style={[s.coverActions, { paddingTop: spacing[3] }]}>
             <TouchableOpacity
               style={s.coverBtn}
               onPress={() => business?.slug && router.push(`/business/${business.slug}` as any)}
@@ -332,6 +365,60 @@ export default function BusinessProfileScreen() {
           </View>
         )}
 
+        {isOwner && (
+          <View style={s.whatsappSection}>
+            <Text style={s.sectionTitle}>WhatsApp Bildirimleri</Text>
+            <View style={s.whatsappCard}>
+              <View style={s.whatsappHeader}>
+                <View style={s.whatsappIcon}>
+                  <Feather name="message-circle" size={20} color="#128c7e" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.whatsappTitle}>Müşteri mesajları</Text>
+                  <Text style={s.whatsappSubtitle}>Gönderilecek WhatsApp mesajlarını seç.</Text>
+                </View>
+              </View>
+
+              {whatsappLockReason && (
+                <View style={s.whatsappLocked}>
+                  <Feather name="lock" size={13} color="#92400e" />
+                  <Text style={s.whatsappLockedText}>{whatsappLockReason}</Text>
+                </View>
+              )}
+
+              <View style={s.whatsappOption}>
+                <View style={s.whatsappOptionCopy}>
+                  <Text style={s.whatsappOptionTitle}>Randevu onay mesajı</Text>
+                  <Text style={s.whatsappOptionText}>Randevu onaylandığında müşteriye bilgi verir.</Text>
+                </View>
+                <Switch
+                  value={whatsappConfirmation}
+                  onValueChange={(next) => void handleToggleWhatsApp('whatsappConfirmationEnabled', next)}
+                  disabled={!whatsappAvailable || subscriptionLoading || whatsappSaving !== null}
+                  trackColor={{ false: colors.border, true: '#128c7e55' }}
+                  thumbColor={whatsappConfirmation ? '#128c7e' : colors.outline ?? '#fff'}
+                />
+              </View>
+
+              <View style={s.whatsappDivider} />
+
+              <View style={s.whatsappOption}>
+                <View style={s.whatsappOptionCopy}>
+                  <Text style={s.whatsappOptionTitle}>2 saat kala hatırlatma</Text>
+                  <Text style={s.whatsappOptionText}>Onaylı randevuyu yaklaşık 2 saat önce hatırlatır.</Text>
+                </View>
+                <Switch
+                  value={whatsappReminder}
+                  onValueChange={(next) => void handleToggleWhatsApp('whatsappReminderEnabled', next)}
+                  disabled={!whatsappAvailable || subscriptionLoading || whatsappSaving !== null}
+                  trackColor={{ false: colors.border, true: '#128c7e55' }}
+                  thumbColor={whatsappReminder ? '#128c7e' : colors.outline ?? '#fff'}
+                />
+              </View>
+            </View>
+          </View>
+        )}
+
         {/* ── Hesap bilgileri ── */}
         <View style={s.accountSection}>
           <Text style={s.sectionTitle}>Hesap</Text>
@@ -388,6 +475,22 @@ export default function BusinessProfileScreen() {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const s = StyleSheet.create({
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing[4],
+    paddingBottom: spacing[3],
+    backgroundColor: colors.white,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border + '33',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4 },
+      android: { elevation: 2 },
+    }),
+  },
+  headerTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
+
   // Cover
   coverContainer: { height: COVER_HEIGHT, backgroundColor: colors.primaryLight },
   coverImage: { width: '100%', height: '100%' },
@@ -487,6 +590,52 @@ const s = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', gap: 4,
   },
   galleryAddCount: { fontSize: fontSize.xs, color: colors.textTertiary },
+
+  // WhatsApp notifications
+  whatsappSection: { marginTop: spacing[5], paddingHorizontal: spacing[4] },
+  whatsappCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    padding: spacing[4],
+    borderWidth: 1,
+    borderColor: '#128c7e33',
+  },
+  whatsappHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    marginBottom: spacing[3],
+  },
+  whatsappIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#128c7e18',
+  },
+  whatsappTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  whatsappSubtitle: { marginTop: 2, fontSize: fontSize.xs, color: colors.textSecondary },
+  whatsappLocked: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+    padding: spacing[3],
+    borderRadius: radius.md,
+    backgroundColor: '#fffbeb',
+    marginBottom: spacing[2],
+  },
+  whatsappLockedText: { flex: 1, fontSize: fontSize.xs, color: '#92400e' },
+  whatsappOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    paddingVertical: spacing[2],
+  },
+  whatsappOptionCopy: { flex: 1 },
+  whatsappOptionTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  whatsappOptionText: { marginTop: 2, fontSize: 11, lineHeight: 16, color: colors.textTertiary },
+  whatsappDivider: { height: 1, backgroundColor: colors.border + '55', marginVertical: spacing[1] },
 
   // Account
   accountSection: { marginTop: spacing[5], paddingHorizontal: spacing[4] },

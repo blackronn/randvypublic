@@ -13,9 +13,7 @@ import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
-import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
-import { useAuthStore } from '@/stores/auth.store';
 import { api } from '@/services/api';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 
@@ -26,13 +24,6 @@ interface SettingItem {
   subtitle: string;
   href: string;
 }
-
-interface BusinessSubscription {
-  status: 'TRIALING' | 'ACTIVE' | 'CANCELLED' | 'EXPIRED';
-  endDate: string;
-}
-
-type WhatsAppPreference = 'whatsappConfirmationEnabled' | 'whatsappReminderEnabled';
 
 const SETTINGS: SettingItem[] = [
   {
@@ -89,41 +80,15 @@ export default function AyarlarScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
-  const { business, businessId, staffId, staffProfile } = useOwnedBusiness();
+  const { businessId, staffId, staffProfile } = useOwnedBusiness();
   // Owner ve personel yalnızca KENDİ randevuları için otomatik onay açar.
-  const role = useAuthStore((st) => st.user?.role);
-  const isOwner = role === 'BUSINESS_OWNER';
-
-  const { data: subscription, isLoading: subscriptionLoading } = useApiQuery<BusinessSubscription | null>(
-    ['business-subscription', businessId],
-    `/api/businesses/${businessId}/subscription`,
-    { enabled: !!businessId && isOwner },
-  );
   const [autoConfirm, setAutoConfirm] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [whatsappConfirmation, setWhatsappConfirmation] = useState(false);
-  const [whatsappReminder, setWhatsappReminder] = useState(false);
-  const [whatsappSaving, setWhatsappSaving] = useState<WhatsAppPreference | null>(null);
 
   useEffect(() => {
     const val = staffProfile?.autoConfirmAppointments;
     if (val !== undefined) setAutoConfirm(val);
   }, [staffProfile?.autoConfirmAppointments]);
-
-  useEffect(() => {
-    setWhatsappConfirmation(business?.whatsappConfirmationEnabled === true);
-    setWhatsappReminder(business?.whatsappReminderEnabled === true);
-  }, [business?.whatsappConfirmationEnabled, business?.whatsappReminderEnabled]);
-
-  const subscriptionEligible = !!subscription
-    && ['TRIALING', 'ACTIVE', 'CANCELLED'].includes(subscription.status)
-    && new Date(subscription.endDate).getTime() > Date.now();
-  const whatsappAvailable = isOwner && business?.isApproved === true && subscriptionEligible;
-  const whatsappLockReason = business?.isApproved !== true
-    ? 'İşletmeniz onaylandıktan sonra kullanılabilir.'
-    : !subscriptionEligible
-      ? 'Aktif deneme veya abonelik gereklidir.'
-      : null;
 
   const handleToggleAutoConfirm = async (next: boolean) => {
     if (!businessId || !staffId) {
@@ -149,36 +114,6 @@ export default function AyarlarScreen() {
       Toast.show({ type: 'error', text1: 'Güncelleme başarısız' });
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleToggleWhatsApp = async (preference: WhatsAppPreference, next: boolean) => {
-    if (!businessId || !whatsappAvailable) return;
-    const previous = preference === 'whatsappConfirmationEnabled'
-      ? whatsappConfirmation
-      : whatsappReminder;
-
-    if (preference === 'whatsappConfirmationEnabled') setWhatsappConfirmation(next);
-    else setWhatsappReminder(next);
-    setWhatsappSaving(preference);
-
-    try {
-      await api.put(`/api/businesses/${businessId}`, { [preference]: next });
-      await qc.invalidateQueries({ queryKey: ['auth', 'me', 'business'] });
-      Toast.show({
-        type: 'success',
-        text1: next ? 'WhatsApp bildirimi açıldı' : 'WhatsApp bildirimi kapatıldı',
-      });
-    } catch (error: any) {
-      if (preference === 'whatsappConfirmationEnabled') setWhatsappConfirmation(previous);
-      else setWhatsappReminder(previous);
-      Toast.show({
-        type: 'error',
-        text1: 'Ayar güncellenemedi',
-        text2: error?.response?.data?.message,
-      });
-    } finally {
-      setWhatsappSaving(null);
     }
   };
 
@@ -225,60 +160,6 @@ export default function AyarlarScreen() {
             </Text>
           </View>
         </View>
-
-        {isOwner && (
-          <>
-            <Text style={s.sectionLabel}>WHATSAPP BİLDİRİMLERİ</Text>
-            <View style={s.whatsappCard}>
-              <View style={s.whatsappHeader}>
-                <View style={s.whatsappIcon}>
-                  <Feather name="message-circle" size={20} color="#128c7e" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.whatsappTitle}>Müşteri mesajları</Text>
-                  <Text style={s.whatsappSubtitle}>Hangi WhatsApp mesajlarının gönderileceğini seç.</Text>
-                </View>
-              </View>
-
-              {whatsappLockReason && (
-                <View style={s.whatsappLocked}>
-                  <Feather name="lock" size={13} color="#92400e" />
-                  <Text style={s.whatsappLockedText}>{whatsappLockReason}</Text>
-                </View>
-              )}
-
-              <View style={s.whatsappOption}>
-                <View style={s.whatsappOptionCopy}>
-                  <Text style={s.whatsappOptionTitle}>Randevu onay mesajı</Text>
-                  <Text style={s.whatsappOptionText}>Randevu onaylandığında müşteriye bilgi verir.</Text>
-                </View>
-                <Switch
-                  value={whatsappConfirmation}
-                  onValueChange={(next) => void handleToggleWhatsApp('whatsappConfirmationEnabled', next)}
-                  disabled={!whatsappAvailable || subscriptionLoading || whatsappSaving !== null}
-                  trackColor={{ false: colors.border, true: '#128c7e55' }}
-                  thumbColor={whatsappConfirmation ? '#128c7e' : colors.outline ?? '#fff'}
-                />
-              </View>
-
-              <View style={s.whatsappDivider} />
-
-              <View style={s.whatsappOption}>
-                <View style={s.whatsappOptionCopy}>
-                  <Text style={s.whatsappOptionTitle}>2 saat kala hatırlatma</Text>
-                  <Text style={s.whatsappOptionText}>Onaylı randevuyu yaklaşık 2 saat önce hatırlatır.</Text>
-                </View>
-                <Switch
-                  value={whatsappReminder}
-                  onValueChange={(next) => void handleToggleWhatsApp('whatsappReminderEnabled', next)}
-                  disabled={!whatsappAvailable || subscriptionLoading || whatsappSaving !== null}
-                  trackColor={{ false: colors.border, true: '#128c7e55' }}
-                  thumbColor={whatsappReminder ? '#128c7e' : colors.outline ?? '#fff'}
-                />
-              </View>
-            </View>
-          </>
-        )}
 
         {/* ── Diğer Ayarlar ── */}
         <Text style={s.sectionLabel}>İŞLETME AYARLARI</Text>
@@ -357,51 +238,6 @@ const s = StyleSheet.create({
     borderTopColor: colors.border + '30',
   },
   autoInfoText: { flex: 1, fontSize: 11, color: colors.textTertiary, lineHeight: 16 },
-
-  whatsappCard: {
-    backgroundColor: colors.white,
-    borderRadius: radius.xl,
-    padding: spacing[4],
-    borderWidth: 1,
-    borderColor: '#128c7e33',
-    marginBottom: spacing[4],
-  },
-  whatsappHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing[3],
-    marginBottom: spacing[3],
-  },
-  whatsappIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#128c7e18',
-  },
-  whatsappTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
-  whatsappSubtitle: { marginTop: 2, fontSize: fontSize.xs, color: colors.textSecondary },
-  whatsappLocked: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing[2],
-    padding: spacing[3],
-    borderRadius: radius.md,
-    backgroundColor: '#fffbeb',
-    marginBottom: spacing[2],
-  },
-  whatsappLockedText: { flex: 1, fontSize: fontSize.xs, color: '#92400e' },
-  whatsappOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing[3],
-    paddingVertical: spacing[2],
-  },
-  whatsappOptionCopy: { flex: 1 },
-  whatsappOptionTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-  whatsappOptionText: { marginTop: 2, fontSize: 11, lineHeight: 16, color: colors.textTertiary },
-  whatsappDivider: { height: 1, backgroundColor: colors.border + '55', marginVertical: spacing[1] },
 
   sectionLabel: {
     fontSize: fontSize.xs,
