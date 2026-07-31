@@ -37,6 +37,12 @@ export interface BusinessListItem {
   address?: Address | null;
   isVerified?: boolean;
   priceRange?: string | null;
+  campaigns?: Array<{
+    id: string;
+    name: string;
+    discountType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+    discountValue: number;
+  }>;
 }
 
 export interface ServiceCategory {

@@ -11,6 +11,7 @@ favoritesRouter.get(
   '/',
   authenticate,
   asyncHandler(async (req, res) => {
+    const now = new Date();
     const favorites = await prisma.customerFavorite.findMany({
       where: { userId: req.user!.userId },
       include: {
@@ -20,12 +21,23 @@ favoritesRouter.get(
             avgRating: true, reviewCount: true, phone: true,
             category: { select: { name: true } },
             address: { select: { city: true, district: true } },
+            campaigns: {
+              where: { isActive: true, startAt: { lte: now }, endAt: { gte: now } },
+              select: { id: true, name: true, discountType: true, discountValue: true },
+              orderBy: { endAt: 'asc' },
+            },
           },
         },
       },
       orderBy: { createdAt: 'desc' },
     });
-    sendSuccess(res, favorites.map((f) => f.business));
+    sendSuccess(res, favorites.map((f) => ({
+      ...f.business,
+      campaigns: f.business.campaigns.map((campaign) => ({
+        ...campaign,
+        discountValue: Number(campaign.discountValue),
+      })),
+    })));
   }),
 );
 

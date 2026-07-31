@@ -39,6 +39,12 @@ interface Business {
   avgRating: number;
   reviewCount: number;
   distance?: number;
+  campaigns?: Array<{
+    id: string;
+    name: string;
+    discountType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+    discountValue: number;
+  }>;
 }
 
 const RECENT_SEARCHES_KEY = 'appointly_recent_searches';

@@ -17,6 +17,12 @@ export interface BusinessCardProps {
     avgRating: number;
     reviewCount: number;
     distance?: number;
+    campaigns?: Array<{
+      id: string;
+      name: string;
+      discountType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+      discountValue: number;
+    }>;
   };
   variant?: 'featured' | 'compact';
 }
@@ -31,6 +37,7 @@ export function BusinessCard({ business, variant = 'featured' }: BusinessCardPro
     : require('@/assets/images/placeholder-cover.png');
 
   const isFeatured = variant === 'featured';
+  const campaign = business.campaigns?.[0];
   const locationLine = business.address?.district
     ? `${business.address.district}, ${business.address.city ?? 'İstanbul'}`
     : business.address?.city || 'İstanbul';
@@ -56,6 +63,13 @@ export function BusinessCard({ business, variant = 'featured' }: BusinessCardPro
         {business.distance !== undefined ? (
           <View style={styles.distanceBadge}>
             <Text style={styles.distanceText}>{business.distance} km</Text>
+          </View>
+        ) : null}
+        {campaign ? (
+          <View style={styles.campaignBadge}>
+            <Text style={styles.campaignBadgeText} numberOfLines={1}>
+              {campaign.discountType === 'PERCENTAGE' ? `%${campaign.discountValue}` : `${campaign.discountValue} TL`} indirim
+            </Text>
           </View>
         ) : null}
       </ImageBackground>
@@ -107,7 +121,7 @@ const styles = StyleSheet.create({
   ratingBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-end',
+    alignSelf: 'flex-start',
     backgroundColor: colors.ratingOverlay,
     paddingHorizontal: spacing[2],
     paddingVertical: spacing[1],
@@ -135,6 +149,17 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontWeight: fontWeight.semibold,
   },
+  campaignBadge: {
+    position: 'absolute',
+    right: spacing[3],
+    top: spacing[3],
+    maxWidth: '75%',
+    backgroundColor: '#E11D48',
+    borderRadius: radius.full,
+    paddingHorizontal: spacing[2],
+    paddingVertical: 5,
+  },
+  campaignBadgeText: { color: colors.white, fontSize: fontSize.xs, fontWeight: fontWeight.bold },
   content: {
     padding: spacing[3],
     paddingTop: spacing[3],

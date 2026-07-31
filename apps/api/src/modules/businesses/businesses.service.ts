@@ -67,6 +67,7 @@ export class BusinessesService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const hasGeo = query.lat !== undefined && query.lng !== undefined;
+    const now = new Date();
 
     // Türkçe I/İ + büyük-küçük harf varyantları — "İstanbul" filtresi "Istanbul"
     // şeklinde kaydedilmiş işletmeleri de bulsun (veri tutarsızlığına dayanıklı).
@@ -132,6 +133,11 @@ export class BusinessesService {
         category: { select: { id: true, name: true, slug: true } },
         address: { select: { city: true, district: true, latitude: true, longitude: true } },
         images: { orderBy: { sortOrder: 'asc' }, take: 1 },
+        campaigns: {
+          where: { isActive: true, startAt: { lte: now }, endAt: { gte: now } },
+          select: { id: true, name: true, discountType: true, discountValue: true },
+          orderBy: { endAt: 'asc' },
+        },
       },
     });
 
@@ -219,6 +225,10 @@ export class BusinessesService {
         : null,
       avgRating: b.avgRating,
       reviewCount: b.reviewCount,
+      campaigns: b.campaigns.map((campaign) => ({
+        ...campaign,
+        discountValue: decimalToNumber(campaign.discountValue),
+      })),
       ...(b.distance !== undefined ? { distance: b.distance } : {}),
     }));
 

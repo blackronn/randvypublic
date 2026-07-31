@@ -7,6 +7,12 @@ import type { BusinessListItem } from '@/types';
 
 export function BusinessCard({ business }: { business: BusinessListItem }) {
   const cover = resolveImageUrl(business.coverUrl);
+  const campaign = business.campaigns?.[0];
+  const discountLabel = campaign
+    ? campaign.discountType === 'PERCENTAGE'
+      ? `%${campaign.discountValue} indirim`
+      : `${campaign.discountValue} TL indirim`
+    : null;
   return (
     <Link
       href={`/salon/${business.slug}`}
@@ -28,14 +34,17 @@ export function BusinessCard({ business }: { business: BusinessListItem }) {
             ✓ Onaylı
           </Badge>
         )}
+        {campaign && (
+          <span className="absolute right-3 top-3 max-w-[calc(100%-1.5rem)] rounded-full bg-rose-600 px-3 py-1.5 text-xs font-bold text-white shadow-lg">
+            {discountLabel} · {campaign.name}
+          </span>
+        )}
       </div>
       <div className="p-4">
-        <div className="flex items-start justify-between gap-2 mb-1">
-          <h3 className="font-semibold text-base leading-tight line-clamp-1">{business.name}</h3>
-          {business.avgRating ?? business.ratingAvg ? (
-            <Rating value={(business.avgRating ?? business.ratingAvg) as number} reviewCount={business.reviewCount ?? 0} />
-          ) : null}
-        </div>
+        <h3 className="mb-1 font-semibold text-base leading-tight line-clamp-1">{business.name}</h3>
+        {business.avgRating ?? business.ratingAvg ? (
+          <Rating className="mb-2" value={(business.avgRating ?? business.ratingAvg) as number} reviewCount={business.reviewCount ?? 0} />
+        ) : null}
         {business.category?.name && (
           <p className="text-xs text-ink-dim mb-2">{business.category.name}</p>
         )}

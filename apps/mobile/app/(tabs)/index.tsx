@@ -44,6 +44,12 @@ interface Business {
   avgRating: number;
   reviewCount: number;
   distance?: number;
+  campaigns?: Array<{
+    id: string;
+    name: string;
+    discountType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+    discountValue: number;
+  }>;
 }
 interface BusinessListResponse {
   items: Business[];
@@ -99,24 +105,34 @@ function CoverPhoto({
   width?: number | string;
 }) {
   const [a, b] = TINTS[seedOf(business.id)];
-  if (business.coverUrl) {
-    return (
-      <Image
-        source={{ uri: resolveImageUrl(business.coverUrl) }}
-        style={{ height, width: (width as number) ?? '100%', borderRadius: r, backgroundColor: a }}
-        resizeMode="cover"
-      />
-    );
-  }
-  return (
+  const campaign = business.campaigns?.[0];
+  const content = business.coverUrl ? (
+    <Image
+      source={{ uri: resolveImageUrl(business.coverUrl) }}
+      style={StyleSheet.absoluteFillObject}
+      resizeMode="cover"
+    />
+  ) : (
     <LinearGradient
       colors={[a, b]}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
-      style={{ height, width: (width as any) ?? '100%', borderRadius: r, justifyContent: 'flex-end', padding: spacing[2] }}
+      style={[StyleSheet.absoluteFillObject, { justifyContent: 'flex-end', padding: spacing[2] }]}
     >
       <Text style={styles.coverInitial}>{business.name.charAt(0)}</Text>
     </LinearGradient>
+  );
+  return (
+    <View style={{ height, width: (width as any) ?? '100%', borderRadius: r, overflow: 'hidden', backgroundColor: a }}>
+      {content}
+      {campaign && (
+        <View style={styles.coverCampaignBadge}>
+          <Text style={styles.coverCampaignText} numberOfLines={1}>
+            {campaign.discountType === 'PERCENTAGE' ? `%${campaign.discountValue}` : `${campaign.discountValue} TL`} indirim
+          </Text>
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -460,6 +476,17 @@ const styles = StyleSheet.create({
   starsCount: { color: colors.textTertiary },
 
   coverInitial: { color: 'rgba(255,255,255,0.92)', fontWeight: fontWeight.bold, fontSize: 18 },
+  coverCampaignBadge: {
+    position: 'absolute',
+    right: spacing[2],
+    top: spacing[2],
+    maxWidth: '78%',
+    backgroundColor: '#E11D48',
+    borderRadius: radius.full,
+    paddingHorizontal: spacing[2],
+    paddingVertical: 4,
+  },
+  coverCampaignText: { color: colors.white, fontSize: 10.5, fontWeight: fontWeight.bold },
 
   empty: { alignItems: 'center', paddingVertical: spacing[8], paddingHorizontal: spacing[5], gap: spacing[2] },
   emptyText: { fontSize: fontSize.sm, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 },

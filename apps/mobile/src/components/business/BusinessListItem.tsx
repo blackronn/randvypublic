@@ -18,6 +18,12 @@ export interface BusinessListItemProps {
     avgRating: number;
     reviewCount: number;
     distance?: number;
+    campaigns?: Array<{
+      id: string;
+      name: string;
+      discountType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+      discountValue: number;
+    }>;
   };
 }
 
@@ -66,6 +72,11 @@ export function BusinessListItem({ business }: BusinessListItemProps) {
             {`(${business.reviewCount} yorum)`}
           </Text>
         </View>
+        {business.campaigns?.[0] ? (
+          <Text style={styles.campaignText} numberOfLines={1}>
+            {business.campaigns[0].discountType === 'PERCENTAGE' ? `%${business.campaigns[0].discountValue}` : `${business.campaigns[0].discountValue} TL`} indirim · {business.campaigns[0].name}
+          </Text>
+        ) : null}
       </View>
     </TouchableOpacity>
   );
@@ -134,4 +145,5 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xs,
     color: colors.textTertiary,
   },
+  campaignText: { marginTop: 5, color: '#E11D48', fontSize: fontSize.xs, fontWeight: fontWeight.semibold },
 });
