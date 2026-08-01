@@ -7,6 +7,15 @@ import { getUploadsDirectory } from './utils/upload.js';
 import { router } from './routes/index.js';
 import { globalApiRateLimiter } from './middleware/security-rate-limit.js';
 
+const IYZICO_CALLBACK_ORIGINS = new Set([
+  'https://api.iyzipay.com',
+  'https://sandbox-api.iyzipay.com',
+]);
+
+export function isAllowedIyzicoCallbackOrigin(origin: string | undefined) {
+  return !origin || origin === 'null' || IYZICO_CALLBACK_ORIGINS.has(origin);
+}
+
 export function createApp(): express.Express {
   const app = express();
 
@@ -41,13 +50,12 @@ export function createApp(): express.Express {
       },
       credentials: true,
   });
-  const IYZICO_CALLBACK_ORIGINS = new Set([
-    'https://api.iyzipay.com',
-    'https://sandbox-api.iyzipay.com',
-  ]);
   const iyzicoCallbackCors = cors({
     origin: (origin, cb) => {
-      if (!origin || IYZICO_CALLBACK_ORIGINS.has(origin)) return cb(null, true);
+      // iyzico Checkout Form bazı tarayıcılarda callback formunu opaque origin'den
+      // gönderdiği için Origin başlığı literal "null" olabilir. Bu istisna yalnızca
+      // imzalı state + iyzico token doğrulaması yapan callback endpoint'ine aittir.
+      if (isAllowedIyzicoCallbackOrigin(origin)) return cb(null, true);
       return cb(new Error(`CORS: ${origin} iyzico callback icin izinli degil`));
     },
     methods: ['POST'],
