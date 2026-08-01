@@ -1,7 +1,27 @@
 import { AppError, ErrorCodes } from './errors.js';
 
+function railwayPublicApiUrl(): string | null {
+  const domain = process.env.RAILWAY_PUBLIC_DOMAIN?.trim().toLowerCase();
+  if (!domain || !/^[a-z0-9.-]+\.up\.railway\.app$/.test(domain)) return null;
+  return `https://${domain}`;
+}
+
 export function getTrustedApiBaseUrl(): string {
-  const configured = process.env.API_URL?.trim();
+  const explicit = process.env.API_URL?.trim();
+  let configured = explicit;
+
+  // Railway'de development NODE_ENV veya eski localhost API_URL kalmis olsa
+  // bile public callback/checkout adresi localhost olamaz. Railway'nin kendi
+  // inject ettigi domain yalnizca bu hatali/eksik durumda guvenli fallback'tir.
+  try {
+    const explicitUrl = explicit ? new URL(explicit) : null;
+    const isLocalhost = explicitUrl
+      && (explicitUrl.hostname === 'localhost' || explicitUrl.hostname === '127.0.0.1');
+    if (!explicit || isLocalhost) configured = railwayPublicApiUrl() ?? explicit;
+  } catch {
+    // Gecersiz explicit deger asagidaki ana dogrulamada reddedilir.
+  }
+
   if (!configured) {
     if (process.env.NODE_ENV === 'production') {
       throw new AppError('API_URL ayari eksik', 503, ErrorCodes.SERVICE_UNAVAILABLE);

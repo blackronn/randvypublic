@@ -5,6 +5,7 @@ describe('trusted public URLs', () => {
   const originalApiUrl = process.env.API_URL;
   const originalAppUrl = process.env.APP_URL;
   const originalNodeEnv = process.env.NODE_ENV;
+  const originalRailwayDomain = process.env.RAILWAY_PUBLIC_DOMAIN;
 
   afterEach(() => {
     if (originalApiUrl === undefined) delete process.env.API_URL;
@@ -13,6 +14,8 @@ describe('trusted public URLs', () => {
     else process.env.APP_URL = originalAppUrl;
     if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = originalNodeEnv;
+    if (originalRailwayDomain === undefined) delete process.env.RAILWAY_PUBLIC_DOMAIN;
+    else process.env.RAILWAY_PUBLIC_DOMAIN = originalRailwayDomain;
   });
 
   it('never derives the API callback origin from an HTTP Host header', () => {
@@ -33,6 +36,13 @@ describe('trusted public URLs', () => {
     process.env.NODE_ENV = 'production';
     process.env.API_URL = 'https://api.randvy.com/';
     expect(getTrustedApiBaseUrl()).toBe('https://api.randvy.com');
+  });
+
+  it('uses Railway public domain instead of a localhost API_URL on Railway', () => {
+    process.env.NODE_ENV = 'production';
+    process.env.API_URL = 'http://localhost:4000';
+    process.env.RAILWAY_PUBLIC_DOMAIN = 'randvyapi-production.up.railway.app';
+    expect(getTrustedApiBaseUrl()).toBe('https://randvyapi-production.up.railway.app');
   });
 
   it('rejects unsafe schemes in links sent by email', () => {
