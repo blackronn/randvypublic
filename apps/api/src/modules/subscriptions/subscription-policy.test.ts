@@ -48,6 +48,28 @@ test('allows near-expiry renewal only through the current billing source', () =>
   assert.equal(canPurchaseSubscription(subscription, now, 'IYZICO'), false);
 });
 
+test('never opens a second checkout while a recurring provider subscription still has access', () => {
+  const subscription = {
+    status: 'ACTIVE',
+    endDate: new Date('2026-07-10T12:00:00.000Z'),
+    source: 'IYZICO',
+    isRecurring: true,
+  };
+  assert.equal(canPurchaseSubscription(subscription, now, 'IYZICO'), false);
+  assert.equal(canPurchaseSubscription(subscription, now, 'APPLE'), false);
+});
+
+test('keeps a cancelled iyzico subscription exclusive until its paid period ends', () => {
+  const subscription = {
+    status: 'CANCELLED',
+    endDate: new Date('2026-07-10T12:00:00.000Z'),
+    source: 'IYZICO',
+    isRecurring: false,
+  };
+  assert.equal(canPurchaseSubscription(subscription, now, 'IYZICO'), false);
+  assert.equal(canPurchaseSubscription(subscription, now, 'GOOGLE_PLAY'), false);
+});
+
 test('uses verified Stripe metadata as the checkout plan source', () => {
   assert.deepEqual(
     resolveCheckoutMetadata(

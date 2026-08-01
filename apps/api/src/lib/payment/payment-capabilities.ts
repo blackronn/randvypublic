@@ -8,7 +8,7 @@ export interface PaymentCapabilities {
 const CAPABILITIES: Record<PaymentProviderName, PaymentCapabilities> = {
   stripe: { oneTime: true, recurring: true },
   tami: { oneTime: true, recurring: false },
-  iyzico: { oneTime: true, recurring: false },
+  iyzico: { oneTime: false, recurring: true },
 };
 
 export function getPaymentCapabilities(provider: PaymentProviderName): PaymentCapabilities {

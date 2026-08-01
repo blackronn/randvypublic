@@ -13,7 +13,7 @@
 import { prisma } from '@appointly/database';
 import { S3Client, HeadBucketCommand } from '@aws-sdk/client-s3';
 import { getSelectedPaymentProviderName } from '../../lib/payment/index.js';
-import { getIyzicoConfig } from '../../lib/payment/iyzico.config.js';
+import { getIyzicoWebhookConfig } from '../../lib/payment/iyzico.config.js';
 
 export type HealthStatus = 'ok' | 'degraded' | 'down' | 'unconfigured';
 
@@ -73,10 +73,10 @@ async function checkDatabase() {
 function checkPaymentProvider() {
   getSelectedPaymentProviderName();
   try {
-    getIyzicoConfig();
-    return Promise.resolve({ message: 'iyzico seçili ve API anahtarları tanımlı' });
+    getIyzicoWebhookConfig();
+    return Promise.resolve({ message: 'iyzico Subscription API ve webhook ayarları tanımlı' });
   } catch {
-    return Promise.resolve({ status: 'unconfigured' as const, message: 'iyzico seçili ama env ayarları eksik' });
+    return Promise.resolve({ status: 'unconfigured' as const, message: 'iyzico seçili ama API veya webhook env ayarları eksik' });
   }
 }
 

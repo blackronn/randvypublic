@@ -20,6 +20,13 @@ export function validateHostedPayment(input: {
     return verification.externalId === input.externalOrderId ? 'paid' : 'failed';
   }
   if (input.provider === 'IYZICO') {
+    if (verification.mode === 'subscription') {
+      return verification.metadata?.conversationId === input.attemptId
+        && verification.subscriptionData?.orderReferenceCode === verification.externalId
+        && Boolean(verification.subscriptionData.subscriptionReferenceCode)
+        ? 'paid'
+        : 'failed';
+    }
     return verification.metadata?.conversationId === input.attemptId
       && verification.metadata?.basketId === input.attemptId
       ? 'paid'

@@ -35,6 +35,7 @@ async function sendExpiryWarnings() {
   const expiring = await prisma.subscription.findMany({
     where: {
       status: SubscriptionStatus.ACTIVE,
+      isRecurring: false,
       endDate: { gte: now, lte: in3Days },
     },
     include: {

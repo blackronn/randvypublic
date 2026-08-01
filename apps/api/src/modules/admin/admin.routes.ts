@@ -666,7 +666,7 @@ adminRouter.get(
 adminRouter.put(
   '/subscription-plans/:key',
   [
-    param('key').isIn(['MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL']),
+    param('key').isIn(['TEST_DAILY', 'MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL']),
     body('amountKurus').optional().isInt({ min: 0 }),
     body('label').optional().trim().notEmpty(),
     body('isActive').optional().isBoolean(),

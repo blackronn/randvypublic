@@ -679,6 +679,7 @@ enum SubscriptionStatus {
 }
 
 enum SubscriptionPlan {
+  TEST_DAILY
   MONTHLY
   QUARTERLY
   BIANNUAL
@@ -789,6 +790,13 @@ model Subscription {
   source               SubscriptionSource @default(ADMIN_GRANT)
   stripeSubscriptionId String?            @map("stripe_subscription_id")
   stripeCustomerId     String?            @map("stripe_customer_id")
+  iyzicoSubscriptionReferenceCode String? @unique @map("iyzico_subscription_reference_code")
+  iyzicoCustomerReferenceCode     String? @map("iyzico_customer_reference_code")
+  iyzicoPricingPlanReferenceCode  String? @map("iyzico_pricing_plan_reference_code")
+  iyzicoSubscriptionStatus        String? @map("iyzico_subscription_status")
+  lastPaymentFailedAt             DateTime? @map("last_payment_failed_at")
+  lastPaymentFailureReason        String? @map("last_payment_failure_reason")
+  paymentFailureCount             Int     @default(0) @map("payment_failure_count")
   cancelledAt          DateTime?          @map("cancelled_at")
   trialStartDate       DateTime?          @map("trial_start_date")
   trialEndDate         DateTime?          @map("trial_end_date")
@@ -856,6 +864,30 @@ model PaymentAttempt {
   @@index([businessId, status])
   @@index([expiresAt])
   @@map("payment_attempts")
+}
+
+/// iyzico abonelik webhook'larinin tekrar oynatilmasini guvenli ve izlenebilir
+/// hale getirir. Islem tamamlanmadan hata olursa processedAt bos kalir ve
+/// iyzico'nun sonraki teslim denemesinde ayni olay yeniden islenebilir.
+model IyzicoWebhookEvent {
+  id                        String    @id @default(uuid()) @db.Uuid
+  iyziReferenceCode         String    @unique @map("iyzi_reference_code")
+  eventType                 String    @map("event_type")
+  subscriptionReferenceCode String    @map("subscription_reference_code")
+  orderReferenceCode        String    @map("order_reference_code")
+  customerReferenceCode     String    @map("customer_reference_code")
+  eventTime                 DateTime  @map("event_time")
+  payload                   Json
+  processingAttempts        Int       @default(0) @map("processing_attempts")
+  processingError           String?   @map("processing_error")
+  processedAt               DateTime? @map("processed_at")
+  createdAt                 DateTime  @default(now()) @map("created_at")
+  updatedAt                 DateTime  @updatedAt @map("updated_at")
+
+  @@index([subscriptionReferenceCode])
+  @@index([orderReferenceCode])
+  @@index([processedAt, createdAt])
+  @@map("iyzico_webhook_events")
 }
 
 model LegalAcceptance {
@@ -1002,7 +1034,7 @@ model AbuseReport {
 
 model SubscriptionPlanConfig {
   id          String   @id @default(uuid()) @db.Uuid
-  key         String   @unique // MONTHLY, QUARTERLY, BIANNUAL, ANNUAL
+  key         String   @unique // TEST_DAILY, MONTHLY, QUARTERLY, BIANNUAL, ANNUAL
   label       String
   months      Int
   amountKurus Int      @map("amount_kurus") // fiyat (kuruş)

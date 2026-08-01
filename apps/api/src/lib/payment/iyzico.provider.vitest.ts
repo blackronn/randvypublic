@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { IyzicoPaymentProvider, type IyzicoClientAdapter } from './iyzico.provider.js';
 
@@ -7,115 +6,235 @@ const config = {
   secretKey: 'sandbox-secret',
   baseUrl: 'https://sandbox-api.iyzipay.com',
   buyerIdentityNumber: '11111111111',
+  subscriptionProductName: 'Randvy Business Subscription Test',
 };
 
-function signature(values: unknown[]) {
-  return crypto.createHmac('sha256', config.secretKey)
-    .update(values.map((value) => String(value ?? '')).join(':'))
-    .digest('hex');
+function client(overrides: Partial<IyzicoClientAdapter> = {}): IyzicoClientAdapter {
+  return {
+    initializeSubscription: vi.fn(),
+    retrieveSubscriptionCheckout: vi.fn(),
+    createProduct: vi.fn(),
+    listProducts: vi.fn(),
+    createPricingPlan: vi.fn(),
+    listPricingPlans: vi.fn(),
+    retrieveSubscription: vi.fn(),
+    cancelSubscription: vi.fn(),
+    retrySubscriptionPayment: vi.fn(),
+    ...overrides,
+  };
 }
 
 function checkoutParams() {
   return {
     businessId: 'business-1',
-    plan: 'MONTHLY',
+    plan: 'QUARTERLY',
     orderId: 'attempt-1',
-    amountKurus: 115900,
+    amountKurus: 299900,
     currency: 'TRY',
     successUrl: 'https://api.randvy.com/api/subscription-return/iyzico?state=signed',
     cancelUrl: 'https://randvy.com/business-panel/subscription',
     customerEmail: 'burak@randvy.com',
     customerPhone: '05321112233',
     customerFirstName: 'Burak',
-    customerLastName: 'Oğuzhan',
+    customerLastName: 'Oguzhan',
     customerIp: '127.0.0.1',
     billingAddress: {
-      address: 'Moda Caddesi 1', city: 'İstanbul', country: 'Türkiye', zipCode: '34710',
+      address: 'Moda Caddesi 1', city: 'Istanbul', country: 'Turkiye', zipCode: '34710',
     },
-    billingType: 'one_time' as const,
+    billingType: 'recurring' as const,
   };
 }
 
-describe('IyzicoPaymentProvider', () => {
-  it('creates a signed Checkout Form with server-side amount', async () => {
-    const initialize = vi.fn<IyzicoClientAdapter['initialize']>().mockResolvedValue({
-      status: 'success',
-      conversationId: 'attempt-1',
-      token: 'checkout-token',
-      paymentPageUrl: 'https://sandbox-api.iyzipay.com/checkoutform/token',
-      signature: signature(['attempt-1', 'checkout-token']),
+describe('IyzicoPaymentProvider subscription checkout', () => {
+  it('creates the product/three-month recurring plan and returns embeddable checkout content', async () => {
+    const adapter = client({
+      listProducts: vi.fn().mockResolvedValue({ status: 'success', data: { items: [] } }),
+      createProduct: vi.fn().mockResolvedValue({
+        status: 'success', data: { referenceCode: 'product-1', name: config.subscriptionProductName },
+      }),
+      listPricingPlans: vi.fn().mockResolvedValue({ status: 'success', data: { items: [] } }),
+      createPricingPlan: vi.fn().mockResolvedValue({
+        status: 'success',
+        data: {
+          referenceCode: 'plan-3m', name: 'Randvy 3 Aylik 299900', price: 2999,
+          currencyCode: 'TRY', paymentInterval: 'MONTHLY', paymentIntervalCount: 3,
+        },
+      }),
+      initializeSubscription: vi.fn().mockResolvedValue({
+        status: 'success', token: 'checkout-token', tokenExpireTime: 1800,
+        checkoutFormContent: '<script>iyziInit={}</script>',
+      }),
     });
-    const provider = new IyzicoPaymentProvider({
-      config,
-      client: { initialize, retrieve: vi.fn() },
-    });
+    const provider = new IyzicoPaymentProvider({ config, client: adapter });
 
-    await expect(provider.createCheckout(checkoutParams())).resolves.toEqual({
-      checkoutUrl: 'https://sandbox-api.iyzipay.com/checkoutform/token',
+    await expect(provider.createCheckout(checkoutParams())).resolves.toMatchObject({
       externalId: 'checkout-token',
+      checkoutContent: '<script>iyziInit={}</script>',
+      metadata: { pricingPlanReferenceCode: 'plan-3m', productReferenceCode: 'product-1' },
     });
-    expect(initialize).toHaveBeenCalledWith(expect.objectContaining({
+    expect(adapter.createPricingPlan).toHaveBeenCalledWith(expect.objectContaining({
+      productReferenceCode: 'product-1',
+      price: 2999,
+      paymentInterval: 'MONTHLY',
+      paymentIntervalCount: 3,
+      planPaymentType: 'RECURRING',
+    }));
+    expect(adapter.initializeSubscription).toHaveBeenCalledWith(expect.objectContaining({
       conversationId: 'attempt-1',
-      price: '1159.00',
-      paidPrice: '1159.00',
-      basketId: 'attempt-1',
-      paymentGroup: 'PRODUCT',
-      basketItems: [expect.objectContaining({ price: '1159.00', itemType: 'VIRTUAL' })],
+      pricingPlanReferenceCode: 'plan-3m',
+      subscriptionInitialStatus: 'ACTIVE',
+      customer: expect.objectContaining({ email: 'burak@randvy.com', gsmNumber: '+905321112233' }),
     }));
   });
 
-  it('retrieves and verifies a successful payment', async () => {
-    const result = {
-      status: 'success',
-      paymentStatus: 'SUCCESS',
-      paymentId: 'payment-42',
-      currency: 'TRY',
-      basketId: 'attempt-1',
-      conversationId: 'attempt-1',
-      paidPrice: 1159,
-      price: 1159,
-      token: 'checkout-token',
-      fraudStatus: 1,
-    };
-    const retrieve = vi.fn<IyzicoClientAdapter['retrieve']>().mockResolvedValue({
-      ...result,
-      signature: signature([
-        result.paymentStatus, result.paymentId, result.currency, result.basketId,
-        result.conversationId, result.paidPrice, result.price, result.token,
-      ]),
+  it('retrieves the paid order and returns authoritative subscription period references', async () => {
+    const adapter = client({
+      retrieveSubscriptionCheckout: vi.fn().mockResolvedValue({
+        status: 'success', token: 'checkout-token',
+        data: {
+          referenceCode: 'subscription-1', customerReferenceCode: 'customer-1',
+          pricingPlanReferenceCode: 'plan-3m', subscriptionStatus: 'ACTIVE',
+          startDate: 1785589200000,
+        },
+      }),
+      retrieveSubscription: vi.fn().mockResolvedValue({
+        status: 'success',
+        data: {
+          referenceCode: 'subscription-1', customerReferenceCode: 'customer-1',
+          pricingPlanReferenceCode: 'plan-3m', subscriptionStatus: 'ACTIVE',
+          startDate: 1785589200000, endDate: 1817125200000,
+          orders: [{
+            referenceCode: 'order-1', price: 2999, currencyCode: 'TRY',
+            startPeriod: 1785589200000, endPeriod: 1793538000000,
+            orderStatus: 'SUCCESS',
+            paymentAttempts: [{ conversationId: 'attempt-1', paymentStatus: 'SUCCESS', paymentId: 42 }],
+          }],
+        },
+      }),
     });
-    const provider = new IyzicoPaymentProvider({
-      config,
-      client: { initialize: vi.fn(), retrieve },
-    });
+    const provider = new IyzicoPaymentProvider({ config, client: adapter });
 
-    await expect(provider.verifyCheckout('checkout-token', { orderId: 'attempt-1' })).resolves.toMatchObject({
+    await expect(provider.verifyCheckout('checkout-token', {
+      orderId: 'attempt-1', expectedAmountKurus: 299900, expectedCurrency: 'TRY',
+    })).resolves.toMatchObject({
       status: 'paid',
-      externalId: 'payment-42',
-      amountPaidKurus: 115900,
+      externalId: 'order-1',
+      amountPaidKurus: 299900,
       currency: 'TRY',
-      metadata: { conversationId: 'attempt-1', basketId: 'attempt-1', token: 'checkout-token' },
-    });
-    expect(retrieve).toHaveBeenCalledWith({
-      locale: 'tr',
-      token: 'checkout-token',
-      conversationId: 'attempt-1',
+      mode: 'subscription',
+      subscriptionId: 'subscription-1',
+      customerId: 'customer-1',
+      subscriptionData: {
+        subscriptionReferenceCode: 'subscription-1',
+        customerReferenceCode: 'customer-1',
+        pricingPlanReferenceCode: 'plan-3m',
+        providerStatus: 'ACTIVE',
+        orderReferenceCode: 'order-1',
+      },
     });
   });
 
-  it('rejects a response with an invalid iyzico signature', async () => {
-    const provider = new IyzicoPaymentProvider({
-      config,
-      client: {
-        initialize: vi.fn(),
-        retrieve: vi.fn().mockResolvedValue({
-          status: 'success', paymentStatus: 'SUCCESS', paymentId: 'p', currency: 'TRY',
-          basketId: 'a', conversationId: 'a', paidPrice: 1, price: 1,
-          token: 't', fraudStatus: 1, signature: 'invalid',
-        }),
+  it('creates the temporary one-lira daily recurring test plan', async () => {
+    const createPricingPlan = vi.fn().mockResolvedValue({
+      status: 'success',
+      data: {
+        referenceCode: 'plan-daily-test', name: 'Randvy Gunluk Test 100', price: 1,
+        currencyCode: 'TRY', paymentInterval: 'DAILY', paymentIntervalCount: 1,
       },
     });
+    const adapter = client({
+      listProducts: vi.fn().mockResolvedValue({
+        status: 'success',
+        data: { items: [{ referenceCode: 'product-1', name: config.subscriptionProductName }] },
+      }),
+      listPricingPlans: vi.fn().mockResolvedValue({ status: 'success', data: { items: [] } }),
+      createPricingPlan,
+      initializeSubscription: vi.fn().mockResolvedValue({
+        status: 'success', token: 'daily-checkout-token', tokenExpireTime: 1800,
+        checkoutFormContent: '<script>iyziInit={}</script>',
+      }),
+    });
+    const provider = new IyzicoPaymentProvider({ config, client: adapter });
 
-    await expect(provider.verifyCheckout('t')).rejects.toThrow(/imzasi/i);
+    await provider.createCheckout({
+      ...checkoutParams(), plan: 'TEST_DAILY', amountKurus: 100,
+    });
+    expect(createPricingPlan).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Randvy Gunluk Test 100',
+      price: 1,
+      paymentInterval: 'DAILY',
+      paymentIntervalCount: 1,
+      planPaymentType: 'RECURRING',
+    }));
+  });
+
+  it('keeps the checkout pending until a successful order is visible', async () => {
+    const adapter = client({
+      retrieveSubscriptionCheckout: vi.fn().mockResolvedValue({
+        status: 'success',
+        data: {
+          referenceCode: 'subscription-1', customerReferenceCode: 'customer-1',
+          pricingPlanReferenceCode: 'plan-3m', subscriptionStatus: 'ACTIVE', startDate: 1785589200000,
+        },
+      }),
+      retrieveSubscription: vi.fn().mockResolvedValue({
+        status: 'success',
+        data: {
+          referenceCode: 'subscription-1', customerReferenceCode: 'customer-1',
+          pricingPlanReferenceCode: 'plan-3m', subscriptionStatus: 'ACTIVE', startDate: 1785589200000,
+          orders: [{
+            referenceCode: 'order-1', price: 2999, currencyCode: 'TRY',
+            startPeriod: 1785589200000, endPeriod: 1793538000000,
+            orderStatus: 'WAITING', paymentAttempts: [],
+          }],
+        },
+      }),
+    });
+    const provider = new IyzicoPaymentProvider({ config, client: adapter });
+    await expect(provider.verifyCheckout('checkout-token')).resolves.toMatchObject({ status: 'pending' });
+  });
+
+  it('does not accept a successful order belonging to another conversation', async () => {
+    const adapter = client({
+      retrieveSubscriptionCheckout: vi.fn().mockResolvedValue({
+        status: 'success',
+        data: {
+          referenceCode: 'subscription-1', customerReferenceCode: 'customer-1',
+          pricingPlanReferenceCode: 'plan-3m', subscriptionStatus: 'ACTIVE', startDate: 1785589200000,
+        },
+      }),
+      retrieveSubscription: vi.fn().mockResolvedValue({
+        status: 'success',
+        data: {
+          referenceCode: 'subscription-1', customerReferenceCode: 'customer-1',
+          pricingPlanReferenceCode: 'plan-3m', subscriptionStatus: 'ACTIVE', startDate: 1785589200000,
+          orders: [{
+            referenceCode: 'order-other', price: 2999, currencyCode: 'TRY',
+            startPeriod: 1785589200000, endPeriod: 1793538000000,
+            orderStatus: 'SUCCESS',
+            paymentAttempts: [{ conversationId: 'different-attempt', paymentStatus: 'SUCCESS' }],
+          }],
+        },
+      }),
+    });
+    const provider = new IyzicoPaymentProvider({ config, client: adapter });
+
+    await expect(provider.verifyCheckout('checkout-token', {
+      orderId: 'attempt-1', expectedAmountKurus: 299900, expectedCurrency: 'TRY',
+    })).resolves.toMatchObject({ status: 'pending' });
+  });
+
+  it('calls iyzico cancel and failed-order retry operations', async () => {
+    const cancelSubscription = vi.fn().mockResolvedValue({ status: 'success' });
+    const retrySubscriptionPayment = vi.fn().mockResolvedValue({ status: 'success' });
+    const provider = new IyzicoPaymentProvider({
+      config,
+      client: client({ cancelSubscription, retrySubscriptionPayment }),
+    });
+
+    await provider.cancelSubscription('subscription-1');
+    await provider.retrySubscriptionPayment('order-1');
+    expect(cancelSubscription).toHaveBeenCalledWith({ subscriptionReferenceCode: 'subscription-1' });
+    expect(retrySubscriptionPayment).toHaveBeenCalledWith({ locale: 'tr', referenceCode: 'order-1' });
   });
 });

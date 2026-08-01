@@ -121,6 +121,28 @@ export function buildSubscriptionPurchaseService() {
         });
         return result.count > 0;
       },
+      async expireStaleForBusiness(businessId, now) {
+        await prisma.paymentAttempt.updateMany({
+          where: {
+            businessId,
+            provider: PrismaPaymentProvider.IYZICO,
+            status: 'PENDING',
+            expiresAt: { lte: now },
+          },
+          data: { status: 'EXPIRED' },
+        });
+      },
+      async findPendingForBusiness(businessId) {
+        const record = await prisma.paymentAttempt.findFirst({
+          where: {
+            businessId,
+            provider: PrismaPaymentProvider.IYZICO,
+            status: 'PENDING',
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        return record ? toAttemptRecord(record) : null;
+      },
     },
     plans: {
       async getPlanConfig(plan) {
@@ -134,7 +156,7 @@ export function buildSubscriptionPurchaseService() {
           include: {
             owner: { select: { email: true, firstName: true, lastName: true } },
             address: { select: { street: true, city: true, country: true, postalCode: true } },
-            subscription: { select: { status: true, endDate: true, source: true } },
+            subscription: { select: { status: true, endDate: true, source: true, isRecurring: true } },
           },
         });
         if (!business) return null;
@@ -151,6 +173,14 @@ export function buildSubscriptionPurchaseService() {
     },
     subscriptions: {
       async create(input) {
+        if (input.provider === 'IYZICO' && input.subscriptionData) {
+          return subscriptionsService.activateIyzico({
+            businessId: input.businessId,
+            plan: input.plan,
+            price: input.price,
+            ...input.subscriptionData,
+          });
+        }
         return subscriptionsService.create({
           businessId: input.businessId,
           plan: input.plan,
@@ -182,10 +212,14 @@ subscriptionPurchaseRouter.get(
   asyncHandler(async (req, res) => {
     const businessId = req.params.id as string;
     await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
-    const plans = await subscriptionsService.getPlanConfigs();
+    const provider = getSelectedPaymentProviderName();
+    const availablePlans = await subscriptionsService.getPlanConfigs();
+    const plans = provider === 'iyzico'
+      ? availablePlans
+      : availablePlans.filter((plan) => plan.key !== 'TEST_DAILY');
     sendSuccess(res, {
       plans,
-      provider: getSelectedPaymentProviderName(),
+      provider,
       capabilities: getSelectedPaymentCapabilities(),
     });
   }),
@@ -196,8 +230,8 @@ subscriptionPurchaseRouter.post(
   authenticate,
   requireRole('BUSINESS_OWNER', 'ADMIN'),
   [
-    body('plan').isIn(['MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL']),
-    body('billingType').optional().isIn(['one_time', 'recurring']),
+    body('plan').isIn(['TEST_DAILY', 'MONTHLY', 'QUARTERLY', 'BIANNUAL', 'ANNUAL']),
+    body('billingType').optional().equals('recurring'),
     body('agreementAccepted').custom((value) => value === true),
     body('agreementVersion').isString().trim().notEmpty(),
     body('returnTarget').isString().trim().notEmpty(),
@@ -207,8 +241,12 @@ subscriptionPurchaseRouter.post(
     const businessId = req.params.id as string;
     await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
 
+    if (req.body.plan === 'TEST_DAILY' && getSelectedPaymentProviderName() !== 'iyzico') {
+      throw new AppError('Gunluk test plani yalnizca iyzico ile kullanilabilir', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+
     const capabilities = getSelectedPaymentCapabilities();
-    if (req.body.billingType === 'recurring' && !capabilities.recurring) {
+    if (!capabilities.recurring) {
       throw new AppError('Bu odeme saglayicisinda otomatik yenileme desteklenmiyor', 422, ErrorCodes.VALIDATION_ERROR);
     }
 
@@ -232,6 +270,13 @@ subscriptionPurchaseRouter.post(
         });
         return `${getTrustedApiBaseUrl()}/api/subscription-return/${getSelectedPaymentProviderName()}?state=${encodeURIComponent(state)}`;
       },
+      checkoutPageUrl: (attemptId) => {
+        const state = createSubscriptionReturnState({
+          attemptId,
+          returnTarget: req.body.returnTarget,
+        });
+        return `${getTrustedApiBaseUrl()}/api/subscription-checkout/iyzico?state=${encodeURIComponent(state)}`;
+      },
     });
 
     const planDef = await subscriptionsService.getPlanConfig(req.body.plan);
@@ -246,7 +291,7 @@ subscriptionPurchaseRouter.post(
         planKey: req.body.plan,
         amountKurus: planDef?.amountKurus ?? null,
         currency: 'TRY',
-        billingType: 'one_time',
+        billingType: 'recurring',
         paymentReference: result.attemptId,
         context: { provider: result.provider, kdvIncluded: true },
       },
@@ -283,6 +328,18 @@ subscriptionPurchaseRouter.post(
     });
 
     sendSuccess(res, result, 200, result.status === 'paid' ? 'Abonelik aktiflesti' : null);
+  }),
+);
+
+subscriptionPurchaseRouter.post(
+  '/retry-payment',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  asyncHandler(async (req, res) => {
+    const businessId = req.params.id as string;
+    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    const result = await subscriptionsService.retryIyzicoPayment(businessId);
+    sendSuccess(res, result, 202, 'Odeme tekrar denemeye alindi');
   }),
 );
 

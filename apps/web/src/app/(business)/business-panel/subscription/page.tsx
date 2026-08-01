@@ -14,11 +14,11 @@ import { canRenewSubscription } from '@/lib/subscription-policy';
 import { LEGAL } from '@/lib/legal-info';
 import { LegalDocumentLink } from '@/components/legal/LegalDocumentLink';
 import { PaymentTrustBar } from '@/components/legal/PaymentTrustBar';
-import { canUseRecurring, parsePaymentReturn, type PaymentCapabilities } from '@/lib/payment-checkout';
+import { parsePaymentReturn, type PaymentCapabilities } from '@/lib/payment-checkout';
 
-type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIAL';
-type PlanKey = 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
-type SubscriptionSource = 'APPLE' | 'IYZICO' | 'ADMIN_GRANT' | 'STRIPE' | 'TAMI';
+type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIALING';
+type PlanKey = 'TEST_DAILY' | 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
+type SubscriptionSource = 'APPLE' | 'GOOGLE_PLAY' | 'IYZICO' | 'ADMIN_GRANT' | 'STRIPE' | 'TAMI';
 
 interface Payment {
   id: string;
@@ -39,6 +39,9 @@ interface Subscription {
   price: number;
   isRecurring: boolean;
   source: SubscriptionSource;
+  nextChargeAt: string | null;
+  lastPaymentFailedAt: string | null;
+  lastPaymentFailureReason: string | null;
   payments: Payment[];
 }
 
@@ -71,12 +74,13 @@ const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resol
 
 const STATUS_LABEL: Record<SubStatus, { label: string; cls: string }> = {
   ACTIVE:    { label: 'Aktif',         cls: 'bg-emerald-100 text-emerald-700' },
-  TRIAL:     { label: 'Deneme',        cls: 'bg-amber-100 text-amber-700' },
+  TRIALING:  { label: 'Deneme',        cls: 'bg-amber-100 text-amber-700' },
   EXPIRED:   { label: 'Süresi Doldu',  cls: 'bg-red-100 text-red-700' },
   CANCELLED: { label: 'İptal Edildi',  cls: 'bg-gray-100 text-gray-700' },
 };
 
 const PLAN_LABEL: Record<PlanKey, string> = {
+  TEST_DAILY: 'Günlük Test',
   MONTHLY: 'Aylık',
   QUARTERLY: '3 Aylık',
   BIANNUAL: '6 Aylık',
@@ -101,10 +105,10 @@ export default function SubscriptionPage() {
   const router = useRouter();
 
   const [selectedPlan, setSelectedPlan] = useState<string>('QUARTERLY');
-  const [billingType, setBillingType] = useState<'one_time' | 'recurring'>('one_time');
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [reactivating, setReactivating] = useState(false);
+  const [retryingPayment, setRetryingPayment] = useState(false);
   const [paying, setPaying] = useState(false);
   const [agreementAccepted, setAgreementAccepted] = useState(false);
   const [agreementError, setAgreementError] = useState('');
@@ -114,7 +118,7 @@ export default function SubscriptionPage() {
   useEffect(() => {
     setAgreementAccepted(false);
     setAgreementError('');
-  }, [selectedPlan, billingType]);
+  }, [selectedPlan]);
 
   const { data: sub, isLoading } = useQuery({
     queryKey: ['business-subscription', business?.id],
@@ -135,9 +139,6 @@ export default function SubscriptionPage() {
   });
 
   const plans = plansData?.plans ?? [];
-  const capabilities = plansData?.capabilities ?? { oneTime: true, recurring: false };
-  const recurringSupported = canUseRecurring(capabilities);
-
   // Hosted payment donusu: iyzico sonucu kesinlesene kadar en fazla 20 saniye
   // boyunca sorgula; sonra success/failed veya halen pending bilgisini goster.
   useEffect(() => {
@@ -226,14 +227,17 @@ export default function SubscriptionPage() {
   }, [business, sp, qc, router]);
 
   const daysLeft = sub ? daysBetween(new Date(sub.endDate), new Date()) : 0;
-  const hasActiveAccess = !!sub && (sub.status === 'ACTIVE' || sub.status === 'TRIAL' || (sub.status === 'CANCELLED' && daysLeft > 0));
-  const isExpiring = hasActiveAccess && daysLeft <= 3 && daysLeft >= 0;
+  const hasActiveAccess = !!sub && (sub.status === 'ACTIVE' || sub.status === 'TRIALING' || (sub.status === 'CANCELLED' && daysLeft > 0));
+  const isExpiring = hasActiveAccess && !sub?.isRecurring && daysLeft <= 3 && daysLeft >= 0;
   // Satın alma güvenliği backend'de de uygulanır; bu yalnızca anlık UI geri bildirimidir.
-  const isAppleManaged = hasActiveAccess && sub?.source === 'APPLE';
+  const isStoreManaged = hasActiveAccess && (sub?.source === 'APPLE' || sub?.source === 'GOOGLE_PLAY');
   const isGiftAccess = hasActiveAccess && sub?.source === 'ADMIN_GRANT';
+  const isProviderRecurring = hasActiveAccess && sub?.isRecurring;
+  const isCancelledIyzicoAccess = hasActiveAccess && sub?.source === 'IYZICO' && sub.status === 'CANCELLED';
   const selectedWebSource = plansData?.provider?.toUpperCase() as SubscriptionSource | undefined;
   const isDifferentPaymentSource = hasActiveAccess && !!sub && !!selectedWebSource && sub.source !== selectedWebSource;
-  const showRenew = canRenewSubscription(sub) && !isAppleManaged && !isGiftAccess && !isDifferentPaymentSource;
+  const showRenew = canRenewSubscription(sub) && !isStoreManaged && !isGiftAccess
+    && !isDifferentPaymentSource && !isProviderRecurring && !isCancelledIyzicoAccess;
 
   const handleCancel = async () => {
     if (!business || cancelling) return;
@@ -262,21 +266,42 @@ export default function SubscriptionPage() {
     }
   };
 
+  const handleRetryPayment = async () => {
+    if (!business || retryingPayment) return;
+    setRetryingPayment(true);
+    try {
+      await api.post(`/api/businesses/${business.id}/subscription/retry-payment`);
+      setPaymentNotice({
+        kind: 'warning',
+        title: 'Ödeme tekrar deneniyor',
+        message: 'iyzico sonucu geldiğinde abonelik durumunuz otomatik güncellenecek.',
+      });
+      await qc.invalidateQueries({ queryKey: ['business-subscription', business.id] });
+    } catch (error: unknown) {
+      const apiError = error as { response?: { data?: { message?: string } } };
+      setPaymentNotice({
+        kind: 'error',
+        title: 'Ödeme tekrar denenemedi',
+        message: apiError.response?.data?.message ?? 'Lütfen daha sonra tekrar deneyin.',
+      });
+    } finally {
+      setRetryingPayment(false);
+    }
+  };
+
   const handlePay = async () => {
     if (!business || paying) return;
     if (!agreementAccepted) {
       setAgreementError('Ödeme için abonelik sözleşmesini kabul etmelisiniz.');
       return;
     }
-    // Recurring (aylık otomatik) her zaman AYLIK plandan çekilir; tek seferlikte seçilen plan
-    const payPlan = recurringSupported && billingType === 'recurring' ? 'MONTHLY' : selectedPlan;
     setPaying(true);
     try {
       const res = await api.post<{ data: { checkoutUrl: string } }>(
         `/api/businesses/${business.id}/subscription/checkout`,
         {
-          plan: payPlan,
-          billingType: recurringSupported ? billingType : 'one_time',
+          plan: selectedPlan,
+          billingType: 'recurring',
           agreementAccepted: true,
           agreementVersion: LEGAL.versions.businessSubscription,
           // iyzico'dan donus once public ara sayfaya gelir. Ara sayfa localStorage
@@ -398,7 +423,30 @@ export default function SubscriptionPage() {
               {sub.isRecurring && sub.status === 'ACTIVE' && (
                 <div className="flex items-start gap-2 bg-emerald-50 rounded-lg p-3 text-sm text-emerald-900 mb-3">
                   <Check size={14} className="mt-0.5 shrink-0" />
-                  <span>{fmtDate(sub.endDate)} tarihinde otomatik olarak yenilenecek.</span>
+                  <span>{fmtDate(sub.nextChargeAt ?? sub.endDate)} tarihinde otomatik olarak yenilenecek.</span>
+                </div>
+              )}
+
+              {sub.source === 'IYZICO' && sub.lastPaymentFailedAt && sub.status !== 'CANCELLED' && (
+                <div className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+                    <div className="flex-1">
+                      <p className="font-semibold">Son otomatik ödeme alınamadı</p>
+                      <p className="mt-1 text-xs opacity-90">
+                        {sub.lastPaymentFailureReason ?? 'Kartınızı kontrol edip ödemeyi yeniden deneyebilirsiniz.'}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleRetryPayment}
+                    loading={retryingPayment}
+                    className="mt-3 border-red-200 text-danger hover:bg-red-100"
+                  >
+                    <RefreshCw size={14} /> Ödemeyi Tekrar Dene
+                  </Button>
                 </div>
               )}
 
@@ -410,7 +458,7 @@ export default function SubscriptionPage() {
               )}
 
               <div className="flex flex-wrap gap-2">
-                {sub.status === 'ACTIVE' && sub.source === 'STRIPE' && sub.isRecurring && (
+                {sub.status === 'ACTIVE' && (sub.source === 'IYZICO' || sub.source === 'STRIPE') && sub.isRecurring && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -420,18 +468,20 @@ export default function SubscriptionPage() {
                     <XCircle size={14} /> Aboneliği İptal Et
                   </Button>
                 )}
-                {sub.status === 'CANCELLED' && daysLeft > 0 && (
+                {sub.status === 'CANCELLED' && sub.source === 'STRIPE' && daysLeft > 0 && (
                   <Button size="sm" onClick={handleReactivate} loading={reactivating}>
                     <RefreshCw size={14} /> Yeniden Aktifleştir
                   </Button>
                 )}
               </div>
 
-              {hasActiveAccess && sub.source === 'APPLE' && (
+              {isStoreManaged && (
                 <div className="mt-3 rounded-lg border border-border-soft bg-surface-low p-3">
-                  <p className="text-sm font-semibold text-ink">Ödeme Apple tarafından yönetiliyor</p>
+                  <p className="text-sm font-semibold text-ink">
+                    Ödeme {sub.source === 'APPLE' ? 'Apple' : 'Google Play'} tarafından yönetiliyor
+                  </p>
                   <p className="mt-1 text-sm text-ink-dim">
-                    Plan değişikliği ve iptal işlemlerini iPhone&apos;unuzdaki Apple aboneliklerinden yapabilirsiniz.
+                    Plan değişikliği ve iptal işlemlerini mağaza abonelikleri ekranından yapabilirsiniz.
                   </p>
                 </div>
               )}
@@ -454,7 +504,8 @@ export default function SubscriptionPage() {
             </div>
           )}
 
-          {!showRenew && sub && !isAppleManaged && !isGiftAccess && !isDifferentPaymentSource && (
+          {!showRenew && sub && !isStoreManaged && !isGiftAccess && !isDifferentPaymentSource
+            && !isProviderRecurring && !isCancelledIyzicoAccess && (
             <div className="bg-surface-low border border-border-soft rounded-xl p-4">
               <p className="text-sm font-medium text-ink">Yenileme henüz kullanılamıyor</p>
               <p className="text-sm text-ink-dim mt-1">
@@ -470,25 +521,6 @@ export default function SubscriptionPage() {
               <h3 className="font-semibold mb-4">
                 {sub?.status === 'ACTIVE' ? 'Aboneliği Uzat' : 'Plan Seç'}
               </h3>
-
-              {recurringSupported && (
-                <div className="flex gap-1 mb-5 bg-surface-low rounded-lg p-1">
-                  <button
-                    onClick={() => setBillingType('one_time')}
-                    className={cn('flex-1 h-10 rounded-md text-sm font-semibold transition-colors',
-                      billingType === 'one_time' ? 'bg-white text-primary shadow-soft' : 'text-ink-mid')}
-                  >
-                    Tek Seferlik (Peşin)
-                  </button>
-                  <button
-                    onClick={() => setBillingType('recurring')}
-                    className={cn('flex-1 h-10 rounded-md text-sm font-semibold transition-colors',
-                      billingType === 'recurring' ? 'bg-white text-primary shadow-soft' : 'text-ink-mid')}
-                  >
-                    Aylık Otomatik
-                  </button>
-                </div>
-              )}
 
               <div className="mb-5 rounded-lg border border-border-soft bg-surface-low p-3">
                 <p className="mb-2 text-xs leading-relaxed text-ink-mid">
@@ -518,13 +550,12 @@ export default function SubscriptionPage() {
                 {agreementError && <p className="mt-1.5 text-xs text-danger">{agreementError}</p>}
               </div>
 
-              {!recurringSupported || billingType === 'one_time' ? (
-              <>
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
                 {plans.map((p) => {
                   const isActive = selectedPlan === p.key;
-                  const perMonth = Math.round(p.amountKurus / p.months);
-                  const saving = Math.round(100 - (perMonth / monthlyKurus) * 100);
+                  const isDailyTest = p.key === 'TEST_DAILY';
+                  const perMonth = p.months > 0 ? Math.round(p.amountKurus / p.months) : 0;
+                  const saving = isDailyTest ? 0 : Math.round(100 - (perMonth / monthlyKurus) * 100);
                   return (
                     <button
                       key={p.key}
@@ -552,6 +583,11 @@ export default function SubscriptionPage() {
                           {fmtTL(perMonth)}/ay
                         </p>
                       )}
+                      <p className={cn('mt-2 text-[11px]', isActive ? 'text-primary/80' : 'text-ink-dim')}>
+                        {isDailyTest
+                          ? 'Her gün otomatik yenilenir · TEST'
+                          : `${p.months === 1 ? 'Her ay' : `Her ${p.months} ayda bir`} otomatik yenilenir`}
+                      </p>
                       {isActive && (
                         <div className="absolute top-3 left-3 w-5 h-5 bg-primary rounded-full grid place-items-center">
                           <Check size={12} className="text-white" />
@@ -564,26 +600,11 @@ export default function SubscriptionPage() {
 
               <Button onClick={handlePay} loading={paying} disabled={!agreementAccepted} fullWidth size="lg">
                 <CreditCard size={16} />
-                {fmtTL(plans.find((p) => p.key === selectedPlan)?.amountKurus ?? 0)} · Öde ve Aboneliği Başlat
+                {fmtTL(plans.find((p) => p.key === selectedPlan)?.amountKurus ?? 0)} · Aboneliği Başlat
               </Button>
-              </>
-              ) : (
-              <>
-              <div className="rounded-xl border-2 border-primary bg-primary-50/40 p-4 mb-5">
-                <p className="text-sm font-medium text-primary">Aylık Otomatik Abonelik</p>
-                <p className="text-2xl font-bold mt-1 text-primary">
-                  {fmtTL(monthlyKurus)}<span className="text-sm font-medium text-ink-mid">/ay</span>
-                </p>
-                <p className="text-xs text-ink-mid mt-2 leading-relaxed">
-                  Her ay otomatik çekilir, istediğin zaman iptal edebilirsin. İptal edersen ödediğin dönem sonuna kadar erişimin devam eder.
-                </p>
-              </div>
-              <Button onClick={handlePay} loading={paying} disabled={!agreementAccepted} fullWidth size="lg">
-                <CreditCard size={16} />
-                {fmtTL(monthlyKurus)}/ay · Öde ve Aboneliği Başlat
-              </Button>
-              </>
-              )}
+              <p className="mt-3 text-center text-xs text-ink-dim">
+                Seçtiğiniz dönem sonunda otomatik yenilenir. İstediğiniz zaman iptal edebilirsiniz.
+              </p>
               <PaymentTrustBar compact className="mt-4" />
             </div>
           )}

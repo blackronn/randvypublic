@@ -28,6 +28,17 @@ function createAttemptStore() {
         records.set(id, { ...current, ...data, status: 'SUCCEEDED' });
         return true;
       },
+      async expireStaleForBusiness(businessId: string, now: Date) {
+        for (const [id, record] of records) {
+          if (record.businessId === businessId && record.status === 'PENDING' && record.expiresAt <= now) {
+            records.set(id, { ...record, status: 'EXPIRED' });
+          }
+        }
+      },
+      async findPendingForBusiness(businessId: string) {
+        return [...records.values()].find((record) =>
+          record.businessId === businessId && record.status === 'PENDING') ?? null;
+      },
     },
   };
 }
@@ -82,6 +93,7 @@ describe('SubscriptionPurchaseService.startCheckout', () => {
       returnTarget: 'https://randvy.com/business-panel/subscription',
       customerIp: '127.0.0.1',
       successCallbackUrl: (attemptId) => `https://api.randvy.com/api/subscription-return/tami?state=${attemptId}`,
+      checkoutPageUrl: (attemptId) => `https://api.randvy.com/api/subscription-checkout/iyzico?state=${attemptId}`,
     });
 
     expect(checkout).toHaveBeenCalledWith(expect.objectContaining({
@@ -142,6 +154,7 @@ describe('SubscriptionPurchaseService.startCheckout', () => {
       returnTarget: 'https://randvy.com/business-panel/subscription',
       customerIp: '127.0.0.1',
       successCallbackUrl: () => 'https://api.randvy.com/api/subscription-return/tami?state=x',
+      checkoutPageUrl: () => 'https://api.randvy.com/api/subscription-checkout/iyzico?state=x',
     })).rejects.toThrow(/telefon/i);
     expect(checkout).not.toHaveBeenCalled();
   });
@@ -254,6 +267,10 @@ describe('SubscriptionPurchaseService.verifyAttempt', () => {
     await expect(service.verifyAttempt({ attemptId: 'attempt-1', businessId: 'business-1', userId: 'user-1' }))
       .resolves.toEqual({ status: 'paid', subscription: { id: 'sub-1', businessId: 'business-1' } });
     expect(createSubscription).toHaveBeenCalledTimes(1);
-    expect(verifyCheckout).toHaveBeenCalledWith('attempt-1', { orderId: 'attempt-1' });
+    expect(verifyCheckout).toHaveBeenCalledWith('attempt-1', {
+      orderId: 'attempt-1',
+      expectedAmountKurus: 150050,
+      expectedCurrency: 'TRY',
+    });
   });
 });

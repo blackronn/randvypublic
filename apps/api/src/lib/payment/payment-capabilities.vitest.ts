@@ -10,7 +10,7 @@ describe('getPaymentCapabilities', () => {
     expect(getPaymentCapabilities('stripe')).toEqual({ oneTime: true, recurring: true });
   });
 
-  it('returns one-time only capabilities for iyzico Checkout Form', () => {
-    expect(getPaymentCapabilities('iyzico')).toEqual({ oneTime: true, recurring: false });
+  it('returns subscription-only capabilities for iyzico Subscription Checkout Form', () => {
+    expect(getPaymentCapabilities('iyzico')).toEqual({ oneTime: false, recurring: true });
   });
 });

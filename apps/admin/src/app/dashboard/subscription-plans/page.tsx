@@ -85,7 +85,7 @@ export default function SubscriptionPlansPage() {
               <div className="min-w-[150px]">
                 <p className="font-semibold">{p.label}</p>
                 <p className="text-xs text-slate-500">
-                  {p.key} · {p.months} ay
+                  {p.key} · {p.key === 'TEST_DAILY' ? 'günlük yenileme' : `${p.months} ay`}
                 </p>
               </div>
               <div className="flex items-center gap-2">

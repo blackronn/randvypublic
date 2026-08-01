@@ -1,5 +1,5 @@
 import { AppError, ErrorCodes } from '../../utils/errors.js';
-import type { PaymentProvider } from '../../lib/payment/payment.provider.js';
+import type { PaymentProvider, ProviderSubscriptionData } from '../../lib/payment/payment.provider.js';
 import { canPurchaseSubscription } from './subscription-policy.js';
 import { normalizeTamiPhone } from './tami-purchase-policy.js';
 import { validateHostedPayment } from './hosted-payment-policy.js';
@@ -10,7 +10,7 @@ export interface PaymentAttemptRecord {
   userId: string;
   provider: 'STRIPE' | 'TAMI' | 'IYZICO';
   externalOrderId: string;
-  plan: 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
+  plan: 'TEST_DAILY' | 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
   amountKurus: number;
   currency: string;
   status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'EXPIRED';
@@ -28,6 +28,8 @@ interface PaymentAttemptRepository {
   findById(id: string): Promise<PaymentAttemptRecord | null>;
   update(id: string, data: Partial<PaymentAttemptRecord>): Promise<PaymentAttemptRecord>;
   markSucceededIfUnprocessed(id: string, data: Partial<PaymentAttemptRecord>): Promise<boolean>;
+  expireStaleForBusiness(businessId: string, now: Date): Promise<void>;
+  findPendingForBusiness(businessId: string): Promise<PaymentAttemptRecord | null>;
 }
 
 interface PlanRepository {
@@ -47,7 +49,7 @@ interface PurchaseBusinessRepository {
     ownerFirstName: string;
     ownerLastName: string;
     address: { street: string; city: string; country: string; postalCode: string | null } | null;
-    subscription: { status: string; endDate: Date; source: string } | null;
+    subscription: { status: string; endDate: Date; source: string; isRecurring?: boolean } | null;
   } | null>;
 }
 
@@ -59,6 +61,7 @@ interface PurchaseSubscriptionRepository {
     provider: 'TAMI' | 'STRIPE' | 'IYZICO';
     providerPaymentId: string;
     method: 'CARD';
+    subscriptionData?: ProviderSubscriptionData;
   }): Promise<unknown>;
   getByBusiness(businessId: string): Promise<unknown>;
 }
@@ -84,6 +87,7 @@ export class SubscriptionPurchaseService {
     returnTarget: string;
     customerIp: string;
     successCallbackUrl: (attemptId: string) => string;
+    checkoutPageUrl: (attemptId: string) => string;
   }): Promise<{ checkoutUrl: string; attemptId: string; provider: 'tami' | 'stripe' | 'iyzico'; expiresAt: Date }> {
     const plan = await this.deps.plans.getPlanConfig(input.plan);
     if (!plan) throw new AppError('Gecersiz plan', 404, ErrorCodes.NOT_FOUND);
@@ -99,6 +103,15 @@ export class SubscriptionPurchaseService {
 
     const attemptId = this.deps.idFactory();
     const now = this.deps.clock();
+    await this.deps.attempts.expireStaleForBusiness(input.businessId, now);
+    const pendingAttempt = await this.deps.attempts.findPendingForBusiness(input.businessId);
+    if (pendingAttempt) {
+      throw new AppError(
+        'Bu isletme icin devam eden bir odeme islemi var. Acik odeme sayfasini tamamlayin veya suresi dolunca tekrar deneyin.',
+        409,
+        ErrorCodes.CONFLICT,
+      );
+    }
     const fallbackExpiresAt = new Date(now.getTime() + 15 * 60 * 1000);
 
     const attempt = await this.deps.attempts.create({
@@ -124,35 +137,52 @@ export class SubscriptionPurchaseService {
       ? normalizeTamiPhone(business.phone)
       : business.phone ?? undefined;
 
-    const checkout = await this.deps.provider.createCheckout({
-      businessId: input.businessId,
-      plan: input.plan,
-      orderId: attempt.id,
-      amountKurus: plan.amountKurus,
-      currency: 'TRY',
-      successUrl: input.successCallbackUrl(attempt.id),
-      cancelUrl: input.returnTarget,
-      customerEmail: business.ownerEmail ?? undefined,
-      customerPhone,
-      customerFirstName: business.ownerFirstName,
-      customerLastName: business.ownerLastName,
-      customerIp: input.customerIp,
-      billingAddress: business.address ? {
-        address: business.address.street,
-        city: business.address.city,
-        country: business.address.country,
-        zipCode: business.address.postalCode ?? undefined,
-      } : undefined,
-      billingType: 'one_time',
-    });
+    let checkout;
+    try {
+      checkout = await this.deps.provider.createCheckout({
+        businessId: input.businessId,
+        plan: input.plan,
+        orderId: attempt.id,
+        amountKurus: plan.amountKurus,
+        currency: 'TRY',
+        successUrl: input.successCallbackUrl(attempt.id),
+        cancelUrl: input.returnTarget,
+        customerEmail: business.ownerEmail ?? undefined,
+        customerPhone,
+        customerFirstName: business.ownerFirstName,
+        customerLastName: business.ownerLastName,
+        customerIp: input.customerIp,
+        billingAddress: business.address ? {
+          address: business.address.street,
+          city: business.address.city,
+          country: business.address.country,
+          zipCode: business.address.postalCode ?? undefined,
+        } : undefined,
+        billingType: 'recurring',
+      });
+    } catch (error) {
+      await this.deps.attempts.update(attempt.id, { status: 'FAILED', verifiedAt: now });
+      throw error;
+    }
+
+    const checkoutUrl = checkout.checkoutUrl
+      ?? (checkout.checkoutContent ? input.checkoutPageUrl(attempt.id) : undefined);
+    if (!checkoutUrl) {
+      await this.deps.attempts.update(attempt.id, { status: 'FAILED', verifiedAt: now });
+      throw new AppError('Odeme sayfasi olusturulamadi', 502, ErrorCodes.BAD_REQUEST);
+    }
 
     await this.deps.attempts.update(attempt.id, {
       externalOrderId: checkout.externalId,
       ...(checkout.expiresAt ? { expiresAt: checkout.expiresAt } : {}),
+      providerPayload: {
+        ...(checkout.metadata ?? {}),
+        ...(checkout.checkoutContent ? { checkoutFormContent: checkout.checkoutContent } : {}),
+      },
     });
 
     return {
-      checkoutUrl: checkout.checkoutUrl,
+      checkoutUrl,
       attemptId: attempt.id,
       provider: this.deps.providerName,
       expiresAt: checkout.expiresAt ?? fallbackExpiresAt,
@@ -179,6 +209,8 @@ export class SubscriptionPurchaseService {
 
     const verification = await this.deps.provider.verifyCheckout(attempt.externalOrderId, {
       orderId: attempt.id,
+      expectedAmountKurus: attempt.amountKurus,
+      expectedCurrency: attempt.currency,
     });
     const status = validateHostedPayment({
       provider: attempt.provider,
@@ -229,6 +261,7 @@ export class SubscriptionPurchaseService {
       provider: attempt.provider,
       providerPaymentId: verification.externalId,
       method: 'CARD',
+      subscriptionData: verification.subscriptionData,
     });
 
     return { status: 'paid', subscription };

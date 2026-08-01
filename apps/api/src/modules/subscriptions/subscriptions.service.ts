@@ -48,6 +48,7 @@ import {
 } from '@prisma/client';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { getStripe } from '../../lib/payment/stripe.client.js';
+import { IyzicoPaymentProvider } from '../../lib/payment/iyzico.provider.js';
 import { addCalendarMonths, planMonthsForKey } from './subscription-policy.js';
 
 export interface CreateSubscriptionInput {
@@ -193,6 +194,217 @@ export class SubscriptionsService {
     });
 
     return subscription;
+  }
+
+  /**
+   * iyzico Subscription API'den dogrulanmis bir odeme donemini uygular.
+   * Donem bitisi iyzico order kaydindan gelir; webhook tekrar oynatilsa bile
+   * max(endDate) ve provider+order unique anahtari sayesinde sure iki kez uzamaz.
+   */
+  async activateIyzico(input: {
+    businessId: string;
+    plan: SubscriptionPlan;
+    price: number;
+    subscriptionReferenceCode: string;
+    customerReferenceCode: string;
+    pricingPlanReferenceCode: string;
+    providerStatus: string;
+    startDate: Date;
+    currentPeriodStart: Date;
+    currentPeriodEnd: Date;
+    orderReferenceCode: string;
+  }) {
+    if (input.currentPeriodEnd <= input.currentPeriodStart) {
+      throw new AppError('iyzico odeme donemi gecersiz', 409, ErrorCodes.CONFLICT);
+    }
+
+    return prisma.$transaction(async (tx) => {
+      const business = await tx.business.findUnique({
+        where: { id: input.businessId },
+        include: { subscription: true },
+      });
+      if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+      const existing = business.subscription;
+      if (
+        existing
+        && existing.source !== SubscriptionSource.IYZICO
+        && existing.status !== SubscriptionStatus.EXPIRED
+        && existing.endDate > new Date()
+      ) {
+        throw new AppError(
+          'Bu işletmenin aktif aboneliği farklı bir kanaldan yönetiliyor',
+          409,
+          ErrorCodes.CONFLICT,
+        );
+      }
+      if (
+        existing?.source === SubscriptionSource.IYZICO
+        && existing.iyzicoSubscriptionReferenceCode
+        && existing.iyzicoSubscriptionReferenceCode !== input.subscriptionReferenceCode
+        && existing.status !== SubscriptionStatus.EXPIRED
+        && existing.endDate > new Date()
+      ) {
+        throw new AppError('Bu işletmenin başka bir iyzico aboneliği zaten aktif', 409, ErrorCodes.CONFLICT);
+      }
+
+      const effectiveStart = existing && existing.startDate < input.startDate
+        ? existing.startDate
+        : input.startDate;
+      const effectiveEnd = existing && existing.endDate > input.currentPeriodEnd
+        ? existing.endDate
+        : input.currentPeriodEnd;
+      const subscriptionData = {
+        plan: input.plan,
+        status: SubscriptionStatus.ACTIVE,
+        startDate: effectiveStart,
+        endDate: effectiveEnd,
+        price: input.price,
+        isRecurring: true,
+        source: SubscriptionSource.IYZICO,
+        iyzicoSubscriptionReferenceCode: input.subscriptionReferenceCode,
+        iyzicoCustomerReferenceCode: input.customerReferenceCode,
+        iyzicoPricingPlanReferenceCode: input.pricingPlanReferenceCode,
+        iyzicoSubscriptionStatus: input.providerStatus,
+        nextChargeAt: input.currentPeriodEnd,
+        cancelledAt: null,
+        lastPaymentFailedAt: null,
+        lastPaymentFailureReason: null,
+        paymentFailureCount: 0,
+      };
+
+      const subscription = existing
+        ? await tx.subscription.update({
+          where: { businessId: input.businessId }, data: subscriptionData,
+        })
+        : await tx.subscription.create({
+          data: { businessId: input.businessId, ...subscriptionData },
+        });
+
+      const existingPayment = await tx.payment.findUnique({
+        where: {
+          provider_providerPaymentId: {
+            provider: PaymentProvider.IYZICO,
+            providerPaymentId: input.orderReferenceCode,
+          },
+        },
+      });
+      if (existingPayment && existingPayment.subscriptionId !== subscription.id) {
+        throw new AppError('iyzico siparisi baska bir abonelige ait', 409, ErrorCodes.CONFLICT);
+      }
+      if (existingPayment) {
+        await tx.payment.update({
+          where: { id: existingPayment.id },
+          data: {
+            status: PaymentStatus.SUCCESS,
+            amount: input.price,
+            currency: 'try',
+            failureReason: null,
+            paidAt: input.currentPeriodStart,
+            metadata: {
+              source: 'iyzico_subscription',
+              subscriptionReferenceCode: input.subscriptionReferenceCode,
+              customerReferenceCode: input.customerReferenceCode,
+              pricingPlanReferenceCode: input.pricingPlanReferenceCode,
+              periodStart: input.currentPeriodStart.toISOString(),
+              periodEnd: input.currentPeriodEnd.toISOString(),
+            },
+          },
+        });
+      } else {
+        await tx.payment.create({
+          data: {
+            subscriptionId: subscription.id,
+            provider: PaymentProvider.IYZICO,
+            providerPaymentId: input.orderReferenceCode,
+            amount: input.price,
+            currency: 'try',
+            method: PaymentMethod.CARD,
+            status: PaymentStatus.SUCCESS,
+            paidAt: input.currentPeriodStart,
+            metadata: {
+              source: 'iyzico_subscription',
+              subscriptionReferenceCode: input.subscriptionReferenceCode,
+              customerReferenceCode: input.customerReferenceCode,
+              pricingPlanReferenceCode: input.pricingPlanReferenceCode,
+              periodStart: input.currentPeriodStart.toISOString(),
+              periodEnd: input.currentPeriodEnd.toISOString(),
+            },
+          },
+        });
+      }
+
+      await tx.business.update({ where: { id: input.businessId }, data: { isActive: true } });
+      return tx.subscription.findUniqueOrThrow({
+        where: { id: subscription.id },
+        include: { payments: { orderBy: { createdAt: 'desc' } } },
+      });
+    });
+  }
+
+  async recordIyzicoPaymentFailure(input: {
+    businessId: string;
+    orderReferenceCode: string;
+    reason: string;
+    amount: number;
+    currency: string;
+    eventReferenceCode: string;
+  }) {
+    return prisma.$transaction(async (tx) => {
+      const subscription = await tx.subscription.findUnique({ where: { businessId: input.businessId } });
+      if (!subscription || subscription.source !== SubscriptionSource.IYZICO) {
+        throw new AppError('iyzico aboneligi bulunamadi', 404, ErrorCodes.NOT_FOUND);
+      }
+
+      const existingPayment = await tx.payment.findUnique({
+        where: {
+          provider_providerPaymentId: {
+            provider: PaymentProvider.IYZICO,
+            providerPaymentId: input.orderReferenceCode,
+          },
+        },
+      });
+      if (existingPayment) {
+        await tx.payment.update({
+          where: { id: existingPayment.id },
+          data: {
+            status: PaymentStatus.FAILED,
+            failureReason: input.reason,
+            metadata: { source: 'iyzico_subscription_webhook', eventReferenceCode: input.eventReferenceCode },
+          },
+        });
+      } else {
+        await tx.payment.create({
+          data: {
+            subscriptionId: subscription.id,
+            provider: PaymentProvider.IYZICO,
+            providerPaymentId: input.orderReferenceCode,
+            amount: input.amount,
+            currency: input.currency.toLowerCase(),
+            method: PaymentMethod.CARD,
+            status: PaymentStatus.FAILED,
+            failureReason: input.reason,
+            metadata: { source: 'iyzico_subscription_webhook', eventReferenceCode: input.eventReferenceCode },
+          },
+        });
+      }
+
+      const paidAccessExpired = subscription.endDate <= new Date();
+      const updated = await tx.subscription.update({
+        where: { id: subscription.id },
+        data: {
+          ...(paidAccessExpired ? { status: SubscriptionStatus.EXPIRED } : {}),
+          iyzicoSubscriptionStatus: 'UNPAID',
+          lastPaymentFailedAt: new Date(),
+          lastPaymentFailureReason: input.reason,
+          paymentFailureCount: { increment: 1 },
+        },
+      });
+      if (paidAccessExpired) {
+        await tx.business.update({ where: { id: subscription.businessId }, data: { isActive: false } });
+      }
+      return updated;
+    });
   }
 
   async activateApple(input: {
@@ -555,7 +767,26 @@ export class SubscriptionsService {
     if (sub.source === SubscriptionSource.APPLE || sub.source === SubscriptionSource.GOOGLE_PLAY) {
       throw new AppError('Mağaza aboneliğini Apple veya Google Play hesabınızdan yönetin', 409, ErrorCodes.CONFLICT);
     }
-    if (sub.source === SubscriptionSource.IYZICO || sub.source === SubscriptionSource.TAMI || sub.source === SubscriptionSource.ADMIN_GRANT) {
+    if (sub.source === SubscriptionSource.IYZICO) {
+      if (!sub.isRecurring || !sub.iyzicoSubscriptionReferenceCode) {
+        throw new AppError('Peşin süreli abonelik dönem sonuna kadar devam eder', 409, ErrorCodes.CONFLICT);
+      }
+      // Uzak iptal kesinlesmeden DB'yi iptal etmeyiz; aksi halde kullaniciya
+      // iptal edildi deyip iyzico'nun yeniden para cekmesi riski dogar.
+      await new IyzicoPaymentProvider().cancelSubscription(sub.iyzicoSubscriptionReferenceCode);
+      return prisma.subscription.update({
+        where: { businessId },
+        data: {
+          status: SubscriptionStatus.CANCELLED,
+          isRecurring: false,
+          iyzicoSubscriptionStatus: 'CANCELED',
+          nextChargeAt: null,
+          cancelledAt: new Date(),
+        },
+        include: { payments: { orderBy: { createdAt: 'desc' } } },
+      });
+    }
+    if (sub.source === SubscriptionSource.TAMI || sub.source === SubscriptionSource.ADMIN_GRANT) {
       throw new AppError('Peşin süreli abonelik dönem sonuna kadar devam eder', 409, ErrorCodes.CONFLICT);
     }
 
@@ -614,6 +845,43 @@ export class SubscriptionsService {
     });
   }
 
+  async retryIyzicoPayment(businessId: string) {
+    const now = new Date();
+    const sub = await prisma.subscription.findUnique({
+      where: { businessId },
+      include: {
+        payments: {
+          where: { provider: PaymentProvider.IYZICO, status: PaymentStatus.FAILED },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+      },
+    });
+    if (!sub || sub.source !== SubscriptionSource.IYZICO || !sub.iyzicoSubscriptionReferenceCode) {
+      throw new AppError('iyzico aboneligi bulunamadi', 404, ErrorCodes.NOT_FOUND);
+    }
+    const failedPayment = sub.payments[0];
+    if (!failedPayment?.providerPaymentId) {
+      throw new AppError('Tekrar denenecek basarisiz odeme bulunamadi', 404, ErrorCodes.NOT_FOUND);
+    }
+    if (sub.renewalLockedUntil && sub.renewalLockedUntil > now) {
+      throw new AppError('Odeme zaten tekrar deneniyor', 409, ErrorCodes.CONFLICT);
+    }
+
+    await prisma.subscription.update({
+      where: { id: sub.id },
+      data: { renewalLockedUntil: new Date(now.getTime() + 2 * 60 * 1000) },
+    });
+    try {
+      await new IyzicoPaymentProvider().retrySubscriptionPayment(failedPayment.providerPaymentId);
+    } catch (error) {
+      await prisma.subscription.update({ where: { id: sub.id }, data: { renewalLockedUntil: null } });
+      throw error;
+    }
+
+    return { retryRequested: true, orderReferenceCode: failedPayment.providerPaymentId };
+  }
+
   async getExpiringIn(days: number) {
     const from = new Date();
     const to = new Date();
@@ -645,7 +913,7 @@ export class SubscriptionsService {
     return plans.map((p) => ({
       key: p.key,
       label: p.label,
-      months: planMonthsForKey(p.key),
+      months: p.months,
       amountKurus: p.amountKurus,
     }));
   }
@@ -657,7 +925,7 @@ export class SubscriptionsService {
     return {
       key: p.key,
       label: p.label,
-      months: planMonthsForKey(p.key),
+      months: p.months,
       amountKurus: p.amountKurus,
     };
   }

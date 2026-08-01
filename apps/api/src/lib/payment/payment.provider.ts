@@ -21,9 +21,23 @@ export interface CheckoutParams {
 }
 
 export interface CheckoutResult {
-  checkoutUrl: string;
+  checkoutUrl?: string;
+  /** iyzico Subscription Checkout Form gibi sayfaya gomulmesi gereken icerik. */
+  checkoutContent?: string;
   externalId: string;
   expiresAt?: Date;
+  metadata?: Record<string, string>;
+}
+
+export interface ProviderSubscriptionData {
+  subscriptionReferenceCode: string;
+  customerReferenceCode: string;
+  pricingPlanReferenceCode: string;
+  providerStatus: string;
+  startDate: Date;
+  currentPeriodStart: Date;
+  currentPeriodEnd: Date;
+  orderReferenceCode: string;
 }
 
 export interface VerifyResult {
@@ -36,6 +50,7 @@ export interface VerifyResult {
   mode?: string | null;
   subscriptionId?: string | null;
   customerId?: string | null;
+  subscriptionData?: ProviderSubscriptionData;
 }
 
 export interface RecurringSubscriptionParams {
@@ -53,7 +68,11 @@ export interface RecurringSubscriptionResult {
 
 export interface PaymentProvider {
   createCheckout(params: CheckoutParams): Promise<CheckoutResult>;
-  verifyCheckout(externalId: string, context?: { orderId?: string }): Promise<VerifyResult>;
+  verifyCheckout(externalId: string, context?: {
+    orderId?: string;
+    expectedAmountKurus?: number;
+    expectedCurrency?: string;
+  }): Promise<VerifyResult>;
   createRecurringSubscription?(params: RecurringSubscriptionParams): Promise<RecurringSubscriptionResult>;
   cancelSubscription?(subscriptionId: string): Promise<void>;
   cancelSubscriptionImmediate?(subscriptionId: string): Promise<void>;
