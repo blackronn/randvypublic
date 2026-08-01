@@ -70,7 +70,19 @@ subscriptionCheckoutRouter.get(
     res.setHeader('Cross-Origin-Opener-Policy', 'unsafe-none');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://iyzipay.com https://*.iyzipay.com; style-src 'unsafe-inline'; img-src data: https:; connect-src https://iyzipay.com https://*.iyzipay.com; frame-src https://iyzipay.com https://*.iyzipay.com; form-action https://iyzipay.com https://*.iyzipay.com; base-uri 'none'; frame-ancestors 'self'",
+      [
+        "default-src 'none'",
+        "script-src 'unsafe-inline' 'unsafe-eval' https://iyzipay.com https://*.iyzipay.com https://cdn.jsdelivr.net https://www.googletagmanager.com",
+        "style-src 'unsafe-inline' https://*.iyzipay.com https://*.iyzico.com https://cdn.jsdelivr.net",
+        'img-src data: blob: https:',
+        'font-src data: https:',
+        "connect-src https://iyzipay.com https://*.iyzipay.com https://*.iyzico.com https://*.sentry.io",
+        'frame-src https://iyzipay.com https://*.iyzipay.com https://*.iyzico.com',
+        "form-action 'self' https://iyzipay.com https://*.iyzipay.com https://*.iyzico.com",
+        "worker-src 'self' blob:",
+        "base-uri 'none'",
+        "frame-ancestors 'self'",
+      ].join('; '),
     );
     res.type('html').send(renderIyzicoCheckout(checkoutFormContent));
   }),
