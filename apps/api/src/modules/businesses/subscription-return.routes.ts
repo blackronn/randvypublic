@@ -134,17 +134,33 @@ function renderRedirectHtml(deepLink: string, label: 'success' | 'cancel', messa
     <div class="icon">${label === 'success' ? '✅' : '↩️'}</div>
     <h1>${label === 'success' ? 'Ödeme Başarılı' : 'İşlem İptal Edildi'}</h1>
     <p>${messageSafe}</p>
-    <a href="${hrefSafe}" class="btn">Uygulamaya Dön</a>
-    <p class="hint">Otomatik olarak uygulamaya dönülmezse butona dokun.</p>
+    <a href="${hrefSafe}" target="_top" class="btn">Randvy'ye Dön</a>
+    <p class="hint">Otomatik olarak Randvy'ye dönülmezse butona dokun.</p>
   </div>
   <script>
-    // Otomatik deep link'e atlatma
+    // iyzico callback'i bir iframe icinde acabilir. Bu durumda yalnizca iframe'i
+    // degil, kullanicinin gordugu ana pencereyi Randvy'ye yonlendir.
     setTimeout(function() {
-      window.location.href = ${deepLinkJs};
-    }, 300);
+      var targetWindow = window.top && window.top !== window ? window.top : window;
+      targetWindow.location.replace(${deepLinkJs});
+    }, 800);
   </script>
 </body>
 </html>`;
+}
+
+function preparePaymentReturnDocument(res: Response) {
+  // Helmet'in genel X-Frame-Options/CSP ayarlari callback dokumaninin iyzico
+  // iframe'inde acilmasini ve inline top-level yonlendirmeyi engellemesin.
+  // Bu gevseklik yalnizca tek kullanimlik, imzali odeme donus dokumanina aittir.
+  res.removeHeader('X-Frame-Options');
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.setHeader('Cross-Origin-Opener-Policy', 'unsafe-none');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'self' https://iyzipay.com https://*.iyzipay.com https://*.iyzico.com",
+  );
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
 }
 
 function appendQueryParams(target: string, params: Record<string, string>) {
@@ -185,12 +201,7 @@ async function handleHostedPaymentReturn(
       payment_status: result.status,
     });
 
-    if (/^https?:\/\//i.test(decoded.returnTarget)) {
-      res.redirect(302, deepLink);
-      return;
-    }
-
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    preparePaymentReturnDocument(res);
     res.send(renderRedirectHtml(
       deepLink,
       result.status === 'paid' ? 'success' : 'cancel',
@@ -233,7 +244,7 @@ subscriptionReturnRouter.get('/success', (req, res) => {
     ? `${appUrl}${sep}session_id=${encodeURIComponent(sessionId)}`
     : appUrl;
 
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  preparePaymentReturnDocument(res);
   res.send(renderRedirectHtml(
     deepLink,
     'success',
@@ -249,7 +260,7 @@ subscriptionReturnRouter.get('/cancel', (req, res) => {
     return;
   }
 
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  preparePaymentReturnDocument(res);
   res.send(renderRedirectHtml(
     appUrl,
     'cancel',
