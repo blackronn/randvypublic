@@ -2,6 +2,7 @@ import type { MetadataRoute } from 'next';
 import axios from 'axios';
 import { API_URL, SITE_URL } from '@/lib/resolve-url';
 import { citySlug, fetchCategories } from '@/lib/seo-data';
+import { isNonIndexableBusinessSlug } from '@/lib/seo';
 
 export const revalidate = 3600; // saatlik yenile
 
@@ -33,7 +34,7 @@ async function fetchAllBusinesses(): Promise<BizRow[]> {
   const unique = new Map<string, BizRow>();
   for (const business of out) {
     if (!business.slug) continue;
-    if (business.slug.startsWith('mock-')) continue;
+    if (isNonIndexableBusinessSlug(business.slug)) continue;
     unique.set(business.slug, business);
   }
 

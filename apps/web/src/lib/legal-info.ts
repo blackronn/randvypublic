@@ -9,7 +9,7 @@ export const LEGAL = {
   phone: '+90 532 399 99 97',
   taxOffice: 'Küçükyalı Vergi Dairesi',
   paymentProvider: 'iyzico Ödeme ve Elektronik Para Hizmetleri A.Ş.',
-  lastUpdated: '13 Temmuz 2026',
+  lastUpdated: '2 Ağustos 2026',
   versions: {
     customerTerms: '2026-07-10',
     businessMembership: '2026-07-10',

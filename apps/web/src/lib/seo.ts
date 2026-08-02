@@ -16,6 +16,15 @@ export function absUrl(path = '/'): string {
   return `${SITE_URL}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
+/** Demo/test profilleri uygulamada kullanilabilir, ancak arama motoruna sunulmaz. */
+export function isNonIndexableBusinessSlug(slug: string): boolean {
+  const normalized = slug.trim().toLowerCase();
+  return normalized.startsWith('mock-')
+    || normalized.startsWith('appstore-')
+    || normalized.startsWith('test-')
+    || normalized.endsWith('-test');
+}
+
 /** Kategori slug/ad → schema.org işletme tipi (LocalBusiness alt tipi). */
 function businessSchemaType(slug?: string | null, name?: string | null): string {
   const s = `${slug ?? ''} ${name ?? ''}`.toLowerCase();

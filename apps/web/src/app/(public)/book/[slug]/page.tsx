@@ -53,7 +53,7 @@ export default function BookingPage() {
   const [extraServiceIds, setExtraServiceIds] = useState<string[]>([]);
 
   // Misafir checkout state
-  const [guestMode, setGuestMode] = useState(false);
+  const [guestMode, setGuestMode] = useState(true);
   const [guestFirstName, setGuestFirstName] = useState('');
   const [guestLastName, setGuestLastName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');

@@ -109,7 +109,60 @@ export default function PrivacyPage() {
         Başvurular en kısa sürede ve en geç 30 gün içinde sonuçlandırılır.
       </p>
 
-      <h2>11. Çerezler ve Güncellemeler</h2>
+      <h2>11. Google API Hizmetleri Kullanıcı Verileri</h2>
+      <p>
+        Kullanıcı Google Takvim entegrasyonunu kendi isteğiyle etkinleştirdiğinde Randvy; kullanıcının
+        Google hesap e-posta adresini, verdiği OAuth izinlerini, erişim ve yenileme anahtarlarını,
+        ana takvim kimliğini, anahtarların geçerlilik süresini ve Randvy tarafından oluşturulan
+        Google Takvim etkinliklerinin kimliklerini işler.
+      </p>
+      <p>
+        OAuth erişim ve yenileme anahtarları şifrelenmiş şekilde saklanır. Randvy, kullanıcının
+        Google Takviminde bulunan Randvy dışındaki mevcut etkinlikleri okumaz veya analiz etmez.
+        Google Takvim erişimi yalnızca Randvy randevularına ait etkinlikleri oluşturmak,
+        güncellemek ve iptal edilen etkinlikleri silmek amacıyla kullanılır.
+      </p>
+      <p>
+        Google Takvim&apos;e aktarılan etkinlikler aşağıdaki bilgileri içerebilir:
+      </p>
+      <ul>
+        <li>Müşterinin adı ve iletişim bilgileri,</li>
+        <li>İşletme, hizmet ve personel bilgileri,</li>
+        <li>Randevu tarihi, saati, süresi ve durumu,</li>
+        <li>İşletme adresi, randevu ücreti ve randevu notları.</li>
+      </ul>
+      <p>
+        Ham Google kullanıcı verileri reklam şirketlerine, veri aracılarına, bağımsız pazarlama
+        kuruluşlarına veya bilgi satıcılarına satılmaz, aktarılmaz ya da açıklanmaz. Bu veriler;
+        yalnızca entegrasyonun çalışması için Google hizmetleri ile Randvy adına barındırma,
+        veritabanı, güvenlik ve yedekleme hizmeti sunan altyapı sağlayıcıları tarafından, hizmetin
+        sunulmasıyla sınırlı olarak işlenebilir. Bu sağlayıcıların verileri kendi bağımsız amaçları
+        için kullanmasına izin verilmez.
+      </p>
+      <p>
+        Toplulaştırılmış, anonimleştirilmiş veya Google kullanıcı verilerinden türetilmiş bilgiler;
+        reklam, pazarlama, yeniden hedefleme, kredi değerlendirmesi veya veri satışı amacıyla üçüncü
+        taraflarla paylaşılmaz. Kişisel içerik barındırmayan toplu teknik ölçümler yalnızca güvenlik,
+        hata giderme, kapasite planlama ve hizmet güvenilirliğini geliştirmek amacıyla Randvy&apos;nin
+        iç operasyonlarında kullanılabilir.
+      </p>
+      <p>
+        Kullanıcı, uygulamadaki <strong>Google Takvim bağlantısını kaldır</strong> seçeneğini
+        kullanarak entegrasyonu sonlandırabilir. Bağlantı kaldırıldığında Randvy&apos;de saklanan Google
+        OAuth anahtarları, bağlantı bilgileri ve etkinlik eşleştirme kayıtları silinir. Kullanıcı
+        ayrıca Google hesabının güvenlik ayarlarından Randvy&apos;ye verdiği erişimi iptal edebilir.
+      </p>
+      <p>
+        Randvy&apos;nin Google API&apos;lerinden aldığı bilgileri kullanması ve diğer uygulamalara aktarması,
+        Sınırlı Kullanım gereklilikleri dâhil olmak üzere Google API Hizmetleri Kullanıcı Verileri
+        Politikası&apos;na uygundur.
+      </p>
+      <p lang="en">
+        Randvy&apos;s use and transfer to any other app of information received from Google APIs will
+        adhere to the Google API Services User Data Policy, including the Limited Use requirements.
+      </p>
+
+      <h2>12. Çerezler ve Güncellemeler</h2>
       <p>
         Tarayıcı depolama teknolojileri için <Link href="/legal/cookies">Çerez Politikası</Link>&apos;nı
         inceleyebilirsiniz. Bu metin hizmet veya mevzuat değiştiğinde güncellenir. Son güncelleme:{' '}

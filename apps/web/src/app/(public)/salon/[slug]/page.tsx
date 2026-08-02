@@ -5,7 +5,12 @@ import { API_URL } from '@/lib/resolve-url';
 import type { BusinessDetail } from '@/types';
 import BusinessProfileClient from './BusinessProfileClient';
 import { JsonLd } from '@/components/seo/JsonLd';
-import { absUrl, businessJsonLd, breadcrumbJsonLd } from '@/lib/seo';
+import {
+  absUrl,
+  businessJsonLd,
+  breadcrumbJsonLd,
+  isNonIndexableBusinessSlug,
+} from '@/lib/seo';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,9 +36,9 @@ async function fetchBusiness(slug: string): Promise<BusinessDetail> {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  if (slug.startsWith('mock-')) {
+  if (isNonIndexableBusinessSlug(slug)) {
     return {
-      title: 'Isletme bulunamadi',
+      title: 'Test Isletmesi',
       robots: { index: false, follow: false },
     };
   }
@@ -94,6 +99,10 @@ export default async function Page({ params }: PageProps) {
   try {
     const business = await fetchBusiness(slug);
     const city = business.address?.city;
+
+    if (isNonIndexableBusinessSlug(slug)) {
+      return <BusinessProfileClient initial={business} />;
+    }
 
     return (
       <>
