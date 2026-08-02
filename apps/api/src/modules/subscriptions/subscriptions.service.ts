@@ -453,17 +453,21 @@ export class SubscriptionsService {
     });
     if (existingPayment?.subscription) {
       const existingSub = existingPayment.subscription;
+      // GÜVENLİK: işlem başka bir işletmeye aitse burada durmak zorundayız.
+      // Karşı işletmenin subscription kaydını döndürmek hem veri sızıntısıdır
+      // hem de çağırana "aboneliğin aktifleşti" yanılgısı verir.
+      if (existingSub.businessId !== input.businessId) {
+        throw new AppError(
+          'Bu Apple işlemi başka bir işletmenin aboneliğine ait',
+          409,
+          ErrorCodes.CONFLICT,
+        );
+      }
       // Bu Apple işlemi daha önce doğrulandı. Ama abonelik bu arada (örn. admin
       // tarafından) pasifleştirildiyse ve Apple işlemi hâlâ geçerliyse, YENİ ödeme
       // oluşturmadan aboneliği tekrar aktifleştir. Aksi halde EXPIRED satır döner
       // ve kullanıcı geçerli bir Apple aboneliğine sahip olduğu halde erişemez.
-      // GÜVENLİK: yalnızca işlem ZATEN bu işletmeye aitse yeniden aktifleştir.
-      // Aksi halde bir işletmenin Apple işlemiyle başka bir işletme abone
-      // yapılabilirdi.
-      if (
-        existingSub.businessId === input.businessId
-        && existingSub.status !== SubscriptionStatus.ACTIVE
-      ) {
+      if (existingSub.status !== SubscriptionStatus.ACTIVE) {
         return prisma.subscription.update({
           where: { businessId: input.businessId },
           data: {
@@ -479,6 +483,30 @@ export class SubscriptionsService {
         });
       }
       return existingSub;
+    }
+
+    // GÜVENLİK: her yenileme yeni bir transactionId üretir. Yalnızca
+    // transactionId'ye bakmak yetmez — aynı Apple aboneliğinin (aynı
+    // originalTransactionId) yenileme işlemleriyle her ay başka bir işletme
+    // abone yapılabilirdi. Bu abonelik zinciri başka bir işletmeye bağlıysa
+    // reddet. RevenueCat webhook'u da aynı alanı metadata'ya yazdığı için
+    // kontrol her iki aktivasyon yolunu da kapsar.
+    if (input.originalTransactionId) {
+      const chainOwnedElsewhere = await prisma.payment.findFirst({
+        where: {
+          provider: PaymentProvider.APPLE,
+          metadata: { path: ['originalTransactionId'], equals: input.originalTransactionId },
+          subscription: { businessId: { not: input.businessId } },
+        },
+        select: { id: true },
+      });
+      if (chainOwnedElsewhere) {
+        throw new AppError(
+          'Bu Apple aboneliği başka bir işletmeye tanımlı',
+          409,
+          ErrorCodes.CONFLICT,
+        );
+      }
     }
 
     const paymentMetadata = {

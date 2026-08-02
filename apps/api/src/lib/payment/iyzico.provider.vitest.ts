@@ -224,6 +224,53 @@ describe('IyzicoPaymentProvider subscription checkout', () => {
     })).resolves.toMatchObject({ status: 'pending' });
   });
 
+  // Tutar uyusmazliginda hata firlatirsak deneme PENDING'de kalir ve isletme
+  // yeni odeme de baslatamaz. 'failed' donmek denemenin kapanmasini saglar.
+  it('fails the attempt instead of throwing when the charged amount does not match the plan', async () => {
+    const paidOrder = (price: number, currencyCode: string) => ({
+      status: 'success',
+      data: {
+        referenceCode: 'subscription-1', customerReferenceCode: 'customer-1',
+        pricingPlanReferenceCode: 'plan-3m', subscriptionStatus: 'ACTIVE', startDate: 1785589200000,
+        orders: [{
+          referenceCode: 'order-1', price, currencyCode,
+          startPeriod: 1785589200000, endPeriod: 1793538000000,
+          orderStatus: 'SUCCESS',
+          paymentAttempts: [{ conversationId: 'attempt-1', paymentStatus: 'SUCCESS' }],
+        }],
+      },
+    });
+    const checkoutResult = {
+      status: 'success',
+      data: {
+        referenceCode: 'subscription-1', customerReferenceCode: 'customer-1',
+        pricingPlanReferenceCode: 'plan-3m', subscriptionStatus: 'ACTIVE', startDate: 1785589200000,
+      },
+    };
+
+    const wrongAmount = new IyzicoPaymentProvider({
+      config,
+      client: client({
+        retrieveSubscriptionCheckout: vi.fn().mockResolvedValue(checkoutResult),
+        retrieveSubscription: vi.fn().mockResolvedValue(paidOrder(1999, 'TRY')),
+      }),
+    });
+    await expect(wrongAmount.verifyCheckout('checkout-token', {
+      orderId: 'attempt-1', expectedAmountKurus: 299900, expectedCurrency: 'TRY',
+    })).resolves.toMatchObject({ status: 'failed', amountPaidKurus: 199900, currency: 'TRY' });
+
+    const wrongCurrency = new IyzicoPaymentProvider({
+      config,
+      client: client({
+        retrieveSubscriptionCheckout: vi.fn().mockResolvedValue(checkoutResult),
+        retrieveSubscription: vi.fn().mockResolvedValue(paidOrder(2999, 'USD')),
+      }),
+    });
+    await expect(wrongCurrency.verifyCheckout('checkout-token', {
+      orderId: 'attempt-1', expectedAmountKurus: 299900, expectedCurrency: 'TRY',
+    })).resolves.toMatchObject({ status: 'failed', currency: 'USD' });
+  });
+
   it('calls iyzico cancel and failed-order retry operations', async () => {
     const cancelSubscription = vi.fn().mockResolvedValue({ status: 'success' });
     const retrySubscriptionPayment = vi.fn().mockResolvedValue({ status: 'success' });

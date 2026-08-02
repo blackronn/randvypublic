@@ -448,14 +448,32 @@ export class IyzicoPaymentProvider implements PaymentProvider {
 
     const amountPaidKurus = Math.round(successfulOrder.price * 100);
     const currency = successfulOrder.currencyCode;
-    if (
-      typeof context?.expectedAmountKurus === 'number'
-      && amountPaidKurus !== context.expectedAmountKurus
-    ) {
-      throw new AppError('iyzico abonelik tutari plan tutariyla uyusmuyor', 409, ErrorCodes.CONFLICT);
-    }
-    if (context?.expectedCurrency && currency !== context.expectedCurrency.toUpperCase()) {
-      throw new AppError('iyzico abonelik para birimi uyusmuyor', 409, ErrorCodes.CONFLICT);
+    const amountMismatch = typeof context?.expectedAmountKurus === 'number'
+      && amountPaidKurus !== context.expectedAmountKurus;
+    const currencyMismatch = Boolean(context?.expectedCurrency)
+      && currency !== context!.expectedCurrency!.toUpperCase();
+
+    // Tahsilat yapilmis ama tutar/para birimi plan ile uyusmuyor. Burada hata
+    // firlatirsak deneme PENDING'de kalir: abonelik acilmaz, uzerine kullanici
+    // findPendingForBusiness yuzunden yeni odeme de baslatamaz. Bunun yerine
+    // 'failed' donup denemenin kapanmasini sagliyoruz; mutabakat icin loglariz.
+    if (amountMismatch || currencyMismatch) {
+      console.error('[iyzico-subscription] tahsilat plan tutariyla uyusmuyor', {
+        orderId: context?.orderId,
+        subscriptionReferenceCode: detail.referenceCode,
+        orderReferenceCode: successfulOrder.referenceCode,
+        expectedAmountKurus: context?.expectedAmountKurus,
+        amountPaidKurus,
+        expectedCurrency: context?.expectedCurrency,
+        currency,
+      });
+      return {
+        status: 'failed',
+        externalId: successfulOrder.referenceCode,
+        amountPaidKurus,
+        currency,
+        providerPayload: { checkout: result, subscription: detail.raw },
+      };
     }
 
     const subscriptionData: ProviderSubscriptionData = {
