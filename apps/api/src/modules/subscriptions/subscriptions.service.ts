@@ -794,7 +794,15 @@ export class SubscriptionsService {
     if (sub.status === SubscriptionStatus.CANCELLED) {
       throw new AppError('Abonelik zaten iptal edilmiş', 400, ErrorCodes.BAD_REQUEST);
     }
-    if (sub.status === SubscriptionStatus.EXPIRED) {
+    // EXPIRED olmak "iyzico'da da bitti" demek DEGILDIR: yenileme webhook'u
+    // islenmezse endDate uzamaz ve bir job abonelikligi EXPIRED isaretler, ama
+    // iyzico tarafindaki abonelik canli kalip cekmeye devam eder. Boyle bir
+    // durumda iptali engellemek, kullaniciyi durduramadigi bir tahsilatla bas
+    // basa birakir — uzaktan durdurulacak bir sey varsa EXPIRED'i gecmeliyiz.
+    const hasLiveRemoteRecurring = sub.isRecurring
+      && sub.source === SubscriptionSource.IYZICO
+      && !!sub.iyzicoSubscriptionReferenceCode;
+    if (sub.status === SubscriptionStatus.EXPIRED && !hasLiveRemoteRecurring) {
       throw new AppError('Abonelik süresi dolmuş', 400, ErrorCodes.BAD_REQUEST);
     }
     if (sub.source === SubscriptionSource.APPLE || sub.source === SubscriptionSource.GOOGLE_PLAY) {

@@ -32,8 +32,16 @@ function parseWebhookPayload(body: unknown): IyzicoSubscriptionWebhookPayload | 
 iyzicoSubscriptionWebhookRouter.post(
   '/',
   asyncHandler(async (req, res) => {
+    // Bu iki kapi da iyzico_webhook_events'e yazmadan once calisiyor. Sessiz
+    // reddedilirlerse olay hicbir iz birakmaz: ne DB kaydi ne log. Yenileme
+    // webhook'u boyle dusunce tahsilat gerceklesir ama abonelik uzamaz ve
+    // sebebi sonradan tespit edilemez — o yuzden ikisi de loglanir.
     const event = parseWebhookPayload(req.body);
     if (!event) {
+      console.warn('[iyzico-webhook] Gecersiz payload, islenmedi:', {
+        eventType: (req.body as Record<string, unknown> | null)?.iyziEventType ?? null,
+        keys: req.body && typeof req.body === 'object' ? Object.keys(req.body) : null,
+      });
       res.status(400).json({ error: 'Gecersiz iyzico abonelik webhook payloadi' });
       return;
     }
@@ -46,6 +54,15 @@ iyzicoSubscriptionWebhookRouter.post(
       event,
       signature: signatureHeader,
     })) {
+      // Referans kodlari loglanir ki hangi abonelik/siparis kaybedildigi
+      // bulunabilsin. Imza ve secret ASLA loglanmaz.
+      console.error('[iyzico-webhook] Imza dogrulanamadi, olay islenmedi:', {
+        eventType: event.iyziEventType,
+        subscriptionReferenceCode: event.subscriptionReferenceCode,
+        orderReferenceCode: event.orderReferenceCode,
+        iyziReferenceCode: event.iyziReferenceCode,
+        signaturePresent: Boolean(signatureHeader),
+      });
       res.status(401).json({ error: 'Gecersiz iyzico webhook imzasi' });
       return;
     }
