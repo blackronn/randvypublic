@@ -23,6 +23,8 @@ import { qrRouter } from '../modules/qr/qr.routes.js';
 import { supportRouter } from '../modules/support/support.routes.js';
 import { googleCalendarRouter } from '../modules/calendar/google-calendar.routes.js';
 import { metaWhatsAppWebhookRouter } from '../modules/whatsapp/meta-whatsapp-webhook.routes.js';
+import { mobileReleaseRouter } from '../modules/mobile-release/mobile-release.routes.js';
+import { enforceMobileVersion } from '../middleware/mobile-version.js';
 
 export const router = Router();
 
@@ -32,6 +34,11 @@ router.get('/health', (_req, res) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+// Surum config'i force-update middleware'inden once acik kalmali ki eski
+// uygulama magazaya yonlendirme bilgisini her zaman alabilsin.
+router.use('/api/mobile', mobileReleaseRouter);
+router.use(enforceMobileVersion);
 
 router.get(
   '/api/categories',

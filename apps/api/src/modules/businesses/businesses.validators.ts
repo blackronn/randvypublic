@@ -5,7 +5,7 @@ export const listBusinessesValidator = [
   query('category').optional().isString().trim(),
   query('city').optional().isString().trim(),
   query('district').optional().isString().trim(),
-  query('search').optional().isString().trim(),
+  query('search').optional().isString().trim().isLength({ max: 80 }),
   query('lat').optional().isFloat({ min: -90, max: 90 }),
   query('lng').optional().isFloat({ min: -180, max: 180 }),
   query('radius').optional().isFloat({ min: 0.1, max: 500 }),

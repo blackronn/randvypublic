@@ -2,7 +2,7 @@
   "expo": {
     "name": "Randvy",
     "slug": "randvy",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "appointly",
@@ -13,9 +13,7 @@
       "bundleIdentifier": "com.randvy.app",
       "infoPlist": {
         "CFBundleDevelopmentRegion": "tr",
-        "CFBundleLocalizations": [
-          "tr"
-        ],
+        "CFBundleLocalizations": ["tr"],
         "CFBundleAllowMixedLocalizations": true,
         "NSLocationWhenInUseUsageDescription": "Yakındaki kuaför ve güzellik işletmelerini göstermek için konumunuza ihtiyacımız var.",
         "NSCalendarsUsageDescription": "Randevularınızı Google takviminize aktarmak için takvim erişimi gerekir.",
@@ -40,6 +38,12 @@
     },
     "web": {
       "bundler": "metro"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/28a9d8ba-a88f-4d65-bba4-25d1544c3f0b"
     },
     "plugins": [
       "expo-router",

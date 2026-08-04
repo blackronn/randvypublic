@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Animated,
   StyleSheet,
@@ -15,13 +15,13 @@ import MapView, { Marker, Callout, PROVIDER_DEFAULT } from 'react-native-maps';
 import { Feather } from '@expo/vector-icons';
 import { addDays, format } from 'date-fns';
 import { FlashList } from '@shopify/flash-list';
-import GorhomBottomSheet from '@gorhom/bottom-sheet';
+import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
+import type GorhomBottomSheet from '@gorhom/bottom-sheet';
 import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
 import { useApiQuery } from '@/hooks/useApi';
 import { BusinessResultCard } from '@/components/business/BusinessResultCard';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
 import { getSecureItem, setSecureItem } from '@/utils/secure-storage';
 import * as Location from 'expo-location';
 import { SearchScreenHeader } from '@/components/discovery/SearchScreenHeader';
@@ -256,6 +256,13 @@ export default function SearchScreen() {
     setLocationFilter('');
   };
 
+  const handleSelectAllCities = () => {
+    setFilterCity('');
+    setFilterDistrict('');
+    setLocationStep('cities');
+    setLocationFilter('');
+  };
+
   const handleSelectDistrict = (district: string) => {
     setFilterDistrict(district);
     setLocationFilter('');
@@ -441,50 +448,71 @@ export default function SearchScreen() {
           <View style={styles.locationHeader}>
             <Text style={styles.filterLabel}>Konum</Text>
             {(filterCity || filterDistrict) && (
-              <TouchableOpacity onPress={() => { setFilterCity(''); setFilterDistrict(''); setLocationStep('cities'); }}>
+              <TouchableOpacity onPress={handleSelectAllCities}>
                 <Text style={styles.clearLink}>Temizle</Text>
               </TouchableOpacity>
             )}
           </View>
 
-          {/* Sekme: Şehir / İlçe — ilçe sadece şehir seçildiyse aktif */}
+          {/* Şehir seçildikten sonra ilçe seçimi görünür. */}
           <View style={styles.locTabs}>
             <TouchableOpacity
               style={[styles.locTab, locationStep === 'cities' && styles.locTabActive]}
-              onPress={() => setLocationStep('cities')}
+              onPress={() => {
+                setLocationStep('cities');
+                setLocationFilter('');
+              }}
             >
               <Text style={[styles.locTabText, locationStep === 'cities' && styles.locTabTextActive]}>
-                Şehir {filterCity && `· ${filterCity}`}
+                {filterCity || 'Tüm şehirler'}
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.locTab, locationStep === 'districts' && styles.locTabActive, !filterCity && styles.locTabDisabled]}
-              onPress={() => filterCity && setLocationStep('districts')}
-              disabled={!filterCity}
-            >
-              <Text style={[styles.locTabText, locationStep === 'districts' && styles.locTabTextActive]}>
-                İlçe {filterDistrict ? `· ${filterDistrict}` : filterCityData ? `(${filterCityData.districts.length})` : ''}
-              </Text>
-            </TouchableOpacity>
+            {filterCity ? (
+              <TouchableOpacity
+                style={[styles.locTab, locationStep === 'districts' && styles.locTabActive]}
+                onPress={() => {
+                  setLocationStep('districts');
+                  setLocationFilter('');
+                }}
+              >
+                <Text style={[styles.locTabText, locationStep === 'districts' && styles.locTabTextActive]}>
+                  {filterDistrict || 'Tüm ilçeler'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
 
-          {/* Konum arama input */}
+          {/* Bottom sheet ile uyumlu, tam genişlikte konum araması. */}
           <View style={styles.locSearchWrap}>
-            <Feather name="search" size={14} color={colors.textTertiary} />
-            <Input
+            <Feather name="search" size={18} color={colors.textTertiary} />
+            <BottomSheetTextInput
               placeholder={locationStep === 'cities' ? 'Şehir ara...' : 'İlçe ara...'}
+              placeholderTextColor={colors.textTertiary}
               value={locationFilter}
               onChangeText={setLocationFilter}
-              style={{ flex: 1, marginBottom: 0 }}
+              style={styles.locSearchInput}
+              autoCorrect={false}
+              autoCapitalize="words"
+              returnKeyType="search"
             />
           </View>
 
           {/* Konum listesi — scrollable */}
           <ScrollView style={styles.locList} nestedScrollEnabled>
             {locationStep === 'cities' ? (
-              allLocations
-                .filter((l) => !locationFilter || l.city.toLowerCase().includes(locationFilter.toLowerCase()))
-                .map((l) => (
+              <>
+                <TouchableOpacity
+                  style={[styles.locRow, !filterCity && styles.locRowActive]}
+                  onPress={handleSelectAllCities}
+                >
+                  <Text style={[styles.locRowText, !filterCity && styles.locRowTextActive]}>
+                    Tüm şehirler
+                  </Text>
+                  {!filterCity ? <Feather name="check" size={17} color={colors.primary} /> : null}
+                </TouchableOpacity>
+                {allLocations
+                  .filter((l) => !locationFilter || l.city.toLocaleLowerCase('tr').includes(locationFilter.toLocaleLowerCase('tr')))
+                  .map((l) => (
                   <TouchableOpacity
                     key={l.city}
                     style={[styles.locRow, filterCity === l.city && styles.locRowActive]}
@@ -495,7 +523,8 @@ export default function SearchScreen() {
                     </Text>
                     <Text style={styles.locRowCount}>{l.count}</Text>
                   </TouchableOpacity>
-                ))
+                  ))}
+              </>
             ) : !filterCity ? (
               <Text style={styles.locEmpty}>Önce şehir seç</Text>
             ) : (
@@ -504,12 +533,12 @@ export default function SearchScreen() {
                   style={[styles.locRow, !filterDistrict && styles.locRowActive]}
                   onPress={() => handleSelectDistrict('')}
                 >
-                  <Text style={[styles.locRowText, !filterDistrict && styles.locRowTextActive, { fontWeight: '600' as any }]}>
+                  <Text style={[styles.locRowText, !filterDistrict && styles.locRowTextActive]}>
                     Tüm ilçeler
                   </Text>
                 </TouchableOpacity>
                 {(filterCityData?.districts ?? [])
-                  .filter((d) => !locationFilter || d.toLowerCase().includes(locationFilter.toLowerCase()))
+                  .filter((d) => !locationFilter || d.toLocaleLowerCase('tr').includes(locationFilter.toLocaleLowerCase('tr')))
                   .map((d) => (
                     <TouchableOpacity
                       key={d}
@@ -882,7 +911,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing[2],
-    paddingHorizontal: spacing[2],
+    width: '100%',
+    minHeight: 52,
+    paddingHorizontal: spacing[4],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  locSearchInput: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: spacing[3],
+    fontSize: fontSize.md,
+    color: colors.textPrimary,
   },
   locList: {
     maxHeight: 280,

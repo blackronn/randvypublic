@@ -90,6 +90,7 @@ model User {
   receivedMessageLogs    MessageLog[]        @relation("MessageLogRecipient")
   createdAbuseReports    AbuseReport[]       @relation("AbuseReportReporter")
   reviewedAbuseReports   AbuseReport[]       @relation("AbuseReportReviewer")
+  updatedMobileReleasePolicies MobileReleasePolicy[] @relation("MobileReleasePolicyUpdater")
   paymentAttempts        PaymentAttempt[]
   googleCalendarConnections GoogleCalendarConnection[]
   googleCalendarOAuthStates GoogleCalendarOAuthState[]
@@ -1044,6 +1045,28 @@ model SubscriptionPlanConfig {
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   @@map("subscription_plan_configs")
+}
+
+/// iOS ve Android icin desteklenen minimum magaza surumunu merkezi olarak yonetir.
+/// OTA runtime secimi ayri olarak Expo/EAS tarafinda yapilir.
+model MobileReleasePolicy {
+  id                       String         @id @default(uuid()) @db.Uuid
+  platform                 DevicePlatform @unique
+  minimumVersion           String         @map("minimum_version")
+  latestVersion            String         @map("latest_version")
+  storeUrl                 String         @map("store_url")
+  forceUpdateTitle         String         @default("Randvy'yi güncelle") @map("force_update_title")
+  forceUpdateMessage       String         @default("Devam etmek için uygulamanın en güncel sürümünü yükle.") @map("force_update_message")
+  recommendedUpdateEnabled Boolean        @default(true) @map("recommended_update_enabled")
+  maintenanceMode          Boolean        @default(false) @map("maintenance_mode")
+  updatedById              String?        @map("updated_by_id") @db.Uuid
+  createdAt                DateTime       @default(now()) @map("created_at")
+  updatedAt                DateTime       @updatedAt @map("updated_at")
+
+  updatedBy User? @relation("MobileReleasePolicyUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([updatedById])
+  @@map("mobile_release_policies")
 }
 
 /// Baskı-öncesi üretilen QR kodları — randvy.com/q/{code}. Bir işletmeye

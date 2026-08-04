@@ -17,6 +17,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { colors } from '@/constants/theme';
 import { applyGlobalFont } from '@/constants/global-font';
 import { RandvySplashAnimation } from '@/components/brand/RandvySplashAnimation';
+import { AppUpdateGate } from '@/components/system/AppUpdateGate';
 
 // Plus Jakarta Sans'i tüm <Text>/<TextInput>'lere uygula (ilk render'dan önce).
 applyGlobalFont();
@@ -102,22 +103,29 @@ export default function RootLayout() {
 
   return (
     <AppProviders>
-      <AuthGate>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background }, animation: 'slide_from_right', gestureEnabled: true }}>
-          <Stack.Screen name="index" />
-          <Stack.Screen name="(auth)" />
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="business" />
-          <Stack.Screen name="appointment" />
-          <Stack.Screen name="business-panel" />
-          <Stack.Screen name="email-change" />
-          <Stack.Screen name="change-password" />
-          <Stack.Screen name="profile-help" />
-        </Stack>
-      </AuthGate>
-      {showBrandSplash && (
-        <RandvySplashAnimation onFinish={() => setShowBrandSplash(false)} />
-      )}
+      <AppUpdateGate>
+        <AuthGate>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: colors.background },
+              animation: 'slide_from_right',
+              gestureEnabled: true,
+            }}
+          >
+            <Stack.Screen name="index" />
+            <Stack.Screen name="(auth)" />
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="business" />
+            <Stack.Screen name="appointment" />
+            <Stack.Screen name="business-panel" />
+            <Stack.Screen name="email-change" />
+            <Stack.Screen name="change-password" />
+            <Stack.Screen name="profile-help" />
+          </Stack>
+        </AuthGate>
+      </AppUpdateGate>
+      {showBrandSplash && <RandvySplashAnimation onFinish={() => setShowBrandSplash(false)} />}
       <StatusBar style="dark" />
       <Toast />
     </AppProviders>

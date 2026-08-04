@@ -21,6 +21,7 @@ import {
   BellRing,
   ShieldAlert,
   Receipt,
+  Smartphone,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { clearToken } from '@/lib/auth';
@@ -42,6 +43,7 @@ const adminLinks = [
   { href: '/dashboard/subscription-plans', label: 'Abonelik Planları', icon: CreditCard },
   { href: '/dashboard/qr-codes', label: 'QR Kodlar', icon: QrCode },
   { href: '/dashboard/system', label: 'Sistem Durumu', icon: Activity },
+  { href: '/dashboard/mobile-versions', label: 'Mobil Sürümler', icon: Smartphone },
 ];
 
 const businessOwnerLinks = [

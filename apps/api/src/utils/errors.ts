@@ -11,6 +11,8 @@ export const ErrorCodes = {
   INTERNAL_ERROR: 'INTERNAL_ERROR',
   SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
   TOO_MANY_REQUESTS: 'TOO_MANY_REQUESTS',
+  APP_UPDATE_REQUIRED: 'APP_UPDATE_REQUIRED',
+  APP_MAINTENANCE: 'APP_MAINTENANCE',
 } as const;
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { body, param, query } from 'express-validator';
 import { prisma } from '@appointly/database';
+import { DevicePlatform } from '@prisma/client';
 import { adminController } from './admin.controller.js';
 import { adminService } from './admin.service.js';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
@@ -8,6 +9,8 @@ import { AppError, asyncHandler, ErrorCodes, sendSuccess } from '../../utils/err
 import { subscriptionsService } from '../subscriptions/subscriptions.service.js';
 import { qrService } from '../qr/qr.service.js';
 import { getSystemHealth } from './system-health.service.js';
+import { mobileReleaseService } from '../mobile-release/mobile-release.service.js';
+import { isValidAppVersion } from '../../utils/app-version.js';
 
 export const adminRouter = Router();
 
@@ -19,6 +22,55 @@ adminRouter.get(
   '/system-health',
   asyncHandler(async (_req, res) => {
     sendSuccess(res, await getSystemHealth());
+  }),
+);
+
+adminRouter.get(
+  '/mobile-release-policies',
+  asyncHandler(async (_req, res) => {
+    sendSuccess(res, await mobileReleaseService.listPolicies());
+  }),
+);
+
+adminRouter.patch(
+  '/mobile-release-policies/:platform',
+  [
+    param('platform').isIn(['ios', 'android']),
+    body('minimumVersion')
+      .optional()
+      .custom((value) => typeof value === 'string' && isValidAppVersion(value)),
+    body('latestVersion')
+      .optional()
+      .custom((value) => typeof value === 'string' && isValidAppVersion(value)),
+    body('storeUrl')
+      .optional()
+      .trim()
+      .isURL({ protocols: ['https'], require_protocol: true })
+      .isLength({ max: 2048 }),
+    body('forceUpdateTitle').optional().trim().isLength({ min: 3, max: 120 }),
+    body('forceUpdateMessage').optional().trim().isLength({ min: 3, max: 500 }),
+    body('recommendedUpdateEnabled').optional().isBoolean(),
+    body('maintenanceMode').optional().isBoolean(),
+    body('confirmMinimumVersionChange').optional().isBoolean(),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const platform = req.params.platform === 'ios' ? DevicePlatform.IOS : DevicePlatform.ANDROID;
+    const updated = await mobileReleaseService.updatePolicy(
+      platform,
+      {
+        minimumVersion: req.body.minimumVersion,
+        latestVersion: req.body.latestVersion,
+        storeUrl: req.body.storeUrl,
+        forceUpdateTitle: req.body.forceUpdateTitle,
+        forceUpdateMessage: req.body.forceUpdateMessage,
+        recommendedUpdateEnabled: req.body.recommendedUpdateEnabled,
+        maintenanceMode: req.body.maintenanceMode,
+        confirmMinimumVersionChange: req.body.confirmMinimumVersionChange,
+      },
+      req.user!.userId,
+    );
+    sendSuccess(res, updated, 200, 'Mobil surum politikasi guncellendi');
   }),
 );
 

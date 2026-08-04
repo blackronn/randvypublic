@@ -14,6 +14,7 @@ import {
 import { generateAvailableSlots } from './availability-slots.js';
 import { canUseBusinessWhatsApp } from './business-whatsapp-settings.js';
 import { resolveCampaignPrice } from '../campaigns/campaign-pricing.js';
+import { turkishSearchVariants } from '../../utils/turkish-search.js';
 
 export interface ListBusinessesQuery {
   category?: string;
@@ -68,6 +69,7 @@ export class BusinessesService {
     const limit = query.limit ?? 20;
     const hasGeo = query.lat !== undefined && query.lng !== undefined;
     const now = new Date();
+    const searchVariants = query.search ? turkishSearchVariants(query.search) : [];
 
     // Türkçe I/İ + büyük-küçük harf varyantları — "İstanbul" filtresi "Istanbul"
     // şeklinde kaydedilmiş işletmeleri de bulsun (veri tutarsızlığına dayanıklı).
@@ -92,17 +94,19 @@ export class BusinessesService {
           status: { in: ['TRIALING', 'ACTIVE', 'CANCELLED'] },
           endDate: { gt: new Date() },
         },
-        ...(query.search && {
+        ...(searchVariants.length > 0 && {
           OR: [
-            { name: { contains: query.search, mode: 'insensitive' } },
-            {
+            ...searchVariants.map((search) => ({
+              name: { contains: search, mode: 'insensitive' as const },
+            })),
+            ...searchVariants.map((search) => ({
               services: {
                 some: {
-                  name: { contains: query.search, mode: 'insensitive' },
+                  name: { contains: search, mode: 'insensitive' as const },
                   isActive: true,
                 },
               },
-            },
+            })),
           ],
         }),
         ...(query.category && {
