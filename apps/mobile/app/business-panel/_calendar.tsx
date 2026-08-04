@@ -51,6 +51,7 @@ import {
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { PanelAppointment, PanelService, PanelStaff } from '@/types/business-panel';
 import {
+  appointmentDisplayName,
   appointmentDurationMinutes,
   appointmentServiceNames,
   appointmentServiceSummary,
@@ -111,13 +112,6 @@ function timeToPickerDate(time: string): Date {
 
 function dateToTimeValue(date: Date): string {
   return `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
-}
-
-function appointmentDisplayName(ap: PanelAppointment): string {
-  // Öncelik: kayıtlı user → walkInName (misafir veya owner'ın yazdığı isim) → fallback
-  if (ap.customer) return `${ap.customer.firstName} ${ap.customer.lastName}`.trim();
-  if (ap.walkInName) return ap.walkInName;
-  return 'Kapıdan Müşteri';
 }
 
 function statusVariant(status: PanelAppointment['status']): 'warning' | 'success' | 'neutral' | 'error' {

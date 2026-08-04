@@ -17,6 +17,30 @@ export type DisplayableAppointment = {
   services?: DisplayAppointmentService[] | null;
 };
 
+export type NamedAppointment = {
+  customer?: { firstName: string; lastName: string } | null;
+  manualCustomer?: { firstName: string; lastName?: string | null } | null;
+  walkInName?: string | null;
+};
+
+/**
+ * Musteri adi oncelik sirasi: App'e kayitli musteri -> isletmenin kendi
+ * musteri listesinden secilen (App'e kayitli olmayan) musteri -> serbest
+ * yazilan isim -> "Kapidan Musteri". manualCustomer kontrolu olmadan, App'e
+ * kayitli olmayan mevcut bir musteri secilerek olusturulan randevular
+ * kapidan musteri gibi gorunur.
+ */
+export function appointmentDisplayName(appointment: NamedAppointment): string {
+  if (appointment.customer) {
+    return `${appointment.customer.firstName} ${appointment.customer.lastName}`.trim();
+  }
+  if (appointment.manualCustomer) {
+    return `${appointment.manualCustomer.firstName} ${appointment.manualCustomer.lastName ?? ''}`.trim();
+  }
+  if (appointment.walkInName) return appointment.walkInName;
+  return 'Kapıdan Müşteri';
+}
+
 export function appointmentServices(appointment: DisplayableAppointment): DisplayAppointmentService[] {
   if (Array.isArray(appointment.services) && appointment.services.length > 0) {
     return appointment.services;

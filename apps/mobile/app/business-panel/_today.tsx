@@ -45,14 +45,11 @@ import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme
 import { LoadingSpinner } from '@/components/ui';
 import { RandvyLogo } from '@/components/brand/RandvyLogo';
 import type { DashboardStats, PanelAppointment } from '@/types/business-panel';
-import { appointmentDurationMinutes, appointmentServiceNames } from '@/utils/appointment-display';
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-function apptName(ap: PanelAppointment): string {
-  if (ap.customer) return `${ap.customer.firstName} ${ap.customer.lastName}`.trim();
-  if (ap.walkInName) return ap.walkInName;
-  return 'Kapıdan Müşteri';
-}
+import {
+  appointmentDisplayName as apptName,
+  appointmentDurationMinutes,
+  appointmentServiceNames,
+} from '@/utils/appointment-display';
 
 function isOngoing(ap: PanelAppointment): boolean {
   const now = new Date();

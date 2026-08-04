@@ -25,6 +25,15 @@ export interface PanelAppointment {
     phone?: string | null;
     avatarUrl?: string | null;
   } | null;
+  // App'e kayitli olmayan, isletmenin kendi musteri listesinden secilen musteri.
+  // Manuel randevuda customer bos ama bu dolu olabilir — musteri adi bundan gelir.
+  manualCustomer?: {
+    id: string;
+    firstName: string;
+    lastName: string | null;
+    email?: string | null;
+    phone?: string | null;
+  } | null;
   service: { id: string; name: string; durationMinutes: number; price: number };
   services?: Array<{
     id: string;

@@ -19,7 +19,11 @@ import { Badge, Button, Card, EmptyState, LoadingSpinner, ScreenHeader } from '@
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { AppointmentStatus, PanelAppointment } from '@/types/business-panel';
 import { formatAppointmentDate } from '@/utils/date';
-import { appointmentDurationMinutes, appointmentServiceNames } from '@/utils/appointment-display';
+import {
+  appointmentDisplayName,
+  appointmentDurationMinutes,
+  appointmentServiceNames,
+} from '@/utils/appointment-display';
 
 const STATUS_FILTERS: { key: AppointmentStatus | 'ALL'; label: string }[] = [
   { key: 'ALL', label: 'Tümü' },
@@ -139,11 +143,7 @@ export default function BusinessAppointmentsScreen() {
             <TouchableOpacity onPress={() => router.push(`/appointment/${item.id}`)}>
               <View style={styles.row}>
                 <Text style={styles.name}>
-                  {item.customer
-                    ? `${item.customer.firstName} ${item.customer.lastName}`.trim()
-                    : item.walkInName
-                      ? item.walkInName
-                      : 'Kapıdan Müşteri'}
+                  {appointmentDisplayName(item)}
                 </Text>
                 <Badge label={statusLabel(item.status)} variant={statusVariant(item.status)} />
               </View>

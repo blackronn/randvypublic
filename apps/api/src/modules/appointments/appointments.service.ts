@@ -225,6 +225,7 @@ export function formatAppointment(appointment: Appointment & Record<string, unkn
       }
       : undefined,
     customer: appointment.customer,
+    manualCustomer: appointment.manualCustomer,
     review: appointment.review,
   };
 }
