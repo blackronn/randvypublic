@@ -107,6 +107,8 @@ export class SubscriptionPurchaseService {
     const pendingAttempt = await this.deps.attempts.findPendingForBusiness(input.businessId);
     if (pendingAttempt) {
       const hasReusableIyzicoForm = this.deps.providerName === 'iyzico'
+        && pendingAttempt.plan === input.plan
+        && pendingAttempt.amountKurus === plan.amountKurus
         && typeof pendingAttempt.providerPayload?.checkoutFormContent === 'string'
         && pendingAttempt.providerPayload.checkoutFormContent.length > 0;
       if (hasReusableIyzicoForm) {

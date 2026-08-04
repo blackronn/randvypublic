@@ -97,20 +97,24 @@ describe('SubscriptionPurchaseService.startCheckout', () => {
       idFactory: () => 'attempt-new',
     });
 
-    await expect(service.startCheckout({
+    const checkoutInput = {
       businessId: 'business-1',
       userId: 'user-1',
-      plan: 'MONTHLY',
+      plan: 'MONTHLY' as const,
       returnTarget: 'https://randvy.com/business-panel/subscription',
       customerIp: '127.0.0.1',
       successCallbackUrl: () => 'https://api.randvy.com/api/subscription-return/iyzico?state=new',
-      checkoutPageUrl: (attemptId) => `https://api.randvy.com/api/subscription-checkout/iyzico?state=${attemptId}`,
-    })).resolves.toEqual({
+      checkoutPageUrl: (attemptId: string) => `https://api.randvy.com/api/subscription-checkout/iyzico?state=${attemptId}`,
+    };
+
+    await expect(service.startCheckout(checkoutInput)).resolves.toEqual({
       attemptId: 'attempt-existing',
       checkoutUrl: 'https://api.randvy.com/api/subscription-checkout/iyzico?state=attempt-existing',
       provider: 'iyzico',
       expiresAt: new Date('2026-07-13T09:30:00.000Z'),
     });
+    await expect(service.startCheckout({ ...checkoutInput, plan: 'QUARTERLY' }))
+      .rejects.toThrow(/devam eden bir odeme/i);
     expect(createCheckout).not.toHaveBeenCalled();
     expect(store.records.size).toBe(1);
   });

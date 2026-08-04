@@ -56,7 +56,9 @@ router.get(
   '/api/subscription-plans',
   asyncHandler(async (_req, res) => {
     const plans = await prisma.subscriptionPlanConfig.findMany({
-      where: { isActive: true },
+      // TEST_DAILY yalnizca admin tarafindan canli yenileme testi icindir;
+      // aktif edilse bile halka acik web fiyat listesine sizmamali.
+      where: { isActive: true, key: { not: 'TEST_DAILY' } },
       orderBy: { sortOrder: 'asc' },
       select: { key: true, label: true, months: true, amountKurus: true },
     });

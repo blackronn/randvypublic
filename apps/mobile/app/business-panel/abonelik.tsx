@@ -343,11 +343,10 @@ export default function AbonelikScreen() {
       const successBase = Linking.createURL('subscription/success');
 
       // 1. Backend'den checkout URL al
-      const payPlan = recurringSupported && billingType === 'recurring' ? 'MONTHLY' : selectedPlan;
       const res = await api.post<{ data: { checkoutUrl: string; attemptId: string; sessionId: string } }>(
         `/api/businesses/${businessId}/subscription/checkout`,
         {
-          plan: payPlan,
+          plan: selectedPlan,
           billingType: recurringSupported ? billingType : 'one_time',
           agreementAccepted: true,
           agreementVersion: BUSINESS_SUBSCRIPTION_VERSION,
