@@ -83,7 +83,45 @@ describe('IyzicoPaymentProvider subscription checkout', () => {
       conversationId: 'attempt-1',
       pricingPlanReferenceCode: 'plan-3m',
       subscriptionInitialStatus: 'ACTIVE',
-      customer: expect.objectContaining({ email: 'burak@randvy.com', gsmNumber: '+905321112233' }),
+      customer: expect.objectContaining({
+        email: 'burak@randvy.com',
+        gsmNumber: '+905321112233',
+        identityNumber: '11111111111',
+      }),
+    }));
+  });
+
+  it('uses the invoice identity selected by the customer instead of the fallback value', async () => {
+    const initializeSubscription = vi.fn().mockResolvedValue({
+      status: 'success', token: 'invoice-checkout-token', tokenExpireTime: 1800,
+      checkoutFormContent: '<script>iyziInit={}</script>',
+    });
+    const adapter = client({
+      listProducts: vi.fn().mockResolvedValue({
+        status: 'success',
+        data: { items: [{ referenceCode: 'product-1', name: config.subscriptionProductName }] },
+      }),
+      listPricingPlans: vi.fn().mockResolvedValue({
+        status: 'success',
+        data: {
+          items: [{
+            referenceCode: 'plan-3m', productReferenceCode: 'product-1',
+            name: 'Randvy 3 Aylik 299900', price: 2999, currencyCode: 'TRY',
+            paymentInterval: 'MONTHLY', paymentIntervalCount: 3,
+          }],
+        },
+      }),
+      initializeSubscription,
+    });
+    const provider = new IyzicoPaymentProvider({ config, client: adapter });
+
+    await provider.createCheckout({
+      ...checkoutParams(),
+      customerIdentityNumber: '12345678901',
+    });
+
+    expect(initializeSubscription).toHaveBeenCalledWith(expect.objectContaining({
+      customer: expect.objectContaining({ identityNumber: '12345678901' }),
     }));
   });
 

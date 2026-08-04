@@ -364,6 +364,10 @@ export class IyzicoPaymentProvider implements PaymentProvider {
     const pricingPlanReferenceCode = await this.ensurePricingPlan(params.plan, params.amountKurus);
     const productReferenceCode = await this.ensureProductReference();
     const fullName = `${params.customerFirstName} ${params.customerLastName}`.trim();
+    const identityNumber = params.customerIdentityNumber?.trim() || this.config.buyerIdentityNumber;
+    if (!/^\d{10,11}$/.test(identityNumber)) {
+      throw new AppError('iyzico alici kimlik veya vergi numarasi gecersiz', 422, ErrorCodes.VALIDATION_ERROR);
+    }
     const address = params.billingAddress;
     const iyzicoAddress = {
       contactName: fullName,
@@ -384,7 +388,7 @@ export class IyzicoPaymentProvider implements PaymentProvider {
         surname: params.customerLastName,
         gsmNumber: normalizePhone(params.customerPhone),
         email: params.customerEmail,
-        identityNumber: this.config.buyerIdentityNumber,
+        identityNumber,
         billingAddress: iyzicoAddress,
         shippingAddress: iyzicoAddress,
       },

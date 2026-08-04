@@ -10,6 +10,7 @@ export interface CheckoutParams {
   customerPhone?: string;
   customerFirstName?: string;
   customerLastName?: string;
+  customerIdentityNumber?: string;
   customerIp?: string;
   billingAddress?: {
     address: string;

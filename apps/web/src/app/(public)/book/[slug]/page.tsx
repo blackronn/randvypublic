@@ -791,7 +791,7 @@ function ConfirmStep({
                     onChange={(e) => onGuestChange('otp', e.target.value)}
                     inputMode="numeric"
                     maxLength={6}
-                    className="w-full p-2.5 rounded-md border border-border-soft text-sm tracking-[0.35em] text-center font-semibold focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    className="w-full p-2.5 rounded-md border border-border-soft text-sm tracking-[0.35em] text-center font-semibold placeholder:text-xs placeholder:tracking-normal placeholder:font-normal focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
                   />
                 </div>
               )}
@@ -825,7 +825,7 @@ function ConfirmStep({
           {!isLoggedIn && !guestMode
             ? 'Giriş Yap ve Onayla'
             : !isLoggedIn && guestMode && !guestOtpSent
-              ? 'WhatsApp Kodu Gonder'
+              ? 'Randevuyu Onayla'
             : `Randevuyu Onayla · ${formatPriceRange(totals.minPrice, totals.maxPrice)}`}
         </Button>
       </div>
