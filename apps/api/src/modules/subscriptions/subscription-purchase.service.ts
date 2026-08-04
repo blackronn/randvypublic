@@ -106,6 +106,17 @@ export class SubscriptionPurchaseService {
     await this.deps.attempts.expireStaleForBusiness(input.businessId, now);
     const pendingAttempt = await this.deps.attempts.findPendingForBusiness(input.businessId);
     if (pendingAttempt) {
+      const hasReusableIyzicoForm = this.deps.providerName === 'iyzico'
+        && typeof pendingAttempt.providerPayload?.checkoutFormContent === 'string'
+        && pendingAttempt.providerPayload.checkoutFormContent.length > 0;
+      if (hasReusableIyzicoForm) {
+        return {
+          checkoutUrl: input.checkoutPageUrl(pendingAttempt.id),
+          attemptId: pendingAttempt.id,
+          provider: 'iyzico',
+          expiresAt: pendingAttempt.expiresAt,
+        };
+      }
       throw new AppError(
         'Bu isletme icin devam eden bir odeme islemi var. Acik odeme sayfasini tamamlayin veya suresi dolunca tekrar deneyin.',
         409,

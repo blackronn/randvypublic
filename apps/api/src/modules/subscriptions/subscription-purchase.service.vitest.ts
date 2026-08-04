@@ -44,6 +44,77 @@ function createAttemptStore() {
 }
 
 describe('SubscriptionPurchaseService.startCheckout', () => {
+  it('reopens a pending iyzico checkout instead of blocking the customer', async () => {
+    const createCheckout = vi.fn<PaymentProvider['createCheckout']>();
+    const store = createAttemptStore();
+    await store.repo.create({
+      id: 'attempt-existing',
+      businessId: 'business-1',
+      userId: 'user-1',
+      provider: 'IYZICO',
+      externalOrderId: 'iyzico-token',
+      plan: 'MONTHLY',
+      amountKurus: 115999,
+      currency: 'TRY',
+      status: 'PENDING',
+      returnTarget: 'https://randvy.com/business-panel/subscription',
+      providerPayload: { checkoutFormContent: '<script>iyzico</script>' },
+      expiresAt: new Date('2026-07-13T09:30:00.000Z'),
+      verifiedAt: null,
+      processedAt: null,
+      createdAt: new Date('2026-07-13T09:00:00.000Z'),
+      updatedAt: new Date('2026-07-13T09:00:00.000Z'),
+    });
+
+    const service = new SubscriptionPurchaseService({
+      providerName: 'iyzico',
+      provider: { createCheckout, verifyCheckout: vi.fn() },
+      attempts: store.repo,
+      plans: {
+        async getPlanConfig() {
+          return { key: 'MONTHLY', label: 'Aylik', months: 1, amountKurus: 115999 };
+        },
+      },
+      businesses: {
+        async getById() {
+          return {
+            id: 'business-1', phone: '05323999997', ownerEmail: 'owner@randvy.com',
+            ownerFirstName: 'Burak', ownerLastName: 'Oğuzhan',
+            address: { street: 'Moda Caddesi 1', city: 'İstanbul', country: 'Türkiye', postalCode: '34710' },
+            subscription: null,
+          };
+        },
+      },
+      subscriptions: {
+        async create() {
+          throw new Error('not expected');
+        },
+        async getByBusiness() {
+          return null;
+        },
+      },
+      clock: () => new Date('2026-07-13T09:05:00.000Z'),
+      idFactory: () => 'attempt-new',
+    });
+
+    await expect(service.startCheckout({
+      businessId: 'business-1',
+      userId: 'user-1',
+      plan: 'MONTHLY',
+      returnTarget: 'https://randvy.com/business-panel/subscription',
+      customerIp: '127.0.0.1',
+      successCallbackUrl: () => 'https://api.randvy.com/api/subscription-return/iyzico?state=new',
+      checkoutPageUrl: (attemptId) => `https://api.randvy.com/api/subscription-checkout/iyzico?state=${attemptId}`,
+    })).resolves.toEqual({
+      attemptId: 'attempt-existing',
+      checkoutUrl: 'https://api.randvy.com/api/subscription-checkout/iyzico?state=attempt-existing',
+      provider: 'iyzico',
+      expiresAt: new Date('2026-07-13T09:30:00.000Z'),
+    });
+    expect(createCheckout).not.toHaveBeenCalled();
+    expect(store.records.size).toBe(1);
+  });
+
   it('creates a Tami attempt using server-side plan pricing', async () => {
     const checkout = vi.fn<PaymentProvider['createCheckout']>().mockResolvedValue({
       checkoutUrl: 'https://sandbox-portal.tami.com.tr/hostedPaymentPage?token=x',

@@ -16,6 +16,11 @@ export function isAllowedIyzicoCallbackOrigin(origin: string | undefined) {
   return !origin || origin === 'null' || IYZICO_CALLBACK_ORIGINS.has(origin);
 }
 
+export function isIyzicoCheckoutDocumentRequest(method: string, path: string) {
+  return path === '/api/subscription-checkout/iyzico'
+    && (method === 'GET' || method === 'HEAD' || method === 'POST');
+}
+
 export function createApp(): express.Express {
   const app = express();
 
@@ -64,6 +69,17 @@ export function createApp(): express.Express {
   app.use((req, res, next) => {
     if (req.path === '/api/subscription-return/iyzico') {
       iyzicoCallbackCors(req, res, next);
+      return;
+    }
+    // Bu endpoint bir JSON API istegi degil, dis tarayicida acilan ve kendi
+    // icinde form gonderen tek kullanimlik bir HTML dokumanidir. iOS
+    // ASWebAuthenticationSession form POST'unda Origin'i literal "null"
+    // gonderebilir. Genel CORS'u tamamen gevsetmek yerine yalnizca imzali
+    // state ile korunan bu dokuman rotasini CORS denetiminin disinda tutuyoruz.
+    // CORS response header'i eklenmedigi icin cross-origin fetch yaniti yine
+    // tarayici tarafindan okunamaz.
+    if (isIyzicoCheckoutDocumentRequest(req.method, req.path)) {
+      next();
       return;
     }
     appCors(req, res, next);
