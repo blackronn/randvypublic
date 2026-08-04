@@ -396,6 +396,9 @@ importers:
       '@types/react':
         specifier: ~19.1.17
         version: 19.1.17
+      babel-preset-expo:
+        specifier: ~54.0.12
+        version: 54.0.12(@babel/core@7.29.6)(@babel/runtime@7.29.2)(expo@54.0.36)(react-refresh@0.14.2)
       eslint:
         specifier: ^9.28.0
         version: 9.39.4(jiti@1.21.7)
@@ -11195,7 +11198,7 @@ snapshots:
 
   babel-plugin-react-compiler@1.0.0:
     dependencies:
-      '@babel/types': 7.29.0
+      '@babel/types': 7.29.7
 
   babel-plugin-react-native-web@0.21.2: {}
 

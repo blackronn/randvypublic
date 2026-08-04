@@ -3,6 +3,7 @@
     "name": "Randvy",
     "slug": "randvy",
     "version": "1.0.2",
+    "platforms": ["ios", "android"],
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "appointly",
