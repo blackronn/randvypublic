@@ -31,16 +31,6 @@ const APP_STORE_PLAN_PRICES_KURUS: Record<'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' |
   ANNUAL: 1149900,
 };
 
-interface Payment {
-  id: string;
-  amount: number;
-  currency: string;
-  method: 'CARD' | 'CASH';
-  status: 'SUCCESS' | 'FAILED' | 'PENDING';
-  paidAt: string | null;
-  createdAt: string;
-}
-
 interface Subscription {
   id: string;
   plan: PlanKey;
@@ -50,7 +40,6 @@ interface Subscription {
   price: number;
   isRecurring: boolean;
   source: SubscriptionSource;
-  payments: Payment[];
 }
 
 interface Plan {
@@ -76,11 +65,6 @@ const STATUS_CONFIG: Record<SubStatus, { label: string; color: string; bg: strin
 
 function fmtDate(d: string) { return format(new Date(d), 'd MMMM yyyy', { locale: tr }); }
 function fmtTL(kurus: number) { return `₺${(kurus / 100).toLocaleString('tr-TR')}`; }
-function fmtCurrency(amount: number, currency: string) {
-  const sym = currency.toUpperCase() === 'TRY' ? '₺' : currency.toUpperCase();
-  return `${sym}${amount.toLocaleString('tr-TR')}`;
-}
-
 type TrialInfo = {
   label: string;
   description: string;
@@ -795,42 +779,6 @@ export default function AbonelikScreen() {
             </View>
           )}
 
-          {/* ── Ödeme geçmişi ── (Apple'da gizli: gösterilen tutar App Store'un
-               tahsil ettiğiyle uyuşmuyor — backend plan fiyatını yazıyoruz) */}
-          {sub && sub.payments.length > 0 && sub.source !== 'APPLE' && sub.source !== 'GOOGLE_PLAY' && (
-            <View style={s.section}>
-              <Text style={s.sectionTitle}>Ödeme Geçmişi</Text>
-              <View style={s.paymentList}>
-                {sub.payments.map((p, i) => (
-                  <View key={p.id}>
-                    <View style={s.paymentRow}>
-                      <View style={[s.paymentIcon, { backgroundColor: p.status === 'SUCCESS' ? '#d1fae5' : '#fee2e2' }]}>
-                        <Feather name={p.status === 'SUCCESS' ? 'check' : 'x'} size={13}
-                          color={p.status === 'SUCCESS' ? '#059669' : '#dc2626'} />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={s.paymentAmount}>{fmtCurrency(p.amount, p.currency)}</Text>
-                        <Text style={s.paymentMeta}>
-                          {p.method === 'CARD' ? 'Kart' : 'Nakit'} · {fmtDate(p.paidAt ?? p.createdAt)}
-                        </Text>
-                      </View>
-                      <View style={[s.paymentStatus, {
-                        backgroundColor: p.status === 'SUCCESS' ? '#d1fae5' : p.status === 'FAILED' ? '#fee2e2' : '#fef3c7',
-                      }]}>
-                        <Text style={[s.paymentStatusText, {
-                          color: p.status === 'SUCCESS' ? '#059669' : p.status === 'FAILED' ? '#dc2626' : '#d97706',
-                        }]}>
-                          {p.status === 'SUCCESS' ? 'Başarılı' : p.status === 'FAILED' ? 'Başarısız' : 'Bekliyor'}
-                        </Text>
-                      </View>
-                    </View>
-                    {i < sub.payments.length - 1 && <View style={s.paymentDivider} />}
-                  </View>
-                ))}
-              </View>
-            </View>
-          )}
-
           {/* ── Destek ── */}
           <View style={s.supportBox}>
             <Feather name="headphones" size={16} color={colors.primary} />
@@ -1030,14 +978,6 @@ const s = StyleSheet.create({
 
   // Ödeme geçmişi
   section: { gap: spacing[2] },
-  paymentList: { backgroundColor: colors.white, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border + '33', overflow: 'hidden' },
-  paymentRow: { flexDirection: 'row', alignItems: 'center', padding: spacing[3], gap: spacing[3] },
-  paymentIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  paymentAmount: { fontSize: fontSize.md, fontWeight: fontWeight.semibold as any, color: colors.textPrimary },
-  paymentMeta: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 1 },
-  paymentStatus: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
-  paymentStatusText: { fontSize: 10, fontWeight: fontWeight.semibold as any },
-  paymentDivider: { height: 1, backgroundColor: colors.border + '33', marginLeft: 52 },
 
   cancelBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 6,

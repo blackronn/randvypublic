@@ -67,11 +67,16 @@ export interface CreateSubscriptionInput {
 }
 
 export class SubscriptionsService {
+  // Ödeme geçmişi artık panelde gösterilmiyor (admin panelinden okunuyor), ama
+  // `payments` alanı response'tan TAMAMEN kaldırılamaz: mağazadaki eski mobil
+  // build'ler `sub.payments.length` okuyor ve alan yoksa abonelik ekranı
+  // çöküyor. runtimeVersion policy'si appVersion olduğu için o build'ler OTA
+  // güncellemesi de alamıyor. Alan kalsın, ama sınırsız büyümesin.
   async getByBusiness(businessId: string) {
     return prisma.subscription.findUnique({
       where: { businessId },
       include: {
-        payments: { orderBy: { createdAt: 'desc' } },
+        payments: { orderBy: { createdAt: 'desc' }, take: 24 },
       },
     });
   }

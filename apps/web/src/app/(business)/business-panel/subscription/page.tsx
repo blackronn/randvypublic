@@ -20,16 +20,6 @@ type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIALING';
 type PlanKey = 'TEST_DAILY' | 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
 type SubscriptionSource = 'APPLE' | 'GOOGLE_PLAY' | 'IYZICO' | 'ADMIN_GRANT' | 'STRIPE' | 'TAMI';
 
-interface Payment {
-  id: string;
-  amount: number;
-  currency: string;
-  method: 'CARD' | 'CASH';
-  status: 'SUCCESS' | 'FAILED' | 'PENDING';
-  paidAt: string | null;
-  createdAt: string;
-}
-
 interface Subscription {
   id: string;
   plan: PlanKey;
@@ -42,7 +32,6 @@ interface Subscription {
   nextChargeAt: string | null;
   lastPaymentFailedAt: string | null;
   lastPaymentFailureReason: string | null;
-  payments: Payment[];
 }
 
 interface Plan {
@@ -91,10 +80,6 @@ const PLAN_LABEL: Record<PlanKey, string> = {
 const fmtDate = (d: string) =>
   new Date(d).toLocaleDateString('tr-TR', { day: '2-digit', month: 'long', year: 'numeric' });
 const fmtTL = (kurus: number) => `₺${(kurus / 100).toLocaleString('tr-TR')}`;
-const fmtAmount = (amount: number, currency: string) => {
-  const sym = currency.toUpperCase() === 'TRY' ? '₺' : currency.toUpperCase();
-  return `${sym}${amount.toLocaleString('tr-TR')}`;
-};
 const daysBetween = (a: Date, b: Date) =>
   Math.ceil((a.getTime() - b.getTime()) / (1000 * 60 * 60 * 24));
 
@@ -609,40 +594,6 @@ export default function SubscriptionPage() {
             </div>
           )}
 
-          {/* Ödeme Geçmişi */}
-          {sub && sub.payments.length > 0 && (
-            <div className="bg-white rounded-xl border border-border-soft overflow-hidden">
-              <div className="px-5 py-3 border-b border-border-soft">
-                <h3 className="font-semibold">Ödeme Geçmişi</h3>
-              </div>
-              <div className="divide-y divide-border-soft">
-                {sub.payments.map((p) => (
-                  <div key={p.id} className="flex items-center gap-3 p-4">
-                    <div className={cn(
-                      'w-9 h-9 rounded-full grid place-items-center shrink-0',
-                      p.status === 'SUCCESS' ? 'bg-emerald-100' : p.status === 'FAILED' ? 'bg-red-100' : 'bg-amber-100',
-                    )}>
-                      {p.status === 'SUCCESS' ? <Check size={14} className="text-emerald-600" /> : <XCircle size={14} className="text-red-600" />}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-semibold">{fmtAmount(p.amount, p.currency)}</p>
-                      <p className="text-xs text-ink-dim">
-                        {p.method === 'CARD' ? 'Kart' : 'Nakit'} · {fmtDate(p.paidAt ?? p.createdAt)}
-                      </p>
-                    </div>
-                    <span className={cn(
-                      'text-xs font-semibold px-2 py-0.5 rounded-full',
-                      p.status === 'SUCCESS' && 'bg-emerald-100 text-emerald-700',
-                      p.status === 'FAILED' && 'bg-red-100 text-red-700',
-                      p.status === 'PENDING' && 'bg-amber-100 text-amber-700',
-                    )}>
-                      {p.status === 'SUCCESS' ? 'Başarılı' : p.status === 'FAILED' ? 'Başarısız' : 'Bekliyor'}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       )}
 
