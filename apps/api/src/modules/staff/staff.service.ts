@@ -191,6 +191,7 @@ export class StaffService {
       color: member.color,
       isActive: member.isActive,
       isAvailable: member.isAvailable,
+      autoConfirmAppointments: member.autoConfirmAppointments,
       isOwner: !!business && member.userId === business.ownerId,
       workHours: member.workHours,
       services: member.staffServices.map((ss) => ({
