@@ -237,8 +237,8 @@ model BusinessAddress {
   district   String?
   country    String  @default("TR")
   postalCode String? @map("postal_code")
-  latitude   Float
-  longitude  Float
+  latitude   Float?
+  longitude  Float?
 
   business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
 

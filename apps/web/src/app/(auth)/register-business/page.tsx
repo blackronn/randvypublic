@@ -42,9 +42,11 @@ interface PlacePrediction {
 }
 
 interface AddressState {
-  street: string; city: string; district: string;
-  latitude: number; longitude: number;
+  street: string; city: string; district: string; postalCode: string;
+  latitude: number | null; longitude: number | null;
 }
+
+const emptyAddress: AddressState = { street: '', city: '', district: '', postalCode: '', latitude: null, longitude: null };
 
 // ── Password strength ─────────────────────────────────────────────────────────
 
@@ -111,7 +113,7 @@ export default function RegisterBusinessPage() {
   const [showPredictions, setShowPredictions] = useState(false);
   const [loadingSearch, setLoadingSearch] = useState(false);
   const [placeId, setPlaceId] = useState('');
-  const [address, setAddress] = useState<AddressState>({ street: '', city: '', district: '', latitude: 0, longitude: 0 });
+  const [address, setAddress] = useState<AddressState>(emptyAddress);
   const [placeConfirmed, setPlaceConfirmed] = useState(false);
   const [bizErrors, setBizErrors] = useState<Record<string, string>>({});
   const [consent, setConsent] = useState(false);
@@ -141,7 +143,7 @@ export default function RegisterBusinessPage() {
     setSearchInput(text);
     setPlaceConfirmed(false);
     setPlaceId('');
-    setAddress({ street: '', city: '', district: '', latitude: 0, longitude: 0 });
+    setAddress(emptyAddress);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (text.length < 2) { setPredictions([]); setShowPredictions(false); return; }
     debounceRef.current = setTimeout(async () => {
@@ -178,8 +180,9 @@ export default function RegisterBusinessPage() {
         street: streetNum ? `${street} No:${streetNum}` : (street || d.formatted_address),
         city,
         district,
-        latitude: d.geometry?.location?.lat ?? 0,
-        longitude: d.geometry?.location?.lng ?? 0,
+        postalCode: '',
+        latitude: d.geometry?.location?.lat || null,
+        longitude: d.geometry?.location?.lng || null,
       });
       if (d.formatted_phone_number && !phone)
         setPhone(d.formatted_phone_number.replace(/\s/g, ''));
@@ -194,6 +197,7 @@ export default function RegisterBusinessPage() {
     if (!searchInput.trim()) errs.name = 'İşletme adı gerekli';
     else if (!manualAddress && !placeId) errs.name = 'Listeden bir işletme seçin veya adresi elle girin';
     if (manualAddress && !address.city.trim()) errs.city = 'İl gerekli';
+    if (manualAddress && !address.street.trim()) errs.street = 'Açık adres gerekli';
     if (!categoryId) errs.category = 'Kategori seçin';
     if (!phone.replace(/\D/g, '') || phone.replace(/\D/g, '').length < 10)
       errs.phone = 'Geçerli telefon numarası girin (10 hane)';
@@ -213,6 +217,18 @@ export default function RegisterBusinessPage() {
     setApiError('');
     setSubmitting(true);
     try {
+      let resolvedAddress = address;
+      if ((!address.latitude || !address.longitude) && address.city && address.street) {
+        try {
+          const text = [address.street, address.district, address.city, address.postalCode, 'Türkiye'].filter(Boolean).join(', ');
+          const geocode: any = await api.get(`/api/places/geocode?address=${encodeURIComponent(text)}`);
+          const coords = geocode.data?.data;
+          if (coords?.latitude && coords?.longitude) {
+            resolvedAddress = { ...address, latitude: coords.latitude, longitude: coords.longitude };
+            setAddress(resolvedAddress);
+          }
+        } catch { /* Koordinatsız kayıt backend tarafından desteklenir. */ }
+      }
       // 1. Hesabı oluştur (BUSINESS_OWNER). Token dönmez — önce e-posta doğrulama gerekir.
       await api.post('/api/auth/register', {
         firstName: accountData.firstName,
@@ -238,11 +254,12 @@ export default function RegisterBusinessPage() {
           website:     website.trim() || undefined,
           googlePlaceId: placeId || undefined,
           address: {
-            street:    address.street || searchInput.trim(),
-            city:      address.city   || 'İstanbul',
-            district:  address.district || undefined,
-            latitude:  address.latitude || 41.0082,
-            longitude: address.longitude || 28.9784,
+            street:    resolvedAddress.street,
+            city:      resolvedAddress.city,
+            district:  resolvedAddress.district || undefined,
+            postalCode: resolvedAddress.postalCode || undefined,
+            latitude:  resolvedAddress.latitude,
+            longitude: resolvedAddress.longitude,
           },
         }),
       );
@@ -366,13 +383,15 @@ export default function RegisterBusinessPage() {
             )}
 
             {/* Konum bulunamazsa: manuel adres */}
-            {!placeConfirmed && !manualAddress && (
+            {!manualAddress && (
               <button
                 type="button"
                 onClick={() => { setManualAddress(true); setShowPredictions(false); setPlaceId(''); }}
                 className="mt-2 text-xs font-medium text-primary hover:text-primary-700"
               >
-                Konumun listede çıkmıyor mu? Adresi elle gir
+                {placeConfirmed && (!address.latitude || !address.longitude)
+                  ? 'Konum tam çekilemedi — adresi veya pini düzelt'
+                  : 'İşletmeni bulamadın mı? Adresi elle gir'}
               </button>
             )}
 
@@ -401,10 +420,17 @@ export default function RegisterBusinessPage() {
                   onChange={(e) => setAddress((a) => ({ ...a, street: e.target.value }))}
                   className="w-full h-10 px-3 rounded-lg border border-border-soft text-sm bg-white focus:outline-none focus:border-primary"
                 />
+                <input
+                  placeholder="Posta kodu"
+                  value={address.postalCode}
+                  onChange={(e) => setAddress((a) => ({ ...a, postalCode: e.target.value }))}
+                  className="w-full h-10 px-3 rounded-lg border border-border-soft text-sm bg-white focus:outline-none focus:border-primary"
+                />
                 {bizErrors.city && <p className="text-xs text-danger">{bizErrors.city}</p>}
+                {bizErrors.street && <p className="text-xs text-danger">{bizErrors.street}</p>}
                 <button
                   type="button"
-                  onClick={() => { setManualAddress(false); setAddress({ street: '', city: '', district: '', latitude: 0, longitude: 0 }); }}
+                  onClick={() => { setManualAddress(false); setAddress(emptyAddress); }}
                   className="text-xs text-ink-dim hover:text-primary"
                 >
                   Vazgeç, Google’dan ara
@@ -492,9 +518,11 @@ export default function RegisterBusinessPage() {
                   {[address.district, address.city].filter(Boolean).join(', ')}
                 </p>
               )}
-              <p className="text-xs text-ink-dim">
-                {address.latitude.toFixed(5)}, {address.longitude.toFixed(5)}
-              </p>
+              {address.latitude != null && address.longitude != null ? (
+                <p className="text-xs text-ink-dim">{address.latitude.toFixed(5)}, {address.longitude.toFixed(5)}</p>
+              ) : (
+                <p className="text-xs text-warning">Koordinat henüz bulunamadı; sahte konum atanmayacak.</p>
+              )}
             </div>
           )}
 

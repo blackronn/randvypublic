@@ -12,8 +12,8 @@ export interface PendingBusinessData {
     city: string;
     district?: string;
     postalCode?: string;
-    latitude: number;
-    longitude: number;
+    latitude: number | null;
+    longitude: number | null;
   };
 }
 

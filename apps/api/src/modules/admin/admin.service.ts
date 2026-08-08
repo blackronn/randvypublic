@@ -1908,8 +1908,8 @@ export class AdminService {
       street: string;
       city: string;
       district?: string;
-      latitude: number;
-      longitude: number;
+      latitude?: number | null;
+      longitude?: number | null;
       postalCode?: string;
     };
   }) {

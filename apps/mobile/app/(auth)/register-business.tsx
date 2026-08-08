@@ -170,9 +170,12 @@ export default function RegisterBusinessScreen() {
   const [bizWebsite, setBizWebsite] = useState('');
   const [bizDesc, setBizDesc] = useState('');
   const [bizAddr, setBizAddr] = useState({
-    street: '', city: '', district: '', postalCode: '', latitude: 0, longitude: 0,
+    street: '', city: '', district: '', postalCode: '', latitude: null as number | null, longitude: null as number | null,
   });
   const [googleFilled, setGoogleFilled] = useState(false);
+  const [showManualAddress, setShowManualAddress] = useState(false);
+  const [manualAddressError, setManualAddressError] = useState('');
+  const [geocoding, setGeocoding] = useState(false);
 
   // ── Errors ──
   const [errs, setErrs] = useState<Record<string, string>>({});
@@ -218,14 +221,35 @@ export default function RegisterBusinessScreen() {
         city: addr.city,
         district: addr.district,
         postalCode: addr.postalCode,
-        latitude: d.geometry?.location?.lat ?? 0,
-        longitude: d.geometry?.location?.lng ?? 0,
+        latitude: d.geometry?.location?.lat || null,
+        longitude: d.geometry?.location?.lng || null,
       });
       if (!bizPhone && d.formatted_phone_number) setBizPhone(d.formatted_phone_number.replace(/\s/g, ''));
       if (!bizWebsite && d.website) setBizWebsite(d.website);
       setGoogleFilled(true);
     } catch { setGoogleFilled(true); }
     finally { setLoadingDetails(false); }
+  };
+
+  const saveManualAddress = async () => {
+    if (!bizAddr.city.trim() || !bizAddr.street.trim()) {
+      setManualAddressError('İl ve açık adres zorunludur.');
+      return;
+    }
+    setManualAddressError('');
+    setGeocoding(true);
+    let coordinates = { latitude: bizAddr.latitude, longitude: bizAddr.longitude };
+    try {
+      const query = [bizAddr.street, bizAddr.district, bizAddr.city, bizAddr.postalCode, 'Türkiye'].filter(Boolean).join(', ');
+      const res: any = await api.get(`/api/places/geocode?address=${encodeURIComponent(query)}`);
+      const found = res.data?.data;
+      if (found?.latitude && found?.longitude) coordinates = found;
+    } catch { /* Kullanıcı koordinat girmeden de devam edebilir. */ }
+    setBizAddr((a) => ({ ...a, ...coordinates }));
+    setBizPlaceId('');
+    setGoogleFilled(false);
+    setGeocoding(false);
+    setShowManualAddress(false);
   };
 
   // ── Validate ──
@@ -246,6 +270,8 @@ export default function RegisterBusinessScreen() {
 
     // Business
     if (!bizName.trim()) e.name = 'İşletme adı gerekli';
+    if (!bizAddr.city.trim()) e.address = 'İl gerekli';
+    if (!bizAddr.street.trim()) e.address = 'Açık adres gerekli';
     if (!bizCatId) e.cat = 'Kategori seçin';
     const ph = bizPhone.replace(/\D/g, '');
     if (!ph || ph.length < 10) e.phone = 'Geçerli telefon girin (10 hane)';
@@ -433,12 +459,24 @@ export default function RegisterBusinessScreen() {
                   <ActivityIndicator size="small" color={colors.primary} />
                 )}
                 {bizName.length > 0 && !loadingSearch && !loadingDetails && (
-                  <TouchableOpacity onPress={() => { setBizName(''); setShowPredictions(false); setGoogleFilled(false); setBizAddr({ street: '', city: '', district: '', postalCode: '', latitude: 0, longitude: 0 }); }} hitSlop={8}>
+                  <TouchableOpacity onPress={() => { setBizName(''); setBizPlaceId(''); setShowPredictions(false); setGoogleFilled(false); setBizAddr({ street: '', city: '', district: '', postalCode: '', latitude: null, longitude: null }); }} hitSlop={8}>
                     <Feather name="x" size={15} color={colors.textTertiary} />
                   </TouchableOpacity>
                 )}
               </View>
               {errs.name && <Text style={s.errText}>{errs.name}</Text>}
+
+              <TouchableOpacity
+                style={s.manualAction}
+                onPress={() => { setShowPredictions(false); setShowManualAddress(true); }}
+              >
+                <Feather name="edit-2" size={13} color={colors.primary} />
+                <Text style={s.manualActionText}>
+                  {googleFilled && (!bizAddr.latitude || !bizAddr.longitude)
+                    ? 'Konum tam çekilemedi — adresi veya pini düzelt'
+                    : 'İşletmeni bulamadın mı? Adresi elle gir'}
+                </Text>
+              </TouchableOpacity>
 
               {/* Helper text */}
               {!googleFilled && !showPredictions && bizName.length === 0 && (
@@ -619,9 +657,10 @@ export default function RegisterBusinessScreen() {
                     <TextInput style={s.addrInput} value={bizAddr.city} onChangeText={v => setBizAddr(a => ({ ...a, city: v }))} placeholder="Şehir" placeholderTextColor={colors.textTertiary} />
                   </View>
                 </View>
-                {bizAddr.latitude !== 0 && (
+                {bizAddr.latitude != null && bizAddr.longitude != null && (
                   <Text style={s.addrCoord}>📍 {bizAddr.latitude.toFixed(5)}, {bizAddr.longitude.toFixed(5)}</Text>
                 )}
+                {errs.address ? <Text style={s.errText}>{errs.address}</Text> : null}
               </View>
             </View>
           ) : null}
@@ -695,6 +734,27 @@ export default function RegisterBusinessScreen() {
         onSelect={(id, name) => { setBizCatId(id); setBizCatName(name); }}
         onClose={() => setShowCategoryModal(false)}
       />
+      <Modal visible={showManualAddress} animationType="slide" transparent onRequestClose={() => setShowManualAddress(false)}>
+        <View style={cm.overlay}>
+          <View style={[cm.sheet, { padding: spacing[4], gap: spacing[3] }]}>
+            <View style={cm.header}>
+              <Text style={cm.title}>Adresi elle gir</Text>
+              <Pressable onPress={() => setShowManualAddress(false)}><Feather name="x" size={20} color={colors.textSecondary} /></Pressable>
+            </View>
+            <FieldLabel label="İl" required />
+            <TextInput style={s.inputRow} placeholder="Örn. İstanbul" value={bizAddr.city} onChangeText={city => setBizAddr(a => ({ ...a, city }))} />
+            <FieldLabel label="İlçe" />
+            <TextInput style={s.inputRow} placeholder="Örn. Kadıköy" value={bizAddr.district} onChangeText={district => setBizAddr(a => ({ ...a, district }))} />
+            <FieldLabel label="Mahalle / Sokak / Açık adres" required />
+            <TextInput style={[s.inputRow, { height: 72 }]} multiline placeholder="Mahalle, cadde, sokak, bina no" value={bizAddr.street} onChangeText={street => setBizAddr(a => ({ ...a, street }))} />
+            <FieldLabel label="Posta kodu" optional />
+            <TextInput style={s.inputRow} keyboardType="number-pad" placeholder="34000" value={bizAddr.postalCode} onChangeText={postalCode => setBizAddr(a => ({ ...a, postalCode }))} />
+            <Text style={s.helperText}>Adres önce Google ile çözümlenir. Çözümlenemezse koordinatsız kaydedilir; sahte konum atanmaz.</Text>
+            {manualAddressError ? <Text style={s.errText}>{manualAddressError}</Text> : null}
+            <Button title={geocoding ? 'Konum aranıyor…' : 'Adresi kullan'} onPress={() => void saveManualAddress()} loading={geocoding} disabled={geocoding} fullWidth />
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -755,6 +815,8 @@ const s = StyleSheet.create({
   optional: { color: colors.textTertiary, fontWeight: fontWeight.regular },
   errText: { fontSize: fontSize.xs, color: colors.error, fontWeight: fontWeight.medium },
   helperText: { fontSize: fontSize.xs, color: colors.textTertiary, fontStyle: 'italic', lineHeight: 16 },
+  manualAction: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 5 },
+  manualActionText: { fontSize: fontSize.xs, color: colors.primary, fontWeight: fontWeight.semibold },
   fieldErr: { borderColor: colors.error },
 
   inputRow: {

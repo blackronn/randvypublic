@@ -36,8 +36,8 @@ export const createBusinessValidator = [
   body('address.street').trim().notEmpty(),
   body('address.city').trim().notEmpty(),
   body('address.district').optional({ values: 'null' }).isString(),
-  body('address.latitude').isFloat({ min: -90, max: 90 }),
-  body('address.longitude').isFloat({ min: -180, max: 180 }),
+  body('address.latitude').optional({ values: 'null' }).isFloat({ min: -90, max: 90 }),
+  body('address.longitude').optional({ values: 'null' }).isFloat({ min: -180, max: 180 }),
   body('address.postalCode').optional({ values: 'null' }).isString(),
 ];
 

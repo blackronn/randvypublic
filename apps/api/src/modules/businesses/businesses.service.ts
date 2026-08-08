@@ -40,8 +40,8 @@ export interface CreateBusinessInput {
     street: string;
     city: string;
     district?: string;
-    latitude: number;
-    longitude: number;
+    latitude?: number | null;
+    longitude?: number | null;
     postalCode?: string;
   };
 }
@@ -155,7 +155,9 @@ export class BusinessesService {
 
       rows = rows
         .map((b) => {
-          if (!b.address) return { ...b, distance: undefined };
+          if (!b.address || b.address.latitude == null || b.address.longitude == null) {
+            return { ...b, distance: undefined };
+          }
           const distance = haversineDistanceKm(
             lat,
             lng,

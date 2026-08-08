@@ -74,8 +74,8 @@ export default function NewBusinessPage() {
       street: '',
       city: '',
       district: '',
-      latitude: 0,
-      longitude: 0,
+      latitude: null as number | null,
+      longitude: null as number | null,
       postalCode: '',
     },
   });
@@ -86,6 +86,9 @@ export default function NewBusinessPage() {
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [manualAddressOpen, setManualAddressOpen] = useState(false);
+  const [manualAddressError, setManualAddressError] = useState('');
+  const [geocoding, setGeocoding] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -147,8 +150,8 @@ export default function NewBusinessPage() {
           street: addr.street || details.formatted_address,
           city: addr.city,
           district: addr.district,
-          latitude: details.geometry.location.lat,
-          longitude: details.geometry.location.lng,
+          latitude: details.geometry?.location?.lat || null,
+          longitude: details.geometry?.location?.lng || null,
           postalCode: addr.postalCode,
         },
       }));
@@ -176,8 +179,8 @@ export default function NewBusinessPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!form.googlePlaceId) {
-      setError('Lütfen işletmeyi Google önerilerinden seçin (konum bilgisi gerekli)');
+    if (!form.address.city.trim() || !form.address.street.trim()) {
+      setError('İl ve açık adres zorunludur.');
       return;
     }
     setSubmitting(true);
@@ -191,6 +194,31 @@ export default function NewBusinessPage() {
       setError(msg);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const saveManualAddress = async () => {
+    if (!form.address.city.trim() || !form.address.street.trim()) {
+      setManualAddressError('İl ve açık adres zorunludur.');
+      return;
+    }
+    setManualAddressError('');
+    setGeocoding(true);
+    try {
+      const text = [form.address.street, form.address.district, form.address.city, form.address.postalCode, 'Türkiye'].filter(Boolean).join(', ');
+      const { data: res } = await api.get<ApiSuccess<{ latitude: number; longitude: number } | null>>(
+        `/api/places/geocode?address=${encodeURIComponent(text)}`,
+      );
+      setForm((f) => ({
+        ...f,
+        googlePlaceId: '',
+        address: { ...f.address, latitude: res.data?.latitude ?? null, longitude: res.data?.longitude ?? null },
+      }));
+    } catch {
+      setForm((f) => ({ ...f, googlePlaceId: '', address: { ...f.address, latitude: null, longitude: null } }));
+    } finally {
+      setGeocoding(false);
+      setManualAddressOpen(false);
     }
   };
 
@@ -353,7 +381,7 @@ export default function NewBusinessPage() {
         <div className="rounded-xl border border-slate-200 bg-white p-6">
           <h2 className="mb-4 font-semibold text-slate-800">
             Adres
-            {form.googlePlaceId ? (
+            {form.googlePlaceId && form.address.latitude != null && form.address.longitude != null ? (
               <span className="ml-2 text-xs font-normal text-green-600">
                 Google’dan otomatik dolduruldu ({form.address.latitude.toFixed(4)}, {form.address.longitude.toFixed(4)})
               </span>
@@ -363,6 +391,15 @@ export default function NewBusinessPage() {
               </span>
             )}
           </h2>
+          <button
+            type="button"
+            onClick={() => setManualAddressOpen(true)}
+            className="mb-4 text-sm font-medium text-primary hover:underline"
+          >
+            {form.googlePlaceId && (!form.address.latitude || !form.address.longitude)
+              ? 'Konum tam çekilemedi — adresi veya pini düzelt'
+              : 'İşletmeni bulamadın mı? Adresi elle gir'}
+          </button>
           <div className="space-y-4">
             <div>
               <label className={labelCls}>Sokak / Adres</label>
@@ -426,6 +463,27 @@ export default function NewBusinessPage() {
           </button>
         </div>
       </form>
+      {manualAddressOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="manual-address-title" className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 id="manual-address-title" className="text-lg font-semibold">Adresi elle gir</h2>
+              <button type="button" onClick={() => setManualAddressOpen(false)} aria-label="Kapat" className="text-slate-500">✕</button>
+            </div>
+            <div className="space-y-3">
+              <div><label className={labelCls}>İl *</label><input className={inputCls} value={form.address.city} onChange={(e) => setAddr('city', e.target.value)} placeholder="Örn. İstanbul" /></div>
+              <div><label className={labelCls}>İlçe</label><input className={inputCls} value={form.address.district} onChange={(e) => setAddr('district', e.target.value)} placeholder="Örn. Kadıköy" /></div>
+              <div><label className={labelCls}>Mahalle / Sokak / Açık adres *</label><textarea className={inputCls} value={form.address.street} onChange={(e) => setAddr('street', e.target.value)} placeholder="Mahalle, cadde, sokak, bina no" /></div>
+              <div><label className={labelCls}>Posta kodu</label><input className={inputCls} value={form.address.postalCode} onChange={(e) => setAddr('postalCode', e.target.value)} /></div>
+              <p className="text-xs text-slate-500">Adres önce Google ile çözümlenir. Sonuç bulunamazsa koordinatsız kaydedilir; sahte konum atanmaz.</p>
+              {manualAddressError && <p className="text-sm text-red-600">{manualAddressError}</p>}
+              <button type="button" disabled={geocoding} onClick={() => void saveManualAddress()} className="w-full rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+                {geocoding ? 'Konum aranıyor…' : 'Adresi kullan'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

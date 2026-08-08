@@ -139,7 +139,7 @@ function googleEventBody(appointment: {
   business: {
     name: string;
     phone: string | null;
-    address: { street: string; district: string | null; city: string; latitude: number; longitude: number } | null;
+    address: { street: string; district: string | null; city: string; latitude: number | null; longitude: number | null } | null;
   };
   staff: { firstName: string; lastName: string };
   service: { name: string; durationMinutes: number };
