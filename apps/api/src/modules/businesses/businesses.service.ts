@@ -9,7 +9,6 @@ import {
   getIstanbulDateRange,
   getLocalDateString,
   getLocalMinutesFromDate,
-  parseDateOnlyUtc,
 } from '../../utils/time.js';
 import { generateAvailableSlots } from './availability-slots.js';
 import { canUseBusinessWhatsApp } from './business-whatsapp-settings.js';
@@ -641,19 +640,15 @@ export class BusinessesService {
 
     const { start: dayStart, end: dayEnd } = getIstanbulDateRange(dateStr);
 
-    // Tüm işletme tatili (staffId=null) veya seçilen personelin izni varsa
-    // müşteriye hiçbir saat döndürme.
-    const dateOnly = parseDateOnlyUtc(dateStr);
-    const blockingTimeOff = await prisma.timeOff.findFirst({
+    const timeOffs = await prisma.timeOff.findMany({
       where: {
         businessId,
         OR: [{ staffId: null }, { staffId }],
-        startDate: { lte: dateOnly },
-        endDate: { gte: dateOnly },
+        startDate: { lt: new Date(dayEnd.getTime() + 1) },
+        endDate: { gt: dayStart },
       },
-      select: { id: true },
+      select: { startDate: true, endDate: true },
     });
-    if (blockingTimeOff) return [];
 
     const appointments = await prisma.appointment.findMany({
       where: {
@@ -672,10 +667,20 @@ export class BusinessesService {
       openMinute: openMin,
       closeMinute: closeMin,
       durationMinutes: duration,
-      occupiedRanges: appointments.map((appointment: { startTime: Date; endTime: Date }) => ({
-        startMinute: getLocalMinutesFromDate(appointment.startTime),
-        endMinute: getLocalMinutesFromDate(appointment.endTime),
-      })),
+      occupiedRanges: [
+        ...appointments.map((appointment: { startTime: Date; endTime: Date }) => ({
+          startMinute: getLocalMinutesFromDate(appointment.startTime),
+          endMinute: getLocalMinutesFromDate(appointment.endTime),
+        })),
+        ...timeOffs.map((timeOff) => ({
+          startMinute: timeOff.startDate <= dayStart
+            ? 0
+            : Math.floor((timeOff.startDate.getTime() - dayStart.getTime()) / 60_000),
+          endMinute: timeOff.endDate > dayEnd
+            ? 24 * 60
+            : Math.ceil((timeOff.endDate.getTime() - dayStart.getTime()) / 60_000),
+        })),
+      ],
       earliestStartMinute: isToday ? getLocalMinutesFromDate(now) : undefined,
     });
   }

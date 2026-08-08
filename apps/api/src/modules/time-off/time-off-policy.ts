@@ -1,9 +1,26 @@
-import { getIstanbulDateRange } from '../../utils/time.js';
+import { combineIstanbulDateTime, getIstanbulDateRange } from '../../utils/time.js';
 
-export function timeOffAppointmentRange(startDate: string, endDate: string): {
+export interface TimeOffRangeInput {
+  startDate: string;
+  endDate: string;
+  isAllDay?: boolean;
+  startTime?: string;
+  endTime?: string;
+}
+
+export function timeOffAppointmentRange(input: TimeOffRangeInput): {
   start: Date;
   end: Date;
 } {
+  const { startDate, endDate, isAllDay = true, startTime, endTime } = input;
+
+  if (!isAllDay && startTime && endTime) {
+    return {
+      start: combineIstanbulDateTime(startDate, startTime),
+      end: combineIstanbulDateTime(endDate, endTime),
+    };
+  }
+
   return {
     start: getIstanbulDateRange(startDate).start,
     end: getIstanbulDateRange(endDate).end,

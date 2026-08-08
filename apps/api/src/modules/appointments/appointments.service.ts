@@ -28,9 +28,7 @@ import {
   formatIstanbulTimeTR,
   getIstanbulDateRange,
   getLocalDayOfWeek,
-  getLocalDateString,
   getLocalMinutesFromDate,
-  parseDateOnlyUtc,
   parseTimeToMinutes,
 } from '../../utils/time.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
@@ -515,14 +513,18 @@ export class AppointmentsService {
     }
   }
 
-  private async validateTimeOff(businessId: string, staffId: string, startTime: Date) {
-    const appointmentDate = parseDateOnlyUtc(getLocalDateString(startTime));
+  private async validateTimeOff(
+    businessId: string,
+    staffId: string,
+    startTime: Date,
+    endTime: Date,
+  ) {
     const blockingTimeOff = await prisma.timeOff.findFirst({
       where: {
         businessId,
         OR: [{ staffId: null }, { staffId }],
-        startDate: { lte: appointmentDate },
-        endDate: { gte: appointmentDate },
+        startDate: { lt: endTime },
+        endDate: { gt: startTime },
       },
       select: { id: true, staffId: true },
     });
@@ -608,7 +610,7 @@ export class AppointmentsService {
     });
 
     this.validateWorkingHours(startTime, endTime, dayHours);
-    await this.validateTimeOff(data.businessId, data.staffId, startTime);
+    await this.validateTimeOff(data.businessId, data.staffId, startTime, endTime);
 
     const appointment = await prisma.$transaction(
       async (tx) => {
@@ -952,7 +954,7 @@ export class AppointmentsService {
       },
     });
     this.validateWorkingHours(startTime, endTime, dayHours);
-    await this.validateTimeOff(data.businessId, data.staffId, startTime);
+    await this.validateTimeOff(data.businessId, data.staffId, startTime, endTime);
 
     const fullName = `${data.firstName.trim()} ${(data.lastName ?? '').trim()}`.trim();
 

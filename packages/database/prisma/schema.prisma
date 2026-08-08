@@ -1193,8 +1193,9 @@ model TimeOff {
   id         String   @id @default(uuid()) @db.Uuid
   businessId String   @map("business_id") @db.Uuid
   staffId    String?  @map("staff_id") @db.Uuid
-  startDate  DateTime @map("start_date") @db.Date
-  endDate    DateTime @map("end_date") @db.Date
+  startDate  DateTime @map("start_date") @db.Timestamptz(3)
+  endDate    DateTime @map("end_date") @db.Timestamptz(3)
+  isAllDay   Boolean  @default(true) @map("is_all_day")
   reason     String?
   createdAt  DateTime @default(now()) @map("created_at")
 
