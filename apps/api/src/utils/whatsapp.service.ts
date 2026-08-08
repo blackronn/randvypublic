@@ -23,6 +23,16 @@ export interface WhatsAppReminderParams {
   businessPhone: string | null;
 }
 
+export interface WhatsAppCancellationParams {
+  toPhoneE164: string;
+  customerName: string;
+  businessName: string;
+  serviceName: string;
+  dateStr: string;
+  timeStr: string;
+  cancellationReason: string;
+}
+
 function cleanBaseUrl(url: string): string {
   return url.replace(/\/+$/, '');
 }
@@ -535,6 +545,35 @@ export async function sendAppointmentConfirmationWhatsApp(
 
   const textOk = await sendWhatsAppText(params.toPhoneE164, parts.join('\n'));
   return locationOk && textOk;
+}
+
+export async function sendAppointmentCancellationWhatsApp(
+  params: WhatsAppCancellationParams,
+): Promise<boolean> {
+  if (getWhatsAppProvider() === 'meta') {
+    return sendMetaTemplateMessage(
+      params.toPhoneE164,
+      process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_CANCELLATION,
+      [
+        params.customerName,
+        params.businessName,
+        params.serviceName,
+        params.dateStr,
+        params.timeStr,
+        params.cancellationReason,
+      ],
+    );
+  }
+
+  return sendWhatsAppText(
+    params.toPhoneE164,
+    [
+      `Merhaba ${params.customerName}, ${params.businessName} işletmesindeki ${params.serviceName} randevunuz işletme tarafından iptal edildi.`,
+      `Randevu tarihi: ${params.dateStr}, saat ${params.timeStr}.`,
+      `İptal nedeni: ${params.cancellationReason}.`,
+      'Yeni randevunuzu Randvy üzerinden oluşturabilirsiniz.',
+    ].join('\n\n'),
+  );
 }
 
 export async function sendTwoHourAppointmentReminderWhatsApp(

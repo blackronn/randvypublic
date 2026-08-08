@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import {
+  Alert,
   FlatList,
   Platform,
   Share,
@@ -58,6 +59,16 @@ const PAY_COLOR: Record<PayMethod, string> = {
   CASH: '#10b981', CARD: '#6C47FF', ONLINE: '#3b82f6', OTHER: '#f59e0b',
 };
 
+function apiErrorMessage(error: unknown, fallback: string): string {
+  if (!error || typeof error !== 'object') return fallback;
+  const candidate = error as {
+    message?: unknown;
+    response?: { data?: { message?: unknown } };
+  };
+  if (typeof candidate.response?.data?.message === 'string') return candidate.response.data.message;
+  return typeof candidate.message === 'string' ? candidate.message : fallback;
+}
+
 // ───────────────────────────────────────────────────────────────────────────────
 // MAIN SCREEN
 // ───────────────────────────────────────────────────────────────────────────────
@@ -72,6 +83,7 @@ export default function CheckoutScreen() {
 
   const [mode, setMode] = useState<Mode>(params.mode === 'new' ? 'form' : 'list');
   const [receipt, setReceipt] = useState<CheckoutItem | null>(null);
+  const [editingCheckout, setEditingCheckout] = useState<CheckoutItem | null>(null);
   const [period, setPeriod] = useState<FilterPeriod>('today');
   // Track a key to force-remount CheckoutForm when navigating from calendar
   const [formKey, setFormKey] = useState(0);
@@ -79,6 +91,7 @@ export default function CheckoutScreen() {
   // When params change (e.g. navigating from calendar), switch to form mode
   useEffect(() => {
     if (params.mode === 'new') {
+      setEditingCheckout(null);
       setMode('form');
       setFormKey((k) => k + 1); // force remount so prefillSubtotal updates
     }
@@ -106,11 +119,7 @@ export default function CheckoutScreen() {
   );
 
   // ── Handlers ──
-  const handleFormDone = (created: CheckoutItem) => {
-    setReceipt(created);
-    setMode('receipt');
-    // Tüm randevu/takvim/istatistik query'lerini yenile —
-    // randevu COMPLETED'a geçtiği için her ekran taze veri görmeli
+  const invalidateCheckoutData = () => {
     void qc.invalidateQueries({ queryKey: ['biz-checkouts', businessId] });
     void qc.invalidateQueries({ queryKey: ['business-calendar'] });
     void qc.invalidateQueries({ queryKey: ['biz-today'] });
@@ -119,10 +128,57 @@ export default function CheckoutScreen() {
     void qc.invalidateQueries({ queryKey: ['business-appointments'] });
   };
 
+  const handleFormDone = (saved: CheckoutItem) => {
+    setEditingCheckout(null);
+    setReceipt(saved);
+    setMode('receipt');
+    // Tüm randevu/takvim/istatistik query'lerini yenile —
+    // randevu COMPLETED'a geçtiği için her ekran taze veri görmeli
+    invalidateCheckoutData();
+  };
+
   const handleReceiptClose = () => {
     setReceipt(null);
+    setEditingCheckout(null);
     setMode('list');
     router.setParams({}); // clear URL params
+  };
+
+  const handleReceiptEdit = () => {
+    if (!receipt) return;
+    setEditingCheckout(receipt);
+    setFormKey((key) => key + 1);
+    setMode('form');
+  };
+
+  const handleReceiptDelete = () => {
+    if (!receipt || !businessId) return;
+    Alert.alert(
+      'Checkout silinsin mi?',
+      'Bu finansal kayıt gelir raporlarından kalıcı olarak kaldırılır. Bağlı randevu silinmez.',
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: 'Sil',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              try {
+                await api.delete(`/api/businesses/${businessId}/checkouts/${receipt.id}`);
+                invalidateCheckoutData();
+                handleReceiptClose();
+                Toast.show({ type: 'success', text1: 'Checkout silindi' });
+              } catch (error: unknown) {
+                Toast.show({
+                  type: 'error',
+                  text1: apiErrorMessage(error, 'Checkout silinemedi'),
+                });
+              }
+            })();
+          },
+        },
+      ],
+    );
   };
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -138,6 +194,8 @@ export default function CheckoutScreen() {
           ? `${business.address.street ?? ''} ${business.address.district ?? ''} ${business.address.city ?? ''}`.trim()
           : undefined}
         onClose={handleReceiptClose}
+        onEdit={handleReceiptEdit}
+        onDelete={handleReceiptDelete}
       />
     );
   }
@@ -149,17 +207,18 @@ export default function CheckoutScreen() {
     return (
       <View style={[s.container, { paddingTop: insets.top }]}>
         <View style={s.header}>
-          <TouchableOpacity onPress={() => { setMode('list'); router.setParams({}); }}
+          <TouchableOpacity onPress={() => { setEditingCheckout(null); setMode('list'); router.setParams({}); }}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Feather name="x" size={22} color={colors.textPrimary} />
           </TouchableOpacity>
-          <Text style={s.headerTitle}>Ödeme Al</Text>
+          <Text style={s.headerTitle}>{editingCheckout ? 'Checkout Düzenle' : 'Ödeme Al'}</Text>
           <View style={{ width: 22 }} />
         </View>
 
         <CheckoutForm
           key={formKey}
           businessId={businessId!}
+          checkout={editingCheckout ?? undefined}
           appointmentId={params.appointmentId}
           staffId={params.staffId}
           customerId={params.customerId}
@@ -182,7 +241,7 @@ export default function CheckoutScreen() {
           <Feather name="arrow-left" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
         <Text style={s.headerTitle}>Checkout</Text>
-        <TouchableOpacity style={s.newBtn} onPress={() => setMode('form')}>
+        <TouchableOpacity style={s.newBtn} onPress={() => { setEditingCheckout(null); setMode('form'); }}>
           <Feather name="plus" size={18} color={colors.white} />
         </TouchableOpacity>
       </View>
@@ -274,6 +333,7 @@ export default function CheckoutScreen() {
 // ───────────────────────────────────────────────────────────────────────────────
 function CheckoutForm({
   businessId,
+  checkout,
   appointmentId,
   staffId,
   customerId,
@@ -282,6 +342,7 @@ function CheckoutForm({
   onDone,
 }: {
   businessId: string;
+  checkout?: CheckoutItem;
   appointmentId?: string;
   staffId?: string;
   customerId?: string;
@@ -289,16 +350,17 @@ function CheckoutForm({
   serviceName?: string;
   onDone: (c: CheckoutItem) => void;
 }) {
-  const [subtotal, setSubtotal] = useState(String(prefillSubtotal ?? 0));
-  const [discount, setDiscount] = useState('0');
-  const [tipMode, setTipMode] = useState<'preset' | 'custom'>('preset');
+  const [subtotal, setSubtotal] = useState(String(checkout ? checkout.subtotal / 100 : (prefillSubtotal ?? 0)));
+  const [discount, setDiscount] = useState(String(checkout ? checkout.discount / 100 : 0));
+  const [tipMode, setTipMode] = useState<'preset' | 'custom'>(checkout?.tipAmount ? 'custom' : 'preset');
   const [tipPreset, setTipPreset] = useState<number>(0);   // %
-  const [tipCustom, setTipCustom] = useState('');
-  const [method, setMethod] = useState<PayMethod>('CASH');
-  const [notes, setNotes] = useState('');
+  const [tipCustom, setTipCustom] = useState(checkout?.tipAmount ? String(checkout.tipAmount / 100) : '');
+  const [method, setMethod] = useState<PayMethod>(checkout?.paymentMethod ?? 'CASH');
+  const [notes, setNotes] = useState(checkout?.notes ?? '');
+  const [editableServiceName, setEditableServiceName] = useState(checkout?.serviceName ?? serviceName ?? '');
   const [saving, setSaving] = useState(false);
 
-  const PAY_METHODS: { key: PayMethod; label: string; icon: any }[] = [
+  const PAY_METHODS: { key: PayMethod; label: string; icon: ComponentProps<typeof Feather>['name'] }[] = [
     { key: 'CASH',   label: 'Nakit',  icon: 'dollar-sign' },
     { key: 'CARD',   label: 'Kart',   icon: 'credit-card' },
     { key: 'ONLINE', label: 'Online', icon: 'smartphone' },
@@ -316,7 +378,7 @@ function CheckoutForm({
     if (sub <= 0) { Toast.show({ type: 'error', text1: 'Tutar giriniz' }); return; }
     setSaving(true);
     try {
-      const res = await api.post(`/api/businesses/${businessId}/checkouts`, {
+      const payload = {
         appointmentId: appointmentId || undefined,
         staffId: staffId || undefined,
         customerId: customerId || undefined,
@@ -325,13 +387,26 @@ function CheckoutForm({
         tipAmount: Math.round(tipAmt * 100),
         paymentMethod: method,
         notes: notes.trim() || undefined,
-        serviceName: serviceName || undefined,
-      });
+        serviceName: editableServiceName.trim() || null,
+      };
+      const res = checkout
+        ? await api.patch(`/api/businesses/${businessId}/checkouts/${checkout.id}`, {
+            subtotal: payload.subtotal,
+            discount: payload.discount,
+            tipAmount: payload.tipAmount,
+            paymentMethod: payload.paymentMethod,
+            notes: payload.notes || null,
+            serviceName: payload.serviceName,
+          })
+        : await api.post(`/api/businesses/${businessId}/checkouts`, payload);
       // API response shape: { success: true, data: checkout }
-      const created = res.data?.data ?? res.data;
-      onDone(created as CheckoutItem);
-    } catch (e: any) {
-      Toast.show({ type: 'error', text1: e?.message ?? 'Hata oluştu' });
+      const saved = res.data?.data ?? res.data;
+      onDone(saved as CheckoutItem);
+    } catch (error: unknown) {
+      Toast.show({
+        type: 'error',
+        text1: apiErrorMessage(error, 'Hata oluştu'),
+      });
     } finally {
       setSaving(false);
     }
@@ -346,13 +421,24 @@ function CheckoutForm({
         automaticallyAdjustKeyboardInsets
         contentContainerStyle={f.scroll}
       >
-        {serviceName && (
+        {!checkout && serviceName && (
           <View style={f.servicePill}>
             <Feather name="scissors" size={14} color={colors.primary} />
             <Text style={f.servicePillText} numberOfLines={1}>{serviceName}</Text>
             <Text style={f.servicePillPrice}>₺{sub.toFixed(2)}</Text>
           </View>
         )}
+
+        <View style={f.section}>
+          <Text style={f.sectionLabel}>HİZMET / İŞLEM ADI</Text>
+          <TextInput
+            style={f.nameInput}
+            value={editableServiceName}
+            onChangeText={setEditableServiceName}
+            placeholder="Örn. Saç kesimi"
+            placeholderTextColor={colors.textTertiary}
+          />
+        </View>
 
         {/* ── Tutar ── */}
         <View style={f.section}>
@@ -507,7 +593,11 @@ function CheckoutForm({
         >
           <Feather name="check-circle" size={18} color={colors.white} />
           <Text style={f.saveBtnText}>
-            {saving ? 'Kaydediliyor...' : `Tahsil Et • ₺${total.toFixed(2)}`}
+            {saving
+              ? 'Kaydediliyor...'
+              : checkout
+                ? `Değişiklikleri Kaydet • ₺${total.toFixed(2)}`
+                : `Tahsil Et • ₺${total.toFixed(2)}`}
           </Text>
         </TouchableOpacity>
       </View>
@@ -523,12 +613,16 @@ function ReceiptView({
   businessName,
   businessAddress,
   onClose,
+  onEdit,
+  onDelete,
   insetsTop,
 }: {
   checkout: CheckoutItem;
   businessName: string;
   businessAddress?: string;
   onClose: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
   insetsTop: number;
 }) {
   const subtotal = (checkout.subtotal ?? 0) / 100;
@@ -555,7 +649,9 @@ function ReceiptView({
       `Ödeme: ${PAY_LABEL[checkout.paymentMethod]}`;
     try {
       await Share.share({ message: text });
-    } catch {}
+    } catch {
+      // Paylaşım ekranının kapatılması checkout akışını etkilemez.
+    }
   };
 
   return (
@@ -567,6 +663,12 @@ function ReceiptView({
           <Feather name="x" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
         <View style={{ flex: 1 }} />
+        <TouchableOpacity style={r.topBtn} onPress={onEdit} accessibilityLabel="Checkout düzenle">
+          <Feather name="edit-2" size={18} color={colors.textPrimary} />
+        </TouchableOpacity>
+        <TouchableOpacity style={r.topBtn} onPress={onDelete} accessibilityLabel="Checkout sil">
+          <Feather name="trash-2" size={18} color="#dc2626" />
+        </TouchableOpacity>
         <TouchableOpacity style={r.topBtn} onPress={handleShare}>
           <Feather name="share" size={18} color={colors.textPrimary} />
         </TouchableOpacity>
@@ -811,6 +913,12 @@ const f = StyleSheet.create({
     paddingHorizontal: spacing[3], paddingVertical: spacing[3],
     fontSize: fontSize.sm, color: colors.textPrimary, minHeight: 70,
   },
+  nameInput: {
+    backgroundColor: colors.white, borderRadius: radius.md,
+    borderWidth: 1, borderColor: colors.border + '70',
+    paddingHorizontal: spacing[3], paddingVertical: 12,
+    fontSize: fontSize.sm, color: colors.textPrimary,
+  },
 
   summary: {
     backgroundColor: colors.surface, borderRadius: radius.lg,
@@ -846,7 +954,7 @@ const r = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#e5e7eb' },
   topBar: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: spacing[4], paddingVertical: spacing[2],
+    paddingHorizontal: spacing[4], paddingVertical: spacing[2], gap: spacing[2],
   },
   topBtn: {
     width: 38, height: 38, borderRadius: 19, backgroundColor: colors.white,

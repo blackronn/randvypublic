@@ -13,6 +13,7 @@ import {
 } from '../../lib/appointment-access.js';
 import { assertBusinessMember, isBusinessCustomer } from '../../lib/business-access.js';
 import { deliverAppointmentConfirmation } from '../../utils/appointment-confirmation.js';
+import { deliverAppointmentCancellation } from '../../utils/appointment-cancellation.js';
 import {
   dispatchInAppNotification,
   notifyAppointmentCancelled,
@@ -38,6 +39,7 @@ import { sendGuestAppointmentVerificationWhatsApp } from '../../utils/whatsapp.s
 import { syncAppointmentToGoogleCalendar } from '../calendar/google-calendar.service.js';
 import { assertNotNoShowBanned } from './no-show-policy.js';
 import { resolveCampaignPrice } from '../campaigns/campaign-pricing.js';
+import { isWithinPublicBookingWindow } from './booking-window.js';
 
 const ACTIVE_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.PENDING,
@@ -564,6 +566,9 @@ export class AppointmentsService {
     if (startTime <= new Date()) {
       throw new AppError('Randevu geçmiş bir zamana alınamaz', 400, ErrorCodes.BAD_REQUEST);
     }
+    if (!isWithinPublicBookingWindow(startTime)) {
+      throw new AppError('Randevu en fazla 30 gün sonrasına alınabilir', 400, ErrorCodes.BAD_REQUEST);
+    }
 
     await assertNotNoShowBanned({ businessId: data.businessId, customerId });
 
@@ -902,6 +907,9 @@ export class AppointmentsService {
     }
     if (startTime <= new Date()) {
       throw new AppError('Randevu geçmiş bir zamana alınamaz', 400, ErrorCodes.BAD_REQUEST);
+    }
+    if (!isWithinPublicBookingWindow(startTime)) {
+      throw new AppError('Randevu en fazla 30 gün sonrasına alınabilir', 400, ErrorCodes.BAD_REQUEST);
     }
     if (!data.firstName?.trim()) {
       throw new AppError('Ad zorunlu', 422, ErrorCodes.VALIDATION_ERROR);
@@ -1526,7 +1534,25 @@ export class AppointmentsService {
 
     setImmediate(() => {
       void (async () => {
-        if (!notifyUserId) return; // kapıdan müşteri → bildirim yok
+        if (status === AppointmentStatus.CANCELLED_BY_BUSINESS) {
+          const contact = updated.customer ?? updated.manualCustomer;
+          if (!contact?.email && !contact?.phone) return;
+          await deliverAppointmentCancellation({
+            businessId: updated.businessId,
+            businessName: updated.business.name,
+            customerId: updated.customerId,
+            customerEmail: contact.email,
+            customerPhone: contact.phone,
+            customerName: `${contact.firstName} ${contact.lastName ?? ''}`.trim(),
+            serviceName: appointmentServiceNames(updated as unknown as Record<string, unknown>),
+            startTime: updated.startTime,
+            cancellationReason,
+            sendWhatsAppAlongsidePush: updated.isManual,
+          });
+          return;
+        }
+
+        if (!notifyUserId) return; // müşteri iptali ve alıcı kullanıcı yok
         const recipient = await prisma.user.findUnique({
           where: { id: notifyUserId },
           select: { id: true, email: true, phone: true, firstName: true },

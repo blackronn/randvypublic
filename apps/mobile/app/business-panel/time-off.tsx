@@ -21,6 +21,7 @@ import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Feather } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { format, isAfter } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import Toast from 'react-native-toast-message';
@@ -41,6 +42,18 @@ import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme
 import type { PanelStaff, TimeOff } from '@/types/business-panel';
 
 type Scope = 'BUSINESS' | 'STAFF';
+
+interface TimeOffConflictDetails {
+  type: 'TIME_OFF_APPOINTMENT_CONFLICT';
+  count: number;
+  appointments: Array<{
+    id: string;
+    startTime: string;
+    customerName: string;
+    staffName: string;
+    serviceName: string;
+  }>;
+}
 
 export default function TimeOffScreen() {
   const queryClient = useQueryClient();
@@ -80,7 +93,74 @@ export default function TimeOffScreen() {
     sheetRef.current?.expand();
   };
 
-  const handleSave = async () => {
+  const submitTimeOff = async (cancelConflictingAppointments: boolean) => {
+    if (!businessId) return;
+    setSaving(true);
+    try {
+      const response = await api.post(`/api/businesses/${businessId}/time-off`, {
+        staffId: scope === 'STAFF' ? staffId : null,
+        startDate: format(startDate, 'yyyy-MM-dd'),
+        endDate: format(endDate, 'yyyy-MM-dd'),
+        reason: reason.trim() || null,
+        cancelConflictingAppointments,
+      });
+      const cancelledCount = Number(response.data?.data?.cancelledAppointmentCount ?? 0);
+      sheetRef.current?.close();
+      void queryClient.invalidateQueries();
+      Toast.show({
+        type: 'success',
+        text1: cancelledCount > 0
+          ? `İzin eklendi, ${cancelledCount} randevu iptal edildi`
+          : 'İzin eklendi',
+      });
+    } catch (e: unknown) {
+      const error = e as {
+        response?: {
+          status?: number;
+          data?: { message?: string; details?: TimeOffConflictDetails };
+        };
+      };
+      const conflict = error.response?.data?.details;
+      if (
+        error.response?.status === 409
+        && conflict?.type === 'TIME_OFF_APPOINTMENT_CONFLICT'
+      ) {
+        const preview = conflict.appointments
+          .slice(0, 3)
+          .map((appointment) =>
+            `• ${format(new Date(appointment.startTime), 'd MMM HH:mm', { locale: tr })} — ${appointment.customerName}`,
+          )
+          .join('\n');
+        const remaining = conflict.count > 3 ? `\n• ve ${conflict.count - 3} randevu daha` : '';
+        Alert.alert(
+          `${conflict.count} randevu çakışıyor`,
+          `${preview}${remaining}\n\nRandevuları takvimden inceleyebilir veya hepsini işletme iptali olarak iptal edip izni oluşturabilirsiniz.`,
+          [
+            { text: 'Vazgeç', style: 'cancel' },
+            {
+              text: 'Takvime Git',
+              onPress: () => {
+                sheetRef.current?.close();
+                router.push({ pathname: '/business-panel', params: { tab: 'calendar' } });
+              },
+            },
+            {
+              text: `${conflict.count} Randevuyu İptal Et`,
+              style: 'destructive',
+              onPress: () => { void submitTimeOff(true); },
+            },
+          ],
+        );
+        return;
+      }
+      const msg = error.response?.data?.message ?? 'Kayıt başarısız';
+      Toast.show({ type: 'error', text1: msg });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSave = () => {
     if (!businessId) return;
     if (scope === 'STAFF' && !staffId) {
       Toast.show({ type: 'error', text1: 'Personel seçin' });
@@ -90,24 +170,7 @@ export default function TimeOffScreen() {
       Toast.show({ type: 'error', text1: 'Bitiş tarihi başlangıçtan önce olamaz' });
       return;
     }
-
-    setSaving(true);
-    try {
-      await api.post(`/api/businesses/${businessId}/time-off`, {
-        staffId: scope === 'STAFF' ? staffId : null,
-        startDate: format(startDate, 'yyyy-MM-dd'),
-        endDate: format(endDate, 'yyyy-MM-dd'),
-        reason: reason.trim() || null,
-      });
-      sheetRef.current?.close();
-      void queryClient.invalidateQueries();
-      Toast.show({ type: 'success', text1: 'İzin eklendi' });
-    } catch (e: unknown) {
-      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? 'Kayıt başarısız';
-      Toast.show({ type: 'error', text1: msg });
-    } finally {
-      setSaving(false);
-    }
+    void submitTimeOff(false);
   };
 
   const handleDelete = (item: TimeOff) => {

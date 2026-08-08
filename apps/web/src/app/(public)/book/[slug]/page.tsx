@@ -516,8 +516,8 @@ function DateTimeStep({ businessId, serviceId, serviceIds, staffId, selectedDate
   const today = useMemo(() => new Date(), []);
   const todayDate = useMemo(() => formatLocalDate(today), [today]);
   const [date, setDate] = useState(selectedDate ?? todayDate);
-  const next14 = useMemo(() => {
-    return Array.from({ length: 14 }, (_, i) => {
+  const next31 = useMemo(() => {
+    return Array.from({ length: 31 }, (_, i) => {
       const d = new Date(today);
       d.setDate(d.getDate() + i);
       return d;
@@ -579,7 +579,7 @@ function DateTimeStep({ businessId, serviceId, serviceIds, staffId, selectedDate
       )}
 
       <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2 mb-4 -mx-1 px-1">
-        {next14.map((d) => {
+        {next31.map((d) => {
           const iso = formatLocalDate(d);
           return (
             <button

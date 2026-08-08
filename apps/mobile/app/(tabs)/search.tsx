@@ -596,7 +596,7 @@ export default function SearchScreen() {
 
           <Text style={[styles.filterLabel, { marginTop: spacing[4] }]}>Tarih ve saat</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dateRow}>
-            {Array.from({ length: 7 }, (_, i) => addDays(new Date(), i)).map((day, i) => {
+            {Array.from({ length: 31 }, (_, i) => addDays(new Date(), i)).map((day, i) => {
               const isSelected = filterDate
                 ? format(filterDate, 'yyyy-MM-dd') === format(day, 'yyyy-MM-dd')
                 : false;

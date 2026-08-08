@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Umbrella, Trash2 } from '@/components/icons';
 import { api, unwrap } from '@/lib/api';
@@ -27,16 +28,30 @@ interface TimeOffForm {
   reason: string;
 }
 
+interface TimeOffConflictDetails {
+  type: 'TIME_OFF_APPOINTMENT_CONFLICT';
+  count: number;
+  appointments: Array<{
+    id: string;
+    startTime: string;
+    customerName: string;
+    staffName: string;
+    serviceName: string;
+  }>;
+}
+
 const today = new Date().toISOString().slice(0, 10);
 const EMPTY: TimeOffForm = { startDate: today, endDate: today, staffId: '', reason: '' };
 
 export default function TimeOffPage() {
+  const router = useRouter();
   const { data: business } = useOwnedBusiness();
   const qc = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<TimeOffForm>(EMPTY);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const [conflict, setConflict] = useState<TimeOffConflictDetails | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
@@ -59,16 +74,18 @@ export default function TimeOffPage() {
   const openModal = () => {
     setForm({ ...EMPTY, startDate: today, endDate: today });
     setFormError('');
+    setConflict(null);
     setModalOpen(true);
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (cancelConflictingAppointments = false) => {
     if (!business) return;
     if (!form.startDate || !form.endDate) {
       setFormError('Başlangıç ve bitiş tarihi zorunludur.');
       return;
     }
     setFormError('');
+    setConflict(null);
     setSubmitting(true);
     try {
       await api.post(`/api/businesses/${business.id}/time-off`, {
@@ -76,11 +93,25 @@ export default function TimeOffPage() {
         endDate: form.endDate,
         staffId: form.staffId || undefined,
         reason: form.reason.trim() || undefined,
+        cancelConflictingAppointments,
       });
       await qc.invalidateQueries({ queryKey: ['time-off', business.id] });
       setModalOpen(false);
-    } catch (e: any) {
-      setFormError(e.response?.data?.message ?? e.response?.data?.error ?? 'İşlem başarısız');
+    } catch (error: unknown) {
+      const response = (error as {
+        response?: {
+          status?: number;
+          data?: { message?: string; error?: string; details?: TimeOffConflictDetails };
+        };
+      }).response;
+      if (
+        response?.status === 409
+        && response.data?.details?.type === 'TIME_OFF_APPOINTMENT_CONFLICT'
+      ) {
+        setConflict(response.data.details);
+      } else {
+        setFormError(response?.data?.message ?? response?.data?.error ?? 'İşlem başarısız');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -145,53 +176,108 @@ export default function TimeOffPage() {
       )}
 
       {/* Create Modal */}
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="İzin Ekle" size="sm">
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Başlangıç"
-              type="date"
-              value={form.startDate}
-              onChange={(e) => set('startDate', e.target.value)}
-            />
-            <Input
-              label="Bitiş"
-              type="date"
-              value={form.endDate}
-              onChange={(e) => set('endDate', e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-ink-mid mb-1.5">
-              Personel <span className="font-normal text-ink-dim">(isteğe bağlı, boş bırakırsan tüm işletme)</span>
-            </label>
-            <select
-              value={form.staffId}
-              onChange={(e) => set('staffId', e.target.value)}
-              className="w-full h-11 px-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary bg-white"
-            >
-              <option value="">Tüm işletme</option>
-              {(staffList ?? []).map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.firstName} {s.lastName}
-                </option>
+      <Modal
+        open={modalOpen}
+        onClose={() => { setModalOpen(false); setConflict(null); }}
+        title={conflict ? 'Çakışan Randevular' : 'İzin Ekle'}
+        size="sm"
+      >
+        {conflict ? (
+          <div className="space-y-4">
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+              <p className="font-semibold text-amber-900">
+                Seçilen tarihlerde {conflict.count} aktif randevu var.
+              </p>
+              <p className="mt-1 text-xs leading-5 text-amber-800">
+                Takvimden inceleyip yeniden planlayabilir veya tümünü işletme iptali olarak iptal edip izni oluşturabilirsiniz.
+              </p>
+            </div>
+            <div className="max-h-56 space-y-2 overflow-y-auto">
+              {conflict.appointments.map((appointment) => (
+                <div key={appointment.id} className="rounded-lg border border-border-soft p-3 text-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{appointment.customerName}</p>
+                      <p className="truncate text-xs text-ink-dim">
+                        {appointment.serviceName} · {appointment.staffName}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-right text-xs font-medium text-ink-mid">
+                      {new Date(appointment.startTime).toLocaleString('tr-TR', {
+                        day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                </div>
               ))}
-            </select>
+            </div>
+            <div className="grid gap-2 pt-1">
+              <Button
+                variant="ghost"
+                onClick={() => router.push('/business-panel/calendar')}
+                fullWidth
+              >
+                Takvimde İncele
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => void handleSubmit(true)}
+                loading={submitting}
+                fullWidth
+              >
+                {conflict.count} Randevuyu İptal Et ve İzni Ekle
+              </Button>
+              <Button variant="ghost" onClick={() => setConflict(null)} fullWidth>Vazgeç</Button>
+            </div>
           </div>
-          <Input
-            label="Neden (isteğe bağlı)"
-            value={form.reason}
-            onChange={(e) => set('reason', e.target.value)}
-            placeholder="Bayram tatili, izin..."
-          />
-          {formError && (
-            <p className="text-sm text-danger bg-red-50 px-3 py-2 rounded-lg">{formError}</p>
-          )}
-          <div className="flex gap-3 pt-1">
-            <Button variant="ghost" onClick={() => setModalOpen(false)} className="flex-1">İptal</Button>
-            <Button onClick={handleSubmit} loading={submitting} className="flex-1">Ekle</Button>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <Input
+                label="Başlangıç"
+                type="date"
+                value={form.startDate}
+                onChange={(e) => set('startDate', e.target.value)}
+              />
+              <Input
+                label="Bitiş"
+                type="date"
+                value={form.endDate}
+                onChange={(e) => set('endDate', e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-ink-mid mb-1.5">
+                Personel <span className="font-normal text-ink-dim">(isteğe bağlı, boş bırakırsan tüm işletme)</span>
+              </label>
+              <select
+                value={form.staffId}
+                onChange={(e) => set('staffId', e.target.value)}
+                className="w-full h-11 px-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary bg-white"
+              >
+                <option value="">Tüm işletme</option>
+                {(staffList ?? []).map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.firstName} {s.lastName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Input
+              label="Neden (isteğe bağlı)"
+              value={form.reason}
+              onChange={(e) => set('reason', e.target.value)}
+              placeholder="Bayram tatili, izin..."
+            />
+            {formError && (
+              <p className="text-sm text-danger bg-red-50 px-3 py-2 rounded-lg">{formError}</p>
+            )}
+            <div className="flex gap-3 pt-1">
+              <Button variant="ghost" onClick={() => setModalOpen(false)} className="flex-1">İptal</Button>
+              <Button onClick={() => void handleSubmit(false)} loading={submitting} className="flex-1">Ekle</Button>
+            </div>
           </div>
-        </div>
+        )}
       </Modal>
 
       {/* Delete Confirm */}

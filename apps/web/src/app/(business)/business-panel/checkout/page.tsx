@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
+import { Pencil, Trash2 } from 'lucide-react';
 
 type Period = 'today' | 'week' | 'month' | 'all';
 type PayMethod = 'CASH' | 'CARD' | 'ONLINE' | 'OTHER';
@@ -25,6 +26,7 @@ interface CheckoutItem {
   checkedOutAt: string;
   staff?: { firstName: string; lastName: string };
   customer?: { firstName: string; lastName: string };
+  appointment?: { id: string; startTime: string };
 }
 
 interface Summary {
@@ -72,9 +74,10 @@ export default function CheckoutPage() {
   const sp = useSearchParams();
   const router = useRouter();
   const mode = sp.get('mode') === 'new' ? 'form' : 'list';
+  const checkoutId = sp.get('edit') || undefined;
 
   if (mode === 'form') {
-    return <CheckoutForm onDone={() => router.push('/business-panel/checkout')} />;
+    return <CheckoutForm checkoutId={checkoutId} onDone={() => router.push('/business-panel/checkout')} />;
   }
   return <CheckoutList />;
 }
@@ -83,7 +86,9 @@ export default function CheckoutPage() {
 function CheckoutList() {
   const router = useRouter();
   const { data: business } = useOwnedBusiness();
+  const qc = useQueryClient();
   const [period, setPeriod] = useState<Period>('today');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const { from, to } = useMemo(() => periodRange(period), [period]);
 
@@ -101,6 +106,28 @@ function CheckoutList() {
 
   const checkouts = data?.checkouts ?? [];
   const summary = data?.summary;
+
+  const handleDelete = async (checkout: CheckoutItem) => {
+    if (!business) return;
+    const confirmed = window.confirm(
+      'Bu checkout kaydı gelir raporlarından kalıcı olarak silinecek. Bağlı randevu silinmeyecek. Devam edilsin mi?',
+    );
+    if (!confirmed) return;
+
+    setDeletingId(checkout.id);
+    try {
+      await api.delete(`/api/businesses/${business.id}/checkouts/${checkout.id}`);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['checkouts', business.id] }),
+        qc.invalidateQueries({ queryKey: ['calendar', business.id] }),
+        qc.invalidateQueries({ queryKey: ['business-today', business.id] }),
+      ]);
+    } catch (error: any) {
+      window.alert(error?.response?.data?.message ?? 'Checkout silinemedi.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   return (
     <div className="p-6 sm:p-8 max-w-5xl">
@@ -154,7 +181,7 @@ function CheckoutList() {
       {isLoading ? (
         <Skeleton className="h-96" />
       ) : (
-        <div className="bg-white rounded-xl border border-border-soft overflow-hidden">
+        <div className="bg-white rounded-xl border border-border-soft overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-xs uppercase text-ink-dim bg-surface-low">
               <tr>
@@ -166,6 +193,7 @@ function CheckoutList() {
                 <th className="text-right p-3">İndirim</th>
                 <th className="text-right p-3">Bahşiş</th>
                 <th className="text-right p-3">Toplam</th>
+                <th className="text-right p-3">İşlemler</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border-soft">
@@ -195,11 +223,32 @@ function CheckoutList() {
                     {c.tipAmount > 0 ? `+${fmt(c.tipAmount)}` : '—'}
                   </td>
                   <td className="p-3 text-right font-semibold">{fmt(c.total ?? 0)}</td>
+                  <td className="p-3">
+                    <div className="flex items-center justify-end gap-1">
+                      <button
+                        type="button"
+                        onClick={() => router.push(`/business-panel/checkout?mode=new&edit=${c.id}`)}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-primary/10 hover:text-primary"
+                        aria-label="Checkout düzenle"
+                      >
+                        <Pencil size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(c)}
+                        disabled={deletingId === c.id}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-red-50 hover:text-danger disabled:opacity-50"
+                        aria-label="Checkout sil"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
               {checkouts.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="p-12 text-center text-ink-dim">Bu dönemde işlem yok.</td>
+                  <td colSpan={9} className="p-12 text-center text-ink-dim">Bu dönemde işlem yok.</td>
                 </tr>
               )}
             </tbody>
@@ -218,7 +267,7 @@ const PAY_METHODS: { key: PayMethod; label: string }[] = [
   { key: 'OTHER', label: 'Diğer' },
 ];
 
-function CheckoutForm({ onDone }: { onDone: () => void }) {
+function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () => void }) {
   const sp = useSearchParams();
   const router = useRouter();
   const { data: business } = useOwnedBusiness();
@@ -230,6 +279,15 @@ function CheckoutForm({ onDone }: { onDone: () => void }) {
   const serviceName = sp.get('serviceName') || undefined;
   const prefill = sp.get('subtotal');
 
+  const { data: checkout, isLoading: checkoutLoading } = useQuery({
+    queryKey: ['checkout', business?.id, checkoutId],
+    queryFn: () =>
+      api
+        .get<{ data: CheckoutItem }>(`/api/businesses/${business!.id}/checkouts/${checkoutId}`)
+        .then(unwrap),
+    enabled: !!business && !!checkoutId,
+  });
+
   const [subtotal, setSubtotal] = useState(prefill ?? '0');
   const [discount, setDiscount] = useState('0');
   const [tipMode, setTipMode] = useState<'preset' | 'custom'>('preset');
@@ -237,12 +295,30 @@ function CheckoutForm({ onDone }: { onDone: () => void }) {
   const [tipCustom, setTipCustom] = useState('');
   const [method, setMethod] = useState<PayMethod>('CASH');
   const [notes, setNotes] = useState('');
+  const [editableServiceName, setEditableServiceName] = useState(serviceName ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (prefill) setSubtotal(prefill);
   }, [prefill]);
+
+  useEffect(() => {
+    if (!checkout) return;
+    setSubtotal(String(checkout.subtotal / 100));
+    setDiscount(String(checkout.discount / 100));
+    setMethod(checkout.paymentMethod);
+    setNotes(checkout.notes ?? '');
+    setEditableServiceName(checkout.serviceName ?? '');
+    if (checkout.tipAmount > 0) {
+      setTipMode('custom');
+      setTipCustom(String(checkout.tipAmount / 100));
+    } else {
+      setTipMode('preset');
+      setTipPreset(0);
+      setTipCustom('');
+    }
+  }, [checkout]);
 
   const sub = parseFloat(subtotal) || 0;
   const disc = parseFloat(discount) || 0;
@@ -257,7 +333,7 @@ function CheckoutForm({ onDone }: { onDone: () => void }) {
     setError('');
     setSaving(true);
     try {
-      await api.post(`/api/businesses/${business.id}/checkouts`, {
+      const payload = {
         appointmentId,
         staffId,
         customerId,
@@ -266,23 +342,39 @@ function CheckoutForm({ onDone }: { onDone: () => void }) {
         tipAmount: Math.round(tipAmt * 100),
         paymentMethod: method,
         notes: notes.trim() || undefined,
-        serviceName: serviceName || undefined,
-      });
+        serviceName: editableServiceName.trim() || null,
+      };
+      if (checkoutId) {
+        await api.patch(`/api/businesses/${business.id}/checkouts/${checkoutId}`, {
+          subtotal: payload.subtotal,
+          discount: payload.discount,
+          tipAmount: payload.tipAmount,
+          paymentMethod: payload.paymentMethod,
+          notes: payload.notes || null,
+          serviceName: payload.serviceName,
+        });
+      } else {
+        await api.post(`/api/businesses/${business.id}/checkouts`, payload);
+      }
       await qc.invalidateQueries({ queryKey: ['checkouts', business.id] });
       await qc.invalidateQueries({ queryKey: ['calendar', business.id] });
       onDone();
     } catch (e: any) {
-      setError(e?.response?.data?.message ?? 'Ödeme alınamadı.');
+      setError(e?.response?.data?.message ?? (checkoutId ? 'Checkout güncellenemedi.' : 'Ödeme alınamadı.'));
     } finally {
       setSaving(false);
     }
   };
 
+  if (checkoutId && checkoutLoading) {
+    return <div className="p-6 sm:p-8 max-w-2xl"><Skeleton className="h-[640px]" /></div>;
+  }
+
   return (
     <div className="p-6 sm:p-8 max-w-2xl">
       <PanelHeader
-        title="Ödeme Al"
-        subtitle={serviceName ? `${serviceName}` : 'Yeni ödeme oluştur'}
+        title={checkoutId ? 'Checkout Düzenle' : 'Ödeme Al'}
+        subtitle={checkoutId ? 'Finansal kayıt bilgilerini güncelle' : (serviceName ? `${serviceName}` : 'Yeni ödeme oluştur')}
         right={
           <Button size="sm" variant="ghost" onClick={() => router.push('/business-panel/checkout')}>
             ← Geri
@@ -291,6 +383,17 @@ function CheckoutForm({ onDone }: { onDone: () => void }) {
       />
 
       <div className="space-y-5">
+        <div>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2">Hizmet / İşlem Adı</label>
+          <input
+            type="text"
+            value={editableServiceName}
+            onChange={(e) => setEditableServiceName(e.target.value)}
+            placeholder="Örn. Saç kesimi"
+            className="w-full p-3 bg-white rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary"
+          />
+        </div>
+
         {/* Tutar */}
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2">Tutar</label>
@@ -445,7 +548,7 @@ function CheckoutForm({ onDone }: { onDone: () => void }) {
         )}
 
         <Button onClick={handleSave} loading={saving} fullWidth size="lg">
-          Tahsil Et · ₺{total.toFixed(2)}
+          {checkoutId ? `Değişiklikleri Kaydet · ₺${total.toFixed(2)}` : `Tahsil Et · ₺${total.toFixed(2)}`}
         </Button>
       </div>
     </div>

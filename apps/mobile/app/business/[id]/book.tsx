@@ -176,7 +176,7 @@ export default function BookAppointmentScreen() {
   }, [businessId, selectedService, selectedDate, activeStaffId, extraServiceIds, setTimeSlot]);
 
   const calendarDates = useMemo(
-    () => Array.from({ length: 7 }, (_, index) => addDays(new Date(), index)),
+    () => Array.from({ length: 31 }, (_, index) => addDays(new Date(), index)),
     [],
   );
 

@@ -119,6 +119,18 @@ export async function notifyAppointmentCancelled(params: {
   appointmentDate: string;
   reason: string;
 }): Promise<void> {
+  await notifyAppointmentCancellationContact(params);
+}
+
+export async function notifyAppointmentCancellationContact(params: {
+  recipientEmail?: string | null;
+  recipientPhone?: string | null;
+  recipientName: string;
+  businessName: string;
+  appointmentDate: string;
+  reason: string;
+  skipSms?: boolean;
+}): Promise<void> {
   const tpl = appointmentCancelledEmail(
     params.recipientName,
     params.businessName,
@@ -126,13 +138,15 @@ export async function notifyAppointmentCancelled(params: {
     params.reason,
   );
 
-  void sendEmail({
-    to: params.recipientEmail,
-    subject: tpl.subject,
-    html: tpl.html,
-  });
+  if (params.recipientEmail) {
+    void sendEmail({
+      to: params.recipientEmail,
+      subject: tpl.subject,
+      html: tpl.html,
+    });
+  }
 
-  if (params.recipientPhone) {
+  if (params.recipientPhone && !params.skipSms) {
     void sendSMS(params.recipientPhone, appointmentCancelledSMS(params.businessName));
   }
 }
