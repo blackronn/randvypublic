@@ -69,6 +69,7 @@
   "devDependencies": {
     "@appointly/config": "workspace:*",
     "@babel/core": "^7.27.1",
+    "@babel/plugin-transform-react-jsx": "^7.28.6",
     "@types/react": "~19.1.17",
     "babel-preset-expo": "~54.0.12",
     "eslint": "^9.28.0",
