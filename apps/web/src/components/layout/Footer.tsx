@@ -89,6 +89,7 @@ export function Footer() {
           { href: '/search', label: 'İşletme Bul' },
           { href: '/categories', label: 'Kategoriler' },
           { href: '/cities', label: 'Şehirler' },
+          { href: '/uygulama', label: 'Mobil Uygulama' },
         ]} />
         <FooterCol title="İşletmeler" links={[
           { href: '/for-business', label: 'İşletmen mi var?' },
@@ -143,7 +144,7 @@ function FooterCol({ title, links }: { title: string; links: { href: string; lab
       <h4 className="font-semibold mb-3 text-sm">{title}</h4>
       <ul className="space-y-2 text-sm text-ink-dim">
         {links.map((l) => (
-          <li key={l.href}>
+          <li key={l.href + l.label}>
             <Link href={l.href} className="hover:text-primary">{l.label}</Link>
           </li>
         ))}

@@ -27,6 +27,7 @@ export function Header() {
   const links = [
     { href: '/search', label: 'İşletme Bul' },
     { href: '/categories', label: 'Kategoriler' },
+    { href: '/uygulama', label: 'Uygulama' },
     { href: '/for-business', label: 'İşletmen mi var?' },
   ];
 
