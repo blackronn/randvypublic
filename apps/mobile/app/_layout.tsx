@@ -1,7 +1,6 @@
 import '../global.css';
 import { useEffect, useState } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
 import {
@@ -14,7 +13,6 @@ import {
 import { AppProviders } from '@/providers/AppProviders';
 import { LoadingSpinner } from '@/components/ui';
 import { useAuthStore } from '@/stores/auth.store';
-import { colors } from '@/constants/theme';
 import { applyGlobalFont } from '@/constants/global-font';
 import { RandvySplashAnimation } from '@/components/brand/RandvySplashAnimation';
 import { AppUpdateGate } from '@/components/system/AppUpdateGate';
@@ -24,6 +22,8 @@ applyGlobalFont();
 import { getGuestAuthRedirect, isGuestAllowedSegments } from '@/lib/navigation-auth';
 import Toast from 'react-native-toast-message';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
+import { useTheme } from '@/providers/ThemeProvider';
+import { hydrateLocale } from '@/i18n';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -80,6 +80,17 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function ThemedNavigator() {
+  const { colors } = useTheme();
+  return (
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background }, animation: 'slide_from_right', gestureEnabled: true }}>
+      <Stack.Screen name="index" /><Stack.Screen name="(auth)" /><Stack.Screen name="(tabs)" />
+      <Stack.Screen name="business" /><Stack.Screen name="appointment" /><Stack.Screen name="business-panel" />
+      <Stack.Screen name="email-change" /><Stack.Screen name="change-password" /><Stack.Screen name="profile-help" />
+    </Stack>
+  );
+}
+
 export default function RootLayout() {
   const [showBrandSplash, setShowBrandSplash] = useState(true);
   const [fontsLoaded] = useFonts({
@@ -92,6 +103,7 @@ export default function RootLayout() {
   usePushNotifications();
 
   useEffect(() => {
+    void hydrateLocale();
     if (fontsLoaded) {
       void SplashScreen.hideAsync();
     }
@@ -105,28 +117,10 @@ export default function RootLayout() {
     <AppProviders>
       <AppUpdateGate>
         <AuthGate>
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: colors.background },
-              animation: 'slide_from_right',
-              gestureEnabled: true,
-            }}
-          >
-            <Stack.Screen name="index" />
-            <Stack.Screen name="(auth)" />
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="business" />
-            <Stack.Screen name="appointment" />
-            <Stack.Screen name="business-panel" />
-            <Stack.Screen name="email-change" />
-            <Stack.Screen name="change-password" />
-            <Stack.Screen name="profile-help" />
-          </Stack>
+          <ThemedNavigator />
         </AuthGate>
       </AppUpdateGate>
       {showBrandSplash && <RandvySplashAnimation onFinish={() => setShowBrandSplash(false)} />}
-      <StatusBar style="dark" />
       <Toast />
     </AppProviders>
   );

@@ -7,6 +7,7 @@ import { CookieNotice } from '@/components/layout/CookieNotice';
 import { SITE_URL } from '@/lib/resolve-url';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { organizationJsonLd, websiteJsonLd } from '@/lib/seo';
+import { PreferencesProvider } from '@/components/providers/PreferencesProvider';
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -61,14 +62,15 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const preferenceScript = `(function(){try{var t=localStorage.getItem('randvy.theme')||'system';var d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.classList.toggle('dark',d);document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=d?'dark':'light';var l=localStorage.getItem('randvy.locale')||((navigator.language||'tr').toLowerCase().startsWith('en')?'en':'tr');document.documentElement.lang=l;}catch(e){}})()`;
   return (
-    <html lang="tr" className={jakarta.variable}>
+    <html lang="tr" className={jakarta.variable} suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: preferenceScript }} /></head>
       <body>
         <JsonLd data={[organizationJsonLd(), websiteJsonLd()]} />
-        <QueryProvider>
-          <AuthProvider>{children}</AuthProvider>
-          <CookieNotice />
-        </QueryProvider>
+        <PreferencesProvider><QueryProvider>
+          <AuthProvider>{children}</AuthProvider><CookieNotice />
+        </QueryProvider></PreferencesProvider>
       </body>
     </html>
   );

@@ -1,21 +1,22 @@
 import type { Config } from 'tailwindcss';
 
 const config: Config = {
+  darkMode: 'class',
   content: ['./src/**/*.{js,ts,jsx,tsx,mdx}'],
   theme: {
     extend: {
       colors: {
         // Randvy design — emerald palette + warm neutrals
         primary: {
-          DEFAULT: '#0c8a5c',
-          50: '#e8f6ef',
+          DEFAULT: 'rgb(var(--color-primary) / <alpha-value>)',
+          50: 'rgb(var(--color-primary-soft) / <alpha-value>)',
           100: '#c6e9d6',
           200: '#9be8c6',
           300: '#6dd6a8',
           400: '#3fc089',
           500: '#15a06a',
           600: '#0c8a5c',
-          700: '#0a6b49',
+          700: 'rgb(var(--color-primary-strong) / <alpha-value>)',
           800: '#08503a',
           900: '#063d2c',
           container: '#0a6b49',
@@ -26,24 +27,24 @@ const config: Config = {
           container: '#c6e9d6',
         },
         surface: {
-          DEFAULT: '#f4f7f5',
-          dim: '#e7ece9',
-          low: '#f4f7f5',
-          card: '#ffffff',
-          high: '#e7ece9',
+          DEFAULT: 'rgb(var(--color-background) / <alpha-value>)',
+          dim: 'rgb(var(--color-surface-dim) / <alpha-value>)',
+          low: 'rgb(var(--color-surface-low) / <alpha-value>)',
+          card: 'rgb(var(--color-surface) / <alpha-value>)',
+          high: 'rgb(var(--color-surface-high) / <alpha-value>)',
         },
         ink: {
-          DEFAULT: '#15211d',
-          mid: '#46544e',
-          dim: '#717f79',
+          DEFAULT: 'rgb(var(--color-text-primary) / <alpha-value>)',
+          mid: 'rgb(var(--color-text-secondary) / <alpha-value>)',
+          dim: 'rgb(var(--color-text-muted) / <alpha-value>)',
         },
         border: {
-          DEFAULT: '#e7ece9',
-          soft: '#e7ece9',
+          DEFAULT: 'rgb(var(--color-border) / <alpha-value>)',
+          soft: 'rgb(var(--color-border) / <alpha-value>)',
         },
         success: '#16a34a',
         warning: '#F59E0B',
-        danger: '#ba1a1a',
+        danger: 'rgb(var(--color-danger) / <alpha-value>)',
         star: '#f5a623',
       },
       fontFamily: {

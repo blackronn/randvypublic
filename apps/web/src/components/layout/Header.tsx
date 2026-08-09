@@ -9,8 +9,11 @@ import {
   IcSearch, IcMenu, IcX, IcUser, IcCalendar, IcHeart, IcLogOut, IcBriefcase,
 } from '@/components/ui/Icon';
 import { cn } from '@/lib/utils';
+import { PreferenceControls } from '@/components/preferences/PreferenceControls';
+import { useTranslation } from 'react-i18next';
 
 export function Header() {
+  const { t } = useTranslation('common');
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout, isSessionValidated } = useAuthStore();
@@ -25,14 +28,14 @@ export function Header() {
   const isBusinessUser = user?.role === 'BUSINESS_OWNER' || user?.role === 'STAFF';
 
   const links = [
-    { href: '/search', label: 'İşletme Bul' },
-    { href: '/categories', label: 'Kategoriler' },
-    { href: '/uygulama', label: 'Uygulama' },
-    { href: '/for-business', label: 'İşletmen mi var?' },
+    { href: '/search', label: t('findBusiness') },
+    { href: '/categories', label: t('categories') },
+    { href: '/uygulama', label: t('app') },
+    { href: '/for-business', label: t('forBusiness') },
   ];
 
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-border-soft print:hidden">
+    <header className="sticky top-0 z-40 bg-surface-card border-b border-border-soft print:hidden">
       <div className="max-w-container mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         {/* Logo — R işareti + randvy wordmark */}
         <Link href="/" className="shrink-0">
@@ -45,7 +48,7 @@ export function Header() {
           className="hidden md:flex items-center gap-2 flex-1 max-w-md h-10 px-4 rounded-full border border-border-soft bg-surface-low/50 text-sm text-ink-dim hover:border-primary/40 transition-colors"
         >
           <IcSearch size={16} />
-          Salon, hizmet veya şehir ara...
+          {t('searchPlaceholder')}
         </Link>
 
         {/* Nav */}
@@ -66,6 +69,7 @@ export function Header() {
 
         {/* Right */}
         <div className="flex items-center gap-2" suppressHydrationWarning>
+          <div className="hidden xl:block"><PreferenceControls /></div>
           {!mounted || !isSessionValidated ? (
             <div className="w-32 h-10" aria-hidden />
           ) : user ? (
@@ -80,7 +84,7 @@ export function Header() {
               {userOpen && (
                 <>
                   <div className="fixed inset-0 z-30" onClick={() => setUserOpen(false)} />
-                  <div className="absolute right-0 top-12 z-40 w-60 bg-white rounded-xl border border-border-soft shadow-lift overflow-hidden animate-fade-in">
+                  <div className="absolute right-0 top-12 z-40 w-60 bg-surface-card rounded-xl border border-border-soft shadow-lift overflow-hidden animate-fade-in">
                     <div className="p-3 border-b border-border-soft">
                       <p className="text-sm font-semibold">
                         {user.firstName} {user.lastName}
@@ -145,7 +149,7 @@ export function Header() {
       {menuOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 lg:hidden" onClick={() => setMenuOpen(false)}>
           <div
-            className="absolute right-0 top-0 bottom-0 w-72 max-w-[82%] bg-white shadow-2xl p-5 flex flex-col gap-1 overflow-y-auto animate-fade-in"
+            className="absolute right-0 top-0 bottom-0 w-72 max-w-[82%] bg-surface-card shadow-2xl p-5 flex flex-col gap-1 overflow-y-auto animate-fade-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex justify-end">
@@ -172,6 +176,7 @@ export function Header() {
             </Link>
 
             <div className="my-3 border-t border-border-soft" />
+            <PreferenceControls compact />
 
             {mounted && user ? (
               <>

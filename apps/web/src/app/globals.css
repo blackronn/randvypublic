@@ -2,12 +2,41 @@
 @tailwind components;
 @tailwind utilities;
 
-html {
-  color-scheme: light;
+:root {
+  --color-primary: 12 138 92;
+  --color-primary-soft: 232 246 239;
+  --color-primary-strong: 10 107 73;
+  --color-background: 244 247 245;
+  --color-surface: 255 255 255;
+  --color-surface-low: 244 247 245;
+  --color-surface-dim: 231 236 233;
+  --color-surface-high: 231 236 233;
+  --color-text-primary: 21 33 29;
+  --color-text-secondary: 70 84 78;
+  --color-text-muted: 113 127 121;
+  --color-border: 221 231 225;
+  --color-danger: 186 26 26;
+}
+
+.dark {
+  --color-primary: 82 211 154;
+  --color-primary-soft: 22 73 54;
+  --color-primary-strong: 54 189 130;
+  --color-background: 13 20 16;
+  --color-surface: 24 34 29;
+  --color-surface-low: 20 28 24;
+  --color-surface-dim: 11 16 13;
+  --color-surface-high: 32 43 38;
+  --color-text-primary: 237 245 240;
+  --color-text-secondary: 184 196 190;
+  --color-text-muted: 143 156 150;
+  --color-border: 52 66 59;
+  --color-danger: 255 180 171;
 }
 
 body {
   @apply bg-surface text-ink antialiased font-sans;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 /* Leaflet patches */

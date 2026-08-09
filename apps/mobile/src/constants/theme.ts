@@ -2,7 +2,7 @@ import { Platform, type TextStyle, type ViewStyle } from 'react-native';
 
 // Randvy Design System — Emerald green brand (#0c8a5c) + warm neutrals.
 // Token names preserved so every screen rebrands via the theme automatically.
-export const colors = {
+export const lightColors = {
   // Primary Colors (Emerald)
   primary: '#0c8a5c',
   primaryContainer: '#0a6b49',
@@ -82,6 +82,71 @@ export const colors = {
   ratingOverlay: 'rgba(21, 33, 29, 0.72)',
   softAmbientShadow: 'rgba(12, 138, 92, 0.08)',
 } as const;
+
+export type ThemeColors = { [K in keyof typeof lightColors]: string };
+
+export const darkColors: ThemeColors = {
+  ...lightColors,
+  primary: '#52d39a',
+  primaryContainer: '#0c8a5c',
+  primaryLight: '#164936',
+  primaryDim: '#36bd82',
+  onPrimary: '#06291d',
+  onPrimaryContainer: '#d7f8e8',
+  inversePrimary: '#0c8a5c',
+  surfaceTint: '#52d39a',
+  secondary: '#b8c9c1',
+  secondaryContainer: '#244238',
+  onSecondary: '#10251d',
+  onSecondaryContainer: '#d7f8e8',
+  tertiary: '#7ee3b4',
+  tertiaryContainer: '#126b4b',
+  onTertiary: '#06291d',
+  onTertiaryContainer: '#d7f8e8',
+  accent: '#52d39a',
+  accentLight: '#173d30',
+  surface: '#101713',
+  surfaceDim: '#0b100d',
+  surfaceBright: '#2b3530',
+  surfaceContainerLowest: '#090e0b',
+  surfaceContainerLow: '#141c18',
+  surfaceContainer: '#18221d',
+  surfaceContainerHigh: '#202b26',
+  surfaceContainerHighest: '#293630',
+  surfaceVariant: '#202b26',
+  background: '#0d1410',
+  onBackground: '#edf5f0',
+  textPrimary: '#edf5f0',
+  textSecondary: '#b8c4be',
+  textTertiary: '#8f9c96',
+  onSurface: '#edf5f0',
+  onSurfaceVariant: '#b8c4be',
+  textOnDark: '#ffffff',
+  textOnDarkMuted: 'rgba(255, 255, 255, 0.75)',
+  inverseSurface: '#edf5f0',
+  inverseOnSurface: '#15211d',
+  border: '#34423b',
+  outline: '#89978f',
+  outlineVariant: '#34423b',
+  heroDark: '#07583c',
+  heroDarkMid: '#063d2c',
+  success: '#52d39a',
+  warning: '#fbbf24',
+  error: '#ffb4ab',
+  errorContainer: '#93000a',
+  onError: '#690005',
+  onErrorContainer: '#ffdad6',
+  star: '#fbbf24',
+  white: '#18221d',
+  black: '#000000',
+  overlay: 'rgba(0, 0, 0, 0.62)',
+  ratingOverlay: 'rgba(0, 0, 0, 0.78)',
+  softAmbientShadow: 'rgba(0, 0, 0, 0.28)',
+};
+
+// Backwards compatibility: legacy screens keep the light palette until migrated
+// to useTheme(). New screens must consume theme.colors from the hook.
+export const colors = lightColors;
 
 // Typography based on Hanken Grotesk specifications
 export const fontSize = {
