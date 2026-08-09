@@ -23,7 +23,6 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { format, isAfter } from 'date-fns';
-import { tr } from 'date-fns/locale';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
@@ -40,6 +39,7 @@ import {
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { PanelStaff, TimeOff } from '@/types/business-panel';
+import { getAppLocale, getDateFnsLocale } from '@/i18n';
 
 type Scope = 'BUSINESS' | 'STAFF';
 
@@ -56,6 +56,8 @@ interface TimeOffConflictDetails {
 }
 
 export default function TimeOffScreen() {
+  const dateLocale = getDateFnsLocale();
+  const pickerLocale = getAppLocale() === 'en' ? 'en-US' : 'tr-TR';
   const queryClient = useQueryClient();
   const { businessId, isOwner } = useOwnedBusiness();
 
@@ -64,11 +66,24 @@ export default function TimeOffScreen() {
   // Form state
   const [scope, setScope] = useState<Scope>('BUSINESS');
   const [staffId, setStaffId] = useState<string>('');
+  const [isAllDay, setIsAllDay] = useState(true);
   const [startDate, setStartDate] = useState<Date>(new Date());
   const [endDate, setEndDate] = useState<Date>(new Date());
+  const [startTime, setStartTime] = useState<Date>(() => {
+    const value = new Date();
+    value.setHours(9, 0, 0, 0);
+    return value;
+  });
+  const [endTime, setEndTime] = useState<Date>(() => {
+    const value = new Date();
+    value.setHours(18, 0, 0, 0);
+    return value;
+  });
   const [reason, setReason] = useState('');
   const [showStartPicker, setShowStartPicker] = useState(false);
   const [showEndPicker, setShowEndPicker] = useState(false);
+  const [showStartTimePicker, setShowStartTimePicker] = useState(false);
+  const [showEndTimePicker, setShowEndTimePicker] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Veri
@@ -87,9 +102,20 @@ export default function TimeOffScreen() {
   const openCreate = () => {
     setScope('BUSINESS');
     setStaffId('');
+    setIsAllDay(true);
     setStartDate(new Date());
     setEndDate(new Date());
+    const nextStartTime = new Date();
+    nextStartTime.setHours(9, 0, 0, 0);
+    setStartTime(nextStartTime);
+    const nextEndTime = new Date();
+    nextEndTime.setHours(18, 0, 0, 0);
+    setEndTime(nextEndTime);
     setReason('');
+    setShowStartPicker(false);
+    setShowEndPicker(false);
+    setShowStartTimePicker(false);
+    setShowEndTimePicker(false);
     sheetRef.current?.expand();
   };
 
@@ -101,6 +127,11 @@ export default function TimeOffScreen() {
         staffId: scope === 'STAFF' ? staffId : null,
         startDate: format(startDate, 'yyyy-MM-dd'),
         endDate: format(endDate, 'yyyy-MM-dd'),
+        isAllDay,
+        ...(!isAllDay && {
+          startTime: format(startTime, 'HH:mm'),
+          endTime: format(endTime, 'HH:mm'),
+        }),
         reason: reason.trim() || null,
         cancelConflictingAppointments,
       });
@@ -128,7 +159,7 @@ export default function TimeOffScreen() {
         const preview = conflict.appointments
           .slice(0, 3)
           .map((appointment) =>
-            `• ${format(new Date(appointment.startTime), 'd MMM HH:mm', { locale: tr })} — ${appointment.customerName}`,
+            `• ${format(new Date(appointment.startTime), 'd MMM HH:mm', { locale: dateLocale })} — ${appointment.customerName}`,
           )
           .join('\n');
         const remaining = conflict.count > 3 ? `\n• ve ${conflict.count - 3} randevu daha` : '';
@@ -169,6 +200,16 @@ export default function TimeOffScreen() {
     if (isAfter(startDate, endDate)) {
       Toast.show({ type: 'error', text1: 'Bitiş tarihi başlangıçtan önce olamaz' });
       return;
+    }
+    if (!isAllDay) {
+      const startsAt = new Date(startDate);
+      startsAt.setHours(startTime.getHours(), startTime.getMinutes(), 0, 0);
+      const endsAt = new Date(endDate);
+      endsAt.setHours(endTime.getHours(), endTime.getMinutes(), 0, 0);
+      if (startsAt >= endsAt) {
+        Toast.show({ type: 'error', text1: 'Bitiş saati başlangıç saatinden sonra olmalı' });
+        return;
+      }
     }
     void submitTimeOff(false);
   };
@@ -236,8 +277,16 @@ export default function TimeOffScreen() {
               )}
             </View>
             <Text style={s.cardDates}>
-              {format(start, 'd MMM', { locale: tr })} – {format(end, 'd MMM yyyy', { locale: tr })}
+              {format(start, 'd MMM', { locale: dateLocale })} – {format(end, 'd MMM yyyy', { locale: dateLocale })}
             </Text>
+            {item.isAllDay === false && (
+              <View style={s.hourlyRow}>
+                <Feather name="clock" size={12} color={colors.primary} />
+                <Text style={s.hourlyText}>
+                  Saatlik izin · {format(start, 'HH:mm')} – {format(end, 'HH:mm')}
+                </Text>
+              </View>
+            )}
             {item.reason && <Text style={s.cardReason}>{item.reason}</Text>}
           </View>
           {isOwner && (
@@ -278,7 +327,7 @@ export default function TimeOffScreen() {
       />
 
       {/* ── Yeni İzin Sheet ── */}
-      <AppBottomSheet ref={sheetRef} title="İzin / Tatil Ekle" snapPoints={['85%']}>
+      <AppBottomSheet ref={sheetRef} title="İzin / Tatil Ekle" snapPoints={['90%']}>
         <BottomSheetScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: spacing[8] }}>
           <View style={{ gap: spacing[4] }}>
 
@@ -327,12 +376,37 @@ export default function TimeOffScreen() {
               </View>
             )}
 
+            {/* Süre tipi */}
+            <View>
+              <Text style={s.label}>İzin Süresi</Text>
+              <View style={s.scopeRow}>
+                <TouchableOpacity
+                  style={[s.scopeBtn, isAllDay && s.scopeBtnActive]}
+                  onPress={() => {
+                    setIsAllDay(true);
+                    setShowStartTimePicker(false);
+                    setShowEndTimePicker(false);
+                  }}
+                >
+                  <Feather name="sun" size={16} color={isAllDay ? colors.primary : colors.textSecondary} />
+                  <Text style={[s.scopeBtnText, isAllDay && s.scopeBtnTextActive]}>Tam Gün</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[s.scopeBtn, !isAllDay && s.scopeBtnActive]}
+                  onPress={() => setIsAllDay(false)}
+                >
+                  <Feather name="clock" size={16} color={!isAllDay ? colors.primary : colors.textSecondary} />
+                  <Text style={[s.scopeBtnText, !isAllDay && s.scopeBtnTextActive]}>Saatlik</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
             {/* Başlangıç tarihi */}
             <View>
               <Text style={s.label}>Başlangıç Tarihi</Text>
               <TouchableOpacity style={s.dateBtn} onPress={() => setShowStartPicker(true)}>
                 <Feather name="calendar" size={16} color={colors.primary} />
-                <Text style={s.dateBtnText}>{format(startDate, 'd MMMM yyyy, EEEE', { locale: tr })}</Text>
+                <Text style={s.dateBtnText}>{format(startDate, 'd MMMM yyyy, EEEE', { locale: dateLocale })}</Text>
               </TouchableOpacity>
               {showStartPicker && Platform.OS === 'ios' && (
                 <View style={s.pickerBox}>
@@ -376,7 +450,7 @@ export default function TimeOffScreen() {
               <Text style={s.label}>Bitiş Tarihi</Text>
               <TouchableOpacity style={s.dateBtn} onPress={() => setShowEndPicker(true)}>
                 <Feather name="calendar" size={16} color={colors.primary} />
-                <Text style={s.dateBtnText}>{format(endDate, 'd MMMM yyyy, EEEE', { locale: tr })}</Text>
+                <Text style={s.dateBtnText}>{format(endDate, 'd MMMM yyyy, EEEE', { locale: dateLocale })}</Text>
               </TouchableOpacity>
               {showEndPicker && Platform.OS === 'ios' && (
                 <View style={s.pickerBox}>
@@ -409,6 +483,100 @@ export default function TimeOffScreen() {
               )}
             </View>
 
+            {/* Saat aralığı */}
+            {!isAllDay && (
+              <View>
+                <Text style={s.label}>Saat Aralığı</Text>
+                <View style={s.timeRow}>
+                  <View style={s.timeColumn}>
+                    <Text style={s.timeCaption}>Başlangıç</Text>
+                    <TouchableOpacity
+                      style={s.timeBtn}
+                      onPress={() => {
+                        setShowEndTimePicker(false);
+                        setShowStartTimePicker(true);
+                      }}
+                    >
+                      <Feather name="clock" size={16} color={colors.primary} />
+                      <Text style={s.timeBtnText}>{format(startTime, 'HH:mm')}</Text>
+                    </TouchableOpacity>
+                  </View>
+                  <Feather name="arrow-right" size={18} color={colors.textTertiary} style={{ marginTop: 28 }} />
+                  <View style={s.timeColumn}>
+                    <Text style={s.timeCaption}>Bitiş</Text>
+                    <TouchableOpacity
+                      style={s.timeBtn}
+                      onPress={() => {
+                        setShowStartTimePicker(false);
+                        setShowEndTimePicker(true);
+                      }}
+                    >
+                      <Feather name="clock" size={16} color={colors.primary} />
+                      <Text style={s.timeBtnText}>{format(endTime, 'HH:mm')}</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                {showStartTimePicker && Platform.OS === 'ios' && (
+                  <View style={s.pickerBox}>
+                    <DateTimePicker
+                      value={startTime}
+                      mode="time"
+                      display="spinner"
+                      minuteInterval={5}
+                      locale={pickerLocale}
+                      onChange={(_, value) => value && setStartTime(value)}
+                      style={{ alignSelf: 'stretch' }}
+                    />
+                    <TouchableOpacity style={s.pickerDoneBtn} onPress={() => setShowStartTimePicker(false)}>
+                      <Text style={s.pickerDoneText}>Tamam</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+                {showStartTimePicker && Platform.OS !== 'ios' && (
+                  <DateTimePicker
+                    value={startTime}
+                    mode="time"
+                    display="default"
+                    minuteInterval={5}
+                    onChange={(_, value) => {
+                      setShowStartTimePicker(false);
+                      if (value) setStartTime(value);
+                    }}
+                  />
+                )}
+
+                {showEndTimePicker && Platform.OS === 'ios' && (
+                  <View style={s.pickerBox}>
+                    <DateTimePicker
+                      value={endTime}
+                      mode="time"
+                      display="spinner"
+                      minuteInterval={5}
+                      locale={pickerLocale}
+                      onChange={(_, value) => value && setEndTime(value)}
+                      style={{ alignSelf: 'stretch' }}
+                    />
+                    <TouchableOpacity style={s.pickerDoneBtn} onPress={() => setShowEndTimePicker(false)}>
+                      <Text style={s.pickerDoneText}>Tamam</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+                {showEndTimePicker && Platform.OS !== 'ios' && (
+                  <DateTimePicker
+                    value={endTime}
+                    mode="time"
+                    display="default"
+                    minuteInterval={5}
+                    onChange={(_, value) => {
+                      setShowEndTimePicker(false);
+                      if (value) setEndTime(value);
+                    }}
+                  />
+                )}
+              </View>
+            )}
+
             {/* Sebep */}
             <Input
               label="Sebep (opsiyonel)"
@@ -440,6 +608,8 @@ const s = StyleSheet.create({
   iconBox: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   cardTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold as any, color: colors.textPrimary },
   cardDates: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
+  hourlyRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 5 },
+  hourlyText: { fontSize: fontSize.xs, color: colors.primary, fontWeight: fontWeight.medium as any },
   cardReason: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 4, fontStyle: 'italic' },
 
   activePill: { backgroundColor: '#10b981', borderRadius: radius.full, paddingHorizontal: 6, paddingVertical: 1 },
@@ -492,6 +662,23 @@ const s = StyleSheet.create({
     backgroundColor: colors.white,
   },
   dateBtnText: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: fontWeight.medium as any },
+
+  timeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2] },
+  timeColumn: { flex: 1 },
+  timeCaption: { fontSize: fontSize.xs, color: colors.textSecondary, marginBottom: spacing[1] },
+  timeBtn: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing[2],
+    paddingHorizontal: spacing[3],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  timeBtnText: { fontSize: fontSize.md, color: colors.textPrimary, fontWeight: fontWeight.semibold as any },
 
   pickerBox: {
     marginTop: spacing[2],

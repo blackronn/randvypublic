@@ -89,12 +89,30 @@ export default function SearchScreen() {
   const bottomSheetRef = useRef<GorhomBottomSheet>(null);
 
   // Anasayfadaki konum satırına tıklanınca (openLocation param'ı) → şehir/ilçe seçicisini aç
-  const { openLocation } = useLocalSearchParams<{ openLocation?: string }>();
+  const {
+    openLocation,
+    category: categoryParam,
+    categoryFilterToken,
+  } = useLocalSearchParams<{
+    openLocation?: string;
+    category?: string;
+    categoryFilterToken?: string;
+  }>();
   useEffect(() => {
     if (!openLocation) return;
     const t = setTimeout(() => bottomSheetRef.current?.expand(), 350);
     return () => clearTimeout(t);
   }, [openLocation]);
+
+  // Keşfet ekranındaki filtrelenmiş bölümden "Tümü"ne basıldığında aynı
+  // kategoriyle Ara ekranını aç. Token, aynı kategoriye tekrar basıldığında da
+  // efekti tetikleyerek kullanıcının sonradan temizlediği filtreyi geri uygular.
+  useEffect(() => {
+    if (!categoryParam) return;
+    const nextCategory = categoryParam === 'all' ? '' : categoryParam;
+    setFilterCategory(nextCategory);
+    setAppliedCategory(nextCategory);
+  }, [categoryParam, categoryFilterToken]);
   const scrollY = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {

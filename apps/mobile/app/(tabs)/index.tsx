@@ -212,6 +212,14 @@ export default function ExploreScreen() {
   const apiFailed = nearbyError || forYouError || categoriesError;
 
   const goSearch = () => router.push({ pathname: '/(tabs)', params: { tab: 'search' } });
+  const goFilteredSearch = () => router.push({
+    pathname: '/(tabs)',
+    params: {
+      tab: 'search',
+      category: selectedCategory,
+      categoryFilterToken: String(Date.now()),
+    },
+  });
   const goLocationPicker = () =>
     router.push({ pathname: '/(tabs)', params: { tab: 'search', openLocation: String(Date.now()) } });
   const openBiz = (slug: string) => router.push(`/business/${slug}` as any);
@@ -300,7 +308,7 @@ export default function ExploreScreen() {
         {/* ── Yakınında popüler (yatay) ── */}
         <SectionHead
           title={selectedCategory === 'all' ? 'Yakınında popüler' : 'Filtrelenmiş'}
-          onAction={goSearch}
+          onAction={goFilteredSearch}
         />
         {nearbyLoading && !nearbyData ? (
           <ActivityIndicator color={colors.primary} style={{ marginVertical: spacing[6] }} />

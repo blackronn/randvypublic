@@ -1,6 +1,5 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import { getLocales } from 'expo-localization';
 import * as SecureStore from 'expo-secure-store';
 import { enUS, tr } from 'date-fns/locale';
 import { resources } from './resources';
@@ -16,7 +15,13 @@ const STORAGE_KEY = 'randvy.locale';
 // preference afterwards.
 const FORCE_TR_UNTIL_MIGRATION_DONE = true;
 
-const deviceLocale = (): AppLocale => getLocales()[0]?.languageCode === 'en' ? 'en' : 'tr';
+// Keep locale detection JavaScript-only so language infrastructure remains
+// compatible with existing OTA-enabled binaries. Native expo-localization can
+// be introduced later together with a new store build if it is ever needed.
+const deviceLocale = (): AppLocale => {
+  const locale = Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase();
+  return locale.startsWith('en') ? 'en' : 'tr';
+};
 
 void i18n.use(initReactI18next).init({
   resources,
