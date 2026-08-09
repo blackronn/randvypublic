@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { body, param, query } from 'express-validator';
 import {
   CheckoutPaymentMethod,
+  CheckoutPaymentStatus,
   CustomerPackageStatus,
   PackageStaffScope,
 } from '@prisma/client';
@@ -71,6 +72,11 @@ packagesRouter.patch(
     body('staffScope').optional().isIn(Object.values(PackageStaffScope)),
     body('deductOnNoShow').optional().isBoolean(), body('isFreezable').optional().isBoolean(),
     body('isTransferable').optional().isBoolean(),
+    body('items').optional().isArray({ min: 1, max: 50 }),
+    body('items.*.serviceId').isUUID(),
+    body('items.*.sessionCount').isInt({ min: 1, max: 10000 }),
+    body('selectedStaffIds').optional().isArray({ max: 100 }),
+    body('selectedStaffIds.*').isUUID(),
   ], validateRequest,
   asyncHandler(async (req, res) => {
     const { businessId } = await authorize(req);
@@ -94,10 +100,12 @@ packagesRouter.post(
     body('customerId').optional({ nullable: true }).isUUID(),
     body('manualCustomerId').optional({ nullable: true }).isUUID(),
     body('phone').optional({ nullable: true }).isString(),
+    body('customerName').optional({ nullable: true }).trim().isLength({ min: 1, max: 200 }),
     body('startsOn').optional().matches(/^\d{4}-\d{2}-\d{2}$/),
     body('soldByStaffId').optional({ nullable: true }).isUUID(),
     body('checkoutId').optional({ nullable: true }).isUUID(),
     body('paymentMethod').isIn(Object.values(CheckoutPaymentMethod)),
+    body('paymentStatus').optional().isIn(Object.values(CheckoutPaymentStatus)),
     body('discount').optional().isInt({ min: 0 }),
     body('notes').optional({ nullable: true }).isString().isLength({ max: 1000 }),
   ], validateRequest,
@@ -157,6 +165,33 @@ packagesRouter.post(
     const { businessId, actor } = await authorize(req);
     sendSuccess(res, await packagesService.lifecycleAction(
       businessId, req.params.customerPackageId, req.body, actor,
+    ));
+  }),
+);
+
+packagesRouter.put(
+  '/appointment-services/:appointmentServiceId/usage',
+  authenticate, requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
+  [
+    param('businessId').isUUID(), param('appointmentServiceId').isUUID(),
+    body('customerPackageId').isUUID(), body('itemId').isUUID(),
+  ], validateRequest,
+  asyncHandler(async (req, res) => {
+    const { businessId, actor } = await authorize(req);
+    sendSuccess(res, await packagesService.bindAppointmentServiceUsage(
+      businessId, req.params.appointmentServiceId, req.body, actor,
+    ));
+  }),
+);
+
+packagesRouter.delete(
+  '/appointment-services/:appointmentServiceId/usage',
+  authenticate, requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
+  [param('businessId').isUUID(), param('appointmentServiceId').isUUID()], validateRequest,
+  asyncHandler(async (req, res) => {
+    const { businessId, actor } = await authorize(req);
+    sendSuccess(res, await packagesService.releaseAppointmentServiceUsage(
+      businessId, req.params.appointmentServiceId, actor,
     ));
   }),
 );

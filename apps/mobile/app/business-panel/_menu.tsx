@@ -171,6 +171,7 @@ export default function MenuScreen() {
             title: 'İşletme Yönetimi',
             items: [
               { icon: 'scissors', iconBg: '#0c8a5c', label: 'Hizmetler Kurulumu', subtitle: 'Hizmet ekle, düzenle ve kategorilere ayır', href: '/business-panel/services' },
+              { icon: 'gift', iconBg: '#8b5cf6', label: 'Paketler', subtitle: 'Seans paketleri oluştur, sat ve müşteri paketlerini yönet', href: '/business-panel/paketler' },
               { icon: 'tag', iconBg: '#e11d48', label: 'Kampanyalar', subtitle: 'Süreli indirim ve hizmet kampanyaları oluştur', href: '/business-panel/campaigns' },
               { icon: 'clock', iconBg: '#10b981', label: 'Çalışma Saatleri', subtitle: 'Açılış saatlerini ve tatil günlerini ayarla', href: '/business-panel/settings' },
               { icon: 'users', iconBg: '#f59e0b', label: 'Personel Yönetimi', subtitle: 'Personel ekle, düzenle ve izinleri yönet', href: '/business-panel/staff' },

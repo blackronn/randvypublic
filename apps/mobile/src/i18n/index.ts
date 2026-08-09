@@ -8,11 +8,19 @@ import { resources } from './resources';
 export type AppLocale = 'tr' | 'en';
 const STORAGE_KEY = 'randvy.locale';
 
+// Only ~4 of 55 screens actually use useTranslation() — the rest are hardcoded
+// Turkish. Letting locale flip to 'en' (by device language or a previously
+// stored preference) mixes English on those 4 screens with hardcoded Turkish
+// everywhere else. Force 'tr' until the full screen migration
+// (docs/i18n-screen-inventory.md) is done; re-enable deviceLocale()/stored
+// preference afterwards.
+const FORCE_TR_UNTIL_MIGRATION_DONE = true;
+
 const deviceLocale = (): AppLocale => getLocales()[0]?.languageCode === 'en' ? 'en' : 'tr';
 
 void i18n.use(initReactI18next).init({
   resources,
-  lng: deviceLocale(),
+  lng: FORCE_TR_UNTIL_MIGRATION_DONE ? 'tr' : deviceLocale(),
   fallbackLng: 'tr',
   defaultNS: 'common',
   ns: ['common', 'business', 'appointment', 'package'],
@@ -21,6 +29,10 @@ void i18n.use(initReactI18next).init({
 });
 
 export async function hydrateLocale() {
+  if (FORCE_TR_UNTIL_MIGRATION_DONE) {
+    await i18n.changeLanguage('tr');
+    return 'tr' as const;
+  }
   const stored = await SecureStore.getItemAsync(STORAGE_KEY);
   const locale: AppLocale = stored === 'tr' || stored === 'en' ? stored : deviceLocale();
   await i18n.changeLanguage(locale);

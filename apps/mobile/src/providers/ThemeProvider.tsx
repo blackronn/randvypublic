@@ -18,11 +18,22 @@ type ThemeContextValue = {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
+// Only a handful of screens (see docs/i18n-screen-inventory.md) have actually
+// been migrated to consume `useTheme()` — most still import the old static
+// `colors` export, which is always the light palette. Until every screen is
+// migrated, letting resolvedTheme actually go dark (e.g. for anyone with the
+// OS set to dark mode, which used to happen by default via 'system') puts a
+// dark root background behind screens that render light-only content — the
+// "dark mode bozuk" bug. Force light here; flip this back to the real logic
+// once the full screen migration (theme + i18n) is done.
+const FORCE_LIGHT_UNTIL_MIGRATION_DONE = true;
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const systemScheme = useColorScheme();
   const [preference, setPreferenceState] = useState<ThemePreference>('system');
 
   useEffect(() => {
+    if (FORCE_LIGHT_UNTIL_MIGRATION_DONE) return;
     void SecureStore.getItemAsync(STORAGE_KEY).then((stored) => {
       if (stored === 'light' || stored === 'dark' || stored === 'system') setPreferenceState(stored);
     });
@@ -33,7 +44,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     await SecureStore.setItemAsync(STORAGE_KEY, next);
   }, []);
 
-  const resolvedTheme: ResolvedTheme = preference === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : preference;
+  const resolvedTheme: ResolvedTheme = FORCE_LIGHT_UNTIL_MIGRATION_DONE
+    ? 'light'
+    : preference === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : preference;
   const value = useMemo<ThemeContextValue>(() => ({
     colors: resolvedTheme === 'dark' ? darkColors : lightColors,
     preference,

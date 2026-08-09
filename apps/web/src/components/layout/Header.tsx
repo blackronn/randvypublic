@@ -9,7 +9,6 @@ import {
   IcSearch, IcMenu, IcX, IcUser, IcCalendar, IcHeart, IcLogOut, IcBriefcase,
 } from '@/components/ui/Icon';
 import { cn } from '@/lib/utils';
-import { PreferenceControls } from '@/components/preferences/PreferenceControls';
 import { useTranslation } from 'react-i18next';
 
 export function Header() {
@@ -69,7 +68,7 @@ export function Header() {
 
         {/* Right */}
         <div className="flex items-center gap-2" suppressHydrationWarning>
-          <div className="hidden xl:block"><PreferenceControls /></div>
+          {/* Görünüm/dil seçici gizli — çoğu sayfa henüz taşınmadı, bkz. docs/i18n-screen-inventory.md */}
           {!mounted || !isSessionValidated ? (
             <div className="w-32 h-10" aria-hidden />
           ) : user ? (
@@ -174,9 +173,6 @@ export function Header() {
             >
               <IcSearch size={16} /> İşletme ara
             </Link>
-
-            <div className="my-3 border-t border-border-soft" />
-            <PreferenceControls compact />
 
             {mounted && user ? (
               <>

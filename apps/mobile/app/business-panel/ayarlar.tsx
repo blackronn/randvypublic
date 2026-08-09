@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
@@ -9,8 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
 import { fontSize, fontWeight, radius, spacing, type ThemeColors } from '@/constants/theme';
-import { useTheme, type ThemePreference } from '@/providers/ThemeProvider';
-import { getAppLocale, setAppLocale, type AppLocale } from '@/i18n';
+import { useTheme } from '@/providers/ThemeProvider';
 
 const SETTINGS = [
   ['scissors', 'servicesTitle', 'servicesSubtitle', '/business-panel/services', '#0c8a5c'],
@@ -19,26 +18,19 @@ const SETTINGS = [
   ['briefcase', 'profileTitle', 'profileSubtitle', '/business-panel/profile', '#3b82f6'],
 ] as const;
 
-function Choice<T extends string>({ value, selected, label, onPress, colors }: { value: T; selected: T; label: string; onPress: (value: T) => void; colors: ThemeColors }) {
-  const active = value === selected;
-  return <TouchableOpacity onPress={() => onPress(value)} style={[styles.choice, { borderColor: active ? colors.primary : colors.border, backgroundColor: active ? colors.primaryLight : colors.surfaceContainerLow }]}><Text style={{ color: active ? colors.primary : colors.textSecondary, fontWeight: fontWeight.semibold }}>{label}</Text></TouchableOpacity>;
-}
-
 export default function AyarlarScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const { t } = useTranslation(['common', 'business']);
-  const { colors, preference, setPreference } = useTheme();
+  const { colors } = useTheme();
   const themed = useMemo(() => createStyles(colors), [colors]);
   const { businessId, staffId, staffProfile } = useOwnedBusiness();
-  const [locale, setLocale] = useState<AppLocale>(getAppLocale());
   const [autoConfirm, setAutoConfirm] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => { if (staffProfile?.autoConfirmAppointments !== undefined) setAutoConfirm(staffProfile.autoConfirmAppointments); }, [staffProfile?.autoConfirmAppointments]);
 
-  const changeLocale = (next: AppLocale) => { setLocale(next); void setAppLocale(next); };
   const handleToggleAutoConfirm = async (next: boolean) => {
     if (!businessId || !staffId) return;
     setAutoConfirm(next); setSaving(true);
@@ -57,16 +49,12 @@ export default function AyarlarScreen() {
         <Text style={themed.headerTitle}>{t('common:settings')}</Text><View style={{ width: 22 }} />
       </View>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={themed.section}>{t('common:theme')}</Text>
-        <View style={themed.preferenceCard}><View style={styles.choices}>
-          {(['system', 'light', 'dark'] as ThemePreference[]).map((value) => <Choice key={value} value={value} selected={preference} label={t(`common:${value}`)} onPress={(next) => void setPreference(next)} colors={colors} />)}
-        </View></View>
-
-        <Text style={themed.section}>{t('common:language')}</Text>
-        <View style={themed.preferenceCard}><View style={styles.choices}>
-          <Choice value="tr" selected={locale} label={t('common:turkish')} onPress={changeLocale} colors={colors} />
-          <Choice value="en" selected={locale} label={t('common:english')} onPress={changeLocale} colors={colors} />
-        </View></View>
+        {/*
+          Görünüm (dark mode) ve Dil seçimi UI'dan gizlendi — altyapı (ThemeProvider,
+          i18n) duruyor ama sadece bu ekran + birkaç parça gerçekten taşınmış,
+          geri kalan ~50 ekran hâlâ eski statik açık renk / sabit Türkçe metin
+          kullanıyor. Taşıma bitene kadar aç: docs/i18n-screen-inventory.md
+        */}
 
         <View style={themed.autoCard}>
           <View style={styles.autoRow}><View style={[styles.icon, { backgroundColor: colors.primary }]}><Feather name="zap" size={18} color={colors.onPrimary} /></View>

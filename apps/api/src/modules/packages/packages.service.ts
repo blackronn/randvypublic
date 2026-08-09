@@ -2,6 +2,7 @@ import { prisma } from '@appointly/database';
 import {
   AppointmentPackageUsageStatus,
   type CheckoutPaymentMethod,
+  type CheckoutPaymentStatus,
   CustomerPackageStatus,
   PackageLedgerType,
   PackageStaffScope,
@@ -16,6 +17,12 @@ const packageInclude = {
   items: { include: { service: { select: { id: true, name: true } } } },
   template: { select: { id: true, name: true } },
   soldByStaff: { select: { id: true, firstName: true, lastName: true } },
+  checkout: { select: { id: true, paymentMethod: true, paymentStatus: true, total: true } },
+  // Client UIs need a display name without a second round-trip — neither
+  // relation is guaranteed (customerId/manualCustomerId are both nullable),
+  // so callers should fall back to normalizedPhone.
+  customer: { select: { id: true, firstName: true, lastName: true, phone: true } },
+  manualCustomer: { select: { id: true, firstName: true, lastName: true, phone: true } },
 } satisfies Prisma.CustomerPackageInclude;
 
 export interface PackageActor {
@@ -134,11 +141,43 @@ export class PackagesService {
   }
 
   async listTemplates(businessId: string) {
-    return prisma.packageTemplate.findMany({
-      where: { businessId },
-      include: { items: { include: { service: true } }, selectedStaff: { include: { staff: true } } },
-      orderBy: { createdAt: 'desc' },
-    });
+    const [templates, sales] = await Promise.all([
+      prisma.packageTemplate.findMany({
+        where: { businessId },
+        include: { items: { include: { service: true } }, selectedStaff: { include: { staff: true } } },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.packageLedgerEntry.findMany({
+        where: { type: PackageLedgerType.PACKAGE_SALE, customerPackage: { businessId } },
+        distinct: ['customerPackageId'],
+        select: {
+          customerPackage: {
+            select: {
+              templateId: true,
+              priceSnapshot: true,
+              discount: true,
+              checkout: { select: { paymentStatus: true } },
+            },
+          },
+        },
+      }),
+    ]);
+    const metrics = new Map<string, { salesCount: number; packageRevenue: number }>();
+    for (const sale of sales) {
+      const templateId = sale.customerPackage.templateId;
+      if (!templateId) continue;
+      const current = metrics.get(templateId) ?? { salesCount: 0, packageRevenue: 0 };
+      current.salesCount += 1;
+      if (sale.customerPackage.checkout?.paymentStatus === 'PAID') {
+        current.packageRevenue += sale.customerPackage.priceSnapshot - sale.customerPackage.discount;
+      }
+      metrics.set(templateId, current);
+    }
+    return templates.map((template) => ({
+      ...template,
+      salesCount: metrics.get(template.id)?.salesCount ?? 0,
+      packageRevenue: metrics.get(template.id)?.packageRevenue ?? 0,
+    }));
   }
 
   async updateTemplate(businessId: string, id: string, input: Partial<{
@@ -146,10 +185,50 @@ export class PackagesService {
     validityDays: number; isActive: boolean; isOnlinePurchasable: boolean;
     staffScope: PackageStaffScope; deductOnNoShow: boolean; isFreezable: boolean;
     isTransferable: boolean;
+    items: Array<{ serviceId: string; sessionCount: number }>;
+    selectedStaffIds: string[];
   }>) {
-    const found = await prisma.packageTemplate.findFirst({ where: { id, businessId }, select: { id: true } });
-    if (!found) throw new AppError('Paket şablonu bulunamadı', 404, ErrorCodes.NOT_FOUND);
-    return prisma.packageTemplate.update({ where: { id }, data: input });
+    return prisma.$transaction(async (tx) => {
+      const found = await tx.packageTemplate.findFirst({ where: { id, businessId } });
+      if (!found) throw new AppError('Paket şablonu bulunamadı', 404, ErrorCodes.NOT_FOUND);
+      const items = input.items;
+      const staffIds = input.selectedStaffIds === undefined
+        ? undefined
+        : [...new Set(input.selectedStaffIds)];
+      if (items) {
+        const serviceIds = [...new Set(items.map((item) => item.serviceId))];
+        if (serviceIds.length !== items.length || serviceIds.length === 0) {
+          throw new AppError('Paket hizmetleri boş veya tekrarlı olamaz', 422, ErrorCodes.VALIDATION_ERROR);
+        }
+        const count = await tx.service.count({ where: { businessId, id: { in: serviceIds } } });
+        if (count !== serviceIds.length) throw new AppError('Hizmet bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+      }
+      if (staffIds) {
+        const count = await tx.staff.count({ where: { businessId, id: { in: staffIds }, isActive: true } });
+        if (count !== staffIds.length) throw new AppError('Personel bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+      }
+      const nextScope = input.staffScope ?? found.staffScope;
+      const nextStaffCount = staffIds?.length
+        ?? await tx.packageTemplateStaff.count({ where: { templateId: id } });
+      if (nextScope === PackageStaffScope.SELECTED && nextStaffCount === 0) {
+        throw new AppError('Seçili personel kapsamı için personel seçilmelidir', 422, ErrorCodes.VALIDATION_ERROR);
+      }
+      const { items: _items, selectedStaffIds: _selectedStaffIds, ...scalar } = input;
+      await tx.packageTemplate.update({ where: { id }, data: scalar });
+      if (items) {
+        await tx.packageTemplateItem.deleteMany({ where: { templateId: id } });
+        await tx.packageTemplateItem.createMany({ data: items.map((item) => ({ ...item, templateId: id })) });
+      }
+      if (staffIds) {
+        await tx.packageTemplateStaff.deleteMany({ where: { templateId: id } });
+        if (staffIds.length > 0) {
+          await tx.packageTemplateStaff.createMany({ data: staffIds.map((staffId) => ({ templateId: id, staffId })) });
+        }
+      }
+      return tx.packageTemplate.findUniqueOrThrow({
+        where: { id }, include: { items: { include: { service: true } }, selectedStaff: true },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async deleteTemplate(businessId: string, id: string) {
@@ -167,6 +246,8 @@ export class PackagesService {
     soldByStaffId?: string | null;
     checkoutId?: string | null;
     paymentMethod: CheckoutPaymentMethod;
+    paymentStatus?: CheckoutPaymentStatus;
+    customerName?: string | null;
     discount?: number;
     notes?: string | null;
   }, actor: PackageActor) {
@@ -204,6 +285,21 @@ export class PackagesService {
           where: { businessId, phone: { in: phoneVariants(normalizedPhone) } },
         });
       }
+      if (!customer && !manualCustomer && normalizedPhone) {
+        const customerName = input.customerName?.trim();
+        if (!customerName) {
+          throw new AppError('Yeni müşteri için customerName zorunludur', 422, ErrorCodes.VALIDATION_ERROR);
+        }
+        const [firstName, ...lastNameParts] = customerName.split(/\s+/);
+        manualCustomer = await tx.manualCustomer.create({
+          data: {
+            businessId,
+            firstName,
+            lastName: lastNameParts.join(' ') || null,
+            phone: normalizedPhone,
+          },
+        });
+      }
       const sellerId = input.soldByStaffId ?? actor.staffId ?? null;
       if (sellerId) {
         const seller = await tx.staff.findFirst({ where: { id: sellerId, businessId, isActive: true }, select: { id: true } });
@@ -220,8 +316,13 @@ export class PackagesService {
 
       let checkoutId = input.checkoutId ?? null;
       if (checkoutId) {
-        const checkout = await tx.checkout.findFirst({ where: { id: checkoutId, businessId }, select: { id: true } });
+        const checkout = await tx.checkout.findFirst({
+          where: { id: checkoutId, businessId }, select: { id: true, paymentStatus: true },
+        });
         if (!checkout) throw new AppError('Checkout bulunamadı', 404, ErrorCodes.NOT_FOUND);
+        if (input.paymentStatus && input.paymentStatus !== checkout.paymentStatus) {
+          await tx.checkout.update({ where: { id: checkout.id }, data: { paymentStatus: input.paymentStatus } });
+        }
       } else {
         const checkout = await tx.checkout.create({
           data: {
@@ -233,6 +334,7 @@ export class PackagesService {
             discount,
             total: template.salePrice - discount,
             paymentMethod: input.paymentMethod,
+            paymentStatus: input.paymentStatus ?? 'PAID',
             notes: input.notes,
             serviceName: template.name,
           },
@@ -310,7 +412,14 @@ export class PackagesService {
   async getById(businessId: string, id: string) {
     const value = await prisma.customerPackage.findFirst({
       where: { id, businessId },
-      include: { ...packageInclude, ledgerEntries: { orderBy: { createdAt: 'asc' } }, usages: true },
+      include: {
+        ...packageInclude,
+        ledgerEntries: {
+          orderBy: { createdAt: 'asc' },
+          include: { actorStaff: { select: { firstName: true, lastName: true } } },
+        },
+        usages: true,
+      },
     });
     if (!value) throw new AppError('Müşteri paketi bulunamadı', 404, ErrorCodes.NOT_FOUND);
     return value;
@@ -436,6 +545,163 @@ export class PackagesService {
     return prisma.$transaction(async (tx) => {
       await this.settleAppointmentInTransaction(tx, appointmentId, 'RELEASE', actor);
       return this.reserveForAppointmentInTransaction(tx, appointmentId, actor);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async releaseAppointmentServiceUsage(
+    businessId: string,
+    appointmentServiceId: string,
+    actor: PackageActor,
+  ) {
+    return prisma.$transaction(async (tx) => {
+      const appointmentService = await tx.appointmentService.findFirst({
+        where: { id: appointmentServiceId, appointment: { businessId } },
+        select: { appointmentId: true },
+      });
+      if (!appointmentService) throw new AppError('Randevu hizmeti bulunamadı', 404, ErrorCodes.NOT_FOUND);
+      const usage = await tx.appointmentPackageUsage.findUnique({ where: { appointmentServiceId } });
+      if (!usage || usage.status === AppointmentPackageUsageStatus.RELEASED) {
+        return { released: false, usage: usage ?? null };
+      }
+      if (usage.status === AppointmentPackageUsageStatus.CONSUMED) {
+        throw new AppError('Tüketilmiş kullanım doğrudan kaldırılamaz; manuel iade kullanın', 409, ErrorCodes.CONFLICT);
+      }
+      const item = await lockItem(tx, usage.customerPackageItemId);
+      const previousBalance = availableSessions(item);
+      await tx.customerPackageItem.update({
+        where: { id: item.id }, data: { reservedSessions: { decrement: 1 } },
+      });
+      const released = await tx.appointmentPackageUsage.update({
+        where: { id: usage.id }, data: { status: AppointmentPackageUsageStatus.RELEASED },
+      });
+      await appendLedger(tx, {
+        customerPackageId: usage.customerPackageId,
+        customerPackageItemId: item.id,
+        type: PackageLedgerType.RESERVATION_RELEASED,
+        appointmentId: appointmentService.appointmentId,
+        appointmentServiceId,
+        previousBalance,
+        delta: 1,
+        actor,
+        reason: 'Kullanıcı seçimiyle paket kullanımı kaldırıldı',
+      });
+      await refreshStatus(tx, usage.customerPackageId);
+      return { released: true, usage: released, previousBalance, nextBalance: previousBalance + 1 };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async bindAppointmentServiceUsage(
+    businessId: string,
+    appointmentServiceId: string,
+    input: { customerPackageId: string; itemId: string },
+    actor: PackageActor,
+  ) {
+    return prisma.$transaction(async (tx) => {
+      const appointmentService = await tx.appointmentService.findFirst({
+        where: { id: appointmentServiceId, appointment: { businessId } },
+        include: {
+          appointment: {
+            include: {
+              customer: { select: { phone: true } },
+              manualCustomer: { select: { id: true, linkedUserId: true, phone: true } },
+            },
+          },
+        },
+      });
+      if (!appointmentService) throw new AppError('Randevu hizmeti bulunamadı', 404, ErrorCodes.NOT_FOUND);
+      const existing = await tx.appointmentPackageUsage.findUnique({ where: { appointmentServiceId } });
+      if (existing?.status === AppointmentPackageUsageStatus.CONSUMED) {
+        throw new AppError('Tüketilmiş kullanım değiştirilemez; manuel iade kullanın', 409, ErrorCodes.CONFLICT);
+      }
+      if (existing?.status === AppointmentPackageUsageStatus.RESERVED) {
+        const oldItem = await lockItem(tx, existing.customerPackageItemId);
+        const oldBalance = availableSessions(oldItem);
+        await tx.customerPackageItem.update({
+          where: { id: oldItem.id }, data: { reservedSessions: { decrement: 1 } },
+        });
+        await appendLedger(tx, {
+          customerPackageId: existing.customerPackageId,
+          customerPackageItemId: oldItem.id,
+          type: PackageLedgerType.RESERVATION_RELEASED,
+          appointmentId: appointmentService.appointmentId,
+          appointmentServiceId,
+          previousBalance: oldBalance,
+          delta: 1,
+          actor,
+          reason: 'Paket kullanımı başka pakete taşındı',
+        });
+        await refreshStatus(tx, existing.customerPackageId);
+      }
+
+      const item = await tx.customerPackageItem.findFirst({
+        where: {
+          id: input.itemId,
+          customerPackageId: input.customerPackageId,
+          serviceId: appointmentService.serviceId,
+          customerPackage: { businessId },
+        },
+        include: { customerPackage: { include: { manualCustomer: true } } },
+      });
+      if (!item) throw new AppError('Uygun paket kalemi bulunamadı', 404, ErrorCodes.NOT_FOUND);
+      const sold = item.customerPackage;
+      if (
+        sold.status !== CustomerPackageStatus.ACTIVE
+        || sold.startsAt > appointmentService.startTime
+        || sold.endsAt <= appointmentService.startTime
+      ) throw new AppError('Paket aktif veya tarih aralığında değil', 409, ErrorCodes.CONFLICT);
+      if (
+        sold.staffScopeSnapshot === PackageStaffScope.SELECTED
+        && !sold.eligibleStaffIds.includes(appointmentService.staffId)
+      ) throw new AppError('Paket bu personel için geçerli değil', 409, ErrorCodes.CONFLICT);
+
+      const appointment = appointmentService.appointment;
+      const phone = normalizePhone(appointment.customer?.phone ?? appointment.manualCustomer?.phone ?? null);
+      const identityMatches = appointment.customerId
+        ? sold.customerId === appointment.customerId
+          || sold.manualCustomer?.linkedUserId === appointment.customerId
+          || (!!phone && sold.normalizedPhone === phone)
+        : appointment.manualCustomerId
+          ? sold.manualCustomerId === appointment.manualCustomerId
+            || (!!appointment.manualCustomer?.linkedUserId && sold.customerId === appointment.manualCustomer.linkedUserId)
+            || (!!phone && sold.normalizedPhone === phone)
+          : !!phone && sold.normalizedPhone === phone;
+      if (!identityMatches) throw new AppError('Paket randevu müşterisine ait değil', 409, ErrorCodes.CONFLICT);
+
+      const locked = await lockItem(tx, item.id);
+      const previousBalance = availableSessions(locked);
+      if (previousBalance < 1) throw new AppError('Pakette kullanılabilir seans yok', 409, ErrorCodes.CONFLICT);
+      await tx.customerPackageItem.update({
+        where: { id: locked.id }, data: { reservedSessions: { increment: 1 } },
+      });
+      const usage = existing
+        ? await tx.appointmentPackageUsage.update({
+            where: { id: existing.id },
+            data: {
+              customerPackageId: sold.id,
+              customerPackageItemId: locked.id,
+              status: AppointmentPackageUsageStatus.RESERVED,
+            },
+          })
+        : await tx.appointmentPackageUsage.create({
+            data: {
+              appointmentServiceId,
+              customerPackageId: sold.id,
+              customerPackageItemId: locked.id,
+            },
+          });
+      await appendLedger(tx, {
+        customerPackageId: sold.id,
+        customerPackageItemId: locked.id,
+        type: PackageLedgerType.SESSION_RESERVED,
+        appointmentId: appointment.id,
+        appointmentServiceId,
+        previousBalance,
+        delta: -1,
+        actor,
+        reason: 'Kullanıcı seçimiyle paket kullanımı bağlandı',
+      });
+      await refreshStatus(tx, sold.id);
+      return { usage, previousBalance, nextBalance: previousBalance - 1 };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 

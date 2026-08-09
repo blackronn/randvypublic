@@ -11,6 +11,15 @@ type Preferences = {
 };
 const Context = createContext<Preferences | null>(null);
 
+// Only a couple of pages/components actually consume translated strings or
+// dark-mode-aware styling — most of the site is still hardcoded Turkish /
+// light-only. Letting a returning visitor's stored 'dark' or 'en' preference
+// (or OS dark mode, previously the 'system' default) apply site-wide mixes
+// translated/dark-aware bits with hardcoded Turkish/light everywhere else.
+// Force light/tr until the full page migration is done; re-enable the
+// commented logic below afterwards.
+const FORCE_LIGHT_TR_UNTIL_MIGRATION_DONE = true;
+
 function applyTheme(theme: ThemePreference) {
   const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.classList.toggle('dark', dark);
@@ -23,6 +32,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<ThemePreference>('system');
 
   useEffect(() => {
+    if (FORCE_LIGHT_TR_UNTIL_MIGRATION_DONE) {
+      applyTheme('light');
+      void i18n.changeLanguage('tr');
+      return;
+    }
     const htmlLocale = document.documentElement.lang === 'en' ? 'en' : 'tr';
     const storedTheme = document.documentElement.dataset.theme;
     setLocaleState(htmlLocale);
@@ -31,6 +45,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (FORCE_LIGHT_TR_UNTIL_MIGRATION_DONE) return;
     if (theme !== 'system') return;
     const media = matchMedia('(prefers-color-scheme: dark)');
     const listener = () => applyTheme('system');

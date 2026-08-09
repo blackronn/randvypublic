@@ -36,6 +36,14 @@ enum CheckoutPaymentMethod {
   OTHER
 }
 
+enum CheckoutPaymentStatus {
+  PENDING
+  PAID
+  PARTIALLY_PAID
+  REFUNDED
+  CANCELLED
+}
+
 enum PackageStaffScope {
   ALL
   SELECTED
@@ -1203,6 +1211,7 @@ model Checkout {
   tipStaffId       String?               @map("tip_staff_id") @db.Uuid
   total            Int
   paymentMethod    CheckoutPaymentMethod @map("payment_method")
+  paymentStatus    CheckoutPaymentStatus @default(PAID) @map("payment_status")
   notes            String?
   serviceName      String?               @map("service_name")
   checkedOutAt     DateTime              @default(now()) @map("checked_out_at")

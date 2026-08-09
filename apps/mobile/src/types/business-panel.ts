@@ -133,6 +133,7 @@ export interface TimeOff {
   staffId?: string | null;
   startDate: string;
   endDate: string;
+  isAllDay: boolean;
   reason?: string | null;
   type?: 'VACATION' | 'SICK' | 'PERSONAL' | 'OTHER' | string;
   staff?: {
@@ -166,4 +167,102 @@ export interface DashboardStats {
   monthRevenueTrendPercent: number;
   avgRating: number;
   reviewCount: number;
+}
+
+// ─── Customer Packages (F1) ─────────────────────────────────────────────────
+// bkz. docs/customer-packages-api.md
+
+export type PackageStaffScope = 'ALL' | 'SELECTED';
+export type CustomerPackageStatus =
+  | 'ACTIVE' | 'EXHAUSTED' | 'EXPIRED' | 'FROZEN' | 'CANCELLED' | 'REFUNDED';
+export type CheckoutPaymentMethod = 'CASH' | 'CARD' | 'ONLINE' | 'OTHER';
+export type CheckoutPaymentStatus = 'PENDING' | 'PAID' | 'PARTIALLY_PAID' | 'REFUNDED' | 'CANCELLED';
+export type PackageLedgerType =
+  | 'PACKAGE_SALE' | 'SESSION_RESERVED' | 'SESSION_CONSUMED' | 'RESERVATION_RELEASED'
+  | 'MANUAL_DEBIT' | 'MANUAL_CREDIT' | 'FROZEN' | 'UNFROZEN' | 'EXTENDED'
+  | 'CANCELLED' | 'FULL_REFUND' | 'PARTIAL_REFUND';
+export type CustomerPackageAction = 'FREEZE' | 'UNFREEZE' | 'EXTEND' | 'CANCEL' | 'FULL_REFUND' | 'PARTIAL_REFUND';
+
+interface NamedRef { id: string; firstName: string; lastName: string | null; phone?: string | null }
+
+export interface PackageTemplateItem {
+  id: string;
+  serviceId: string;
+  sessionCount: number;
+  service?: { id: string; name: string; price?: number; durationMinutes?: number };
+}
+
+export interface PackageTemplateStaffLink {
+  staffId: string;
+  staff?: { id: string; firstName: string; lastName: string };
+}
+
+export interface PackageTemplate {
+  id: string;
+  name: string;
+  description?: string | null;
+  listPrice: number;
+  salePrice: number;
+  validityDays: number;
+  isActive: boolean;
+  isOnlinePurchasable: boolean;
+  staffScope: PackageStaffScope;
+  deductOnNoShow: boolean;
+  isFreezable: boolean;
+  isTransferable: boolean;
+  items: PackageTemplateItem[];
+  selectedStaff: PackageTemplateStaffLink[];
+  salesCount: number;
+  packageRevenue: number;
+  createdAt: string;
+}
+
+export interface CustomerPackageItem {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  totalSessions: number;
+  reservedSessions: number;
+  usedSessions: number;
+}
+
+export interface PackageLedgerEntry {
+  id: string;
+  createdAt: string;
+  type: PackageLedgerType;
+  delta: number;
+  previousBalance: number;
+  nextBalance: number;
+  customerPackageItemId?: string | null;
+  appointmentId?: string | null;
+  appointmentServiceId?: string | null;
+  actorStaff?: { firstName: string; lastName: string } | null;
+  reason?: string | null;
+}
+
+export interface CustomerPackageSummary {
+  id: string;
+  templateId?: string | null;
+  customerId?: string | null;
+  manualCustomerId?: string | null;
+  normalizedPhone?: string | null;
+  nameSnapshot: string;
+  priceSnapshot: number;
+  startsAt: string;
+  endsAt: string;
+  status: CustomerPackageStatus;
+  isFreezable: boolean;
+  paymentMethod: CheckoutPaymentMethod;
+  discount: number;
+  checkoutId?: string | null;
+  template?: { id: string; name: string } | null;
+  soldByStaff?: { id: string; firstName: string; lastName: string } | null;
+  checkout?: { id: string; paymentMethod: CheckoutPaymentMethod; paymentStatus: CheckoutPaymentStatus; total: number } | null;
+  customer?: NamedRef | null;
+  manualCustomer?: NamedRef | null;
+  items: CustomerPackageItem[];
+}
+
+export interface CustomerPackageDetail extends CustomerPackageSummary {
+  ledgerEntries: PackageLedgerEntry[];
 }
