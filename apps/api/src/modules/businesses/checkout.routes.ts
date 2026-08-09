@@ -7,6 +7,7 @@ import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/err
 import { assertBusinessMember, isBusinessCustomer } from '../../lib/business-access.js';
 import { resolveCheckoutStaffScope } from './checkout-scope.js';
 import { calculateCheckoutTotal, canManageCheckout } from './checkout-policy.js';
+import { packagesService } from '../packages/packages.service.js';
 
 export const checkoutRouter = Router({ mergeParams: true });
 
@@ -233,34 +234,30 @@ checkoutRouter.post(
       throw new AppError('Müşteri bu işletmeye ait değil', 403, ErrorCodes.FORBIDDEN);
     }
 
-    // If linked to appointment, mark it as COMPLETED
-    if (appointmentId) {
-      const appt = await prisma.appointment.findFirst({
-        where: { id: appointmentId, businessId },
-        select: { status: true, service: { select: { name: true } }, totalPrice: true },
+    const checkout = await prisma.$transaction(async (tx) => {
+      if (appointmentId) {
+        const appt = await tx.appointment.findFirst({
+          where: { id: appointmentId, businessId },
+          select: { id: true },
+        });
+        if (!appt) throw new AppError('Randevu bulunamadı', 404, ErrorCodes.NOT_FOUND);
+        await tx.appointment.update({ where: { id: appointmentId }, data: { status: 'COMPLETED' } });
+        await packagesService.settleAppointmentInTransaction(
+          tx, appointmentId, 'CONSUME', { userId: req.user!.userId },
+        );
+      }
+      return tx.checkout.create({
+        data: {
+          businessId, appointmentId, staffId, customerId, manualCustomerId,
+          subtotal, discount, tipAmount, tipStaffId,
+          total, paymentMethod, notes, serviceName,
+        },
+        include: {
+          staff: { select: { firstName: true, lastName: true } },
+          customer: { select: { firstName: true, lastName: true } },
+        },
       });
-      if (!appt) throw new AppError('Randevu bulunamadı', 404, ErrorCodes.NOT_FOUND);
-
-      await prisma.appointment.update({
-        where: { id: appointmentId },
-        data:  { status: 'COMPLETED' },
-      });
-    }
-
-    const checkout = await prisma.checkout.create({
-      data: {
-        businessId, appointmentId, staffId, customerId, manualCustomerId,
-        subtotal, discount, tipAmount, tipStaffId,
-        total,
-        paymentMethod,
-        notes,
-        serviceName,
-      },
-      include: {
-        staff:    { select: { firstName: true, lastName: true } },
-        customer: { select: { firstName: true, lastName: true } },
-      },
-    });
+    }, { isolationLevel: 'Serializable' });
 
     sendSuccess(res, checkout, 201);
   }),

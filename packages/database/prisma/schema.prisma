@@ -36,6 +36,41 @@ enum CheckoutPaymentMethod {
   OTHER
 }
 
+enum PackageStaffScope {
+  ALL
+  SELECTED
+}
+
+enum CustomerPackageStatus {
+  ACTIVE
+  EXHAUSTED
+  EXPIRED
+  FROZEN
+  CANCELLED
+  REFUNDED
+}
+
+enum PackageLedgerType {
+  PACKAGE_SALE
+  SESSION_RESERVED
+  SESSION_CONSUMED
+  RESERVATION_RELEASED
+  MANUAL_DEBIT
+  MANUAL_CREDIT
+  FROZEN
+  UNFROZEN
+  EXTENDED
+  CANCELLED
+  FULL_REFUND
+  PARTIAL_REFUND
+}
+
+enum AppointmentPackageUsageStatus {
+  RESERVED
+  CONSUMED
+  RELEASED
+}
+
 enum NotificationType {
   APPOINTMENT_CONFIRMED
   APPOINTMENT_CANCELLED
@@ -81,6 +116,8 @@ model User {
   deviceTokens           DeviceToken[]
   manualLinks            ManualCustomer[]
   checkouts              Checkout[]
+  customerPackages       CustomerPackage[]
+  packageLedgerEntries   PackageLedgerEntry[] @relation("PackageLedgerActorUser")
   favorites              CustomerFavorite[]
   createdSupportTickets  SupportTicket[]     @relation("SupportTicketReporter")
   assignedSupportTickets SupportTicket[]     @relation("SupportTicketAssignee")
@@ -222,6 +259,8 @@ model Business {
   googleCalendarOAuthStates GoogleCalendarOAuthState[]
   googleCalendarEvents      GoogleCalendarEvent[]
   campaigns                 Campaign[]
+  packageTemplates          PackageTemplate[]
+  customerPackages          CustomerPackage[]
 
   @@index([categoryId])
   @@index([isActive, isVerified])
@@ -336,6 +375,8 @@ model Service {
   appointmentServices AppointmentService[]
   portfolioImages BusinessPortfolioImage[]
   campaignServices CampaignService[]
+  packageTemplateItems PackageTemplateItem[]
+  customerPackageItems CustomerPackageItem[]
 
   @@index([businessId, isActive])
   @@index([categoryId])
@@ -408,6 +449,9 @@ model Staff {
   checkouts     Checkout[]
   timeOffs      TimeOff[]
   googleCalendarConnections GoogleCalendarConnection[]
+  packageTemplateStaff PackageTemplateStaff[]
+  soldCustomerPackages CustomerPackage[] @relation("PackageSellerStaff")
+  packageLedgerEntries PackageLedgerEntry[] @relation("PackageLedgerActorStaff")
 
   @@index([businessId, isActive])
   @@index([userId])
@@ -505,6 +549,7 @@ model AppointmentService {
   appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
   service     Service     @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   staff       Staff       @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  packageUsage AppointmentPackageUsage?
 
   @@unique([appointmentId, sortOrder])
   @@unique([appointmentId, serviceId])
@@ -1137,6 +1182,7 @@ model ManualCustomer {
   linkedUser User?      @relation(fields: [linkedUserId], references: [id], onDelete: SetNull)
   checkouts  Checkout[]
   appointments Appointment[]
+  customerPackages CustomerPackage[]
 
   @@index([businessId])
   @@index([linkedUserId])
@@ -1167,11 +1213,171 @@ model Checkout {
   staff          Staff?          @relation(fields: [staffId], references: [id], onDelete: SetNull)
   customer       User?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
   manualCustomer ManualCustomer? @relation(fields: [manualCustomerId], references: [id], onDelete: SetNull)
+  customerPackages CustomerPackage[]
 
   @@index([businessId])
   @@index([businessId, checkedOutAt])
   @@index([staffId])
   @@map("checkouts")
+}
+
+model PackageTemplate {
+  id                      String            @id @default(uuid()) @db.Uuid
+  businessId              String            @map("business_id") @db.Uuid
+  name                    String
+  description             String?
+  listPrice               Int               @map("list_price")
+  salePrice               Int               @map("sale_price")
+  validityDays            Int               @map("validity_days")
+  isActive                Boolean           @default(true) @map("is_active")
+  isOnlinePurchasable     Boolean           @default(false) @map("is_online_purchasable")
+  staffScope              PackageStaffScope @default(ALL) @map("staff_scope")
+  deductOnNoShow          Boolean           @default(false) @map("deduct_on_no_show")
+  isFreezable             Boolean           @default(false) @map("is_freezable")
+  isTransferable          Boolean           @default(false) @map("is_transferable")
+  createdAt               DateTime          @default(now()) @map("created_at")
+  updatedAt               DateTime          @updatedAt @map("updated_at")
+
+  business         Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  items            PackageTemplateItem[]
+  selectedStaff    PackageTemplateStaff[]
+  customerPackages CustomerPackage[]
+
+  @@index([businessId, isActive])
+  @@map("package_templates")
+}
+
+model PackageTemplateItem {
+  id             String @id @default(uuid()) @db.Uuid
+  templateId     String @map("template_id") @db.Uuid
+  serviceId      String @map("service_id") @db.Uuid
+  sessionCount   Int    @map("session_count")
+
+  template PackageTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  service  Service         @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@unique([templateId, serviceId])
+  @@index([serviceId])
+  @@map("package_template_items")
+}
+
+model PackageTemplateStaff {
+  templateId String @map("template_id") @db.Uuid
+  staffId    String @map("staff_id") @db.Uuid
+
+  template PackageTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  staff    Staff           @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@id([templateId, staffId])
+  @@index([staffId])
+  @@map("package_template_staff")
+}
+
+model CustomerPackage {
+  id                 String                @id @default(uuid()) @db.Uuid
+  businessId         String                @map("business_id") @db.Uuid
+  templateId         String?               @map("template_id") @db.Uuid
+  customerId         String?               @map("customer_id") @db.Uuid
+  manualCustomerId   String?               @map("manual_customer_id") @db.Uuid
+  normalizedPhone    String?               @map("normalized_phone")
+  nameSnapshot       String                @map("name_snapshot")
+  priceSnapshot      Int                   @map("price_snapshot")
+  staffScopeSnapshot PackageStaffScope     @map("staff_scope_snapshot")
+  eligibleStaffIds   String[]              @default([]) @map("eligible_staff_ids") @db.Uuid
+  deductOnNoShow     Boolean               @default(false) @map("deduct_on_no_show")
+  isFreezable        Boolean               @default(false) @map("is_freezable")
+  startsAt           DateTime              @map("starts_at") @db.Timestamptz(3)
+  endsAt             DateTime              @map("ends_at") @db.Timestamptz(3)
+  status             CustomerPackageStatus @default(ACTIVE)
+  soldByStaffId      String?               @map("sold_by_staff_id") @db.Uuid
+  checkoutId         String?               @map("checkout_id") @db.Uuid
+  paymentMethod      CheckoutPaymentMethod @map("payment_method")
+  discount           Int                   @default(0)
+  notes              String?
+  createdAt          DateTime              @default(now()) @map("created_at")
+  updatedAt          DateTime              @updatedAt @map("updated_at")
+
+  business       Business         @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  template       PackageTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  customer       User?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  manualCustomer ManualCustomer?  @relation(fields: [manualCustomerId], references: [id], onDelete: SetNull)
+  soldByStaff    Staff?           @relation("PackageSellerStaff", fields: [soldByStaffId], references: [id], onDelete: SetNull)
+  checkout       Checkout?        @relation(fields: [checkoutId], references: [id], onDelete: SetNull)
+  items          CustomerPackageItem[]
+  ledgerEntries  PackageLedgerEntry[]
+  usages         AppointmentPackageUsage[]
+
+  @@index([businessId, status, endsAt])
+  @@index([businessId, customerId])
+  @@index([businessId, manualCustomerId])
+  @@index([businessId, normalizedPhone])
+  @@index([templateId])
+  @@index([checkoutId])
+  @@map("customer_packages")
+}
+
+model CustomerPackageItem {
+  id                String @id @default(uuid()) @db.Uuid
+  customerPackageId String @map("customer_package_id") @db.Uuid
+  serviceId         String @map("service_id") @db.Uuid
+  serviceName       String @map("service_name")
+  totalSessions     Int    @map("total_sessions")
+  reservedSessions  Int    @default(0) @map("reserved_sessions")
+  usedSessions      Int    @default(0) @map("used_sessions")
+
+  customerPackage CustomerPackage          @relation(fields: [customerPackageId], references: [id], onDelete: Restrict)
+  service         Service                  @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  ledgerEntries   PackageLedgerEntry[]
+  usages          AppointmentPackageUsage[]
+
+  @@unique([customerPackageId, serviceId])
+  @@index([serviceId])
+  @@map("customer_package_items")
+}
+
+model PackageLedgerEntry {
+  id                   String            @id @default(uuid()) @db.Uuid
+  customerPackageId    String            @map("customer_package_id") @db.Uuid
+  customerPackageItemId String?           @map("customer_package_item_id") @db.Uuid
+  type                 PackageLedgerType
+  appointmentId        String?           @map("appointment_id") @db.Uuid
+  appointmentServiceId String?           @map("appointment_service_id") @db.Uuid
+  delta                Int
+  previousBalance      Int               @map("previous_balance")
+  nextBalance          Int               @map("next_balance")
+  actorUserId          String?           @map("actor_user_id") @db.Uuid
+  actorStaffId         String?           @map("actor_staff_id") @db.Uuid
+  reason               String?
+  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  customerPackage     CustomerPackage      @relation(fields: [customerPackageId], references: [id], onDelete: Restrict)
+  customerPackageItem CustomerPackageItem? @relation(fields: [customerPackageItemId], references: [id], onDelete: Restrict)
+  actorUser           User?                @relation("PackageLedgerActorUser", fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorStaff          Staff?               @relation("PackageLedgerActorStaff", fields: [actorStaffId], references: [id], onDelete: SetNull)
+
+  @@index([customerPackageId, createdAt])
+  @@index([customerPackageItemId, createdAt])
+  @@index([appointmentId])
+  @@index([appointmentServiceId])
+  @@map("package_ledger_entries")
+}
+
+model AppointmentPackageUsage {
+  id                    String                        @id @default(uuid()) @db.Uuid
+  appointmentServiceId  String                        @unique @map("appointment_service_id") @db.Uuid
+  customerPackageId     String                        @map("customer_package_id") @db.Uuid
+  customerPackageItemId String                        @map("customer_package_item_id") @db.Uuid
+  status                AppointmentPackageUsageStatus @default(RESERVED)
+  createdAt             DateTime                      @default(now()) @map("created_at")
+  updatedAt             DateTime                      @updatedAt @map("updated_at")
+
+  appointmentService AppointmentService  @relation(fields: [appointmentServiceId], references: [id], onDelete: Restrict)
+  customerPackage    CustomerPackage     @relation(fields: [customerPackageId], references: [id], onDelete: Restrict)
+  customerPackageItem CustomerPackageItem @relation(fields: [customerPackageItemId], references: [id], onDelete: Restrict)
+
+  @@index([customerPackageId, status])
+  @@index([customerPackageItemId])
+  @@map("appointment_package_usages")
 }
 
 model CustomerFavorite {

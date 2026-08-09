@@ -38,6 +38,7 @@ import { syncAppointmentToGoogleCalendar } from '../calendar/google-calendar.ser
 import { assertNotNoShowBanned } from './no-show-policy.js';
 import { resolveCampaignPrice } from '../campaigns/campaign-pricing.js';
 import { isWithinPublicBookingWindow } from './booking-window.js';
+import { packagesService } from '../packages/packages.service.js';
 
 const ACTIVE_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.PENDING,
@@ -673,6 +674,7 @@ export class AppointmentsService {
         await tx.appointmentService.createMany({
           data: snapshot.rows.map((row) => ({ ...row, appointmentId: created.id })),
         });
+        await packagesService.reserveForAppointmentInTransaction(tx, created.id, { userId: customerId });
         return tx.appointment.findUniqueOrThrow({
           where: { id: created.id },
           include: appointmentInclude,
@@ -1031,6 +1033,7 @@ export class AppointmentsService {
         await tx.appointmentService.createMany({
           data: snapshot.rows.map((row) => ({ ...row, appointmentId: created.id })),
         });
+        await packagesService.reserveForAppointmentInTransaction(tx, created.id);
         return tx.appointment.findUniqueOrThrow({
           where: { id: created.id },
           include: appointmentInclude,
@@ -1271,6 +1274,7 @@ export class AppointmentsService {
         await tx.appointmentService.createMany({
           data: serviceRows.map((row) => ({ ...row, appointmentId: created.id })),
         });
+        await packagesService.reserveForAppointmentInTransaction(tx, created.id, { userId });
         return tx.appointment.findUniqueOrThrow({
           where: { id: created.id },
           include: appointmentInclude,
@@ -1510,11 +1514,15 @@ export class AppointmentsService {
       ? AppointmentStatus.CANCELLED_BY_CUSTOMER
       : AppointmentStatus.CANCELLED_BY_BUSINESS;
 
-    const updated = await prisma.appointment.update({
-      where: { id: appointmentId },
-      data: { status, cancellationReason },
-      include: appointmentInclude,
-    });
+    const updated = await prisma.$transaction(async (tx) => {
+      const value = await tx.appointment.update({
+        where: { id: appointmentId },
+        data: { status, cancellationReason },
+        include: appointmentInclude,
+      });
+      await packagesService.settleAppointmentInTransaction(tx, appointmentId, 'RELEASE', { userId });
+      return value;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     syncGoogleCalendarAsync(updated.id);
 
     // Manuel/kapıdan randevularda customerId null olabilir → null'a bildirim gönderilmez
@@ -1588,11 +1596,15 @@ export class AppointmentsService {
       throw new AppError('Randevu başlamadan tamamlanamaz', 400, ErrorCodes.BAD_REQUEST);
     }
 
-    const updated = await prisma.appointment.update({
-      where: { id: appointmentId },
-      data: { status: AppointmentStatus.COMPLETED },
-      include: appointmentInclude,
-    });
+    const updated = await prisma.$transaction(async (tx) => {
+      const value = await tx.appointment.update({
+        where: { id: appointmentId },
+        data: { status: AppointmentStatus.COMPLETED },
+        include: appointmentInclude,
+      });
+      await packagesService.settleAppointmentInTransaction(tx, appointmentId, 'CONSUME', { userId });
+      return value;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     syncGoogleCalendarAsync(updated.id);
 
     if (updated.customerId) {
@@ -1620,18 +1632,17 @@ export class AppointmentsService {
       throw new AppError('Randevu başlamadan müşteri gelmedi olarak işaretlenemez', 400, ErrorCodes.BAD_REQUEST);
     }
 
-    const changed = await prisma.appointment.updateMany({
-      where: { id: appointmentId, status: AppointmentStatus.CONFIRMED },
-      data: { status: AppointmentStatus.NO_SHOW, noShowMarkedAt: new Date() },
-    });
-    if (changed.count !== 1) {
-      throw new AppError('Randevu durumu başka bir işlem tarafından değiştirildi', 409, ErrorCodes.CONFLICT);
-    }
-
-    const updated = await prisma.appointment.findUniqueOrThrow({
-      where: { id: appointmentId },
-      include: appointmentInclude,
-    });
+    const updated = await prisma.$transaction(async (tx) => {
+      const changed = await tx.appointment.updateMany({
+        where: { id: appointmentId, status: AppointmentStatus.CONFIRMED },
+        data: { status: AppointmentStatus.NO_SHOW, noShowMarkedAt: new Date() },
+      });
+      if (changed.count !== 1) {
+        throw new AppError('Randevu durumu başka bir işlem tarafından değiştirildi', 409, ErrorCodes.CONFLICT);
+      }
+      await packagesService.settleAppointmentInTransaction(tx, appointmentId, 'NO_SHOW', { userId });
+      return tx.appointment.findUniqueOrThrow({ where: { id: appointmentId }, include: appointmentInclude });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     syncGoogleCalendarAsync(updated.id);
 
     return formatAppointment(updated as Appointment & Record<string, unknown>);

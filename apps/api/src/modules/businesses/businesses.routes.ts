@@ -18,6 +18,7 @@ import { customersRouter } from './customers.routes.js';
 import { portfolioRouter } from './portfolio.routes.js';
 import { campaignsRouter } from '../campaigns/campaigns.routes.js';
 import { timeOffRouter } from '../time-off/time-off.routes.js';
+import { packagesRouter } from '../packages/packages.routes.js';
 import { businessesController } from './businesses.controller.js';
 import {
   availabilityValidator,
@@ -467,6 +468,7 @@ businessesRouter.use('/:businessId/social-links', socialLinksRouter);
 businessesRouter.use('/:businessId/checkouts', checkoutRouter);
 businessesRouter.use('/:businessId/customers', customersRouter);
 businessesRouter.use('/:businessId/time-off', timeOffRouter);
+businessesRouter.use('/:businessId/packages', packagesRouter);
 
 // ─── Slug route EN SONA — diğer /:param route'larını gölgelemesin ─────────────
 businessesRouter.get(
