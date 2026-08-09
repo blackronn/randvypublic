@@ -9,10 +9,15 @@ const APP_STORE_URL =
 export function AppBadges({ className = '' }: { className?: string }) {
   return (
     <div className={`flex flex-wrap items-center gap-3 ${className}`}>
+      {/*
+        target="_blank" bilerek yok: Instagram/TikTok gibi uygulama içi
+        tarayıcılar (WebView) yeni sekme açma isteklerini çoğu zaman sessizce
+        yutuyor — tıklama hiçbir şey yapmıyormuş gibi görünüyordu. Aynı
+        sekmede normal navigasyon hem bu WebView'lerde hem gerçek
+        Safari/Chrome'da güvenilir şekilde App Store'a yönlendiriyor.
+      */}
       <a
         href={APP_STORE_URL}
-        target="_blank"
-        rel="noopener noreferrer"
         className="inline-block rounded-lg transition-transform hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         aria-label="App Store'dan indir"
       >
