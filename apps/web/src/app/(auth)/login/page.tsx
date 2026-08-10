@@ -56,7 +56,16 @@ function LoginInner() {
         router.push(redirect);
       }
     } catch (e: any) {
-      setApiError(e.response?.data?.error ?? e.response?.data?.message ?? 'Giriş başarısız');
+      const status = e?.response?.status;
+      const message = String(e?.response?.data?.message ?? '');
+      if (status === 403 && message.toLocaleLowerCase('tr').includes('doğrulanmamış')) {
+        const next = typeof window !== 'undefined' && localStorage.getItem('pendingBusiness')
+          ? '&next=business'
+          : '';
+        router.push(`/verify-email?email=${encodeURIComponent(data.email)}${next}`);
+        return;
+      }
+      setApiError(e.response?.data?.error ?? message ?? 'Giriş başarısız');
     }
   };
 

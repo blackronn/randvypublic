@@ -297,7 +297,7 @@ export default function HomePage() {
                 İşletmen mi var? Büyüt.
               </h2>
               <p className="text-white/75 mb-8 leading-relaxed max-w-md">
-                Online randevu, müşteri yönetimi, rapor ve ödeme tek panelde. Apple üzerinden 1 ay ücretsiz dene.
+                Online randevu, müşteri yönetimi, rapor ve ödeme tek panelde. Uygun yeni aboneliklerde App Store veya Google Play üzerinden 1 ay ücretsiz dene.
               </p>
               <div className="flex flex-wrap gap-3">
                 <Link href="/register-business">

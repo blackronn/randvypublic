@@ -16,14 +16,14 @@ export const metadata: Metadata = {
   description:
     'Randvy sadece randevu programı değil; salonunu arayan müşterinin seni bulduğu yer. '
     + 'Online randevu, personel ve takvim yönetimi, WhatsApp hatırlatma, raporlar ve kişiye '
-    + 'özel temsilci tek pakette. İlk ay ücretsiz, komisyon yok.',
+    + 'özel temsilci tek pakette. Komisyon yok, taahhüt yok.',
   alternates: { canonical: '/for-business' },
   openGraph: {
     type: 'website',
     url: '/for-business',
     title: 'İşletmeler İçin Randevu Programı | Randvy',
     description:
-      'Randevu yönetimi + yeni müşteri, tek pakette. İlk ay ücretsiz, komisyon yok, taahhüt yok.',
+      'Randevu yönetimi + yeni müşteri, tek pakette. Komisyon yok, taahhüt yok.',
   },
 };
 
@@ -134,9 +134,10 @@ const FAQ: { q: string; a: string }[] = [
       + 'müşterinden de komisyon kesilmez. Kazandığın para tamamen senin kalır.',
   },
   {
-    q: 'Ücretsiz denemede kredi kartı istiyor musunuz?',
-    a: 'Hayır. Bir ay boyunca tüm özellikleri kart bilgisi vermeden kullanırsın. Devam etmek '
-      + 'istemezsen hiçbir şey yapmana gerek yok, kendiliğinden durur.',
+    q: '1 ay ücretsiz denemeden nasıl yararlanırım?',
+    a: '1 ay ücretsiz deneme yalnızca App Store veya Google Play üzerinden abonelik başlatan '
+      + 'uygun yeni aboneler için geçerlidir. Web üzerinden alınan abonelikler iyzico ile '
+      + 'satın alındığı anda ücretli olarak başlar.',
   },
   {
     q: 'Kişiye özel temsilci ne demek?',
@@ -217,7 +218,7 @@ export default async function ForBusinessPage() {
               <div className="flex flex-wrap gap-3">
                 <Link href="/register-business">
                   <Button size="lg" className="bg-white text-primary hover:bg-primary-100 font-semibold">
-                    1 Ay Ücretsiz Dene
+                    İşletme Hesabı Aç
                   </Button>
                 </Link>
                 <Link href="#pricing">
@@ -231,7 +232,7 @@ export default async function ForBusinessPage() {
                 </Link>
               </div>
               <p className="mt-5 text-xs text-white/60">
-                Kredi kartı istemiyoruz · Kurulum yok · İstediğin an bırak
+                Kurulum yok · Komisyon yok · İstediğin an bırak
               </p>
             </div>
 
@@ -355,7 +356,7 @@ export default async function ForBusinessPage() {
           </h2>
           <p className="text-ink-dim text-sm max-w-2xl mb-10">
             Özellikler her planda aynı, tek değişen süre. Uzun dönem seçersen aylık maliyet düşer.
-            İlk ay her planda ücretsiz.
+            Web abonelikleri satın alındığı anda başlar.
           </p>
 
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -413,7 +414,8 @@ export default async function ForBusinessPage() {
 
           <div className="mt-6 flex flex-col gap-2.5">
             <p className="border-l-2 border-primary pl-4 text-sm font-medium text-ink">
-              İlk ay ücretsiz — kredi kartı bilgisi istemiyoruz.
+              1 ay ücretsiz deneme, yalnızca App Store ve Google Play üzerinden abonelik başlatan
+              uygun yeni aboneler için geçerlidir.
             </p>
             <p className="border-l-2 border-border-soft pl-4 text-sm text-ink-dim">
               Fiyatlara KDV dâhildir. Ödeme iyzico altyapısıyla güvenle alınır.
@@ -455,7 +457,7 @@ export default async function ForBusinessPage() {
           </div>
 
           <div className="mt-12 flex flex-col items-start gap-4 rounded-3xl border border-border-soft bg-surface-low p-6 sm:p-8">
-            <p className="text-xl font-bold text-ink">Bir ay dene. Kart isteyen yok.</p>
+            <p className="text-xl font-bold text-ink">İşletmeni Randvy&apos;ye taşı.</p>
             <p className="max-w-xl text-sm leading-relaxed text-ink-dim">
               Hesabını açtığın anda sana bir temsilci atanır. Kurulumdan hizmet ekleyene kadar
               her adımda aynı kişiyle konuşursun.

@@ -102,6 +102,28 @@ export const forgotPasswordIpRateLimiter = rateLimit({
   keyGenerator: ipKey,
 });
 
+// Doğrulama kodu yeniden gönderimi: aynı güvenlik sınırları korunur fakat
+// kullanıcıya şifre sıfırlamayla ilgisiz, doğru hata mesajları döner.
+export const resendVerificationRateLimiter = rateLimit({
+  store: createRateLimitStore('resend-verification-account'),
+  windowMs: 60 * 60 * 1000,
+  max: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: tooMany('Çok fazla doğrulama kodu isteği. 1 saat sonra tekrar deneyin.'),
+  keyGenerator: emailKey,
+});
+
+export const resendVerificationIpRateLimiter = rateLimit({
+  store: createRateLimitStore('resend-verification-ip'),
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: tooMany('Bu bağlantıdan çok fazla doğrulama kodu isteği gönderildi.'),
+  keyGenerator: ipKey,
+});
+
 export const refreshTokenRateLimiter = rateLimit({
   store: createRateLimitStore('refresh-token-ip'),
   windowMs: 60 * 1000,

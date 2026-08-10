@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/Button';
 import { useVerifyEmail } from '@/hooks/useAuth';
 import { api } from '@/lib/api';
 
+const RESEND_COOLDOWN = 60;
+
 function VerifyEmailInner() {
   const router = useRouter();
   const params = useSearchParams();
@@ -17,7 +19,33 @@ function VerifyEmailInner() {
   const [done, setDone] = useState(false);
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [resendCountdown, setResendCountdown] = useState(RESEND_COOLDOWN);
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
   const verify = useVerifyEmail();
+
+  useEffect(() => {
+    if (resendCountdown <= 0) return;
+    const timer = window.setInterval(
+      () => setResendCountdown((current) => Math.max(0, current - 1)),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [resendCountdown]);
+
+  async function resendCode() {
+    if (!email || resendCountdown > 0) return;
+    setResendMessage(null);
+    try {
+      const response = await api.post('/api/auth/resend-verification', { email });
+      setResendMessage(
+        response.data?.data?.message
+          ?? 'Yeni doğrulama kodunu WhatsApp ile, ulaştırılamazsa e-posta ile gönderdik.',
+      );
+      setResendCountdown(RESEND_COOLDOWN);
+    } catch (error: any) {
+      setResendMessage(error?.response?.data?.message ?? 'Kod yeniden gönderilemedi. Tekrar dene.');
+    }
+  }
 
   async function submit(token: string) {
     setApiError(null);
@@ -97,15 +125,10 @@ function VerifyEmailInner() {
       </div>
       <h1 className="text-2xl font-bold mb-2">Hesabini dogrula</h1>
       <p className="text-ink-dim text-sm mb-6 leading-relaxed">
-        {email ? (
-          <>
-            <span className="font-medium text-ink">{email}</span> hesabin icin
-          </>
-        ) : (
-          'Hesabin icin'
-        )}{' '}
-        6 haneli bir dogrulama kodu gonderdik. WhatsApp mesajlarini ve e-posta gelen kutunu kontrol et.
-        Kodu asagiya gir ya da e-postadaki dogrulama butonuna tikla.
+        Doğrulama kodunu kayıt sırasında verdiğin cep telefonuna WhatsApp ile gönderdik.
+        WhatsApp ile ulaştırılamazsa kodu{' '}
+        {email ? <span className="font-medium text-ink">{email}</span> : 'kayıtlı e-posta adresine'}{' '}
+        e-posta ile gönderiyoruz. Kodu aşağıya gir.
       </p>
 
       {apiError && (
@@ -141,8 +164,22 @@ function VerifyEmailInner() {
       </form>
 
       <p className="mt-5 text-sm text-ink-dim">
-        Gelmedi mi? WhatsApp mesajlarini ve <span className="text-ink-mid">Spam / Onemsiz</span> klasorunu kontrol et.
+        Kod gelmedi mi? WhatsApp mesajlarını ve e-postandaki{' '}
+        <span className="text-ink-mid">Spam / Önemsiz</span> klasörünü kontrol et.
       </p>
+      <Button
+        type="button"
+        variant="ghost"
+        fullWidth
+        className="mt-2"
+        disabled={!email || resendCountdown > 0}
+        onClick={() => void resendCode()}
+      >
+        {resendCountdown > 0
+          ? `Kodu Tekrar Gönder (${resendCountdown}s)`
+          : 'Kodu Tekrar Gönder'}
+      </Button>
+      {resendMessage && <p className="mt-2 text-sm text-ink-dim">{resendMessage}</p>}
       <p className="mt-3 text-sm text-ink-dim">
         <Link href="/login" className="text-primary font-medium hover:underline">
           Giriş sayfasına dön

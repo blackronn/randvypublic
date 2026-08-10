@@ -10,6 +10,8 @@ import {
   loginRateLimiter,
   refreshTokenRateLimiter,
   registerRateLimiter,
+  resendVerificationIpRateLimiter,
+  resendVerificationRateLimiter,
   resetPasswordRateLimiter,
   verifyEmailAccountRateLimiter,
   verifyEmailRateLimiter,
@@ -49,8 +51,8 @@ authRouter.post(
 
 authRouter.post(
   '/resend-verification',
-  forgotPasswordIpRateLimiter,
-  forgotPasswordRateLimiter,
+  resendVerificationIpRateLimiter,
+  resendVerificationRateLimiter,
   forgotPasswordValidator,
   validateRequest,
   authController.resendVerification,

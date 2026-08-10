@@ -261,6 +261,8 @@ export default function RegisterBusinessScreen() {
       if (!ownerFirst.trim()) e.ownerFirst = 'Ad gerekli';
       if (!ownerLast.trim()) e.ownerLast = 'Soyad gerekli';
       if (!ownerEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) e.ownerEmail = 'Geçerli e-posta girin';
+      const ownerPhoneDigits = ownerPhone.replace(/\D/g, '');
+      if (ownerPhoneDigits.length < 10) e.ownerPhone = 'Geçerli cep telefonu girin (10 hane)';
       if (ownerPass.length < 8) e.ownerPass = 'En az 8 karakter';
       else if (!/[A-Z]/.test(ownerPass)) e.ownerPass = 'Büyük harf içermeli';
       else if (!/[a-z]/.test(ownerPass)) e.ownerPass = 'Küçük harf içermeli';
@@ -315,7 +317,7 @@ export default function RegisterBusinessScreen() {
           lastName: ownerLast.trim(),
           email: ownerEmail.trim(),
           password: ownerPass,
-          phone: `+90${(ownerPhone.replace(/\D/g, '') || bizPhone.replace(/\D/g, '')).slice(-10)}`,
+          phone: `+90${ownerPhone.replace(/\D/g, '').slice(-10)}`,
           role: 'BUSINESS_OWNER',
           termsAccepted: true,
           termsVersion: '2026-07-10',
@@ -324,7 +326,28 @@ export default function RegisterBusinessScreen() {
       }
     } catch (err) {
       const { status, message } = getApiError(err);
-      setApiError(status === 409 ? 'Bu e-posta zaten kayıtlı.' : message);
+      if (status === 409 && !isLoggedIn) {
+        try {
+          await authService.login({ email: ownerEmail.trim(), password: ownerPass });
+          setApiError('Bu hesap zaten doğrulanmış. Giriş yaparak devam et.');
+        } catch (loginError) {
+          const loginFailure = getApiError(loginError);
+          if (
+            loginFailure.status === 403
+            && loginFailure.message.toLocaleLowerCase('tr').includes('doğrulanmamış')
+          ) {
+            await authService.resendVerification(ownerEmail.trim());
+            router.push({
+              pathname: '/(auth)/verify-email',
+              params: { email: ownerEmail.trim() },
+            });
+            return;
+          }
+          setApiError('Bu e-posta veya telefon başka bir hesapta kayıtlı. Mevcut hesabınla giriş yap.');
+        }
+      } else {
+        setApiError(message);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -399,12 +422,14 @@ export default function RegisterBusinessScreen() {
               </View>
 
               <View style={{ gap: 6 }}>
-                <FieldLabel label="Cep Telefonu" optional />
-                <View style={s.inputRow}>
+                <FieldLabel label="Cep Telefonu (WhatsApp doğrulama)" required />
+                <View style={[s.inputRow, errs.ownerPhone ? s.fieldErr : null]}>
                   <Text style={s.prefix}>+90</Text>
                   <View style={s.divider} />
                   <TextInput style={s.inputText} placeholder="5XX XXX XX XX" placeholderTextColor={colors.textTertiary} value={ownerPhone} onChangeText={setOwnerPhone} keyboardType="phone-pad" />
                 </View>
+                <Text style={s.helperText}>Doğrulama kodunu önce bu numaraya WhatsApp ile göndereceğiz.</Text>
+                {errs.ownerPhone && <Text style={s.errText}>{errs.ownerPhone}</Text>}
               </View>
 
               <View style={s.row2}>

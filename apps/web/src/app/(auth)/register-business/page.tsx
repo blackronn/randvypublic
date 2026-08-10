@@ -20,6 +20,13 @@ const accountSchema = z
     firstName: z.string().min(2, 'En az 2 karakter'),
     lastName:  z.string().min(2, 'En az 2 karakter'),
     email:     z.string().email('Geçerli e-posta girin'),
+    ownerPhone: z
+      .string()
+      .min(1, 'Cep telefonu zorunludur')
+      .refine(
+        (value) => value.replace(/\D/g, '').length >= 10,
+        'Geçerli bir cep telefonu girin',
+      ),
     password:  z
       .string()
       .min(8, 'En az 8 karakter')
@@ -123,7 +130,14 @@ export default function RegisterBusinessPage() {
   // Step 1 form
   const { register, handleSubmit, watch, formState: { errors } } = useForm<AccountForm>({
     resolver: zodResolver(accountSchema),
-    defaultValues: { firstName: '', lastName: '', email: '', password: '', passwordConfirm: '' },
+    defaultValues: {
+      firstName: '',
+      lastName: '',
+      email: '',
+      ownerPhone: '',
+      password: '',
+      passwordConfirm: '',
+    },
     mode: 'onChange',
   });
   const password = watch('password');
@@ -229,22 +243,9 @@ export default function RegisterBusinessPage() {
           }
         } catch { /* Koordinatsız kayıt backend tarafından desteklenir. */ }
       }
-      // 1. Hesabı oluştur (BUSINESS_OWNER). Token dönmez — önce e-posta doğrulama gerekir.
-      await api.post('/api/auth/register', {
-        firstName: accountData.firstName,
-        lastName:  accountData.lastName,
-        email:     accountData.email,
-        password:  accountData.password,
-        phone:     `+90${phone.replace(/\D/g, '').slice(-10)}`,
-        role:      'BUSINESS_OWNER',
-        termsAccepted: true,
-        termsVersion: LEGAL.versions.businessMembership,
-      });
-
-      // 2. İşletme verisini sakla (localStorage = sekme değişse/yenilense de korunur).
-      //    Doğrulama + otomatik giriş sonrası oluşturulacak.
-      //    lat/long API'de ZORUNLU; Places seçilmediyse İstanbul merkezine düş
-      //    (kullanıcı panelden gerçek konumu düzeltebilir).
+      // İşletme verisini doğrulama tamamlanana kadar sakla. Bunu hesap isteğinden
+      // önce yapıyoruz; yarım kalmış doğrulanmamış hesap kurtarılırken de veri
+      // kaybolmadan doğrulama ekranına dönebilsin.
       localStorage.setItem(
         'pendingBusiness',
         JSON.stringify({
@@ -264,13 +265,44 @@ export default function RegisterBusinessPage() {
         }),
       );
 
+      // Hesabı oluştur (BUSINESS_OWNER). Doğrulama öncelikle kullanıcının
+      // kendi WhatsApp numarasına, teslim edilemezse e-posta adresine gider.
+      await api.post('/api/auth/register', {
+        firstName: accountData.firstName,
+        lastName:  accountData.lastName,
+        email:     accountData.email,
+        password:  accountData.password,
+        phone:     `+90${accountData.ownerPhone.replace(/\D/g, '').slice(-10)}`,
+        role:      'BUSINESS_OWNER',
+        termsAccepted: true,
+        termsVersion: LEGAL.versions.businessMembership,
+      });
+
       // 3. Doğrulama sayfasına yönlendir (kod gir → otomatik giriş → işletme oluşturulur)
       router.push(`/verify-email?email=${encodeURIComponent(accountData.email)}&next=business`);
     } catch (e: any) {
       const detailMsg = e.response?.data?.details?.[0]?.message;
       const msg = detailMsg ?? e.response?.data?.message ?? e.response?.data?.error ?? 'Kayıt başarısız';
-      if (e.response?.status === 409) {
-        setApiError('Bu e-posta adresi zaten kayıtlı.');
+      if (e.response?.status === 409 && accountData) {
+        // Aynı kişi doğrulama ekranını kapattıysa şifresi mevcut hesapla
+        // eşleşir. Login'in 403/UNVERIFIED cevabı kimliği güvenle doğrular;
+        // farklı e-posta/şifreyle kayıtlı bir numara bu yoldan kurtarılamaz.
+        try {
+          await api.post('/api/auth/login', {
+            email: accountData.email,
+            password: accountData.password,
+          });
+          setApiError('Bu hesap zaten doğrulanmış. Giriş yaparak devam et.');
+        } catch (loginError: any) {
+          const loginStatus = loginError?.response?.status;
+          const loginMessage = String(loginError?.response?.data?.message ?? '');
+          if (loginStatus === 403 && loginMessage.toLocaleLowerCase('tr').includes('doğrulanmamış')) {
+            await api.post('/api/auth/resend-verification', { email: accountData.email });
+            router.push(`/verify-email?email=${encodeURIComponent(accountData.email)}&next=business`);
+            return;
+          }
+          setApiError('Bu e-posta veya telefon başka bir hesapta kayıtlı. Mevcut hesabınla giriş yap.');
+        }
       } else {
         setApiError(msg);
       }
@@ -315,6 +347,19 @@ export default function RegisterBusinessPage() {
             <Input label="Soyad" placeholder="Soyadınız" {...register('lastName')} error={errors.lastName?.message} />
           </div>
           <Input label="E-posta" type="email" placeholder="ornek@email.com" autoComplete="email" {...register('email')} error={errors.email?.message} />
+          <div>
+            <Input
+              label="Cep Telefonu (WhatsApp doğrulama)"
+              type="tel"
+              placeholder="5XX XXX XX XX"
+              autoComplete="tel"
+              {...register('ownerPhone')}
+              error={errors.ownerPhone?.message}
+            />
+            <p className="mt-1 text-xs text-ink-dim">
+              Doğrulama kodunu önce bu numaraya WhatsApp ile göndereceğiz.
+            </p>
+          </div>
           <div>
             <Input label="Şifre" type="password" placeholder="••••••••" autoComplete="new-password" {...register('password')} error={errors.password?.message} />
             <PasswordStrength pw={password} />

@@ -120,7 +120,8 @@ export default function VerifyEmailScreen() {
             subtitle="Hesabini aktiflestirmek icin kodu gir"
           />
           <Text style={styles.info}>
-            <Text style={styles.emailBold}>{displayEmail}</Text> icin dogrulama kodu gonderdik. WhatsApp mesajlarini ve e-posta gelen kutunu kontrol et.
+            Doğrulama kodunu kayıt sırasında verdiğin cep telefonuna WhatsApp ile gönderdik.
+            WhatsApp ile ulaştırılamazsa kodu <Text style={styles.emailBold}>{displayEmail}</Text> adresine e-posta ile gönderiyoruz.
           </Text>
 
           <OtpInput value={otp} onChange={setOtp} error={error ?? undefined} />

@@ -301,7 +301,7 @@ export class AuthService {
 
     if (!user.isVerified) {
       throw new AppError(
-        'E-posta adresiniz doğrulanmamış. Lütfen gelen kutunuzdaki doğrulama kodunu kullanın.',
+        'Hesabınız doğrulanmamış. WhatsApp veya e-posta ile gönderilen doğrulama kodunu kullanın.',
         403,
         ErrorCodes.FORBIDDEN,
       );
