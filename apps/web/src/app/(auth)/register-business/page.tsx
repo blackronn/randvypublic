@@ -349,10 +349,11 @@ export default function RegisterBusinessPage() {
           <Input label="E-posta" type="email" placeholder="ornek@email.com" autoComplete="email" {...register('email')} error={errors.email?.message} />
           <div>
             <Input
-              label="Cep Telefonu (WhatsApp doğrulama)"
+              label="Cep Telefonu *"
               type="tel"
               placeholder="5XX XXX XX XX"
               autoComplete="tel"
+              required
               {...register('ownerPhone')}
               error={errors.ownerPhone?.message}
             />

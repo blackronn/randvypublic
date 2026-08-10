@@ -422,7 +422,7 @@ export default function RegisterBusinessScreen() {
               </View>
 
               <View style={{ gap: 6 }}>
-                <FieldLabel label="Cep Telefonu (WhatsApp doğrulama)" required />
+                <FieldLabel label="Cep Telefonu" required />
                 <View style={[s.inputRow, errs.ownerPhone ? s.fieldErr : null]}>
                   <Text style={s.prefix}>+90</Text>
                   <View style={s.divider} />
