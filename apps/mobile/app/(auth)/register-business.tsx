@@ -307,9 +307,9 @@ export default function RegisterBusinessScreen() {
         Toast.show({
           type: 'success',
           text1: 'İşletmen oluşturuldu! 🎉',
-          text2: 'Abonelik ekranından 1 ay ücretsiz denemeyi başlatabilirsin',
+          text2: 'İşletme panelin kullanıma hazır',
         });
-        router.replace('/business-panel/abonelik');
+        router.replace('/business-panel');
       } else {
         setPending(bizPayload);
         await authService.register({

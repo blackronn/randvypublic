@@ -84,9 +84,9 @@ export default function LoginScreen() {
           Toast.show({
             type: 'success',
             text1: 'İşletmen oluşturuldu! 🎉',
-            text2: 'Abonelik ekranından 1 ay ücretsiz denemeyi başlatabilirsin',
+            text2: 'İşletme panelin kullanıma hazır',
           });
-          router.replace('/business-panel/abonelik');
+          router.replace('/business-panel');
           return;
         } catch (bizErr) {
           // İşletme oluşturma başarısız olsa bile login başarılı, akışa devam
