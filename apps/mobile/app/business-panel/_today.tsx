@@ -50,6 +50,7 @@ import {
   appointmentDurationMinutes,
   appointmentServiceNames,
 } from '@/utils/appointment-display';
+import { getBusinessGreeting } from '@/utils/date';
 
 function isOngoing(ap: PanelAppointment): boolean {
   const now = new Date();
@@ -429,8 +430,7 @@ export default function BugunScreen() {
     return <LoadingSpinner fullScreen />;
   }
 
-  const greetHour = new Date().getHours();
-  const greet = greetHour < 12 ? 'Günaydın' : greetHour < 18 ? 'İyi günler' : 'İyi akşamlar';
+  const greet = getBusinessGreeting(new Date());
   const dateLabel = format(new Date(), 'EEEE, d MMMM', { locale: tr });
 
   return (
