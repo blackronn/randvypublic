@@ -8,13 +8,15 @@ import {
   type TextInputProps,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 
 export interface InputProps extends TextInputProps {
   label?: string;
   error?: string;
   leftIcon?: ReactNode;
+  /** Bottom sheet içindeki alanlar için keyboard-aware input bileşeni. */
+  inputComponent?: ComponentType<TextInputProps>;
 }
 
 export function Input({
@@ -25,6 +27,7 @@ export function Input({
   style,
   onFocus,
   onBlur,
+  inputComponent: InputComponent = TextInput,
   ...props
 }: InputProps) {
   const [focused, setFocused] = useState(false);
@@ -44,7 +47,7 @@ export function Input({
         ]}
       >
         {leftIcon ? <View style={styles.leftIcon}>{leftIcon}</View> : null}
-        <TextInput
+        <InputComponent
           style={[styles.input, style]}
           placeholderTextColor={colors.textTertiary}
           secureTextEntry={isPassword && !showPassword}

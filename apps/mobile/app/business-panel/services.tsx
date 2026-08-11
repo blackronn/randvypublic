@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
+import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
@@ -366,10 +367,33 @@ export default function BusinessServicesScreen() {
       </AppBottomSheet>
 
       {/* ── Kategori formu ── */}
-      <AppBottomSheet ref={catSheetRef} title="Yeni Kategori" snapPoints={['40%']}>
-        <Input label="Kategori Adı" value={catName} onChangeText={setCatName} placeholder="Saç Hizmetleri" />
-        <Input label="Emoji / İkon (isteğe bağlı)" value={catIcon} onChangeText={setCatIcon} placeholder="✂️" />
-        <Button title="Kaydet" onPress={handleSaveCategory} loading={savingCat} fullWidth style={{ marginTop: spacing[4] }} />
+      <AppBottomSheet
+        ref={catSheetRef}
+        title="Yeni Kategori"
+        snapPoints={['40%']}
+        keyboardBehavior="fillParent"
+      >
+        <Input
+          label="Kategori Adı"
+          value={catName}
+          onChangeText={setCatName}
+          placeholder="Saç Hizmetleri"
+          inputComponent={BottomSheetTextInput}
+        />
+        <Input
+          label="Emoji / İkon (isteğe bağlı)"
+          value={catIcon}
+          onChangeText={setCatIcon}
+          placeholder="✂️"
+          inputComponent={BottomSheetTextInput}
+        />
+        <Button
+          title="Kaydet"
+          onPress={handleSaveCategory}
+          loading={savingCat}
+          fullWidth
+          style={{ marginTop: spacing[4] }}
+        />
       </AppBottomSheet>
     </View>
   );
