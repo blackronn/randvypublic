@@ -107,6 +107,22 @@ const cm = StyleSheet.create({
   sep: { height: 1, backgroundColor: colors.border + '22', marginLeft: spacing[4] },
 });
 
+const mm = StyleSheet.create({
+  flex: { flex: 1 },
+  sheet: {
+    width: '100%',
+    maxHeight: '92%',
+    flexShrink: 1,
+    backgroundColor: colors.white,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+  },
+  formScroll: { flexShrink: 1 },
+  formContent: { padding: spacing[4], gap: spacing[3] },
+  addressInput: { minHeight: 88, alignItems: 'flex-start', paddingTop: 12, textAlignVertical: 'top' },
+  footer: { paddingHorizontal: spacing[4], paddingBottom: spacing[4] },
+});
+
 // ─── Section header ───────────────────────────────────────────────────────────
 function SectionHeader({ icon, label, num }: { icon: string; label: string; num: number }) {
   return (
@@ -177,6 +193,17 @@ export default function RegisterBusinessScreen() {
   const [manualAddressError, setManualAddressError] = useState('');
   const [geocoding, setGeocoding] = useState(false);
 
+  // Modal kapanırken önce odağı ve klavyeyi temizlemek, özellikle Android'de
+  // klavyenin kapanmış modalın üzerinde kalmasını engeller.
+  const closeManualAddress = useCallback(() => {
+    Keyboard.dismiss();
+    setShowManualAddress(false);
+  }, []);
+
+  useEffect(() => {
+    if (!showManualAddress) Keyboard.dismiss();
+  }, [showManualAddress]);
+
   // ── Errors ──
   const [errs, setErrs] = useState<Record<string, string>>({});
 
@@ -232,6 +259,7 @@ export default function RegisterBusinessScreen() {
   };
 
   const saveManualAddress = async () => {
+    Keyboard.dismiss();
     if (!bizAddr.city.trim() || !bizAddr.street.trim()) {
       setManualAddressError('İl ve açık adres zorunludur.');
       return;
@@ -249,7 +277,7 @@ export default function RegisterBusinessScreen() {
     setBizPlaceId('');
     setGoogleFilled(false);
     setGeocoding(false);
-    setShowManualAddress(false);
+    closeManualAddress();
   };
 
   // ── Validate ──
@@ -493,7 +521,7 @@ export default function RegisterBusinessScreen() {
 
               <TouchableOpacity
                 style={s.manualAction}
-                onPress={() => { setShowPredictions(false); setShowManualAddress(true); }}
+                onPress={() => { Keyboard.dismiss(); setShowPredictions(false); setShowManualAddress(true); }}
               >
                 <Feather name="edit-2" size={13} color={colors.primary} />
                 <Text style={s.manualActionText}>
@@ -759,26 +787,44 @@ export default function RegisterBusinessScreen() {
         onSelect={(id, name) => { setBizCatId(id); setBizCatName(name); }}
         onClose={() => setShowCategoryModal(false)}
       />
-      <Modal visible={showManualAddress} animationType="slide" transparent onRequestClose={() => setShowManualAddress(false)}>
-        <View style={cm.overlay}>
-          <View style={[cm.sheet, { padding: spacing[4], gap: spacing[3] }]}>
-            <View style={cm.header}>
-              <Text style={cm.title}>Adresi elle gir</Text>
-              <Pressable onPress={() => setShowManualAddress(false)}><Feather name="x" size={20} color={colors.textSecondary} /></Pressable>
-            </View>
-            <FieldLabel label="İl" required />
-            <TextInput style={s.inputRow} placeholder="Örn. İstanbul" value={bizAddr.city} onChangeText={city => setBizAddr(a => ({ ...a, city }))} />
-            <FieldLabel label="İlçe" />
-            <TextInput style={s.inputRow} placeholder="Örn. Kadıköy" value={bizAddr.district} onChangeText={district => setBizAddr(a => ({ ...a, district }))} />
-            <FieldLabel label="Mahalle / Sokak / Açık adres" required />
-            <TextInput style={[s.inputRow, { height: 72 }]} multiline placeholder="Mahalle, cadde, sokak, bina no" value={bizAddr.street} onChangeText={street => setBizAddr(a => ({ ...a, street }))} />
-            <FieldLabel label="Posta kodu" optional />
-            <TextInput style={s.inputRow} keyboardType="number-pad" placeholder="34000" value={bizAddr.postalCode} onChangeText={postalCode => setBizAddr(a => ({ ...a, postalCode }))} />
-            <Text style={s.helperText}>Adres önce Google ile çözümlenir. Çözümlenemezse koordinatsız kaydedilir; sahte konum atanmaz.</Text>
-            {manualAddressError ? <Text style={s.errText}>{manualAddressError}</Text> : null}
-            <Button title={geocoding ? 'Konum aranıyor…' : 'Adresi kullan'} onPress={() => void saveManualAddress()} loading={geocoding} disabled={geocoding} fullWidth />
-          </View>
-        </View>
+      <Modal visible={showManualAddress} animationType="slide" transparent onRequestClose={closeManualAddress}>
+        <KeyboardAvoidingView
+          style={mm.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
+        >
+          <Pressable style={cm.overlay} onPress={Keyboard.dismiss}>
+            <Pressable style={mm.sheet} onPress={(event) => event.stopPropagation()}>
+              <View style={cm.header}>
+                <Text style={cm.title}>Adresi elle gir</Text>
+                <Pressable onPress={closeManualAddress} hitSlop={10} accessibilityLabel="Adres girişini kapat">
+                  <Feather name="x" size={20} color={colors.textSecondary} />
+                </Pressable>
+              </View>
+              <ScrollView
+                style={mm.formScroll}
+                contentContainerStyle={mm.formContent}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                showsVerticalScrollIndicator={false}
+              >
+                <FieldLabel label="İl" required />
+                <TextInput style={s.inputRow} placeholder="Örn. İstanbul" placeholderTextColor={colors.textTertiary} value={bizAddr.city} onChangeText={city => setBizAddr(a => ({ ...a, city }))} onBlur={Keyboard.dismiss} />
+                <FieldLabel label="İlçe" />
+                <TextInput style={s.inputRow} placeholder="Örn. Kadıköy" placeholderTextColor={colors.textTertiary} value={bizAddr.district} onChangeText={district => setBizAddr(a => ({ ...a, district }))} onBlur={Keyboard.dismiss} />
+                <FieldLabel label="Mahalle / Sokak / Açık adres" required />
+                <TextInput style={[s.inputRow, mm.addressInput]} multiline placeholder="Mahalle, cadde, sokak, bina no" placeholderTextColor={colors.textTertiary} value={bizAddr.street} onChangeText={street => setBizAddr(a => ({ ...a, street }))} onBlur={Keyboard.dismiss} />
+                <FieldLabel label="Posta kodu" optional />
+                <TextInput style={s.inputRow} keyboardType="number-pad" placeholder="34000" placeholderTextColor={colors.textTertiary} value={bizAddr.postalCode} onChangeText={postalCode => setBizAddr(a => ({ ...a, postalCode }))} onBlur={Keyboard.dismiss} />
+                <Text style={s.helperText}>Adres önce Google ile çözümlenir. Çözümlenemezse koordinatsız kaydedilir; sahte konum atanmaz.</Text>
+                {manualAddressError ? <Text style={s.errText}>{manualAddressError}</Text> : null}
+              </ScrollView>
+              <View style={mm.footer}>
+                <Button title={geocoding ? 'Konum aranıyor…' : 'Adresi kullan'} onPress={() => void saveManualAddress()} loading={geocoding} disabled={geocoding} fullWidth />
+              </View>
+            </Pressable>
+          </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
