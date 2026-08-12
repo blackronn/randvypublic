@@ -26,6 +26,7 @@ import {
 import { cn } from '@/lib/utils';
 import { clearToken } from '@/lib/auth';
 import { clearCurrentUser, getCurrentUser } from '@/lib/user';
+import { api } from '@/lib/api';
 import { useEffect, useState } from 'react';
 
 const adminLinks = [
@@ -89,7 +90,12 @@ export function Sidebar() {
     setOpen(false);
   }, [pathname]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await api.post('/api/auth/logout');
+    } catch {
+      // Yerel oturum her durumda temizlenir.
+    }
     clearToken();
     clearCurrentUser();
     window.location.href = '/login';

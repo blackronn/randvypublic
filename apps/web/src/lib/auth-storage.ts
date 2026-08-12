@@ -1,37 +1,49 @@
-// LocalStorage + cookie tabanlı token yönetimi
-const TOKEN_KEY = 'appointly_token';
-const REFRESH_KEY = 'appointly_refresh_token';
+// Kimlik token'lari yalnizca API'nin HttpOnly cookie'lerinde tutulur.
+// Bu cookie hassas veri icermez; sadece Next middleware'in yonlendirme ipucudur.
+const SESSION_COOKIE = 'randvy_session';
+const LEGACY_TOKEN_KEY = 'appointly_token';
+const LEGACY_REFRESH_KEY = 'appointly_refresh_token';
 const USER_KEY = 'appointly_user';
+const ZUSTAND_AUTH_KEY = 'appointly-auth';
 
-export function getToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem(TOKEN_KEY);
-}
-
-export function setToken(token: string) {
+export function setSessionMarker() {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(TOKEN_KEY, token);
   const secure = window.location.protocol === 'https:' ? '; Secure' : '';
-  document.cookie = `${TOKEN_KEY}=${token}; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Strict${secure}`;
+  document.cookie = `${SESSION_COOKIE}=1; path=/; max-age=${60 * 60 * 24 * 30}; SameSite=Lax${secure}`;
 }
 
-export function getRefreshToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem(REFRESH_KEY);
+export function hasSessionMarker(): boolean {
+  if (typeof window === 'undefined') return false;
+  return document.cookie.split(';').some((part) => part.trim().startsWith(`${SESSION_COOKIE}=`));
 }
 
-export function setRefreshToken(token: string) {
+export function purgeLegacyTokens() {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(REFRESH_KEY, token);
+  localStorage.removeItem(LEGACY_TOKEN_KEY);
+  localStorage.removeItem(LEGACY_REFRESH_KEY);
+  const persisted = localStorage.getItem(ZUSTAND_AUTH_KEY);
+  if (persisted) {
+    try {
+      const parsed = JSON.parse(persisted) as { state?: Record<string, unknown> };
+      if (parsed.state) {
+        delete parsed.state.accessToken;
+        delete parsed.state.refreshToken;
+        localStorage.setItem(ZUSTAND_AUTH_KEY, JSON.stringify(parsed));
+      }
+    } catch {
+      localStorage.removeItem(ZUSTAND_AUTH_KEY);
+    }
+  }
+  const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `${LEGACY_TOKEN_KEY}=; path=/; max-age=0; SameSite=Strict${secure}`;
 }
 
 export function clearAuth() {
   if (typeof window === 'undefined') return;
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(REFRESH_KEY);
+  purgeLegacyTokens();
   localStorage.removeItem(USER_KEY);
   const secure = window.location.protocol === 'https:' ? '; Secure' : '';
-  document.cookie = `${TOKEN_KEY}=; path=/; max-age=0; SameSite=Strict${secure}`;
+  document.cookie = `${SESSION_COOKIE}=; path=/; max-age=0; SameSite=Lax${secure}`;
 }
 
 export function getStoredUser<T = unknown>(): T | null {

@@ -5,8 +5,6 @@ import type { User } from '@/types';
 
 interface AuthResponse {
   user: User;
-  accessToken: string;
-  refreshToken: string;
 }
 
 export function useLogin() {
@@ -46,16 +44,11 @@ export function useVerifyEmail() {
 }
 
 export function useChangePassword() {
-  const user = useAuthStore((s) => s.user);
-  const setAuth = useAuthStore((s) => s.setAuth);
   return useMutation({
     mutationFn: (data: { currentPassword: string; newPassword: string }) =>
       api
-        .post<{ data: { accessToken: string; refreshToken: string } }>('/api/auth/change-password', data)
+        .post<{ data: Record<string, never> }>('/api/auth/change-password', data)
         .then(unwrap),
-    onSuccess: (tokens) => {
-      if (user) setAuth({ user, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken });
-    },
   });
 }
 

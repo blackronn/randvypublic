@@ -5,7 +5,6 @@ import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { useChangePassword } from '@/hooks/useAuth';
 import { useAuthStore } from '@/stores/auth.store';
-import { setToken, setRefreshToken } from '@/lib/auth-storage';
 import { api, unwrap } from '@/lib/api';
 import { passwordChangeDestination } from '@/lib/post-password-change';
 import type { User } from '@/types';
@@ -33,18 +32,11 @@ export default function ChangePasswordPage() {
       return;
     }
     try {
-      const tokens = await changePassword.mutateAsync({ currentPassword: current, newPassword: next });
-      // Taze token'ları her durumda persist et (user null/hidrasyon gecikse bile oturum düşmesin)
-      setToken(tokens.accessToken);
-      setRefreshToken(tokens.refreshToken);
+      await changePassword.mutateAsync({ currentPassword: current, newPassword: next });
       const resolvedUser: User =
         user ?? (await api.get<{ data: User }>('/api/auth/me').then(unwrap));
       const updatedUser = { ...resolvedUser, mustChangePassword: false };
-      setAuth({
-        user: updatedUser,
-        accessToken: tokens.accessToken,
-        refreshToken: tokens.refreshToken,
-      });
+      setAuth({ user: updatedUser });
       router.replace(passwordChangeDestination(updatedUser.role));
     } catch (err) {
       const e = err as { response?: { data?: { message?: string } } };

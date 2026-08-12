@@ -3,6 +3,7 @@ import { validationResult } from 'express-validator';
 import { prisma } from '@appointly/database';
 import { AppError, ErrorCodes, formatValidationErrors } from '../../utils/errors.js';
 import { verifyAccessToken } from '../../utils/jwt.js';
+import { assertTrustedBrowserOrigin, readAccessCookie } from './auth.cookies.js';
 
 export function validateRequest(req: Request, _res: Response, next: NextFunction): void {
   const errors = validationResult(req);
@@ -31,12 +32,17 @@ export async function authenticate(
   next: NextFunction,
 ): Promise<void> {
   const authHeader = req.headers.authorization;
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const cookieToken = bearerToken ? null : readAccessCookie(req);
+  const token = bearerToken ?? cookieToken;
 
-  if (!authHeader?.startsWith('Bearer ')) {
+  if (!token) {
     throw new AppError("Yetkilendirme token'i gerekli", 401, ErrorCodes.UNAUTHORIZED);
   }
 
-  const token = authHeader.slice(7);
+  if (cookieToken && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    assertTrustedBrowserOrigin(req);
+  }
 
   try {
     req.user = verifyAccessToken(token);

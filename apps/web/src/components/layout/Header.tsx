@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/Icon';
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
+import { api } from '@/lib/api';
 
 export function Header() {
   const { t } = useTranslation('common');
@@ -29,7 +30,6 @@ export function Header() {
   const links = [
     { href: '/search', label: t('findBusiness') },
     { href: '/categories', label: t('categories') },
-    { href: '/uygulama', label: t('app') },
     { href: '/for-business', label: t('forBusiness') },
   ];
 
@@ -106,7 +106,8 @@ export function Header() {
                         Profilim
                       </MenuLink>
                       <button
-                        onClick={() => {
+                        onClick={async () => {
+                          try { await api.post('/api/auth/logout'); } catch { /* yerel oturum yine temizlenir */ }
                           logout();
                           router.push('/');
                         }}
@@ -191,7 +192,8 @@ export function Header() {
                   Profilim
                 </MenuLink>
                 <button
-                  onClick={() => {
+                  onClick={async () => {
+                    try { await api.post('/api/auth/logout'); } catch { /* yerel oturum yine temizlenir */ }
                     logout();
                     setMenuOpen(false);
                     router.push('/');

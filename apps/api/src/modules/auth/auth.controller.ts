@@ -1,7 +1,28 @@
 import type { Request, Response } from 'express';
 import { UserRole } from '@prisma/client';
-import { asyncHandler, sendSuccess } from '../../utils/errors.js';
+import { AppError, ErrorCodes, asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { authService } from './auth.service.js';
+import {
+  assertTrustedBrowserOrigin,
+  clearAuthCookies,
+  isBrowserAuthClient,
+  readAccessCookie,
+  readRefreshCookie,
+  setAuthCookies,
+} from './auth.cookies.js';
+
+function browserSessionResponse<T extends { accessToken: string; refreshToken: string }>(
+  req: Request,
+  res: Response,
+  result: T,
+): T | Omit<T, 'accessToken' | 'refreshToken'> {
+  const usesBrowserCookies = Boolean(readAccessCookie(req) || readRefreshCookie(req));
+  if (!isBrowserAuthClient(req) && !usesBrowserCookies) return result;
+  assertTrustedBrowserOrigin(req);
+  setAuthCookies(res, result);
+  const { accessToken: _accessToken, refreshToken: _refreshToken, ...safe } = result;
+  return safe;
+}
 
 export class AuthController {
   /**
@@ -38,7 +59,7 @@ export class AuthController {
    */
   verifyEmail = asyncHandler(async (req: Request, res: Response) => {
     const result = await authService.verifyEmail(req.body.email, req.body.token);
-    sendSuccess(res, result, 200, 'E-posta doğrulandı');
+    sendSuccess(res, browserSessionResponse(req, res, result), 200, 'E-posta doğrulandı');
   });
 
   /**
@@ -63,7 +84,7 @@ export class AuthController {
    */
   login = asyncHandler(async (req: Request, res: Response) => {
     const result = await authService.login(req.body.email, req.body.password);
-    sendSuccess(res, result);
+    sendSuccess(res, browserSessionResponse(req, res, result));
   });
 
   /**
@@ -74,8 +95,15 @@ export class AuthController {
    * Hata (401): { "success": false, "error": "UNAUTHORIZED", "message": "Geçersiz veya süresi dolmuş refresh token" }
    */
   refreshToken = asyncHandler(async (req: Request, res: Response) => {
-    const tokens = await authService.refreshToken(req.body.refreshToken);
-    sendSuccess(res, tokens);
+    const cookieToken = readRefreshCookie(req);
+    const refreshToken = cookieToken ?? req.body.refreshToken;
+    if (cookieToken) assertTrustedBrowserOrigin(req);
+    if (typeof refreshToken !== 'string' || !refreshToken) {
+      clearAuthCookies(res);
+      throw new AppError('Refresh token zorunludur', 401, ErrorCodes.UNAUTHORIZED);
+    }
+    const tokens = await authService.refreshToken(refreshToken);
+    sendSuccess(res, browserSessionResponse(req, res, tokens));
   });
 
   /**
@@ -91,6 +119,7 @@ export class AuthController {
       req.user!.sessionId,
       typeof req.body.deviceToken === 'string' ? req.body.deviceToken : undefined,
     );
+    clearAuthCookies(res);
     sendSuccess(res, null, 200, 'Çıkış yapıldı');
   });
 
@@ -130,7 +159,7 @@ export class AuthController {
       req.body.currentPassword,
       req.body.newPassword,
     );
-    sendSuccess(res, tokens, 200, 'Şifre başarıyla güncellendi');
+    sendSuccess(res, browserSessionResponse(req, res, tokens), 200, 'Şifre başarıyla güncellendi');
   });
 
   requestEmailChange = asyncHandler(async (req: Request, res: Response) => {
@@ -144,7 +173,7 @@ export class AuthController {
 
   confirmEmailChange = asyncHandler(async (req: Request, res: Response) => {
     const result = await authService.confirmEmailChange(req.user!.userId, req.body.token);
-    sendSuccess(res, result, 200, 'E-posta adresi güncellendi');
+    sendSuccess(res, browserSessionResponse(req, res, result), 200, 'E-posta adresi güncellendi');
   });
 
   /**

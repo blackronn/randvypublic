@@ -1,14 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, type ApiSuccess } from '@/lib/api';
-import { setToken } from '@/lib/auth';
+import { purgeLegacyToken, setSessionMarker } from '@/lib/auth';
 
 interface LoginResponse {
   user: { role: string; email: string; firstName: string };
-  accessToken: string;
-  refreshToken: string;
 }
 
 export default function LoginPage() {
@@ -17,6 +15,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => purgeLegacyToken(), []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,10 +30,11 @@ export default function LoginPage() {
       const data = body.data;
       const allowedRoles = ['ADMIN', 'BUSINESS_OWNER', 'STAFF'];
       if (!allowedRoles.includes(data.user.role)) {
+        try { await api.post('/api/auth/logout'); } catch { /* cookie süresi dolunca da oturum kapanır */ }
         setError('Giriş yapma yetkiniz bulunmuyor');
         return;
       }
-      setToken(data.accessToken);
+      setSessionMarker();
       // Store user info for role-based UI
       if (typeof window !== 'undefined') {
         localStorage.setItem('appointly_user', JSON.stringify(data.user));

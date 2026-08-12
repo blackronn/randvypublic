@@ -62,7 +62,7 @@ export const verifyEmailValidator = [
 ];
 
 export const refreshTokenValidator = [
-  body('refreshToken').trim().notEmpty().withMessage('Refresh token zorunludur'),
+  body('refreshToken').optional().isString().trim().notEmpty().withMessage('Gecersiz refresh token'),
 ];
 
 export const logoutValidator = [

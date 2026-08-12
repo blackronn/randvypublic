@@ -25,6 +25,7 @@ import {
 import { useAuthStore } from '@/stores/auth.store';
 import { Avatar } from '@/components/ui/Avatar';
 import { cn } from '@/lib/utils';
+import { api } from '@/lib/api';
 
 type NavItem = {
   href: string;
@@ -155,7 +156,11 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
           </div>
         </div>
         <button
-          onClick={() => { logout(); router.push('/'); }}
+          onClick={async () => {
+            try { await api.post('/api/auth/logout'); } catch { /* yerel oturum yine temizlenir */ }
+            logout();
+            router.push('/');
+          }}
           className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-danger hover:bg-red-50"
         >
           <LogOut size={14} /> Çıkış Yap

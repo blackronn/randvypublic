@@ -1,27 +1,37 @@
-import axios from 'axios';
-import { getToken, clearToken } from './auth';
+import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import { clearToken } from './auth';
 
 const baseURL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
 export const api = axios.create({
   baseURL,
-  headers: { 'Content-Type': 'application/json' },
+  headers: { 'Content-Type': 'application/json', 'X-Randvy-Client': 'admin' },
+  withCredentials: true,
 });
 
-api.interceptors.request.use((config) => {
-  const token = getToken();
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
+let refreshPromise: Promise<void> | null = null;
 
 api.interceptors.response.use(
   (res) => res,
-  (error) => {
-    if (error.response?.status === 401 && typeof window !== 'undefined') {
-      clearToken();
-      window.location.href = '/login';
+  async (error: AxiosError) => {
+    const original = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
+    const url = original?.url ?? '';
+    const cannotRefresh = url.includes('/api/auth/login') || url.includes('/api/auth/refresh-token');
+    if (error.response?.status === 401 && original && !original._retry && !cannotRefresh) {
+      original._retry = true;
+      try {
+        refreshPromise ??= axios.post(`${baseURL}/api/auth/refresh-token`, {}, {
+          withCredentials: true,
+          headers: { 'Content-Type': 'application/json', 'X-Randvy-Client': 'admin' },
+        }).then(() => undefined).finally(() => {
+          refreshPromise = null;
+        });
+        await refreshPromise;
+        return api(original);
+      } catch {
+        clearToken();
+        if (typeof window !== 'undefined') window.location.href = '/login';
+      }
     }
     return Promise.reject(error);
   },

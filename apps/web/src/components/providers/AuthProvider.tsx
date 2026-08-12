@@ -11,7 +11,7 @@ import type { User } from '@/types';
 
 /**
  * Auth state hydration helper. Zustand persist already loads from localStorage,
- * but we also re-sync the token cookie used by middleware.
+ * Sunucudaki HttpOnly oturumu doğrular; middleware cookie'si yalnızca yönlendirme ipucudur.
  */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isHydrated = useAuthStore((s) => s.isHydrated);

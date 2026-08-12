@@ -27,7 +27,8 @@ export default function CookiesPage() {
       <table>
         <thead><tr><th>Ad</th><th>Teknoloji</th><th>Amaç</th><th>Süre</th></tr></thead>
         <tbody>
-          <tr><td>appointly_token</td><td>Çerez ve localStorage</td><td>Oturum ve korunan sayfa erişimi</td><td>Çerez en çok 7 gün; yerel kayıt oturum sona erene kadar</td></tr>
+          <tr><td>randvy_access / randvy_refresh</td><td>HttpOnly güvenli çerez</td><td>Kimlik doğrulama ve oturum yenileme</td><td>Erişim çerezi yaklaşık 15 dakika; yenileme çerezi yaklaşık 7 gün</td></tr>
+          <tr><td>randvy_session</td><td>Çerez</td><td>Korunan sayfalara yönlendirme ipucu; kimlik token’ı içermez</td><td>En çok 30 gün</td></tr>
           <tr><td>appointly_refresh_token</td><td>localStorage</td><td>Oturum anahtarını güvenli şekilde yenileme</td><td>Çıkışa, iptale veya süresinin dolmasına kadar</td></tr>
           <tr><td>appointly_user</td><td>localStorage</td><td>Giriş yapan kullanıcının temel arayüz bilgileri</td><td>Çıkış yapılana kadar</td></tr>
           <tr><td>appointly-auth</td><td>localStorage</td><td>Kimlik doğrulama durumunun istemcide sürdürülmesi</td><td>Çıkış yapılana kadar</td></tr>

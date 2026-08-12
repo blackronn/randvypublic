@@ -4,20 +4,18 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
   clearAuth,
-  getToken,
-  setToken,
-  setRefreshToken,
+  hasSessionMarker,
+  purgeLegacyTokens,
+  setSessionMarker,
   setStoredUser,
 } from '@/lib/auth-storage';
 import type { User } from '@/types';
 
 interface AuthState {
   user: User | null;
-  accessToken: string | null;
-  refreshToken: string | null;
   isHydrated: boolean;
   isSessionValidated: boolean;
-  setAuth: (data: { user: User; accessToken: string; refreshToken: string }) => void;
+  setAuth: (data: { user: User }) => void;
   setUser: (user: User) => void;
   logout: () => void;
   setHydrated: () => void;
@@ -28,15 +26,12 @@ export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
       user: null,
-      accessToken: null,
-      refreshToken: null,
       isHydrated: false,
       isSessionValidated: false,
-      setAuth: ({ user, accessToken, refreshToken }) => {
-        setToken(accessToken);
-        setRefreshToken(refreshToken);
+      setAuth: ({ user }) => {
+        setSessionMarker();
         setStoredUser(user);
-        set({ user, accessToken, refreshToken, isSessionValidated: true });
+        set({ user, isSessionValidated: true });
       },
       setUser: (user) => {
         setStoredUser(user);
@@ -44,17 +39,20 @@ export const useAuthStore = create<AuthState>()(
       },
       logout: () => {
         clearAuth();
-        set({ user: null, accessToken: null, refreshToken: null, isSessionValidated: true });
+        set({ user: null, isSessionValidated: true });
       },
       setHydrated: () => set({ isHydrated: true }),
       setSessionValidated: (validated) => set({ isSessionValidated: validated }),
     }),
     {
       name: 'appointly-auth',
+      merge: (persisted, current) => {
+        const stored = persisted as { user?: User | null } | undefined;
+        return { ...current, user: stored?.user ?? null };
+      },
       onRehydrateStorage: () => (state) => {
-        // Eski cookies ile localstorage sync — token cookie'sini güncelle
-        if (state?.accessToken) setToken(state.accessToken);
-        if (state?.refreshToken) setRefreshToken(state.refreshToken);
+        purgeLegacyTokens();
+        if (state?.user) setSessionMarker();
         state?.setSessionValidated(!state.user);
         state?.setHydrated();
       },
@@ -63,5 +61,5 @@ export const useAuthStore = create<AuthState>()(
 );
 
 export function isAuthenticated() {
-  return !!getToken();
+  return hasSessionMarker();
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { validationResult } from 'express-validator';
-import { logoutValidator, registerValidator, updateMeValidator } from './auth.validators.js';
+import { logoutValidator, refreshTokenValidator, registerValidator, updateMeValidator } from './auth.validators.js';
 
 async function collectErrors(
   validators: Array<{ run(req: any): Promise<unknown> }>,
@@ -44,5 +44,15 @@ describe('logout validation', () => {
       deviceToken: 'ExponentPushToken[test-device-token]',
     });
     expect(errors).toEqual([]);
+  });
+});
+
+describe('refresh token validation', () => {
+  it('accepts an empty body for HttpOnly cookie sessions', async () => {
+    expect(await collectErrors(refreshTokenValidator, {})).toEqual([]);
+  });
+
+  it('still accepts a body token for native mobile clients', async () => {
+    expect(await collectErrors(refreshTokenValidator, { refreshToken: 'mobile-token' })).toEqual([]);
   });
 });

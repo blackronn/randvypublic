@@ -1,12 +1,11 @@
 'use client';
 
 import { useEffect } from 'react';
-import { getToken, setToken } from '@/lib/auth-storage';
+import { hasSessionMarker } from '@/lib/auth-storage';
 
 export default function IyzicoPaymentReturnPage() {
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
-    const token = getToken();
     const targetParams = new URLSearchParams();
     const attemptId = searchParams.get('attempt_id');
     const paymentStatus = searchParams.get('payment_status');
@@ -18,14 +17,11 @@ export default function IyzicoPaymentReturnPage() {
       targetParams.size > 0 ? `?${targetParams.toString()}` : ''
     }`;
 
-    if (!token) {
+    if (!hasSessionMarker()) {
       window.location.replace(`/login?redirect=${encodeURIComponent(subscriptionTarget)}`);
       return;
     }
 
-    // Middleware cookie'yi server tarafinda okur. iyzico'dan geri donuste
-    // localStorage'daki tokeni cookie'ye yeniden yazarak korumali rotayi ac.
-    setToken(token);
     window.location.replace(subscriptionTarget);
   }, []);
 
