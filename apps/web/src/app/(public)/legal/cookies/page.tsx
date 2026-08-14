@@ -24,18 +24,37 @@ export default function CookiesPage() {
       </p>
 
       <h2>2. Kullanılan Kayıtlar</h2>
+      <p>
+        Kayıtlar aşağıda kullanım amacına göre gruplanmıştır. Tamamı birinci taraf kayıttır; üçüncü
+        taraf analiz, reklam veya izleme kaydı kullanılmaz.
+      </p>
       <table>
-        <thead><tr><th>Ad</th><th>Teknoloji</th><th>Amaç</th><th>Süre</th></tr></thead>
+        <thead><tr><th>Amaç</th><th>Teknoloji</th><th>Kapsam</th><th>Süre</th></tr></thead>
         <tbody>
-          <tr><td>randvy_access / randvy_refresh</td><td>HttpOnly güvenli çerez</td><td>Kimlik doğrulama ve oturum yenileme</td><td>Erişim çerezi yaklaşık 15 dakika; yenileme çerezi yaklaşık 7 gün</td></tr>
-          <tr><td>randvy_session</td><td>Çerez</td><td>Korunan sayfalara yönlendirme ipucu; kimlik token’ı içermez</td><td>En çok 30 gün</td></tr>
-          <tr><td>appointly_refresh_token</td><td>localStorage</td><td>Oturum anahtarını güvenli şekilde yenileme</td><td>Çıkışa, iptale veya süresinin dolmasına kadar</td></tr>
-          <tr><td>appointly_user</td><td>localStorage</td><td>Giriş yapan kullanıcının temel arayüz bilgileri</td><td>Çıkış yapılana kadar</td></tr>
-          <tr><td>appointly-auth</td><td>localStorage</td><td>Kimlik doğrulama durumunun istemcide sürdürülmesi</td><td>Çıkış yapılana kadar</td></tr>
-          <tr><td>pendingBusiness</td><td>localStorage</td><td>E-posta doğrulaması sırasında işletme kayıt formunu geçici koruma</td><td>İşletme oluşturulunca veya kullanıcı silinceye kadar</td></tr>
-          <tr><td>randvy_cookie_notice_v1</td><td>localStorage</td><td>Bu bilgilendirmenin kapatıldığını hatırlama</td><td>Tarayıcı kaydı silinene kadar</td></tr>
+          <tr>
+            <td>Oturum açma, kimlik doğrulama ve güvenlik</td>
+            <td>HttpOnly güvenli çerez ve tarayıcı depolama</td>
+            <td>Oturum anahtarları yalnızca HttpOnly çerezde tutulur; tarayıcı depolamasında kimlik token’ı saklanmaz, giriş yapan kullanıcının temel arayüz bilgileri ve korunan sayfalara yönlendirme ipucu tutulur.</td>
+            <td>Erişim çerezi yaklaşık 15 dakika, yenileme çerezi yaklaşık 7 gün; yönlendirme ipucu en çok 30 gün; istemci kayıtları çıkış yapılana kadar</td>
+          </tr>
+          <tr>
+            <td>Kayıt akışının devamı</td>
+            <td>Tarayıcı depolama</td>
+            <td>E-posta doğrulaması sırasında işletme kayıt formunun geçici olarak korunması.</td>
+            <td>İşletme oluşturulunca veya kullanıcı silinceye kadar</td>
+          </tr>
+          <tr>
+            <td>Arayüz tercihleri</td>
+            <td>Tarayıcı depolama</td>
+            <td>Tema ve dil tercihi ile bu bilgilendirmenin kapatıldığının hatırlanması.</td>
+            <td>Tarayıcı kaydı silinene kadar</td>
+          </tr>
         </tbody>
       </table>
+      <p>
+        Uygulamanın önceki sürümlerinden cihazınızda kalmış oturum kayıtları, siteye girildiğinde
+        otomatik olarak temizlenir.
+      </p>
 
       <h2>3. iyzico Ödeme Sayfası</h2>
       <p>

@@ -47,11 +47,20 @@ export default function DistanceSalesPage() {
         <li>Aktif veya iptal edilmiş ancak ödenmiş süresi devam eden abonelikte yeni satın alma yalnızca bitişe üç gün veya daha az kaldığında açılır.</li>
       </ul>
 
-      <h2>5. Ödeme</h2>
+      <h2>5. Ödeme Yöntemleri</h2>
       <p>
-        Kartlı ödeme, {LEGAL.paymentProvider} altyapısı üzerinden işlenir. Randvy kart numarası,
-        son kullanma tarihi veya güvenlik kodunu saklamaz. Ödeme sağlayıcısı işlemi güvenlik,
-        dolandırıcılık önleme ve mevzuat kontrollerine tabi tutabilir.
+        <strong>a) Web üzerinden kartlı ödeme.</strong> Kartlı ödeme, {LEGAL.paymentProvider}{' '}
+        altyapısı üzerinden işlenir. Randvy kart numarası, son kullanma tarihi veya güvenlik kodunu
+        saklamaz. Ödeme sağlayıcısı işlemi güvenlik, dolandırıcılık önleme ve mevzuat kontrollerine
+        tabi tutabilir.
+      </p>
+      <p>
+        <strong>b) Uygulama içi satın alma.</strong> Mobil uygulama üzerinden alınan aboneliklerde
+        tahsilat, abonenin Apple App Store veya Google Play hesabı üzerinden ilgili mağaza tarafından
+        yapılır. Bu durumda satın almaya ilişkin ödeme, yenileme, fatura ve iade işlemleri mağazanın
+        kendi koşullarına tabidir; Randvy ödeme aracısı değildir ve abonenin ödeme bilgilerine
+        erişmez. Randvy&apos;ye yalnızca aboneliğin geçerli olup olmadığı bilgisi iletilir ve erişim
+        buna göre açılır.
       </p>
 
       <h2>6. Kuruluş ve Aktivasyon</h2>
@@ -63,10 +72,23 @@ export default function DistanceSalesPage() {
 
       <h2>7. Otomatik Yenileme ve İptal</h2>
       <p>
-        Aylık otomatik plan, abone iptal edene kadar aylık yenilenir. Abone panelden yenilemeyi
-        iptal ettiğinde sonraki dönem için çekim yapılmaz; mevcut ödenmiş dönemin sonuna kadar erişim
-        devam eder. Tek seferlik planlar otomatik yenilenmez.
+        Otomatik yenilenen planlar, abone iptal edene kadar seçilen dönem uzunluğunda yenilenir.
+        Yenilemenin iptal edilmesi hâlinde sonraki dönem için tahsilat yapılmaz; mevcut ödenmiş
+        dönemin sonuna kadar erişim devam eder. Tek seferlik planlar otomatik yenilenmez.
       </p>
+      <ul>
+        <li>
+          <strong>Web üzerinden kartlı ödemede</strong> yenileme, işletme panelindeki abonelik
+          sayfasından iptal edilir.
+        </li>
+        <li>
+          <strong>Uygulama içi satın almada</strong> yenileme yalnızca abonenin Apple App Store veya
+          Google Play hesabının abonelik ayarlarından iptal edilebilir; Randvy bu aboneliği kendi
+          sistemi üzerinden iptal edemez. İptal, yürürlükteki dönemin bitiminden en az 24 saat önce
+          yapılmalıdır. Ücretsiz deneme sunulan planlarda, deneme süresi bitmeden iptal edilmezse
+          abonelik ücretli olarak başlar.
+        </li>
+      </ul>
 
       <h2>8. Başarısız Ödeme, Askıya Alma ve Fesih</h2>
       <p>
@@ -81,6 +103,12 @@ export default function DistanceSalesPage() {
         sıfatıyla hareket etmez. Bu nedenle tüketici işlemlerine özgü cayma hükümleri otomatik olarak
         uygulanmaz. Emredici mevzuatın uygulanmasını zorunlu kıldığı haklar saklıdır. Mükerrer veya
         hatalı tahsilat ve hiç sunulamayan/ayıplı dijital hizmet talepleri {LEGAL.email} üzerinden incelenir.
+      </p>
+      <p>
+        Uygulama içi satın alma ile yapılan ödemelerde iade yetkisi ilgili mağazaya aittir. Bu
+        satın almalara ilişkin iade talepleri Apple App Store veya Google Play üzerinden, ilgili
+        mağazanın kendi iade koşulları çerçevesinde yapılır; Randvy bu ödemeleri doğrudan iade
+        edemez. Randvy, talep hâlinde abonelik kaydına ilişkin bilgilerle sürece destek olur.
       </p>
 
       <h2>10. Fatura ve Kayıtlar</h2>

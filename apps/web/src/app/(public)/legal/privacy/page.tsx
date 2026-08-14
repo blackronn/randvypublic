@@ -16,6 +16,12 @@ export default function PrivacyPage() {
         işletmelerce sisteme kaydedilen müşteriler için 6698 sayılı Kişisel Verilerin Korunması
         Kanunu&apos;nun 10. maddesi kapsamında hazırlanmıştır.
       </p>
+      <p>
+        Bu metin yalnızca bilgilendirme amaçlıdır ve onayınıza sunulmaz. Kişisel Verileri Koruma
+        Kurulu&apos;nun 18.02.2026 tarihli ve 2026/347 sayılı ilke kararı uyarınca aydınlatma metni ile
+        açık rıza metni ayrı ayrı düzenlenir. Açık rıza gerektiren bir işleme olduğunda, rızanız ayrı
+        bir metin ve ayrı bir onay adımıyla talep edilir.
+      </p>
 
       <h2>1. Veri Sorumlusu</h2>
       <ul>
@@ -36,7 +42,7 @@ export default function PrivacyPage() {
         <li><strong>Görsel veriler:</strong> profil, personel, kapak ve galeri görselleri.</li>
         <li><strong>Konum:</strong> izin verilmesi hâlinde yaklaşık veya hassas cihaz konumu ile işletme koordinatları.</li>
         <li><strong>Bildirim:</strong> cihaz push tokenı, bildirim içeriği, gönderim ve teslim kayıtları.</li>
-        <li><strong>Finans ve abonelik:</strong> plan, KDV dâhil tutar, para birimi, ödeme/abonelik durumu, işlem referansı, yenileme ve iptal bilgileri. Kart numarası ve güvenlik kodu Randvy tarafından saklanmaz.</li>
+        <li><strong>Finans ve abonelik:</strong> plan, KDV dâhil tutar, para birimi, ödeme/abonelik durumu, işlem referansı, yenileme ve iptal bilgileri. Uygulama içi satın almalarda ayrıca mağaza abonelik kimliği, satın alma/işlem tanımlayıcısı, deneme süresi ve yenileme durumu işlenir. Kart numarası ve güvenlik kodu Randvy tarafından saklanmaz.</li>
         <li><strong>Hukuki işlem ve destek:</strong> sözleşme kabul sürümü/zamanı, talep ve şikâyetler, yönetici işlem ve denetim kayıtları.</li>
       </ul>
 
@@ -46,7 +52,7 @@ export default function PrivacyPage() {
         <li><strong>Hukuki yükümlülük:</strong> mali, ödeme, tüketici, elektronik ticaret ve yetkili kurum taleplerinin karşılanması.</li>
         <li><strong>Bir hakkın tesisi, kullanılması veya korunması:</strong> sözleşme ve ödeme delillerinin, uyuşmazlık ve kötüye kullanım kayıtlarının tutulması.</li>
         <li><strong>Meşru menfaat:</strong> güvenlik, dolandırıcılığın önlenmesi, hata giderme, hizmet kalitesi ve operasyon raporlaması.</li>
-        <li><strong>Açık rıza:</strong> yalnızca mevzuatın ayrıca rıza aradığı isteğe bağlı pazarlama veya cihaz özelliği gibi işlemlerde alınır.</li>
+        <li><strong>Açık rıza:</strong> yalnızca işlemenin başka bir hukuki sebebe dayanmadığı isteğe bağlı işlemlerde, ayrı bir metin ve ayrı bir onay adımıyla alınır. Bu metnin okunması veya kabulü açık rıza yerine geçmez.</li>
       </ul>
 
       <h2>4. Toplama Yöntemleri</h2>
@@ -60,7 +66,9 @@ export default function PrivacyPage() {
       <ul>
         <li><strong>Randevu alınan işletme ve yetkili personel:</strong> hizmetin planlanması ve iletişim için kimlik, iletişim ve randevu verileri.</li>
         <li><strong>Altyapı, barındırma ve depolama sağlayıcıları:</strong> uygulamanın çalışması, yedekleme, görsel sunumu ve güvenlik için gerekli veriler.</li>
-        <li><strong>{LEGAL.paymentProvider}:</strong> ödeme alınması, dolandırıcılığın önlenmesi ve ödeme mevzuatındaki yükümlülükler için işlem ve müşteri bilgileri.</li>
+        <li><strong>{LEGAL.paymentProvider}:</strong> web üzerinden kartlı ödeme alınması, dolandırıcılığın önlenmesi ve ödeme mevzuatındaki yükümlülükler için işlem ve müşteri bilgileri.</li>
+        <li><strong>Apple ve Google:</strong> mobil uygulamada uygulama içi satın alma ile abonelik alındığında ödemenin tahsili, aboneliğin yönetimi ve iade süreçleri ilgili mağaza tarafından yürütülür; Randvy&apos;ye yalnızca abonelik durumu ve işlem tanımlayıcıları iletilir.</li>
+        <li><strong>{LEGAL.iapProvider}:</strong> uygulama içi satın alma abonelik durumunun doğrulanması, yenileme/iptal olaylarının Randvy hesabına işlenmesi için abonelik ve işlem kayıtları.</li>
         <li><strong>E-posta, SMS ve WhatsApp sağlayıcıları:</strong> doğrulama, parola, randevu ve işlem bildirimlerinin iletilmesi için iletişim ve mesaj verileri.</li>
         <li><strong>Expo/Firebase veya eşdeğer push altyapısı:</strong> cihaz bildirimlerinin iletilmesi için cihaz tokenı ve bildirim içeriği.</li>
         <li><strong>Google hizmetleri:</strong> kullanıcı tercih ettiğinde adres/harita araması ve cihaz takvimine aktarım için gerekli veriler.</li>
@@ -69,7 +77,9 @@ export default function PrivacyPage() {
 
       <h2>6. Yurt Dışına Aktarım</h2>
       <p>
-        Bazı altyapı, bildirim, iletişim veya harita sağlayıcılarının sistemleri yurt dışında olabilir.
+        Bazı altyapı, bildirim, iletişim, harita veya uygulama içi satın alma sağlayıcılarının
+        sistemleri yurt dışında olabilir. Uygulama içi satın alma kullanıldığında abonelik ve işlem
+        verileri Apple, Google ve {LEGAL.iapProvider} sistemleri üzerinden yurt dışında işlenir.
         Yurt dışına aktarım gereken hâllerde işlem, KVKK&apos;nın 9. maddesinde izin verilen yeterlilik
         kararı, uygun güvence veya arızi aktarım şartlarından uygulanabilir olanına dayanılarak ve
         gerekli teknik/idari tedbirler alınarak gerçekleştirilir. Kullanılan sağlayıcı ve aktarım
@@ -103,10 +113,13 @@ export default function PrivacyPage() {
 
       <h2>10. Başvuru Usulü</h2>
       <p>
-        Başvurunuzu {LEGAL.address} adresine yazılı olarak veya hesabınızda daha önce kayıtlı
-        e-posta adresinizden <strong>{LEGAL.email}</strong> adresine iletebilirsiniz. Başvuruda ad,
-        soyad, iletişim bilgisi, talebin konusu ve kimliği doğrulamaya yeterli bilgiler bulunmalıdır.
-        Başvurular en kısa sürede ve en geç 30 gün içinde sonuçlandırılır.
+        Başvurunuzu, hesabınızda daha önce kayıtlı e-posta adresinizden{' '}
+        <strong>{LEGAL.email}</strong> adresine iletebilirsiniz. Kanun&apos;un öngördüğü diğer
+        başvuru yollarını (kayıtlı elektronik posta, güvenli elektronik imza, mobil imza veya yazılı
+        başvuru) kullanmak isterseniz, tebligata esas iletişim bilgisini aynı e-posta adresinden
+        talep edebilirsiniz. Başvuruda ad, soyad, iletişim bilgisi, talebin konusu ve kimliği
+        doğrulamaya yeterli bilgiler bulunmalıdır. Başvurular en kısa sürede ve en geç 30 gün içinde
+        sonuçlandırılır.
       </p>
 
       <h2>11. Google API Hizmetleri Kullanıcı Verileri</h2>

@@ -802,6 +802,23 @@ function ConfirmStep({
                 type="email"
                 className="w-full p-2.5 rounded-md border border-border-soft text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               />
+              {/*
+                KVKK m.10: veri elde edilirken aydınlatma zorunlu. Misafir randevuda
+                üyelik sözleşmesi kabulü alınmadığı için metin yalnızca bilgilendirme
+                olarak sunulur; onay kutusuna bağlanmaz (2026/347 ilke kararı).
+              */}
+              <p className="text-xs text-ink-dim leading-relaxed">
+                Bilgileriniz randevunun oluşturulması ve işletmeyle iletişim için işlenir.
+                Ayrıntılar için{' '}
+                <Link
+                  href="/legal/privacy"
+                  target="_blank"
+                  className="text-primary font-medium underline underline-offset-2"
+                >
+                  KVKK Aydınlatma Metni
+                </Link>
+                &apos;ni inceleyebilirsiniz.
+              </p>
             </div>
           )}
         </div>

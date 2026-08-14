@@ -696,7 +696,22 @@ export default function AbonelikScreen() {
                     ? selectedStoreTrialInfo
                       ? `Ödeme ${storeName} hesabınızdan alınır. ${selectedStoreTrialInfo.description} Aboneliğinizi mağaza hesabınızdan istediğiniz zaman iptal edebilirsiniz.`
                       : `Ödeme ${storeName} hesabınızdan alınır. Abonelik dönem sonunda otomatik olarak yenilenir ve mağaza hesabınızdan yönetilir.`
-                    : 'Tutar KDV dâhildir. Ödeme Tami / Garanti Ödeme ve Elektronik Para Hizmetleri A.Ş. altyapısıyla alınır.'}
+                    : 'Tutar KDV dâhildir. Ödeme iyzico Ödeme ve Elektronik Para Hizmetleri A.Ş. altyapısıyla alınır.'}
+                </Text>
+                {/*
+                  KVKK 2026/347 ilke kararı: aydınlatma metni onaya bağlanamaz.
+                  Bu yüzden aydınlatma metni yalnızca bilgilendirme olarak sunulur;
+                  aşağıdaki onay kutusu sadece sözleşme metinlerini kapsar.
+                */}
+                <Text style={s.providerText}>
+                  Kişisel verilerinizin işlenmesine ilişkin{' '}
+                  <Text
+                    style={s.agreementLink}
+                    onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/privacy')}
+                  >
+                    KVKK Aydınlatma Metni
+                  </Text>
+                  &apos;ni inceleyebilirsiniz.
                 </Text>
                 <TouchableOpacity
                   accessibilityRole="checkbox"
@@ -716,21 +731,14 @@ export default function AbonelikScreen() {
                     >
                       Abonelik ve Mesafeli Hizmet Sözleşmesi
                     </Text>
-                    &apos;ni,{' '}
+                    &apos;ni ve{' '}
                     <Text
                       style={s.agreementLink}
                       onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/terms')}
                     >
                       Kullanım Koşulları / EULA
                     </Text>
-                    &apos;yı ve{' '}
-                    <Text
-                      style={s.agreementLink}
-                      onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/privacy')}
-                    >
-                      Gizlilik Politikası&apos;nı
-                    </Text>{' '}
-                    okudum ve kabul ediyorum.
+                    &apos;yı okudum ve kabul ediyorum.
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -762,7 +770,7 @@ export default function AbonelikScreen() {
               <Text style={s.payNote}>
                 {useStoreCheckout
                   ? `Güvenli ödeme · ${storeName} · İptal ve yönetim mağaza hesabınızdan yapılır`
-                  : 'Güvenli ödeme · Tami altyapısı · Hiçbir gün kaybolmaz'}
+                  : 'Güvenli ödeme · iyzico altyapısı · Hiçbir gün kaybolmaz'}
               </Text>
 
               {useStoreCheckout && (

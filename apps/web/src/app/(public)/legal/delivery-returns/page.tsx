@@ -37,8 +37,14 @@ export default function DeliveryReturnsPage() {
 
       <h2>4. Ödeme Güvenliği</h2>
       <p>
-        Kartlı ödemeler {LEGAL.paymentProvider} altyapısı üzerinden işlenir. Web sitesi SSL ile korunur;
-        Randvy kart numarası, son kullanma tarihi veya CVV bilgisini kendi sistemlerinde saklamaz.
+        Web üzerinden yapılan kartlı ödemeler {LEGAL.paymentProvider} altyapısı üzerinden işlenir.
+        Web sitesi SSL ile korunur; Randvy kart numarası, son kullanma tarihi veya CVV bilgisini
+        kendi sistemlerinde saklamaz.
+      </p>
+      <p>
+        Mobil uygulamadan uygulama içi satın alma ile alınan aboneliklerde tahsilat, kullanıcının
+        Apple App Store veya Google Play hesabı üzerinden ilgili mağaza tarafından yapılır. Ödeme
+        bilgileri mağazada tutulur ve Randvy bu bilgilere erişmez.
       </p>
 
       <h2>5. İade ve İnceleme Esasları</h2>
@@ -46,6 +52,10 @@ export default function DeliveryReturnsPage() {
         <li>Mükerrer tahsilat, teknik hata veya hiç aktive edilemeyen abonelikler incelemeye alınır.</li>
         <li>İnceleme talepleri {LEGAL.email} adresine hesap bilgileri ve işlem detayıyla iletilmelidir.</li>
         <li>İade değerlendirmesi, ödeme kuruluşu kayıtları ve hizmet aktivasyon durumuna göre yapılır.</li>
+        <li>
+          Uygulama içi satın almalarda iade yetkisi ilgili mağazaya aittir; talepler Apple App Store
+          veya Google Play üzerinden, mağazanın kendi iade koşullarına göre yapılır.
+        </li>
       </ul>
 
       <h2>6. Cayma Hakkı ve Dijital Hizmet</h2>
