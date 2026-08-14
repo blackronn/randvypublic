@@ -1,4 +1,10 @@
 /** @type {import('next').NextConfig} */
+const apiUrl = (
+  process.env.API_URL
+  ?? process.env.NEXT_PUBLIC_API_URL
+  ?? 'https://randvyapi-production.up.railway.app'
+).replace(/\/+$/, '');
+
 const nextConfig = {
   transpilePackages: ['@appointly/shared'],
   reactStrictMode: true,
@@ -15,6 +21,9 @@ const nextConfig = {
   // Uygulama next/image kullanmıyor. Her hostu kabul eden eski remotePatterns,
   // /_next/image üzerinden iç ağ adreslerine SSRF yüzeyi açıyordu.
   images: { unoptimized: true },
+  async rewrites() {
+    return [{ source: '/backend/:path*', destination: `${apiUrl}/:path*` }];
+  },
   async headers() {
     return [{
       source: '/:path*',

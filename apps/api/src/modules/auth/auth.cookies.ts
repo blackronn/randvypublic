@@ -5,6 +5,8 @@ const PROD_ACCESS_COOKIE = '__Host-randvy_access';
 const PROD_REFRESH_COOKIE = '__Secure-randvy_refresh';
 const DEV_ACCESS_COOKIE = 'randvy_access';
 const DEV_REFRESH_COOKIE = 'randvy_refresh';
+// Gecis doneminde hem dogrudan API hem de ayni-origin /backend proxy akisini destekler.
+const REFRESH_COOKIE_PATH = '/';
 
 const isProduction = process.env.NODE_ENV === 'production';
 export const ACCESS_COOKIE = isProduction ? PROD_ACCESS_COOKIE : DEV_ACCESS_COOKIE;
@@ -74,13 +76,13 @@ export function setAuthCookies(
   res.cookie(
     REFRESH_COOKIE,
     tokens.refreshToken,
-    browserCookieOptions('/api/auth', tokenMaxAge(tokens.refreshToken, 7 * 24 * 60 * 60 * 1000)),
+    browserCookieOptions(REFRESH_COOKIE_PATH, tokenMaxAge(tokens.refreshToken, 7 * 24 * 60 * 60 * 1000)),
   );
 }
 
 export function clearAuthCookies(res: Response): void {
   const access = browserCookieOptions('/');
-  const refresh = browserCookieOptions('/api/auth');
+  const refresh = browserCookieOptions(REFRESH_COOKIE_PATH);
   res.clearCookie(ACCESS_COOKIE, access);
   res.clearCookie(REFRESH_COOKIE, refresh);
 }

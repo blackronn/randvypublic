@@ -3,8 +3,11 @@ import { clearAuth } from './auth-storage';
 import { API_URL } from './resolve-url';
 import { notifyAuthInvalidated } from './auth-session';
 
+const BROWSER_API_URL = '/backend';
+const apiBaseUrl = typeof window === 'undefined' ? API_URL : BROWSER_API_URL;
+
 export const api = axios.create({
-  baseURL: API_URL,
+  baseURL: apiBaseUrl,
   headers: { 'Content-Type': 'application/json', 'X-Randvy-Client': 'web' },
   withCredentials: true,
   timeout: 15000,
@@ -39,7 +42,7 @@ api.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        await axios.post(`${API_URL}/api/auth/refresh-token`, {}, {
+        await axios.post(`${apiBaseUrl}/api/auth/refresh-token`, {}, {
           withCredentials: true,
           headers: { 'Content-Type': 'application/json', 'X-Randvy-Client': 'web' },
         });

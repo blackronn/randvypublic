@@ -1,7 +1,10 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { clearToken } from './auth';
 
-const baseURL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+const upstreamApiUrl = (
+  process.env.NEXT_PUBLIC_API_URL ?? 'https://randvyapi-production.up.railway.app'
+).replace(/\/+$/, '');
+const baseURL = typeof window === 'undefined' ? upstreamApiUrl : '/backend';
 
 export const api = axios.create({
   baseURL,

@@ -38,7 +38,7 @@ describe('browser auth cookies', () => {
     }));
     expect(cookie).toHaveBeenCalledWith(REFRESH_COOKIE, 'invalid-jwt-refresh', expect.objectContaining({
       httpOnly: true,
-      path: '/api/auth',
+      path: '/',
     }));
   });
 
