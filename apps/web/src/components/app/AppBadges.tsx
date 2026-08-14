@@ -31,7 +31,7 @@ export function AppBadges({ className = '' }: { className?: string }) {
         <img
           src="/badges/google-play-badge.png"
           alt="Google Play'den indirin"
-          className="h-[46px] w-auto"
+          className="-my-[7px] h-[60px] w-auto"
         />
       </a>
     </div>
