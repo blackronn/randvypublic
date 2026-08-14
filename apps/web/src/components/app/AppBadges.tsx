@@ -1,10 +1,7 @@
-/**
- * Mağaza rozetleri — App Store (canlı link) + Google Play (yakında, tıklanmaz).
- * Rozet görselleri resmi kaynaklardan: Apple badge API + Google Play badge kiti.
- * Google Play linki gelince bu bileşeni <a href="..."> yapıp "Yakında" rozetini kaldırmak yeterli.
- */
+/** Mağaza rozetleri — App Store ve Google Play canlı indirme bağlantıları. */
 const APP_STORE_URL =
   'https://apps.apple.com/tr/app/randvy/id6792024039?itscg=30200&itsct=apps_box_link&mttnsubad=6792024039';
+const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=com.randvy.app';
 
 export function AppBadges({ className = '' }: { className?: string }) {
   return (
@@ -25,21 +22,18 @@ export function AppBadges({ className = '' }: { className?: string }) {
         <img src="/badges/app-store-badge.svg" alt="App Store'dan indirin" className="h-[46px] w-auto" />
       </a>
 
-      <div
-        className="relative inline-block rounded-lg cursor-not-allowed select-none"
-        aria-disabled="true"
-        title="Google Play sürümü yakında"
+      <a
+        href={GOOGLE_PLAY_URL}
+        className="inline-block rounded-lg transition-transform hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        aria-label="Google Play'den indir"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/badges/google-play-badge.png"
-          alt="Google Play — yakında"
-          className="h-[46px] w-auto grayscale opacity-60"
+          alt="Google Play'den indirin"
+          className="h-[46px] w-auto"
         />
-        <span className="absolute -top-2 -right-2 inline-flex items-center h-[18px] px-1.5 rounded-full bg-secondary text-white text-[9px] font-bold tracking-wide shadow-sm">
-          YAKINDA
-        </span>
-      </div>
+      </a>
     </div>
   );
 }

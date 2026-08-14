@@ -10,13 +10,13 @@ export const metadata: Metadata = {
   description:
     'Randvy uygulaması ile kuaför, berber, güzellik merkezi ve spa randevunu saniyeler içinde '
     + 'cebinden al. Favori salonların, bildirimlerle hiç kaçırmayacağın randevuların hep elinin '
-    + 'altında. App Store\'da yayında, Google Play yakında.',
+    + 'altında. App Store ve Google Play\'de yayında.',
   alternates: { canonical: '/uygulama' },
   openGraph: {
     type: 'website',
     url: '/uygulama',
     title: 'Randvy Mobil Uygulama | Randevunu Cebinden Al',
-    description: 'Salon ara, randevu al, bildirimle hatırla — hepsi tek uygulamada. App Store\'da yayında.',
+    description: 'Salon ara, randevu al, bildirimle hatırla — hepsi tek uygulamada. App Store ve Google Play\'de yayında.',
   },
 };
 
@@ -74,7 +74,7 @@ export default function AppPage() {
                 <AppBadges />
               </div>
               <p className="mt-4 text-xs text-white/60">
-                App Store&apos;da yayında · Google Play sürümü yakında
+                App Store ve Google Play&apos;de yayında
               </p>
 
               {/* Web / işletme yönlendirmeleri — rozetlerin hemen altında, ikincil ağırlıkta */}
@@ -152,7 +152,7 @@ export default function AppPage() {
                 Şimdi indir, ilk randevunu bugün al
               </h2>
               <p className="text-white/70 text-sm sm:text-base">
-                App Store&apos;dan ücretsiz indir. Google Play sürümü çok yakında.
+                App Store veya Google Play&apos;den ücretsiz indir.
               </p>
             </div>
             <div className="relative shrink-0 flex justify-center">
