@@ -8,7 +8,9 @@ const DEV_REFRESH_COOKIE = 'randvy_refresh';
 // Gecis doneminde hem dogrudan API hem de ayni-origin /backend proxy akisini destekler.
 const REFRESH_COOKIE_PATH = '/';
 
-const isProduction = process.env.NODE_ENV === 'production';
+const isProduction = process.env.NODE_ENV === 'production'
+  || process.env.RAILWAY_ENVIRONMENT_NAME === 'production'
+  || Boolean(process.env.RAILWAY_PROJECT_ID);
 export const ACCESS_COOKIE = isProduction ? PROD_ACCESS_COOKIE : DEV_ACCESS_COOKIE;
 export const REFRESH_COOKIE = isProduction ? PROD_REFRESH_COOKIE : DEV_REFRESH_COOKIE;
 
@@ -31,7 +33,8 @@ function browserCookieOptions(path: string, maxAge?: number) {
   return {
     httpOnly: true,
     secure: isProduction,
-    sameSite: isProduction ? 'none' as const : 'lax' as const,
+    // Tarayici API istekleri web/admin alan adindaki /backend proxy'sinden gelir.
+    sameSite: 'lax' as const,
     path,
     ...(maxAge === undefined ? {} : { maxAge }),
   };

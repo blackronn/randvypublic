@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Request, Response } from 'express';
 import {
   ACCESS_COOKIE,
@@ -45,5 +45,32 @@ describe('browser auth cookies', () => {
   it('rejects cookie-auth mutations from an untrusted origin', () => {
     expect(() => assertTrustedBrowserOrigin(request({ origin: 'https://evil.example' }))).toThrow();
     expect(() => assertTrustedBrowserOrigin(request({ origin: 'https://randvy.com' }))).not.toThrow();
+  });
+});
+
+describe('Railway production cookies', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('sets Secure host cookies when Railway does not define NODE_ENV', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('RAILWAY_PROJECT_ID', 'railway-project');
+    vi.resetModules();
+    const productionCookies = await import('./auth.cookies.js');
+    const cookie = vi.fn();
+
+    productionCookies.setAuthCookies({ cookie } as unknown as Response, {
+      accessToken: 'invalid-jwt-access',
+      refreshToken: 'invalid-jwt-refresh',
+    });
+
+    expect(productionCookies.ACCESS_COOKIE).toBe('__Host-randvy_access');
+    expect(cookie).toHaveBeenCalledWith(
+      productionCookies.ACCESS_COOKIE,
+      'invalid-jwt-access',
+      expect.objectContaining({ secure: true, sameSite: 'lax' }),
+    );
   });
 });
