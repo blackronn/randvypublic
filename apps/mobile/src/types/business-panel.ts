@@ -69,8 +69,21 @@ export interface PanelService {
   maxPrice?: number | null;
   currency: string;
   isActive: boolean;
+  sortOrder: number;
   categoryId?: string | null;
   category?: { id: string; name: string; icon?: string | null } | null;
+}
+
+/** Hazır hizmetler kataloğu — /api/service-presets */
+export interface ServicePreset {
+  name: string;
+  durationMinutes: number;
+}
+
+export interface ServicePresetGroup {
+  name: string;
+  icon: string;
+  services: ServicePreset[];
 }
 
 export interface BusinessImage {

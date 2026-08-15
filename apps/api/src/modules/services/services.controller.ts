@@ -38,6 +38,16 @@ export class ServicesController {
     sendSuccess(res, service, 200, 'Hizmet güncellendi');
   });
 
+  reorder = asyncHandler(async (req: Request, res: Response) => {
+    const services = await servicesService.reorder(
+      req.params.businessId,
+      req.user!.userId,
+      req.user!.role,
+      req.body.serviceIds,
+    );
+    sendSuccess(res, services, 200, 'Sıralama güncellendi');
+  });
+
   remove = asyncHandler(async (req: Request, res: Response) => {
     const service = await servicesService.softDelete(
       req.params.businessId,

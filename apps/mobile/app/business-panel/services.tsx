@@ -12,6 +12,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import { Feather } from '@expo/vector-icons';
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import Toast from 'react-native-toast-message';
@@ -21,8 +22,16 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
 import { Button, Card, EmptyState, Input, LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
+import { DraggableList } from '@/components/panel/DraggableList';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
-import type { PanelService, ServiceCategory } from '@/types/business-panel';
+import type {
+  PanelService,
+  ServiceCategory,
+  ServicePresetGroup,
+} from '@/types/business-panel';
+
+/** Sıralama modundaki satır yüksekliği (satır arası boşluk dâhil). */
+const REORDER_ROW_HEIGHT = 72;
 
 export default function BusinessServicesScreen() {
   const queryClient = useQueryClient();
@@ -30,6 +39,8 @@ export default function BusinessServicesScreen() {
   const insets = useSafeAreaInsets();
   const sheetRef = useRef<GorhomBottomSheet>(null);
   const catSheetRef = useRef<GorhomBottomSheet>(null);
+  const presetSheetRef = useRef<GorhomBottomSheet>(null);
+  const reorderScrollRef = useRef(null);
   const [editing, setEditing] = useState<PanelService | null>(null);
   const [name, setName] = useState('');
   const [duration, setDuration] = useState('30');
@@ -44,6 +55,20 @@ export default function BusinessServicesScreen() {
   const [catIcon, setCatIcon] = useState('');
   const [savingCat, setSavingCat] = useState(false);
 
+  // Hazır hizmetler
+  const [presetSearch, setPresetSearch] = useState('');
+  const [openPresetGroup, setOpenPresetGroup] = useState<string | null>(null);
+  /**
+   * Hazır hizmetten gelen kategori. Kaydete basılana kadar kategori
+   * oluşturulmaz — kullanıcı formu kapatırsa boş kategori kalmasın.
+   */
+  const [pendingCategory, setPendingCategory] = useState<{ name: string; icon: string } | null>(null);
+
+  // Sıralama modu
+  const [reordering, setReordering] = useState(false);
+  const [orderDraft, setOrderDraft] = useState<Record<string, PanelService[]>>({});
+  const [savingOrder, setSavingOrder] = useState(false);
+
   const { data: services, isLoading, refetch, isRefetching } = useApiQuery<PanelService[]>(
     ['business-services-manage', businessId],
     `/api/businesses/${businessId}/services/manage`,
@@ -56,6 +81,12 @@ export default function BusinessServicesScreen() {
     { enabled: !!businessId },
   );
 
+  const { data: presetGroups } = useApiQuery<ServicePresetGroup[]>(
+    ['service-presets'],
+    '/api/service-presets',
+    { staleTime: 60 * 60 * 1000 },
+  );
+
   const openCreate = () => {
     setEditing(null);
     setName('');
@@ -64,11 +95,35 @@ export default function BusinessServicesScreen() {
     setMaxPrice('');
     setDescription('');
     setSelectedCategoryId(null);
+    setPendingCategory(null);
+    sheetRef.current?.expand();
+  };
+
+  /**
+   * Hazır hizmet seçimi: form ad ve süreyle doldurulur, kategori eşleştirilir.
+   * İşletmede aynı adlı kategori yoksa kategori kaydetme anında oluşturulur.
+   */
+  const openFromPreset = (group: ServicePresetGroup, preset: { name: string; durationMinutes: number }) => {
+    const existingCat = (categories ?? []).find(
+      (c) => c.name.toLocaleLowerCase('tr') === group.name.toLocaleLowerCase('tr'),
+    );
+
+    setEditing(null);
+    setName(preset.name);
+    setDuration(String(preset.durationMinutes));
+    setPrice('');
+    setMaxPrice('');
+    setDescription('');
+    setSelectedCategoryId(existingCat?.id ?? null);
+    setPendingCategory(existingCat ? null : { name: group.name, icon: group.icon });
+
+    presetSheetRef.current?.close();
     sheetRef.current?.expand();
   };
 
   const openEdit = (service: PanelService) => {
     setEditing(service);
+    setPendingCategory(null);
     setName(service.name);
     setDuration(String(service.durationMinutes));
     setPrice(String(service.price));
@@ -104,6 +159,17 @@ export default function BusinessServicesScreen() {
     }
     setSaving(true);
     try {
+      // Hazır hizmet seçilip kategori işletmede yoksa burada oluşturulur.
+      let categoryId = selectedCategoryId;
+      if (!categoryId && pendingCategory) {
+        const created = await api.post<{ data: ServiceCategory }>(
+          `/api/businesses/${businessId}/service-categories`,
+          { name: pendingCategory.name, icon: pendingCategory.icon },
+        );
+        categoryId = created.data?.data?.id ?? null;
+        await refetchCats();
+      }
+
       const body: Record<string, unknown> = {
         name: name.trim(),
         description: description.trim() || undefined,
@@ -112,7 +178,7 @@ export default function BusinessServicesScreen() {
         maxPrice: maxPriceNum,
       };
       // categoryId sadece seçildiyse gönder (null gönderme)
-      if (selectedCategoryId) body.categoryId = selectedCategoryId;
+      if (categoryId) body.categoryId = categoryId;
 
       if (editing) {
         await api.put(`/api/businesses/${businessId}/services/${editing.id}`, body);
@@ -235,34 +301,154 @@ export default function BusinessServicesScreen() {
     return result;
   }, [services, categories, isOwner]);
 
+  const presetSections = useMemo(() => {
+    const query = presetSearch.trim().toLocaleLowerCase('tr');
+    if (!query) return presetGroups ?? [];
+    return (presetGroups ?? [])
+      .map((group) => ({
+        ...group,
+        services: group.services.filter((s) =>
+          s.name.toLocaleLowerCase('tr').includes(query),
+        ),
+      }))
+      .filter((group) => group.services.length > 0);
+  }, [presetGroups, presetSearch]);
+
+  /** Sıralama moduna girerken mevcut sıra taslağa kopyalanır. */
+  const startReorder = () => {
+    const draft: Record<string, PanelService[]> = {};
+    sections.forEach((section) => {
+      draft[section.catId ?? '__none__'] = [...section.data];
+    });
+    setOrderDraft(draft);
+    setReordering(true);
+  };
+
+  const cancelReorder = () => {
+    setOrderDraft({});
+    setReordering(false);
+  };
+
+  const handleSaveOrder = async () => {
+    if (!businessId) return;
+    // Bölüm sırasıyla düz bir id listesi; backend sortOrder'ı 0..n-1 yazar.
+    const serviceIds = sections.flatMap((section) =>
+      (orderDraft[section.catId ?? '__none__'] ?? section.data).map((s) => s.id),
+    );
+    if (serviceIds.length === 0) {
+      cancelReorder();
+      return;
+    }
+    setSavingOrder(true);
+    try {
+      await api.patch(`/api/businesses/${businessId}/services/reorder`, { serviceIds });
+      Toast.show({ type: 'success', text1: 'Sıralama kaydedildi' });
+      cancelReorder();
+      void queryClient.invalidateQueries();
+    } catch (e: any) {
+      const msg = e?.response?.data?.message ?? e?.message ?? 'Sıralama kaydedilemedi';
+      Toast.show({ type: 'error', text1: 'Sıralama kaydedilemedi', text2: msg });
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
   if (isLoading) return <LoadingSpinner fullScreen />;
 
   return (
     <View style={styles.container}>
-      <ScreenHeader
-        title="Hizmetler"
-        right={isOwner ? (
-          <TouchableOpacity onPress={openCreate} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <Feather name="plus" size={22} color={colors.primary} />
-          </TouchableOpacity>
-        ) : undefined}
-      />
-      {isOwner && (
-        <View style={styles.headerRow}>
-          <Button
-            title="Kategori Ekle"
-            variant="outline"
-            size="sm"
-            onPress={() => {
-              setCatName('');
-              setCatIcon('');
-              catSheetRef.current?.expand();
-            }}
-            leftIcon={<Feather name="tag" size={14} color={colors.primary} />}
-          />
+      <ScreenHeader title="Hizmetler" />
+      {isOwner && !reordering && (
+        <>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.headerRow}
+          >
+            <Button
+              title="Hizmet Ekle"
+              variant="outline"
+              size="sm"
+              onPress={openCreate}
+              leftIcon={<Feather name="plus" size={14} color={colors.primary} />}
+            />
+            <Button
+              title="Kategori Ekle"
+              variant="outline"
+              size="sm"
+              onPress={() => {
+                setCatName('');
+                setCatIcon('');
+                catSheetRef.current?.expand();
+              }}
+              leftIcon={<Feather name="tag" size={14} color={colors.primary} />}
+            />
+            <Button
+              title="Hazır Hizmetler"
+              variant="outline"
+              size="sm"
+              onPress={() => {
+                setPresetSearch('');
+                setOpenPresetGroup(null);
+                presetSheetRef.current?.expand();
+              }}
+              leftIcon={<Feather name="list" size={14} color={colors.primary} />}
+            />
+          </ScrollView>
+          {(services ?? []).length > 1 && (
+            <TouchableOpacity style={styles.reorderCta} onPress={startReorder}>
+              <Feather name="menu" size={14} color={colors.primary} />
+              <Text style={styles.reorderCtaText}>Sıralamayı düzenle</Text>
+            </TouchableOpacity>
+          )}
+        </>
+      )}
+
+      {reordering && (
+        <View style={styles.reorderBar}>
+          <Text style={styles.reorderBarText}>
+            Tutamaktan sürükleyerek sırala
+          </Text>
+          <View style={styles.reorderBarActions}>
+            <Button title="Vazgeç" variant="ghost" size="sm" onPress={cancelReorder} />
+            <Button title="Kaydet" size="sm" onPress={handleSaveOrder} loading={savingOrder} />
+          </View>
         </View>
       )}
 
+      {reordering ? (
+        <GestureScrollView ref={reorderScrollRef} contentContainerStyle={styles.list}>
+          {sections.map((section) => {
+            const key = section.catId ?? '__none__';
+            const items = orderDraft[key] ?? section.data;
+            if (items.length === 0) return null;
+            return (
+              <View key={key}>
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionHeaderText}>
+                    {section.icon ? `${section.icon} ` : ''}{section.title}
+                  </Text>
+                </View>
+                <DraggableList
+                  data={items}
+                  rowHeight={REORDER_ROW_HEIGHT}
+                  scrollRef={reorderScrollRef}
+                  onReorder={(next) => setOrderDraft((prev) => ({ ...prev, [key]: next }))}
+                  renderItem={(item) => (
+                    <View>
+                      <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
+                      <Text style={styles.meta}>
+                        {item.durationMinutes} dk · ₺{item.price.toLocaleString('tr-TR')}
+                        {item.isActive ? '' : ' · pasif'}
+                      </Text>
+                    </View>
+                  )}
+                />
+              </View>
+            );
+          })}
+        </GestureScrollView>
+      ) : (
       <SectionList
         sections={sections}
         keyExtractor={(item) => item.id}
@@ -321,38 +507,82 @@ export default function BusinessServicesScreen() {
           </Card>
         )}
       />
+      )}
 
       {/* ── Hizmet formu ── */}
-      <AppBottomSheet ref={sheetRef} title={editing ? 'Hizmet Düzenle' : 'Yeni Hizmet'} snapPoints={['80%']}>
-        <Input label="İsim" value={name} onChangeText={setName} />
-        <Input label="Süre (dk)" value={duration} onChangeText={setDuration} keyboardType="number-pad" />
-        <Input label="Başlangıç fiyatı (₺)" value={price} onChangeText={setPrice} keyboardType="decimal-pad" />
+      <AppBottomSheet
+        ref={sheetRef}
+        title={editing ? 'Hizmet Düzenle' : 'Yeni Hizmet'}
+        snapPoints={['80%']}
+        dismissKeyboardOnBlankTap
+      >
+        <Input label="İsim" value={name} onChangeText={setName} inputComponent={BottomSheetTextInput} />
+        <Input
+          label="Süre (dk)"
+          value={duration}
+          onChangeText={setDuration}
+          keyboardType="number-pad"
+          inputComponent={BottomSheetTextInput}
+        />
+        <Input
+          label="Başlangıç fiyatı (₺)"
+          value={price}
+          onChangeText={setPrice}
+          keyboardType="decimal-pad"
+          inputComponent={BottomSheetTextInput}
+        />
         <Input
           label="Bitiş fiyatı (isteğe bağlı)"
           value={maxPrice}
           onChangeText={setMaxPrice}
           keyboardType="decimal-pad"
+          inputComponent={BottomSheetTextInput}
         />
-        <Input label="Açıklama" value={description} onChangeText={setDescription} multiline />
+        <Input
+          label="Açıklama"
+          value={description}
+          onChangeText={setDescription}
+          multiline
+          inputComponent={BottomSheetTextInput}
+        />
 
         {/* Category picker */}
-        {(categories ?? []).length > 0 && (
+        {((categories ?? []).length > 0 || pendingCategory) && (
           <>
             <Text style={styles.fieldLabel}>Kategori</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catStrip}>
               <TouchableOpacity
-                style={[styles.catChip, !selectedCategoryId && styles.catChipActive]}
-                onPress={() => setSelectedCategoryId(null)}
+                style={[styles.catChip, !selectedCategoryId && !pendingCategory && styles.catChipActive]}
+                onPress={() => {
+                  // Elle kategori secimi hazir hizmetten gelen kategoriyi iptal eder.
+                  setSelectedCategoryId(null);
+                  setPendingCategory(null);
+                }}
               >
-                <Text style={[styles.catChipText, !selectedCategoryId && styles.catChipTextActive]}>
+                <Text
+                  style={[
+                    styles.catChipText,
+                    !selectedCategoryId && !pendingCategory && styles.catChipTextActive,
+                  ]}
+                >
                   Kategorisiz
                 </Text>
               </TouchableOpacity>
+              {pendingCategory && (
+                <View style={[styles.catChip, styles.catChipActive]}>
+                  <Text style={[styles.catChipText, styles.catChipTextActive]}>
+                    {pendingCategory.icon} {pendingCategory.name} (yeni)
+                  </Text>
+                </View>
+              )}
               {(categories ?? []).map((c) => (
                 <TouchableOpacity
                   key={c.id}
                   style={[styles.catChip, selectedCategoryId === c.id && styles.catChipActive]}
-                  onPress={() => setSelectedCategoryId(c.id)}
+                  onPress={() => {
+                    setSelectedCategoryId(c.id);
+                    setPendingCategory(null);
+                  }}
                 >
                   <Text style={[styles.catChipText, selectedCategoryId === c.id && styles.catChipTextActive]}>
                     {c.icon ? `${c.icon} ` : ''}{c.name}
@@ -370,8 +600,9 @@ export default function BusinessServicesScreen() {
       <AppBottomSheet
         ref={catSheetRef}
         title="Yeni Kategori"
-        snapPoints={['40%']}
-        keyboardBehavior="fillParent"
+        snapPoints={['65%']}
+        keyboardBehavior="extend"
+        dismissKeyboardOnBlankTap
       >
         <Input
           label="Kategori Adı"
@@ -394,6 +625,75 @@ export default function BusinessServicesScreen() {
           fullWidth
           style={{ marginTop: spacing[4] }}
         />
+      </AppBottomSheet>
+
+      {/* ── Hazır hizmetler kataloğu ── */}
+      <AppBottomSheet
+        ref={presetSheetRef}
+        title="Hazır Hizmetler"
+        snapPoints={['85%']}
+        dismissKeyboardOnBlankTap
+      >
+        <Input
+          value={presetSearch}
+          onChangeText={setPresetSearch}
+          placeholder="Hizmet ara"
+          inputComponent={BottomSheetTextInput}
+        />
+
+        <TouchableOpacity style={styles.presetCustom} onPress={() => {
+          presetSheetRef.current?.close();
+          openCreate();
+        }}>
+          <Feather name="plus" size={18} color={colors.primary} />
+          <Text style={styles.presetCustomText}>Kendi hizmetinizi ekleyin</Text>
+        </TouchableOpacity>
+
+        {presetSections.length === 0 && (
+          <Text style={styles.presetEmpty}>
+            Aramanıza uygun hazır hizmet bulunamadı. Kendi hizmetinizi ekleyebilirsiniz.
+          </Text>
+        )}
+
+        {presetSections.map((group) => {
+          // Arama yapılırken gruplar açık gelir, aksi halde akordeon.
+          const expanded = presetSearch.trim().length > 0 || openPresetGroup === group.name;
+          return (
+            <View key={group.name} style={styles.presetGroup}>
+              <TouchableOpacity
+                style={styles.presetGroupHeader}
+                onPress={() => setOpenPresetGroup(expanded ? null : group.name)}
+              >
+                <Text style={styles.presetGroupTitle}>
+                  {group.icon} {group.name}
+                </Text>
+                <View style={styles.presetGroupRight}>
+                  <Text style={styles.presetGroupCount}>{group.services.length}</Text>
+                  <Feather
+                    name={expanded ? 'chevron-down' : 'chevron-right'}
+                    size={18}
+                    color={colors.textTertiary}
+                  />
+                </View>
+              </TouchableOpacity>
+
+              {expanded &&
+                group.services.map((preset) => (
+                  <TouchableOpacity
+                    key={preset.name}
+                    style={styles.presetRow}
+                    onPress={() => openFromPreset(group, preset)}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.presetName}>{preset.name}</Text>
+                      <Text style={styles.presetMeta}>{preset.durationMinutes} dk</Text>
+                    </View>
+                    <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+                  </TouchableOpacity>
+                ))}
+            </View>
+          );
+        })}
       </AppBottomSheet>
     </View>
   );
@@ -442,4 +742,71 @@ const styles = StyleSheet.create({
   catChipActive: { borderColor: colors.primary, backgroundColor: colors.primaryLight + '30' },
   catChipText: { fontSize: fontSize.sm, color: colors.textSecondary },
   catChipTextActive: { color: colors.primary, fontWeight: fontWeight.semibold as any },
+
+  // Sıralama modu
+  reorderCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: spacing[1],
+    paddingHorizontal: spacing[4],
+    paddingBottom: spacing[2],
+  },
+  reorderCtaText: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.medium as any },
+  reorderBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing[4],
+    paddingVertical: spacing[2],
+    backgroundColor: colors.primaryLight + '30',
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  reorderBarText: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary },
+  reorderBarActions: { flexDirection: 'row', alignItems: 'center', gap: spacing[1] },
+
+  // Hazır hizmetler
+  presetCustom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+    paddingVertical: spacing[3],
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  presetCustomText: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.semibold as any,
+    color: colors.primary,
+  },
+  presetEmpty: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    paddingVertical: spacing[4],
+  },
+  presetGroup: { borderBottomWidth: 1, borderBottomColor: colors.border },
+  presetGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing[3],
+  },
+  presetGroupTitle: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.semibold as any,
+    color: colors.textPrimary,
+  },
+  presetGroupRight: { flexDirection: 'row', alignItems: 'center', gap: spacing[2] },
+  presetGroupCount: { fontSize: fontSize.xs, color: colors.textTertiary },
+  presetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing[3],
+    paddingLeft: spacing[3],
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  presetName: { fontSize: fontSize.md, color: colors.textPrimary },
+  presetMeta: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
 });

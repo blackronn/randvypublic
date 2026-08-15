@@ -21,6 +21,7 @@ import { planMonthsForKey } from '../modules/subscriptions/subscription-policy.j
 import { favoritesRouter } from '../modules/businesses/favorites.routes.js';
 import { qrRouter } from '../modules/qr/qr.routes.js';
 import { supportRouter } from '../modules/support/support.routes.js';
+import { servicePresetsRouter } from '../modules/services/service-presets.routes.js';
 import { googleCalendarRouter } from '../modules/calendar/google-calendar.routes.js';
 import { metaWhatsAppWebhookRouter } from '../modules/whatsapp/meta-whatsapp-webhook.routes.js';
 import { mobileReleaseRouter } from '../modules/mobile-release/mobile-release.routes.js';
@@ -112,6 +113,7 @@ router.use('/api/subscription-return', subscriptionReturnRouter);
 router.use('/api/subscription-checkout', subscriptionCheckoutRouter);
 router.use('/api/favorites', favoritesRouter);
 router.use('/api/qr', qrRouter);
+router.use('/api/service-presets', servicePresetsRouter);
 router.use('/api/support', supportRouter);
 router.use('/api/support-tickets', supportRouter);
 router.use('/api/calendar/google', googleCalendarRouter);

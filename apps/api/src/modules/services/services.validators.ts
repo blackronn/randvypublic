@@ -19,6 +19,14 @@ export const createServiceValidator = [
   body('currency').optional().isString().isLength({ min: 3, max: 3 }),
 ];
 
+export const reorderServicesValidator = [
+  param('businessId').isUUID(),
+  body('serviceIds')
+    .isArray({ min: 1, max: 500 })
+    .withMessage('Sıralanacak hizmet listesi gerekli'),
+  body('serviceIds.*').isUUID().withMessage('Geçersiz hizmet ID'),
+];
+
 export const updateServiceValidator = [
   param('businessId').isUUID(),
   param('serviceId').isUUID(),

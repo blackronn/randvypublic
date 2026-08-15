@@ -4,6 +4,7 @@ import { servicesController } from './services.controller.js';
 import {
   businessIdParamValidator,
   createServiceValidator,
+  reorderServicesValidator,
   serviceIdParamValidator,
   updateServiceValidator,
 } from './services.validators.js';
@@ -31,6 +32,15 @@ servicesRouter.post(
   createServiceValidator,
   validateRequest,
   servicesController.create,
+);
+
+// '/:serviceId' rotalarindan once tanimlanmali; aksi halde 'reorder' id sanilir.
+servicesRouter.patch(
+  '/reorder',
+  authenticate,
+  reorderServicesValidator,
+  validateRequest,
+  servicesController.reorder,
 );
 
 servicesRouter.put(

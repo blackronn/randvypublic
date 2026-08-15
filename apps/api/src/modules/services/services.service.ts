@@ -48,7 +48,7 @@ export class ServicesService {
   async listActive(businessId: string) {
     const services = await prisma.service.findMany({
       where: { businessId, isActive: true },
-      orderBy: { name: 'asc' },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       include: { category: { select: { id: true, name: true, icon: true } } },
     });
 
@@ -59,7 +59,7 @@ export class ServicesService {
     await assertBusinessOwnerOrAdmin(businessId, userId, role);
     const services = await prisma.service.findMany({
       where: { businessId },
-      orderBy: { name: 'asc' },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       include: { category: { select: { id: true, name: true, icon: true } } },
     });
     return services.map(serializeService);
@@ -70,6 +70,13 @@ export class ServicesService {
     assertValidPriceRange(data.price, data.maxPrice);
 
     const service = await prisma.$transaction(async (tx) => {
+      // Yeni hizmet listenin sonuna eklenir; mevcut siralama bozulmaz.
+      const last = await tx.service.findFirst({
+        where: { businessId },
+        orderBy: { sortOrder: 'desc' },
+        select: { sortOrder: true },
+      });
+
       const created = await tx.service.create({
         data: {
           businessId,
@@ -79,6 +86,7 @@ export class ServicesService {
           price: data.price,
           maxPrice: data.maxPrice ?? null,
           currency: data.currency ?? 'TRY',
+          sortOrder: last ? last.sortOrder + 1 : 0,
           ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
         },
         include: { category: { select: { id: true, name: true, icon: true } } },
@@ -145,6 +153,42 @@ export class ServicesService {
     });
 
     return serializeService(service);
+  }
+
+  /**
+   * Hizmetleri verilen id sirasina gore yeniden siralar.
+   * Gonderilen liste isletmenin hizmetlerinin tamami olmak zorunda degil;
+   * yalnizca gonderilen kayitlar 0..n-1 araligina yerlestirilir, listede
+   * olmayanlar bu araligin arkasina kaydirilir.
+   */
+  async reorder(businessId: string, userId: string, role: string, orderedIds: string[]) {
+    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+
+    const unique = [...new Set(orderedIds)];
+    if (unique.length !== orderedIds.length) {
+      throw new AppError('Sıralama listesinde tekrar eden hizmet var', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const owned = await prisma.service.findMany({
+      where: { id: { in: unique }, businessId },
+      select: { id: true },
+    });
+    if (owned.length !== unique.length) {
+      throw new AppError('Sıralanacak hizmetlerden bazıları bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    await prisma.$transaction([
+      ...unique.map((id, index) =>
+        prisma.service.update({ where: { id }, data: { sortOrder: index } }),
+      ),
+      // Listede yer almayan hizmetler siralamanin sonuna itilir.
+      prisma.service.updateMany({
+        where: { businessId, id: { notIn: unique } },
+        data: { sortOrder: unique.length },
+      }),
+    ]);
+
+    return this.listAll(businessId, userId, role);
   }
 
   async softDelete(businessId: string, serviceId: string, userId: string, role: string) {

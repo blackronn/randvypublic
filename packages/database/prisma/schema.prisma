@@ -373,6 +373,8 @@ model Service {
   maxPrice        Decimal? @map("max_price") @db.Decimal(10, 2)
   currency        String   @default("TRY")
   isActive        Boolean  @default(true) @map("is_active")
+  /// İşletme panelinden sürükle-bırak ile belirlenen gösterim sırası.
+  sortOrder       Int      @default(0) @map("sort_order")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
@@ -387,6 +389,7 @@ model Service {
   customerPackageItems CustomerPackageItem[]
 
   @@index([businessId, isActive])
+  @@index([businessId, sortOrder])
   @@index([categoryId])
   @@map("services")
 }
