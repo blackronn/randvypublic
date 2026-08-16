@@ -12,6 +12,8 @@
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\"",
     "db:generate": "pnpm --filter @appointly/database exec prisma generate",
     "db:migrate": "pnpm --filter @appointly/database exec prisma migrate dev",
+    "db:deploy": "pnpm --filter @appointly/database exec prisma migrate deploy",
+    "db:status": "pnpm --filter @appointly/database exec prisma migrate status",
     "db:push": "pnpm --filter @appointly/database exec prisma db push"
   },
   "devDependencies": {
