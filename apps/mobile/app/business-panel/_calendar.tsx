@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
@@ -38,7 +38,6 @@ import { Badge, Button, LoadingSpinner } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import {
   exportAppointmentsToCalendar,
-  clearDefaultCalendar,
   getSavedCalendar,
   getWritableCalendars,
   requestCalendarPermission,
@@ -73,14 +72,6 @@ const STAFF_PALETTE = [
   '#3b82f6', '#ec4899', '#14b8a6', '#f97316',
   '#8b5cf6', '#06b6d4',
 ];
-
-type GoogleCalendarStatus = {
-  connected: boolean;
-  connection: {
-    googleEmail: string | null;
-    updatedAt: string;
-  } | null;
-};
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function minutesToY(relMin: number): number {
@@ -299,7 +290,6 @@ export default function BusinessCalendarScreen() {
 
   // Takvime ekle: hangi cihaz takvimine (Google/Apple/...) ekleneceği seçilir
   const [calendarChoices, setCalendarChoices] = useState<WritableCalendar[]>([]);
-  const [calendarSheetMode, setCalendarSheetMode] = useState<'settings' | 'picker'>('settings');
   const [pendingAppts, setPendingAppts] = useState<PanelAppointment[]>([]);
 
   const [selectedDate, setSelectedDate] = useState(new Date());
@@ -400,15 +390,6 @@ export default function BusinessCalendarScreen() {
     { enabled: !!businessId, retry: false },
   );
 
-  const {
-    data: googleCalendarStatus,
-    refetch: refetchGoogleCalendarStatus,
-  } = useApiQuery<GoogleCalendarStatus>(
-    ['google-calendar-status', businessId],
-    `/api/calendar/google/status?businessId=${businessId}`,
-    { enabled: !!businessId, retry: false },
-  );
-
   // Müşteri arama — search yapıldığında veya dropdown açıkken çağrılır
   const { data: customersList } = useApiQuery<{ customers: { id: string; firstName: string; lastName?: string | null; phone?: string | null; linkedUser?: { id: string } | null }[] }>(
     ['biz-customers-search', businessId, customerSearch],
@@ -494,7 +475,6 @@ export default function BusinessCalendarScreen() {
       await doExportToCalendar(cals[0]?.id, myAppts, false);
     } else {
       setCalendarChoices(cals);
-      setCalendarSheetMode('picker');
       calendarSheetRef.current?.expand();
     }
   };
@@ -534,10 +514,14 @@ export default function BusinessCalendarScreen() {
     }
   };
 
-  // Otomatik senkron tercihini yükle
-  useEffect(() => {
-    void isAutoSyncEnabled().then(setAutoSyncOn);
-  }, []);
+  // Otomatik senkron tercihi Entegrasyonlar ekranından değiştirilebildiği için
+  // her odaklanmada yeniden okunur; bu ekran pager içinde mount kaldığından
+  // yalnızca mount'ta okumak bayat değer bırakırdı.
+  useFocusEffect(
+    useCallback(() => {
+      void isAutoSyncEnabled().then(setAutoSyncOn);
+    }, []),
+  );
 
   // ── Otomatik takvim senkronu ────────────────────────────────────────────────
   // Auto-sync açıkken, randevu listesi her değiştiğinde (yeni randevu geldiğinde)
@@ -557,96 +541,15 @@ export default function BusinessCalendarScreen() {
     });
   }, [autoSyncOn, appointments?.items, staffList, currentUserId, business?.name]);
 
-  // Butona uzun basınca otomatik senkronu aç/kapat
-  const toggleAutoSync = useCallback(() => {
-    const next = !autoSyncOn;
-    void setAutoSyncEnabled(next).then(() => {
-      setAutoSyncOn(next);
-      Toast.show({
-        type: next ? 'success' : 'info',
-        text1: next ? 'Otomatik takvim senkronu açık' : 'Otomatik takvim senkronu kapalı',
-        text2: next ? 'Yeni randevular seçili takvime otomatik eklenecek' : undefined,
-      });
-    });
-  }, [autoSyncOn]);
-
+  /**
+   * Takvim senkronizasyon ayarları Entegrasyonlar ekranına taşındı — Google,
+   * Apple/cihaz takvimi ve otomatik senkron tek yerden yönetiliyor. Buradaki
+   * giriş yalnızca oraya yönlendirir.
+   */
   const openCalendarSettings = useCallback(() => {
-    setCalendarSheetMode('settings');
-    calendarSheetRef.current?.expand();
-  }, []);
+    router.push('/business-panel/entegrasyonlar');
+  }, [router]);
 
-  const handleGoogleCalendarConnection = useCallback(async () => {
-    if (!businessId || syncing) return;
-
-    if (googleCalendarStatus?.connected) {
-      Alert.alert(
-        'Google Takvim bağlantısını kaldır',
-        `${googleCalendarStatus.connection?.googleEmail ?? 'Google hesabı'} ile otomatik senkron durdurulacak.`,
-        [
-          { text: 'Vazgeç', style: 'cancel' },
-          {
-            text: 'Bağlantıyı Kaldır',
-            style: 'destructive',
-            onPress: () => {
-              setSyncing(true);
-              void api.delete('/api/calendar/google', { data: { businessId } })
-                .then(async () => {
-                  await refetchGoogleCalendarStatus();
-                  Toast.show({ type: 'success', text1: 'Google Takvim bağlantısı kaldırıldı' });
-                })
-                .catch((error: any) => {
-                  Alert.alert('Bağlantı kaldırılamadı', error?.response?.data?.error ?? error?.message ?? 'Tekrar deneyin.');
-                })
-                .finally(() => setSyncing(false));
-            },
-          },
-        ],
-      );
-      return;
-    }
-
-    setSyncing(true);
-    try {
-      const returnUrl = Linking.createURL('/business-panel', {
-        queryParams: { tab: 'calendar' },
-      });
-      const response = await api.post<{
-        data: { authUrl: string };
-      }>('/api/calendar/google/auth-url', { businessId, returnUrl });
-      calendarSheetRef.current?.close();
-
-      const result = await WebBrowser.openAuthSessionAsync(
-        response.data.data.authUrl,
-        returnUrl,
-      );
-      if (result.type === 'success') {
-        const callbackUrl = new URL(result.url);
-        if (callbackUrl.searchParams.get('googleCalendar') === 'success') {
-          await refetchGoogleCalendarStatus();
-          Toast.show({
-            type: 'success',
-            text1: 'Google Takvim bağlandı',
-            text2: 'Size atanan randevular otomatik senkronlanacak.',
-          });
-        } else {
-          Alert.alert('Bağlantı tamamlanamadı', 'Google izin ekranını tekrar deneyin.');
-        }
-      }
-    } catch (error: any) {
-      Alert.alert(
-        'Google Takvim bağlanamadı',
-        error?.response?.data?.error ?? error?.message ?? 'Beklenmeyen bir hata oluştu.',
-      );
-    } finally {
-      setSyncing(false);
-    }
-  }, [
-    businessId,
-    googleCalendarStatus?.connected,
-    googleCalendarStatus?.connection?.googleEmail,
-    refetchGoogleCalendarStatus,
-    syncing,
-  ]);
 
   // ── Staff color map ────────────────────────────────────────────────────────
   const staffColorMap = useMemo(() => {
@@ -1537,114 +1440,32 @@ export default function BusinessCalendarScreen() {
         })()}
       </AppBottomSheet>
 
-      {/* ── Takvim Senkronizasyonu Sheet ── */}
+      {/* ── Hangi cihaz takvimine eklensin? ──
+          Bağlantı ayarları (Google / Apple / otomatik senkron) Entegrasyonlar
+          ekranına taşındı; burada yalnızca aktarım hedefi seçilir. */}
       <AppBottomSheet
         ref={calendarSheetRef}
-        title={calendarSheetMode === 'settings' ? 'Takvim Senkronizasyonu' : 'Hangi takvime eklensin?'}
+        title="Hangi takvime eklensin?"
         snapPoints={['60%']}
       >
-        {calendarSheetMode === 'settings' ? (
-          <>
-            <Text style={styles.calHint}>
-              Google hesabını bağlayarak size atanan randevuları uygulama kapalıyken de otomatik senkronlayabilirsiniz.
-            </Text>
-
-            <TouchableOpacity
-              style={styles.calChoiceRow}
-              onPress={() => void handleGoogleCalendarConnection()}
-              disabled={syncing}
-              activeOpacity={0.72}
-            >
-              <View style={[styles.calChoiceIcon, { backgroundColor: '#4285F422' }]}>
-                <Feather name="cloud" size={17} color="#4285F4" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <View style={styles.calTitleRow}>
-                  <Text style={styles.calChoiceTitle}>
-                    Google Takvim
-                  </Text>
-                  <View style={googleCalendarStatus?.connected ? styles.connectedBadge : styles.connectBadge}>
-                    <Text style={googleCalendarStatus?.connected ? styles.connectedBadgeText : styles.connectBadgeText}>
-                      {googleCalendarStatus?.connected ? 'Bağlı' : 'Bağlan'}
-                    </Text>
-                  </View>
-                </View>
-                <Text style={styles.calChoiceSource}>
-                  {googleCalendarStatus?.connected
-                    ? `${googleCalendarStatus.connection?.googleEmail ?? 'Google hesabı'} · Otomatik senkron açık`
-                    : 'Google hesabınızla giriş yapın ve takvim erişimine izin verin.'}
-                </Text>
-              </View>
-              <Feather
-                name={googleCalendarStatus?.connected ? 'check-circle' : 'chevron-right'}
-                size={18}
-                color={googleCalendarStatus?.connected ? '#16a34a' : colors.textTertiary}
-              />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.calChoiceRow}
-              onPress={() => {
-                calendarSheetRef.current?.close();
-                void clearDefaultCalendar().then(() => handleGoogleSync(true));
-              }}
-              activeOpacity={0.72}
-            >
-              <View style={[styles.calChoiceIcon, { backgroundColor: colors.primary + '18' }]}>
-                <Feather name="smartphone" size={17} color={colors.primary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.calChoiceTitle}>Apple / Cihaz Takvimi</Text>
-                <Text style={styles.calChoiceSource}>
-                  iPhone takvimine ekler. Uygulama açıkken veya açıldığında senkronlanır.
-                </Text>
-              </View>
-              <Feather name="chevron-right" size={18} color={colors.textTertiary} />
-            </TouchableOpacity>
-
-            {autoSyncOn && (
-              <TouchableOpacity
-                style={styles.calChoiceRow}
-                onPress={() => {
-                  calendarSheetRef.current?.close();
-                  toggleAutoSync();
-                }}
-                activeOpacity={0.72}
-              >
-                <View style={[styles.calChoiceIcon, { backgroundColor: '#ef444422' }]}>
-                  <Feather name="pause-circle" size={17} color="#ef4444" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.calChoiceTitle}>Otomatik senkronu kapat</Text>
-                  <Text style={styles.calChoiceSource}>
-                    Cihaz takvimine otomatik ekleme durdurulur.
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            )}
-          </>
-        ) : (
-          <>
-            <Text style={styles.calHint}>
-              Randevularını eklemek istediğin cihaz takvimini seç.
-            </Text>
-            {calendarChoices.map((c) => (
-              <TouchableOpacity
-                key={c.id}
-                style={styles.calChoiceRow}
-                onPress={() => void doExportToCalendar(c.id)}
-                activeOpacity={0.7}
-              >
-                <View style={[styles.calChoiceDot, { backgroundColor: c.color ?? colors.primary }]} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.calChoiceTitle} numberOfLines={1}>{c.title}</Text>
-                  <Text style={styles.calChoiceSource} numberOfLines={2}>{c.source}</Text>
-                </View>
-                <Feather name="chevron-right" size={18} color={colors.textTertiary} />
-              </TouchableOpacity>
-            ))}
-          </>
-        )}
+        <Text style={styles.calHint}>
+          Randevularını eklemek istediğin cihaz takvimini seç.
+        </Text>
+        {calendarChoices.map((c) => (
+          <TouchableOpacity
+            key={c.id}
+            style={styles.calChoiceRow}
+            onPress={() => void doExportToCalendar(c.id)}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.calChoiceDot, { backgroundColor: c.color ?? colors.primary }]} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.calChoiceTitle} numberOfLines={1}>{c.title}</Text>
+              <Text style={styles.calChoiceSource} numberOfLines={2}>{c.source}</Text>
+            </View>
+            <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+          </TouchableOpacity>
+        ))}
       </AppBottomSheet>
     </View>
   );

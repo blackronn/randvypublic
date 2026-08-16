@@ -1,5 +1,4 @@
 import * as SecureStore from 'expo-secure-store';
-import { StatusBar } from 'expo-status-bar';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useColorScheme } from 'react-native';
 import { darkColors, lightColors, type ThemeColors } from '@/constants/theme';
@@ -54,12 +53,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setPreference,
   }), [preference, resolvedTheme, setPreference]);
 
-  return (
-    <ThemeContext.Provider value={value}>
-      <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
-      {children}
-    </ThemeContext.Provider>
-  );
+  // Durum çubuğu stili tek yerden yönetilir (`StatusBarBackdrop`): çubuğun
+  // arkası her ekranda koyu yeşile boyandığı için ikonlar daima açık renk.
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme() {

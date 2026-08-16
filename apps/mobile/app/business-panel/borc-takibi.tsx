@@ -47,6 +47,8 @@ interface DebtCheckout {
   paidAmount: number;
   dueAmount: number;
   checkedOutAt: string;
+  /** Adisyon notu — borca dair serbest açıklama, sonradan düzenlenebilir. */
+  notes: string | null;
   items: Array<{ id: string; nameSnapshot: string; quantity: number; total: number }>;
   payments: Array<{ id: string; amount: number; method: PaymentMethod; paidAt: string; note: string | null }>;
 }
@@ -65,6 +67,10 @@ export default function BorcTakibiScreen() {
   const [method, setMethod] = useState<PaymentMethod>('CASH');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+  /** Notu duzenlenen adisyon ve taslak metni. */
+  const [noteEditId, setNoteEditId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [noteSaving, setNoteSaving] = useState(false);
 
   const { data, isLoading, error, refetch, isRefetching } = useApiQuery<{
     debtors: Debtor[];
@@ -163,6 +169,31 @@ export default function BorcTakibiScreen() {
         },
       },
     ]);
+  };
+
+  /**
+   * Adisyon notunu kaydeder. Not adisyonun kendi `notes` alanında tutulur;
+   * tutarlar değişmediği için borç ve kasa raporu etkilenmez.
+   */
+  const saveNote = async (checkoutId: string) => {
+    setNoteSaving(true);
+    try {
+      await api.patch(`/api/businesses/${businessId}/checkouts/${checkoutId}`, {
+        notes: noteDraft.trim() || null,
+      });
+      setNoteEditId(null);
+      setNoteDraft('');
+      Toast.show({ type: 'success', text1: 'Not kaydedildi' });
+      void qc.invalidateQueries({ queryKey: ['biz-debt-detail', businessId] });
+    } catch (e: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Not kaydedilemedi',
+        text2: e?.response?.data?.message ?? 'Lütfen tekrar deneyin.',
+      });
+    } finally {
+      setNoteSaving(false);
+    }
   };
 
   if (isLoading) return <LoadingSpinner fullScreen />;
@@ -301,6 +332,56 @@ export default function BorcTakibiScreen() {
                   </TouchableOpacity>
                 </View>
               ))}
+
+              {/* Adisyon notu — borca dair açıklama sonradan eklenebilir/düzenlenebilir. */}
+              {noteEditId === checkout.id ? (
+                <View style={s.noteEditWrap}>
+                  <BottomSheetTextInput
+                    style={s.noteInput}
+                    value={noteDraft}
+                    onChangeText={setNoteDraft}
+                    placeholder="Borç notu"
+                    placeholderTextColor={colors.textTertiary}
+                    multiline
+                  />
+                  <View style={s.noteActions}>
+                    <TouchableOpacity
+                      onPress={() => { setNoteEditId(null); setNoteDraft(''); }}
+                      hitSlop={8}
+                    >
+                      <Text style={s.noteCancel}>Vazgeç</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => void saveNote(checkout.id)}
+                      disabled={noteSaving}
+                      hitSlop={8}
+                    >
+                      <Text style={s.noteSave}>{noteSaving ? 'Kaydediliyor…' : 'Kaydet'}</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={s.noteRow}
+                  onPress={() => {
+                    setNoteEditId(checkout.id);
+                    setNoteDraft(checkout.notes ?? '');
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Feather
+                    name={checkout.notes ? 'edit-2' : 'plus-circle'}
+                    size={13}
+                    color={colors.primary}
+                  />
+                  <Text
+                    style={[s.noteText, !checkout.notes && s.notePlaceholder]}
+                    numberOfLines={3}
+                  >
+                    {checkout.notes || 'Not ekle'}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
           ))}
         </BottomSheetScrollView>
@@ -372,4 +453,27 @@ const s = StyleSheet.create({
     marginTop: 4, paddingTop: 4, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border,
   },
   paymentText: { fontSize: fontSize.xs, color: colors.textSecondary },
+  // Adisyon notu
+  noteRow: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[2],
+    marginTop: 6, paddingTop: 6,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border,
+  },
+  noteText: { flex: 1, fontSize: fontSize.xs, color: colors.textPrimary },
+  notePlaceholder: { color: colors.primary },
+  noteEditWrap: {
+    marginTop: 6, paddingTop: 6,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border,
+  },
+  noteInput: {
+    borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
+    paddingHorizontal: spacing[3], paddingVertical: spacing[2],
+    fontSize: fontSize.sm, color: colors.textPrimary, minHeight: 60,
+    textAlignVertical: 'top', backgroundColor: colors.white,
+  },
+  noteActions: {
+    flexDirection: 'row', justifyContent: 'flex-end', gap: spacing[4], marginTop: spacing[2],
+  },
+  noteCancel: { fontSize: fontSize.sm, color: colors.textSecondary },
+  noteSave: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold },
 });

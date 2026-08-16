@@ -37,7 +37,6 @@ import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { LinearGradient } from 'expo-linear-gradient';
-import { StatusBar } from 'expo-status-bar';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
@@ -443,8 +442,9 @@ export default function BugunScreen() {
 
   return (
     <>
-    {/* Koyu yeşil başlıkta açık renk status bar */}
-    <StatusBar style="light" />
+    {/* Durum çubuğu kökteki `StatusBarBackdrop` ile yönetilir; burada
+        ayrıca bildirmek PagerView'da mount kalıp diğer sekmeleri de
+        etkilediği için beyaz zeminlerde ikonları görünmez yapıyordu. */}
     <ScrollView
       style={s.container}
       contentContainerStyle={s.content}

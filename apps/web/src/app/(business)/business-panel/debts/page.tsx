@@ -16,7 +16,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
-import { Trash2 } from '@/components/icons';
+import { Pencil, Trash2 } from '@/components/icons';
 import { apiMessage, cn } from '@/lib/utils';
 import {
   PAYMENT_METHODS,
@@ -48,6 +48,7 @@ interface DebtCheckout {
   total: number;
   checkedOutAt: string;
   serviceName: string | null;
+  /** Adisyon notu — borca dair serbest açıklama, sonradan düzenlenebilir. */
   notes: string | null;
   paidAmount: number;
   dueAmount: number;
@@ -176,6 +177,10 @@ function DebtorDetailModal({
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  /** Notu düzenlenen adisyon ve taslak metni. */
+  const [noteEditId, setNoteEditId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [noteSaving, setNoteSaving] = useState(false);
 
   const remaining = data?.totalDebt ?? debtor.debt;
 
@@ -243,6 +248,27 @@ function DebtorDetailModal({
       setError(apiMessage(err, 'Tahsilat iptal edilemedi.'));
     } finally {
       setCancellingId(null);
+    }
+  };
+
+  /**
+   * Adisyon notunu kaydeder. Not adisyonun kendi `notes` alanında tutulur;
+   * tutarlar değişmediği için borç ve kasa raporu etkilenmez.
+   */
+  const saveNote = async (checkoutId: string) => {
+    setNoteSaving(true);
+    setError('');
+    try {
+      await api.patch(`/api/businesses/${businessId}/checkouts/${checkoutId}`, {
+        notes: noteDraft.trim() || null,
+      });
+      setNoteEditId(null);
+      setNoteDraft('');
+      await refetch();
+    } catch (err) {
+      setError(apiMessage(err, 'Not kaydedilemedi.'));
+    } finally {
+      setNoteSaving(false);
     }
   };
 
@@ -400,6 +426,54 @@ function DebtorDetailModal({
                       ))}
                     </div>
                   )}
+
+                  {/* Adisyon notu — borca dair açıklama sonradan eklenebilir. */}
+                  <div className="mt-2 pt-2 border-t border-border-soft">
+                    {noteEditId === checkout.id ? (
+                      <div className="space-y-2">
+                        <textarea
+                          value={noteDraft}
+                          onChange={(e) => setNoteDraft(e.target.value)}
+                          rows={2}
+                          placeholder="Borç notu"
+                          className="w-full rounded-lg border border-border-soft bg-white px-3 py-2 text-sm focus:border-primary focus:outline-none"
+                        />
+                        <div className="flex justify-end gap-3">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setNoteEditId(null);
+                              setNoteDraft('');
+                            }}
+                          >
+                            Vazgeç
+                          </Button>
+                          <Button
+                            size="sm"
+                            loading={noteSaving}
+                            onClick={() => void saveNote(checkout.id)}
+                          >
+                            Kaydet
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNoteEditId(checkout.id);
+                          setNoteDraft(checkout.notes ?? '');
+                        }}
+                        className="flex w-full items-start gap-2 text-left text-xs hover:opacity-80"
+                      >
+                        <Pencil size={13} className="mt-0.5 shrink-0 text-primary" />
+                        <span className={checkout.notes ? 'text-ink-mid' : 'text-primary'}>
+                          {checkout.notes || 'Not ekle'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

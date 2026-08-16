@@ -16,6 +16,7 @@ import { useAuthStore } from '@/stores/auth.store';
 import { applyGlobalFont } from '@/constants/global-font';
 import { RandvySplashAnimation } from '@/components/brand/RandvySplashAnimation';
 import { AppUpdateGate } from '@/components/system/AppUpdateGate';
+import { StatusBarBackdrop } from '@/components/StatusBarBackdrop';
 
 // Plus Jakarta Sans'i tüm <Text>/<TextInput>'lere uygula (ilk render'dan önce).
 applyGlobalFont();
@@ -125,6 +126,8 @@ export default function RootLayout() {
           <ThemedNavigator />
         </AuthGate>
       </AppUpdateGate>
+      {/* Durum çubuğu zemini en üstte kalsın diye navigator'dan sonra render edilir. */}
+      <StatusBarBackdrop />
       {showBrandSplash && <RandvySplashAnimation onFinish={() => setShowBrandSplash(false)} />}
       <Toast />
     </AppProviders>

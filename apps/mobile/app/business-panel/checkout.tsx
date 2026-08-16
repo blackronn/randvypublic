@@ -87,6 +87,27 @@ interface PanelServiceLite {
   isActive: boolean;
 }
 
+/** Satisi yapan personel secimi icin gereken en az alan. */
+interface PanelStaffLite {
+  id: string;
+  firstName: string;
+  lastName: string;
+  color?: string | null;
+  isActive?: boolean;
+}
+
+/**
+ * Isletmenin musteri defterindeki kayit. `/customers` ucu `manualCustomer`
+ * dondurur; adisyona `manualCustomerId` olarak yazilir.
+ */
+interface PanelCustomerLite {
+  id: string;
+  firstName: string;
+  lastName: string;
+  phone?: string | null;
+  isBlocked?: boolean;
+}
+
 interface Summary {
   totalRevenue: number;
   totalTips: number;
@@ -416,10 +437,44 @@ function CheckoutForm({
   const [lines, setLines] = useState<SaleLine[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
 
+  /**
+   * Satisi yapan personel. Randevudan gelindiginde parametreyle dolu gelir;
+   * dogrudan satista listeden secilir.
+   */
+  const [selectedStaffId, setSelectedStaffId] = useState<string | undefined>(staffId);
+  /**
+   * Kayitli musteri (isletmenin musteri defteri). Secilirse borc bu musteriye
+   * yazilir ve Borc Takibi ekraninda tek satirda toplanir.
+   */
+  const [selectedCustomer, setSelectedCustomer] = useState<PanelCustomerLite | null>(null);
+  const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
+  const [customerQuery, setCustomerQuery] = useState('');
+  const [debouncedCustomerQuery, setDebouncedCustomerQuery] = useState('');
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedCustomerQuery(customerQuery), 300);
+    return () => clearTimeout(timer);
+  }, [customerQuery]);
+
   const { data: serviceList } = useApiQuery<PanelServiceLite[]>(
     ['biz-services-for-sale', businessId],
     `/api/businesses/${businessId}/services/manage`,
     { enabled: !!businessId },
+  );
+
+  const { data: staffList } = useApiQuery<PanelStaffLite[]>(
+    ['biz-staff-for-sale', businessId],
+    `/api/businesses/${businessId}/staff/manage`,
+    { enabled: !!businessId },
+  );
+
+  // Randevudan gelen kayitli kullanici varken musteri secicisi gosterilmez.
+  const { data: customerData } = useApiQuery<{ customers: PanelCustomerLite[] }>(
+    ['biz-customers-for-sale', businessId, debouncedCustomerQuery],
+    `/api/businesses/${businessId}/customers${
+      debouncedCustomerQuery.trim() ? `?search=${encodeURIComponent(debouncedCustomerQuery.trim())}` : ''
+    }`,
+    { enabled: !!businessId && customerPickerOpen && !customerId },
   );
 
   const addLine = (service: PanelServiceLite) => {
@@ -492,8 +547,11 @@ function CheckoutForm({
     try {
       const payload = {
         appointmentId: appointmentId || undefined,
-        staffId: staffId || undefined,
+        staffId: selectedStaffId || undefined,
         customerId: customerId || undefined,
+        // Kayitli musteri secildiyse borc bu kayda yazilir; randevudan gelen
+        // kullanici (customerId) varsa musteri secicisi zaten gosterilmez.
+        manualCustomerId: !customerId ? selectedCustomer?.id : undefined,
         subtotal: Math.round(sub * 100),
         discount: Math.round(disc * 100),
         tipAmount: Math.round(tipAmt * 100),
@@ -713,10 +771,127 @@ function CheckoutForm({
           </View>
         </View>
 
+        {/* ── Personel ── */}
+        {(staffList?.length ?? 0) > 0 && (
+          <View style={f.section}>
+            <Text style={f.sectionLabel}>SATIŞI YAPAN PERSONEL</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={f.staffRow}
+              keyboardShouldPersistTaps="handled"
+            >
+              {(staffList ?? [])
+                .filter((member) => member.isActive !== false)
+                .map((member) => {
+                  const active = selectedStaffId === member.id;
+                  return (
+                    <TouchableOpacity
+                      key={member.id}
+                      style={[f.staffChip, active && f.staffChipActive]}
+                      onPress={() => setSelectedStaffId(active ? undefined : member.id)}
+                      activeOpacity={0.8}
+                    >
+                      <View
+                        style={[f.staffDot, { backgroundColor: member.color || colors.primary }]}
+                      />
+                      <Text style={[f.staffChipText, active && f.staffChipTextActive]}>
+                        {member.firstName} {member.lastName}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+            </ScrollView>
+          </View>
+        )}
+
         {/* ── Not ── */}
         <View style={f.section}>
-          {/* Kayıtlı olmayan müşteri — telefon istenmez, kalıcı kaydı etkilemez. */}
+          {/* Kayıtlı müşteri seçimi — borç bu kayda yazılır. */}
           {!customerId && (
+            <View style={f.section}>
+              <Text style={f.sectionLabel}>MÜŞTERİ</Text>
+              {selectedCustomer ? (
+                <View style={f.customerSelected}>
+                  <Feather name="user-check" size={16} color={colors.primary} />
+                  <Text style={f.customerSelectedText} numberOfLines={1}>
+                    {selectedCustomer.firstName} {selectedCustomer.lastName}
+                    {selectedCustomer.phone ? ` · ${selectedCustomer.phone}` : ''}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => setSelectedCustomer(null)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Feather name="x" size={16} color={colors.textTertiary} />
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <>
+                  <TouchableOpacity
+                    style={f.customerPickBtn}
+                    onPress={() => setCustomerPickerOpen((open) => !open)}
+                    activeOpacity={0.8}
+                  >
+                    <Feather
+                      name={customerPickerOpen ? 'chevron-up' : 'search'}
+                      size={15}
+                      color={colors.primary}
+                    />
+                    <Text style={f.customerPickBtnText}>
+                      {customerPickerOpen ? 'Kapat' : 'Kayıtlı müşteri seç'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {customerPickerOpen && (
+                    <View style={f.pickerBox}>
+                      <View style={f.customerSearchWrap}>
+                        <Feather name="search" size={14} color={colors.textTertiary} />
+                        <TextInput
+                          style={f.customerSearchInput}
+                          value={customerQuery}
+                          onChangeText={setCustomerQuery}
+                          placeholder="İsim veya telefon ara"
+                          placeholderTextColor={colors.textTertiary}
+                          autoCapitalize="words"
+                        />
+                      </View>
+                      {(customerData?.customers ?? [])
+                        .filter((person) => !person.isBlocked)
+                        .slice(0, 20)
+                        .map((person) => (
+                          <TouchableOpacity
+                            key={person.id}
+                            style={f.pickerRow}
+                            onPress={() => {
+                              setSelectedCustomer(person);
+                              setCustomerPickerOpen(false);
+                              setCustomerQuery('');
+                              // Kayitli musteri secilince serbest metin ad gecersiz kalir.
+                              setGuestName('');
+                            }}
+                          >
+                            <Text style={f.pickerName} numberOfLines={1}>
+                              {person.firstName} {person.lastName}
+                            </Text>
+                            {person.phone ? (
+                              <Text style={f.pickerPrice}>{person.phone}</Text>
+                            ) : null}
+                          </TouchableOpacity>
+                        ))}
+                      {(customerData?.customers ?? []).filter((p) => !p.isBlocked).length === 0 && (
+                        <Text style={f.pickerEmpty}>
+                          {debouncedCustomerQuery.trim() ? 'Müşteri bulunamadı' : 'Kayıtlı müşteri yok'}
+                        </Text>
+                      )}
+                    </View>
+                  )}
+                </>
+              )}
+            </View>
+          )}
+
+          {/* Kayıtlı olmayan müşteri — telefon istenmez, kalıcı kaydı etkilemez. */}
+          {!customerId && !selectedCustomer && (
             <View style={f.section}>
               <Text style={f.sectionLabel}>MÜŞTERİ ADI (KAYITLI DEĞİLSE)</Text>
               <View style={f.smallInputWrap}>
@@ -1088,6 +1263,39 @@ const f = StyleSheet.create({
   pickerName: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary },
   pickerPrice: { fontSize: fontSize.sm, color: colors.textSecondary },
   pickerEmpty: { padding: spacing[3], fontSize: fontSize.xs, color: colors.textTertiary },
+  // Personel secimi
+  staffRow: { gap: spacing[2], paddingVertical: 2 },
+  staffChip: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[2],
+    paddingHorizontal: spacing[3], paddingVertical: 8,
+    borderRadius: radius.full, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  staffChipActive: { borderColor: colors.primary, backgroundColor: colors.primary },
+  staffDot: { width: 8, height: 8, borderRadius: 4 },
+  staffChipText: { fontSize: fontSize.sm, color: colors.textSecondary },
+  staffChipTextActive: { color: colors.white, fontWeight: fontWeight.semibold },
+  // Musteri secimi
+  customerPickBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[2],
+    paddingHorizontal: spacing[3], paddingVertical: 11,
+    borderRadius: radius.md, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  customerPickBtnText: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold },
+  customerSelected: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[2],
+    paddingHorizontal: spacing[3], paddingVertical: 11,
+    borderRadius: radius.md, borderWidth: 1, borderColor: colors.primary,
+    backgroundColor: colors.primaryLight + '22',
+  },
+  customerSelectedText: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary },
+  customerSearchWrap: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[2],
+    paddingHorizontal: spacing[3], paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
+  },
+  customerSearchInput: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary, padding: 0 },
   lineRow: {
     flexDirection: 'row', alignItems: 'center', gap: spacing[2],
     paddingVertical: spacing[2],

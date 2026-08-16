@@ -9,8 +9,19 @@
  * Ayarlar mevcut API uçlarını ve veritabanı alanlarını kullanır; yeni alan
  * eklenmedi, dolayısıyla kayıtlı değerler olduğu gibi korunur.
  */
-import { useEffect, useState } from 'react';
-import { Alert, Linking, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Linking,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
@@ -19,6 +30,16 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
 import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import {
+  clearDefaultCalendar,
+  getSavedCalendar,
+  getWritableCalendars,
+  isAutoSyncEnabled,
+  requestCalendarPermission,
+  saveDefaultCalendar,
+  setAutoSyncEnabled,
+  type WritableCalendar,
+} from '@/utils/google-calendar';
 
 interface CalendarStatus {
   connected: boolean;
@@ -68,6 +89,95 @@ export default function EntegrasyonlarScreen() {
   const [whatsappConfirmation, setWhatsappConfirmation] = useState(false);
   const [whatsappReminder, setWhatsappReminder] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
+
+  /**
+   * Cihaz takvimi (Apple/iCloud, Google hesabı ya da yerel takvim).
+   * Randevular seçilen takvime yazılır; o takvim bir hesapla senkronlanıyorsa
+   * ilgili uygulamada da görünür.
+   */
+  const [deviceCalendar, setDeviceCalendar] = useState<WritableCalendar | null>(null);
+  const [calendarChoices, setCalendarChoices] = useState<WritableCalendar[]>([]);
+  const [calendarPickerOpen, setCalendarPickerOpen] = useState(false);
+  const [loadingCalendars, setLoadingCalendars] = useState(false);
+  const [autoSyncOn, setAutoSyncOn] = useState(false);
+
+  // Kayıtlı cihaz takvimi ve otomatik senkron tercihi.
+  const refreshDeviceCalendar = useCallback(async () => {
+    try {
+      const calendars = await getWritableCalendars();
+      setDeviceCalendar(await getSavedCalendar(calendars));
+    } catch {
+      /* izin yoksa sessiz geç — kullanıcı seçime girince izin istenir */
+    }
+  }, []);
+
+  useEffect(() => {
+    void isAutoSyncEnabled().then(setAutoSyncOn);
+    void refreshDeviceCalendar();
+  }, [refreshDeviceCalendar]);
+
+  const openCalendarPicker = async () => {
+    setLoadingCalendars(true);
+    try {
+      const permitted = await requestCalendarPermission();
+      if (!permitted) {
+        Alert.alert(
+          'Takvim İzni Gerekli',
+          'Randevuları cihaz takvimine aktarabilmek için ayarlardan takvim iznini ver.',
+        );
+        return;
+      }
+      const calendars = await getWritableCalendars();
+      if (calendars.length === 0) {
+        Alert.alert('Takvim bulunamadı', 'Cihazında yazılabilir bir takvim yok.');
+        return;
+      }
+      setCalendarChoices(calendars);
+      setCalendarPickerOpen(true);
+    } catch {
+      Alert.alert('Takvimler okunamadı', 'Lütfen tekrar deneyin.');
+    } finally {
+      setLoadingCalendars(false);
+    }
+  };
+
+  const chooseCalendar = async (calendar: WritableCalendar) => {
+    await saveDefaultCalendar(calendar.id);
+    setDeviceCalendar(calendar);
+    setCalendarPickerOpen(false);
+    // İlk seçimde otomatik senkronu aç — kullanıcı ayrıca uğraşmasın.
+    if (!autoSyncOn) {
+      await setAutoSyncEnabled(true);
+      setAutoSyncOn(true);
+    }
+    Toast.show({ type: 'success', text1: `${calendar.title} seçildi` });
+  };
+
+  const disconnectDeviceCalendar = () => {
+    Alert.alert('Cihaz takvimi bağlantısını kaldır', 'Randevular artık bu takvime aktarılmasın mı?', [
+      { text: 'Vazgeç', style: 'cancel' },
+      {
+        text: 'Kaldır',
+        style: 'destructive',
+        onPress: async () => {
+          await clearDefaultCalendar();
+          await setAutoSyncEnabled(false);
+          setDeviceCalendar(null);
+          setAutoSyncOn(false);
+          Toast.show({ type: 'success', text1: 'Bağlantı kaldırıldı' });
+        },
+      },
+    ]);
+  };
+
+  const toggleAutoSync = async (next: boolean) => {
+    if (next && !deviceCalendar) {
+      await openCalendarPicker();
+      return;
+    }
+    await setAutoSyncEnabled(next);
+    setAutoSyncOn(next);
+  };
 
   useEffect(() => {
     if (staffProfile?.autoConfirmAppointments !== undefined) {
@@ -238,12 +348,12 @@ export default function EntegrasyonlarScreen() {
         <Text style={s.section}>TAKVİM</Text>
         <View style={s.card}>
           <Row
-            icon="calendar"
+            icon="cloud"
             title="Google Takvim"
             subtitle={
               calendar?.connected
                 ? `Bağlı${calendar.email ? ` · ${calendar.email}` : ''}`
-                : 'Randevularınız Google Takvim’e aktarılsın'
+                : 'Randevularınız Google hesabınıza aktarılsın'
             }
             onPress={() => (calendar?.connected ? disconnectCalendar() : void connectCalendar())}
             right={
@@ -252,7 +362,87 @@ export default function EntegrasyonlarScreen() {
               </Text>
             }
           />
+
+          <View style={s.divider} />
+
+          {/* Apple/iCloud dahil cihazdaki tüm yazılabilir takvimler. */}
+          <Row
+            icon="smartphone"
+            title="Apple / Cihaz Takvimi"
+            subtitle={
+              deviceCalendar
+                ? `${deviceCalendar.title}${deviceCalendar.source ? ` · ${deviceCalendar.source}` : ''}`
+                : 'Apple, iCloud veya cihazdaki başka bir takvimi seç'
+            }
+            onPress={() => (deviceCalendar ? disconnectDeviceCalendar() : void openCalendarPicker())}
+            right={
+              loadingCalendars ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <Text style={[s.action, deviceCalendar && { color: colors.error }]}>
+                  {deviceCalendar ? 'Kaldır' : 'Seç'}
+                </Text>
+              )
+            }
+          />
+
+          {deviceCalendar && (
+            <>
+              <View style={s.divider} />
+              <Row
+                icon="refresh-cw"
+                title="Otomatik senkron"
+                subtitle="Yeni randevular seçili takvime kendiliğinden eklenir"
+                right={
+                  <Switch
+                    value={autoSyncOn}
+                    onValueChange={(next) => void toggleAutoSync(next)}
+                    trackColor={{ false: colors.border, true: colors.primaryLight }}
+                    thumbColor={autoSyncOn ? colors.primary : colors.outline}
+                  />
+                }
+              />
+            </>
+          )}
         </View>
+        <Text style={s.hint}>
+          Takvim aktarımı yalnızca size atanmış randevuları kapsar.
+        </Text>
+
+        {/* Cihaz takvimi seçici */}
+        <Modal
+          visible={calendarPickerOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setCalendarPickerOpen(false)}
+        >
+          <TouchableOpacity
+            style={s.modalBackdrop}
+            activeOpacity={1}
+            onPress={() => setCalendarPickerOpen(false)}
+          >
+            <View style={s.modalCard}>
+              <Text style={s.modalTitle}>Takvim seç</Text>
+              {calendarChoices.map((item) => (
+                <TouchableOpacity
+                  key={item.id}
+                  style={s.modalRow}
+                  onPress={() => void chooseCalendar(item)}
+                  activeOpacity={0.75}
+                >
+                  <View style={[s.modalDot, { backgroundColor: item.color || colors.primary }]} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.rowTitle}>{item.title}</Text>
+                    <Text style={s.rowSubtitle}>{item.source}</Text>
+                  </View>
+                  {deviceCalendar?.id === item.id && (
+                    <Feather name="check" size={16} color={colors.primary} />
+                  )}
+                </TouchableOpacity>
+              ))}
+            </View>
+          </TouchableOpacity>
+        </Modal>
       </ScrollView>
     </View>
   );
@@ -279,4 +469,18 @@ const s = StyleSheet.create({
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: 60 },
   action: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold as any },
   hint: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: spacing[2], lineHeight: 17 },
+  modalBackdrop: {
+    flex: 1, backgroundColor: 'rgba(0,0,0,0.4)',
+    alignItems: 'center', justifyContent: 'center', padding: spacing[5],
+  },
+  modalCard: {
+    width: '100%', borderRadius: radius.lg, backgroundColor: colors.surface,
+    padding: spacing[4], gap: spacing[1],
+  },
+  modalTitle: {
+    fontSize: fontSize.md, fontWeight: fontWeight.bold as any,
+    color: colors.textPrimary, marginBottom: spacing[2],
+  },
+  modalRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], paddingVertical: spacing[3] },
+  modalDot: { width: 10, height: 10, borderRadius: 5 },
 });
