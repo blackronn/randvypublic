@@ -174,7 +174,16 @@ customersRouter.post(
     }
 
     const customer = await prisma.manualCustomer.create({
-      data: { businessId, firstName, lastName, phone: normalizedPhone, email, notes, tags: tags ?? [] },
+      data: {
+        businessId,
+        firstName,
+        lastName,
+        phone: normalizedPhone,
+        email,
+        notes,
+        tags: tags ?? [],
+        nameEditedByBusiness: true,
+      },
     });
 
     // App user varsa linkle
@@ -198,6 +207,7 @@ customersRouter.patch(
     body('email').optional({ values: 'falsy' }).isEmail(),
     body('notes').optional({ values: 'falsy' }).isString().isLength({ max: 1000 }),
     body('tags').optional().isArray(),
+    body('isBlocked').optional().isBoolean(),
   ],
   validateRequest,
   asyncHandler(async (req, res) => {
@@ -206,8 +216,16 @@ customersRouter.patch(
     const customerId = req.params.customerId as string;
     const body = req.body as {
       firstName?: string; lastName?: string; phone?: string;
-      email?: string; notes?: string; tags?: string[];
+      email?: string; notes?: string; tags?: string[]; isBlocked?: boolean;
     };
+
+    if (body.isBlocked !== undefined && req.user!.role !== 'BUSINESS_OWNER') {
+      throw new AppError(
+        'Müşteri engelleme yetkisi yalnızca işletme sahibine aittir',
+        403,
+        ErrorCodes.FORBIDDEN,
+      );
+    }
 
     const customer = await prisma.manualCustomer.findFirst({
       where: { id: customerId, businessId },
@@ -220,9 +238,13 @@ customersRouter.patch(
     const data: Record<string, unknown> = {};
     if (body.firstName !== undefined) data.firstName = body.firstName;
     if (body.lastName !== undefined) data.lastName = body.lastName;
+    if (body.firstName !== undefined || body.lastName !== undefined) {
+      data.nameEditedByBusiness = true;
+    }
     if (body.email !== undefined) data.email = body.email;
     if (body.notes !== undefined) data.notes = body.notes;
     if (body.tags !== undefined) data.tags = body.tags;
+    if (body.isBlocked !== undefined) data.isBlocked = body.isBlocked;
 
     // Telefon normalize edilerek kaydedilir
     let normalizedPhone: string | undefined;

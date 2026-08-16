@@ -52,6 +52,21 @@ const GUEST_TOKEN_AUDIENCE = 'randvy-guest-booking';
 const GUEST_TOKEN_ISSUER = 'randvy-api';
 const MAX_GUEST_OTP_ATTEMPTS = 5;
 
+export function shouldRefreshGuestCustomerName(customer: {
+  nameEditedByBusiness: boolean;
+}): boolean {
+  return !customer.nameEditedByBusiness;
+}
+
+export function assertCustomerBookingAllowed(customer: { isBlocked: boolean } | null): void {
+  if (!customer?.isBlocked) return;
+  throw new AppError(
+    'Bu işletmeden online randevu alamazsınız. İşletmeyle iletişime geçin.',
+    403,
+    ErrorCodes.FORBIDDEN,
+  );
+}
+
 function positiveIntegerEnv(name: string, fallback: number): number {
   const parsed = Number(process.env[name]);
   return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= 100 ? parsed : fallback;
@@ -474,6 +489,37 @@ function buildAppointmentServiceSnapshots(input: {
 }
 
 export class AppointmentsService {
+  private async assertCustomerNotBlocked(input: {
+    businessId: string;
+    customerId?: string;
+    phone?: string;
+  }) {
+    let phone = input.phone;
+    if (!phone && input.customerId) {
+      const customer = await prisma.user.findUnique({
+        where: { id: input.customerId },
+        select: { phone: true },
+      });
+      phone = customer?.phone ?? undefined;
+    }
+
+    const identities: Prisma.ManualCustomerWhereInput[] = [];
+    if (input.customerId) identities.push({ linkedUserId: input.customerId });
+    if (phone) identities.push({ phone: { in: phoneVariants(phone) } });
+    if (identities.length === 0) return;
+
+    const blockedCustomer = await prisma.manualCustomer.findFirst({
+      where: {
+        businessId: input.businessId,
+        isActive: true,
+        isBlocked: true,
+        OR: identities,
+      },
+      select: { isBlocked: true },
+    });
+    assertCustomerBookingAllowed(blockedCustomer);
+  }
+
   private async assertRegisteredCustomerQuota(
     customerId: string,
     db: Prisma.TransactionClient | typeof prisma = prisma,
@@ -573,7 +619,10 @@ export class AppointmentsService {
       throw new AppError('Randevu en fazla 30 gün sonrasına alınabilir', 400, ErrorCodes.BAD_REQUEST);
     }
 
-    await assertNotNoShowBanned({ businessId: data.businessId, customerId });
+    await Promise.all([
+      assertNotNoShowBanned({ businessId: data.businessId, customerId }),
+      this.assertCustomerNotBlocked({ businessId: data.businessId, customerId }),
+    ]);
 
     const [business, staff, appointmentServices] = await Promise.all([
       prisma.business.findFirst({
@@ -770,7 +819,10 @@ export class AppointmentsService {
       throw new AppError('Gecerli telefon zorunlu (en az 10 hane)', 422, ErrorCodes.VALIDATION_ERROR);
     }
 
-    await assertNotNoShowBanned({ businessId: data.businessId, phone });
+    await Promise.all([
+      assertNotNoShowBanned({ businessId: data.businessId, phone }),
+      this.assertCustomerNotBlocked({ businessId: data.businessId, phone }),
+    ]);
 
     const otp = generateGuestOtp();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
@@ -923,7 +975,10 @@ export class AppointmentsService {
       throw new AppError('Geçerli telefon zorunlu (en az 10 hane)', 422, ErrorCodes.VALIDATION_ERROR);
     }
 
-    await assertNotNoShowBanned({ businessId: data.businessId, phone });
+    await Promise.all([
+      assertNotNoShowBanned({ businessId: data.businessId, phone }),
+      this.assertCustomerNotBlocked({ businessId: data.businessId, phone }),
+    ]);
 
     const [business, staff, appointmentServices] = await Promise.all([
       prisma.business.findFirst({
@@ -1005,6 +1060,15 @@ export class AppointmentsService {
           });
           console.log('[createGuest] Yeni misafir müşteri oluşturuldu:', manualCustomer.id);
         } else {
+          if (shouldRefreshGuestCustomerName(manualCustomer)) {
+            manualCustomer = await tx.manualCustomer.update({
+              where: { id: manualCustomer.id },
+              data: {
+                firstName: data.firstName.trim(),
+                lastName: data.lastName?.trim() || null,
+              },
+            });
+          }
           console.log('[createGuest] Mevcut müşteri kullanıldı:', manualCustomer.id);
         }
 

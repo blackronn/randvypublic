@@ -1185,6 +1185,8 @@ model ManualCustomer {
   notes        String?
   tags         String[] @default([])
   linkedUserId String?  @map("linked_user_id") @db.Uuid
+  nameEditedByBusiness Boolean @default(false) @map("name_edited_by_business")
+  isBlocked    Boolean  @default(false) @map("is_blocked")
   isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")

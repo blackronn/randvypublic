@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   GUEST_OTP_WHATSAPP_DELAY_MS,
+  assertCustomerBookingAllowed,
   resolveBusinessAppointmentImage,
+  shouldRefreshGuestCustomerName,
   shouldAutoConfirmAppointment,
 } from './appointments.service.js';
 
@@ -46,5 +48,28 @@ describe('appointment business image fallback', () => {
 describe('guest appointment OTP policy', () => {
   it('waits 5 seconds before sending the WhatsApp OTP', () => {
     expect(GUEST_OTP_WHATSAPP_DELAY_MS).toBe(5_000);
+  });
+});
+
+describe('guest customer name priority', () => {
+  it('refreshes an automatically managed name from the latest verified guest booking', () => {
+    expect(shouldRefreshGuestCustomerName({ nameEditedByBusiness: false })).toBe(true);
+  });
+
+  it('preserves a name edited by the business', () => {
+    expect(shouldRefreshGuestCustomerName({ nameEditedByBusiness: true })).toBe(false);
+  });
+});
+
+describe('business customer blocking policy', () => {
+  it('allows customers without an active block', () => {
+    expect(() => assertCustomerBookingAllowed(null)).not.toThrow();
+    expect(() => assertCustomerBookingAllowed({ isBlocked: false })).not.toThrow();
+  });
+
+  it('rejects online booking for a blocked customer', () => {
+    expect(() => assertCustomerBookingAllowed({ isBlocked: true })).toThrowError(
+      'Bu işletmeden online randevu alamazsınız',
+    );
   });
 });

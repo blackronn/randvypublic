@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -16,6 +16,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
+import * as Contacts from 'expo-contacts';
+import Toast from 'react-native-toast-message';
 import { format } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import { useQueryClient, keepPreviousData } from '@tanstack/react-query';
@@ -36,6 +38,7 @@ interface Customer {
   lastAppointmentAt?: string | null;
   totalSpent?: number;
   notes?: string | null;
+  isBlocked: boolean;
 }
 
 interface CustomersResp {
@@ -58,13 +61,23 @@ function avatarColor(id: string) {
   return AVATAR_COLORS[Math.abs(h) % AVATAR_COLORS.length];
 }
 
+function apiErrorMessage(error: unknown, fallback: string): string {
+  if (typeof error !== 'object' || error === null || !('response' in error)) return fallback;
+  const response = (error as {
+    response?: { data?: { message?: unknown; error?: unknown } };
+  }).response;
+  const message = response?.data?.message ?? response?.data?.error;
+  return typeof message === 'string' ? message : fallback;
+}
+
 export default function MusterilerScreen() {
   const insets = useSafeAreaInsets();
-  const { businessId } = useOwnedBusiness();
+  const { businessId, isOwner } = useOwnedBusiness();
   const qc = useQueryClient();
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
+  const [openWithContacts, setOpenWithContacts] = useState(false);
   const [selected, setSelected] = useState<Customer | null>(null);
 
   // Aramayı debounce et — her harfte istek atma
@@ -97,9 +110,16 @@ export default function MusterilerScreen() {
           {customers.length > 0 && <Text style={s.count}>{customers.length} kişi</Text>}
         </View>
         <TouchableOpacity
+          style={s.contactsBtn}
+          activeOpacity={0.8}
+          onPress={() => { setOpenWithContacts(true); setModalOpen(true); }}
+        >
+          <Feather name="book-open" size={18} color={colors.primary} />
+        </TouchableOpacity>
+        <TouchableOpacity
           style={s.addBtn}
           activeOpacity={0.8}
-          onPress={() => setModalOpen(true)}
+          onPress={() => { setOpenWithContacts(false); setModalOpen(true); }}
         >
           <Feather name="plus" size={18} color={colors.white} />
           <Text style={s.addBtnText}>Yeni</Text>
@@ -157,6 +177,12 @@ export default function MusterilerScreen() {
                 <Text style={s.name}>
                   {item.firstName} {item.lastName ?? ''}
                 </Text>
+                {item.isBlocked ? (
+                  <View style={s.blockedBadge}>
+                    <Feather name="slash" size={11} color={colors.error} />
+                    <Text style={s.blockedBadgeText}>Engelli</Text>
+                  </View>
+                ) : null}
                 <Text style={s.sub} numberOfLines={1}>
                   {item.phone ?? item.email ?? '—'}
                 </Text>
@@ -183,7 +209,8 @@ export default function MusterilerScreen() {
       <AddCustomerModal
         visible={modalOpen}
         businessId={businessId}
-        onClose={() => setModalOpen(false)}
+        autoOpenContacts={openWithContacts}
+        onClose={() => { setModalOpen(false); setOpenWithContacts(false); }}
         onCreated={refresh}
       />
 
@@ -191,6 +218,7 @@ export default function MusterilerScreen() {
       <CustomerDetailModal
         customer={selected}
         businessId={businessId}
+        isOwner={isOwner}
         onClose={() => setSelected(null)}
         onUpdated={(updated) => {
           setSelected(updated);
@@ -207,30 +235,221 @@ interface AddProps {
   businessId: string | null;
   onClose: () => void;
   onCreated: () => void;
+  /** Modal açılır açılmaz rehber seçiciyi başlatır (header'daki rehber butonu). */
+  autoOpenContacts?: boolean;
 }
 
-function AddCustomerModal({ visible, businessId, onClose, onCreated }: AddProps) {
+const MAX_CONTACT_IMPORT = 50;
+
+function preferredContactPhone(contact: Contacts.ExistingContact): string | null {
+  return contact.phoneNumbers?.find((item) => {
+    const label = item.label?.toLocaleLowerCase('tr-TR') ?? '';
+    return label.includes('cep') || label.includes('mobile');
+  })?.number ?? contact.phoneNumbers?.[0]?.number ?? null;
+}
+
+/**
+ * Rehber kaydının görünen adı.
+ *
+ * expo-contacts tiplerinde `name` zorunlu görünüyor ama yalnızca şirket adı veya
+ * yalnızca telefon numarası içeren kayıtlarda undefined geliyor; doğrudan string
+ * metodu çağırmak çökmeye yol açıyor.
+ */
+function contactDisplayName(contact: Contacts.ExistingContact): string {
+  return (
+    contact.name ??
+    [contact.firstName, contact.lastName].filter(Boolean).join(' ') ??
+    ''
+  ).trim();
+}
+
+function contactNameParts(contact: Contacts.ExistingContact): { firstName: string; lastName: string } {
+  const fallbackParts = contactDisplayName(contact).split(/\s+/).filter(Boolean);
+  const firstName = contact.firstName?.trim() || fallbackParts.shift() || 'İsimsiz';
+  const lastName = contact.lastName?.trim() || fallbackParts.join(' ');
+  return { firstName, lastName };
+}
+
+function AddCustomerModal({ visible, businessId, onClose, onCreated, autoOpenContacts }: AddProps) {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [pickingContact, setPickingContact] = useState(false);
+  const [contactPickerOpen, setContactPickerOpen] = useState(false);
+  const [contacts, setContacts] = useState<Contacts.ExistingContact[]>([]);
+  const [contactQuery, setContactQuery] = useState('');
+  const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
+  const [importingContacts, setImportingContacts] = useState(false);
+
+  const filteredContacts = useMemo(() => {
+    const query = contactQuery.trim().toLocaleLowerCase('tr-TR');
+    if (!query) return contacts;
+    return contacts.filter((contact) => {
+      const phone = preferredContactPhone(contact) ?? '';
+      const name = contactDisplayName(contact).toLocaleLowerCase('tr-TR');
+      return name.includes(query) || phone.replace(/\s/g, '').includes(query.replace(/\s/g, ''));
+    });
+  }, [contactQuery, contacts]);
 
   const reset = () => {
     setFirstName(''); setLastName(''); setPhone('');
     setEmail(''); setNotes('');
   };
 
+  const pickFromContacts = async () => {
+    setPickingContact(true);
+    try {
+      const available = await Contacts.isAvailableAsync();
+      if (!available) {
+        Alert.alert('Rehber kullanılamıyor', 'Bu cihazda telefon rehberine erişilemiyor.');
+        return;
+      }
+
+      const permission = await Contacts.requestPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert(
+          'Rehber izni gerekli',
+          'Telefon rehberinden müşteri seçmek için Ayarlar’dan rehber izni vermelisiniz.',
+          [
+            { text: 'Vazgeç', style: 'cancel' },
+            { text: 'Ayarları Aç', onPress: () => void Linking.openSettings() },
+          ],
+        );
+        return;
+      }
+
+      const response = await Contacts.getContactsAsync({
+        fields: [
+          Contacts.Fields.Name,
+          Contacts.Fields.FirstName,
+          Contacts.Fields.LastName,
+          Contacts.Fields.PhoneNumbers,
+          Contacts.Fields.Emails,
+        ],
+        sort: Contacts.SortTypes.FirstName,
+      });
+      const contactsWithPhone = response.data.filter((contact) => {
+        const digits = preferredContactPhone(contact)?.replace(/\D/g, '') ?? '';
+        return digits.length >= 10;
+      });
+      if (contactsWithPhone.length === 0) {
+        Alert.alert('Kişi bulunamadı', 'Rehberde geçerli telefon numarası olan kişi bulunamadı.');
+        return;
+      }
+
+      setContacts(contactsWithPhone);
+      setContactQuery('');
+      setSelectedContactIds([]);
+      setContactPickerOpen(true);
+    } catch {
+      Alert.alert('Rehber açılamadı', 'Telefon rehberi şu anda açılamadı. Lütfen tekrar deneyin.');
+    } finally {
+      setPickingContact(false);
+    }
+  };
+
+  // Header'daki rehber butonundan gelindiyse formu atlayıp doğrudan seçiciyi aç.
+  useEffect(() => {
+    if (visible && autoOpenContacts) void pickFromContacts();
+    // Yalnızca modal açıldığı anda tetiklenmeli.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, autoOpenContacts]);
+
+  const toggleContact = (contactId: string) => {
+    setSelectedContactIds((current) => {
+      if (current.includes(contactId)) return current.filter((id) => id !== contactId);
+      if (current.length >= MAX_CONTACT_IMPORT) {
+        Alert.alert('Seçim sınırı', `Tek seferde en fazla ${MAX_CONTACT_IMPORT} müşteri ekleyebilirsiniz.`);
+        return current;
+      }
+      return [...current, contactId];
+    });
+  };
+
+  /** Görünen kişilerin tamamı seçili mi — "Görünenleri seç" etiketini belirler. */
+  const allVisibleSelected = useMemo(() => {
+    const visibleIds = filteredContacts
+      .slice(0, MAX_CONTACT_IMPORT)
+      .map((contact) => contact.id)
+      .filter((id): id is string => !!id);
+    return visibleIds.length > 0 && visibleIds.every((id) => selectedContactIds.includes(id));
+  }, [filteredContacts, selectedContactIds]);
+
+  const toggleAllVisibleContacts = () => {
+    const visibleIds = filteredContacts
+      .slice(0, MAX_CONTACT_IMPORT)
+      .map((contact) => contact.id)
+      .filter((id): id is string => !!id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedContactIds.includes(id));
+    if (allSelected) {
+      setSelectedContactIds((current) => current.filter((id) => !visibleIds.includes(id)));
+      return;
+    }
+    setSelectedContactIds((current) => Array.from(new Set([...current, ...visibleIds])).slice(0, MAX_CONTACT_IMPORT));
+  };
+
+  const importSelectedContacts = async () => {
+    if (!businessId || selectedContactIds.length === 0) return;
+    setImportingContacts(true);
+    let added = 0;
+    const failedNames: string[] = [];
+    const selected = contacts.filter((contact) => selectedContactIds.includes(contact.id));
+
+    for (const contact of selected) {
+      const selectedPhone = preferredContactPhone(contact);
+      if (!selectedPhone) continue;
+      const names = contactNameParts(contact);
+      try {
+        await api.post(`/api/businesses/${businessId}/customers`, {
+          firstName: names.firstName,
+          lastName: names.lastName || undefined,
+          phone: selectedPhone,
+          email: contact.emails?.[0]?.email ?? undefined,
+        });
+        added += 1;
+      } catch {
+        failedNames.push(contactDisplayName(contact) || selectedPhone);
+      }
+    }
+
+    setImportingContacts(false);
+    setSelectedContactIds([]);
+    setContactPickerOpen(false);
+    if (added > 0) onCreated();
+
+    // iOS'ta üst üste duran iki modal aynı anda kapatılırsa arka plan katmanı
+    // ekranda kalıyor ve dokunuşlar çalışmıyor. Önce seçiciyi kapatıp dismiss
+    // animasyonunu bekliyor, sonra formu kapatıyoruz. Bildirim de Alert yerine
+    // Toast: Alert kapanmakta olan modala bağlanınca aynı kilitlenme oluyor.
+    setTimeout(() => {
+      onClose();
+      Toast.show({
+        type: added > 0 ? 'success' : 'error',
+        text1: added > 0 ? `${added} müşteri eklendi` : 'Müşteri eklenemedi',
+        text2:
+          failedNames.length > 0
+            ? `${failedNames.length} kişi zaten kayıtlı veya eklenemedi`
+            : undefined,
+      });
+    }, 320);
+  };
+
   const handleSubmit = async () => {
     if (!businessId) return;
     if (!firstName.trim()) {
-      Alert.alert('Eksik bilgi', 'Ad zorunludur.');
+      Toast.show({ type: 'error', text1: 'Eksik bilgi', text2: 'Ad zorunludur.' });
       return;
     }
     const phoneDigits = phone.replace(/\D/g, '');
     if (phoneDigits.length < 10 || phoneDigits.length > 15) {
-      Alert.alert('Eksik bilgi', 'Geçerli bir telefon numarası zorunludur.');
+      Toast.show({
+        type: 'error',
+        text1: 'Eksik bilgi',
+        text2: 'Geçerli bir telefon numarası zorunludur.',
+      });
       return;
     }
     setSubmitting(true);
@@ -243,15 +462,17 @@ function AddCustomerModal({ visible, businessId, onClose, onCreated }: AddProps)
         notes: notes.trim() || undefined,
       });
       reset();
-      onClose();
       onCreated();
-    } catch (e: any) {
-      Alert.alert(
-        'Hata',
-        e?.response?.data?.message ??
-          e?.response?.data?.error ??
-          'Müşteri eklenirken bir hata oluştu.',
-      );
+      onClose();
+      Toast.show({ type: 'success', text1: 'Müşteri eklendi' });
+    } catch (error: unknown) {
+      // Modal açık kalırken Alert göstermek yerine Toast: iOS'ta modal üstüne
+      // açılan Alert kapatıldıktan sonra dokunuşları bloklayabiliyor.
+      Toast.show({
+        type: 'error',
+        text1: 'Müşteri eklenemedi',
+        text2: apiErrorMessage(error, 'Müşteri eklenirken bir hata oluştu.'),
+      });
     } finally {
       setSubmitting(false);
     }
@@ -274,6 +495,22 @@ function AddCustomerModal({ visible, businessId, onClose, onCreated }: AddProps)
           </View>
 
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <TouchableOpacity
+              style={m.contactButton}
+              activeOpacity={0.75}
+              onPress={() => void pickFromContacts()}
+              disabled={pickingContact}
+            >
+              <Feather name="book-open" size={18} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={m.contactButtonTitle}>
+                  {pickingContact ? 'Rehber açılıyor...' : 'Telefon Rehberinden Seç'}
+                </Text>
+                <Text style={m.contactButtonSubtitle}>Ad ve telefon bilgilerini otomatik doldurur</Text>
+              </View>
+              <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+            </TouchableOpacity>
+
             <Field label="Ad *" value={firstName} onChangeText={setFirstName} placeholder="Adı" autoCapitalize="words" />
             <Field label="Soyad" value={lastName} onChangeText={setLastName} placeholder="Soyadı" autoCapitalize="words" />
             <Field
@@ -314,6 +551,131 @@ function AddCustomerModal({ visible, businessId, onClose, onCreated }: AddProps)
           </View>
         </View>
       </KeyboardAvoidingView>
+
+      {/* ── Rehber: çoklu seçim ── */}
+      <Modal
+        visible={contactPickerOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setContactPickerOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={m.overlay}
+        >
+          <TouchableOpacity
+            style={m.backdrop}
+            activeOpacity={1}
+            onPress={() => { Keyboard.dismiss(); setContactPickerOpen(false); }}
+          />
+          <View style={[m.sheet, m.pickerSheet]}>
+            {/* Başlık alanına dokunmak klavyeyi kapatır; sayfayı kapatmaz. */}
+            <TouchableOpacity activeOpacity={1} onPress={() => Keyboard.dismiss()}>
+              <View style={m.handleBar} />
+            </TouchableOpacity>
+            <View style={m.headerRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={m.title}>Rehberden Seç</Text>
+                <Text style={m.pickerSubtitle}>
+                  {selectedContactIds.length > 0
+                    ? `${selectedContactIds.length} kişi seçildi`
+                    : `Birden fazla kişi seçebilirsiniz (en fazla ${MAX_CONTACT_IMPORT})`}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setContactPickerOpen(false)} style={m.closeBtn}>
+                <Feather name="x" size={20} color={colors.textTertiary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={m.pickerSearch}>
+              <Feather name="search" size={16} color={colors.textTertiary} />
+              <TextInput
+                style={m.pickerSearchInput}
+                value={contactQuery}
+                onChangeText={setContactQuery}
+                placeholder="Rehberde ara..."
+                placeholderTextColor={colors.textTertiary}
+                autoCorrect={false}
+                autoCapitalize="none"
+                clearButtonMode="while-editing"
+              />
+            </View>
+
+            <TouchableOpacity style={m.pickerSelectAll} onPress={toggleAllVisibleContacts}>
+              <Text style={m.pickerSelectAllText}>
+                {allVisibleSelected ? 'Seçimi kaldır' : 'Görünenleri seç'}
+              </Text>
+            </TouchableOpacity>
+
+            <FlatList
+              data={filteredContacts}
+              keyExtractor={(item, index) => item.id ?? `contact-${index}`}
+              keyboardShouldPersistTaps="handled"
+              // Listeyi kaydırmaya başlayınca klavye kapansın.
+              keyboardDismissMode="on-drag"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={m.pickerList}
+              style={{ flex: 1 }}
+              ListEmptyComponent={
+                <TouchableOpacity activeOpacity={1} onPress={() => Keyboard.dismiss()}>
+                  <Text style={m.pickerEmpty}>Eşleşen kişi bulunamadı</Text>
+                </TouchableOpacity>
+              }
+              renderItem={({ item }) => {
+                const selected = item.id ? selectedContactIds.includes(item.id) : false;
+                return (
+                  <TouchableOpacity
+                    style={m.pickerRow}
+                    activeOpacity={0.7}
+                    onPress={() => item.id && toggleContact(item.id)}
+                  >
+                    <Feather
+                      name={selected ? 'check-square' : 'square'}
+                      size={20}
+                      color={selected ? colors.primary : colors.textTertiary}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={m.pickerName} numberOfLines={1}>
+                        {contactDisplayName(item) || 'İsimsiz'}
+                      </Text>
+                      <Text style={m.pickerPhone} numberOfLines={1}>
+                        {preferredContactPhone(item) ?? ''}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              }}
+            />
+
+            <View style={m.actions}>
+              <TouchableOpacity
+                style={[m.btn, m.btnGhost]}
+                onPress={() => setContactPickerOpen(false)}
+                disabled={importingContacts}
+              >
+                <Text style={m.btnGhostText}>Vazgeç</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  m.btn,
+                  m.btnPrimary,
+                  (importingContacts || selectedContactIds.length === 0) && { opacity: 0.6 },
+                ]}
+                onPress={() => void importSelectedContacts()}
+                disabled={importingContacts || selectedContactIds.length === 0}
+              >
+                <Text style={m.btnPrimaryText}>
+                  {importingContacts
+                    ? 'Ekleniyor...'
+                    : selectedContactIds.length > 0
+                      ? `${selectedContactIds.length} kişiyi ekle`
+                      : 'Kişi seçin'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </Modal>
   );
 }
@@ -353,16 +715,19 @@ function Field({
 function CustomerDetailModal({
   customer,
   businessId,
+  isOwner,
   onClose,
   onUpdated,
 }: {
   customer: Customer | null;
   businessId: string | null;
+  isOwner: boolean;
   onClose: () => void;
   onUpdated: (customer: Customer) => void;
 }) {
   const [note, setNote] = useState('');
   const [savingNote, setSavingNote] = useState(false);
+  const [updatingBlock, setUpdatingBlock] = useState(false);
 
   useEffect(() => {
     setNote(customer?.notes ?? '');
@@ -390,18 +755,60 @@ function CustomerDetailModal({
       });
       onUpdated({ ...customer, notes: note.trim() || null });
       Alert.alert('Kaydedildi', 'Müşteri notu güncellendi.');
-    } catch (error: any) {
-      Alert.alert('Hata', error?.response?.data?.message ?? 'Müşteri notu kaydedilemedi.');
+    } catch (error: unknown) {
+      Alert.alert('Hata', apiErrorMessage(error, 'Müşteri notu kaydedilemedi.'));
     } finally {
       setSavingNote(false);
     }
   };
+  const updateBlockedState = async (isBlocked: boolean) => {
+    if (!businessId) return;
+    setUpdatingBlock(true);
+    try {
+      await api.patch(`/api/businesses/${businessId}/customers/${customer.id}`, { isBlocked });
+      onUpdated({ ...customer, isBlocked });
+      Alert.alert(
+        isBlocked ? 'Müşteri engellendi' : 'Engel kaldırıldı',
+        isBlocked
+          ? 'Bu müşteri artık online veya misafir olarak randevu alamaz. İşletme manuel randevu oluşturabilir.'
+          : 'Müşteri yeniden online randevu alabilir.',
+      );
+    } catch (error: unknown) {
+      Alert.alert('Hata', apiErrorMessage(error, 'Müşteri durumu güncellenemedi.'));
+    } finally {
+      setUpdatingBlock(false);
+    }
+  };
+  const confirmBlockChange = () => {
+    const nextBlocked = !customer.isBlocked;
+    Alert.alert(
+      nextBlocked ? 'Müşteri engellensin mi?' : 'Müşteri engeli kaldırılsın mı?',
+      nextBlocked
+        ? 'Bu müşteri online ve misafir randevu oluşturamayacak. Geçmiş kayıtları silinmez.'
+        : 'Müşteri yeniden online randevu oluşturabilecek.',
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: nextBlocked ? 'Engelle' : 'Engeli Kaldır',
+          style: nextBlocked ? 'destructive' : 'default',
+          onPress: () => void updateBlockedState(nextBlocked),
+        },
+      ],
+    );
+  };
 
   return (
     <Modal visible={!!customer} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={m.overlay}>
-        <TouchableOpacity style={m.backdrop} activeOpacity={1} onPress={onClose} />
-        <View style={m.sheet}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={m.overlay}
+      >
+        <TouchableOpacity
+          style={m.backdrop}
+          activeOpacity={1}
+          onPress={() => { Keyboard.dismiss(); onClose(); }}
+        />
+        <View style={[m.sheet, d.detailSheet]}>
           <View style={m.handleBar} />
           <View style={d.head}>
             <View style={[s.avatar, { width: 58, height: 58, borderRadius: 29, backgroundColor: color + '22' }]}>
@@ -409,6 +816,12 @@ function CustomerDetailModal({
             </View>
             <View style={{ flex: 1 }}>
               <Text style={d.name}>{customer.firstName} {customer.lastName ?? ''}</Text>
+              {customer.isBlocked ? (
+                <View style={d.blockedStatus}>
+                  <Feather name="slash" size={11} color={colors.error} />
+                  <Text style={d.blockedStatusText}>Online randevu engelli</Text>
+                </View>
+              ) : null}
               {(customer.totalSpent ?? 0) > 0 ? (
                 <Text style={d.metaSmall}>₺{(customer.totalSpent ?? 0).toLocaleString('tr-TR')} toplam harcama</Text>
               ) : null}
@@ -418,6 +831,11 @@ function CustomerDetailModal({
             </TouchableOpacity>
           </View>
 
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={d.detailBody}
+          >
           {/* Telefon — tıkla → ara */}
           {customer.phone ? (
             <TouchableOpacity style={d.row} activeOpacity={0.7} onPress={call}>
@@ -498,6 +916,29 @@ function CustomerDetailModal({
             </View>
           </View>
 
+          {isOwner ? (
+            <TouchableOpacity
+              style={[d.blockButton, customer.isBlocked && d.unblockButton, updatingBlock && { opacity: 0.55 }]}
+              activeOpacity={0.75}
+              onPress={confirmBlockChange}
+              disabled={updatingBlock}
+            >
+              <Feather
+                name={customer.isBlocked ? 'check-circle' : 'slash'}
+                size={16}
+                color={customer.isBlocked ? colors.primary : colors.error}
+              />
+              <Text style={[d.blockButtonText, customer.isBlocked && d.unblockButtonText]}>
+                {updatingBlock
+                  ? 'Güncelleniyor...'
+                  : customer.isBlocked
+                    ? 'Müşteri Engelini Kaldır'
+                    : 'Müşteriyi Engelle'}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+          </ScrollView>
+
           {/* Aksiyonlar */}
           <View style={m.actions}>
             <TouchableOpacity
@@ -518,13 +959,17 @@ function CustomerDetailModal({
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 // ─── Styles ────────────────────────────────────────────────────────────────
 const d = StyleSheet.create({
+  // Sabit yükseklik: içerik az olsa da yarım açılmasın, not alanı klavyenin
+  // altında kalmasın. Üstte kalan şerit backdrop olarak dokunulabilir kalır.
+  detailSheet: { height: '92%' },
+  detailBody: { paddingBottom: spacing[4] },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], marginBottom: spacing[3] },
   name: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
   metaSmall: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 3 },
@@ -557,6 +1002,16 @@ const d = StyleSheet.create({
   noteCount: { fontSize: fontSize.xs, color: colors.textTertiary },
   noteSave: { backgroundColor: colors.primary, borderRadius: radius.md, paddingHorizontal: spacing[3], paddingVertical: 9 },
   noteSaveText: { color: colors.white, fontSize: fontSize.xs, fontWeight: fontWeight.semibold },
+  blockedStatus: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  blockedStatusText: { fontSize: fontSize.xs, color: colors.error, fontWeight: fontWeight.medium },
+  blockButton: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7,
+    borderWidth: 1, borderColor: colors.error + '55', backgroundColor: colors.error + '0D',
+    borderRadius: radius.lg, paddingVertical: 11, marginTop: spacing[3],
+  },
+  blockButtonText: { color: colors.error, fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
+  unblockButton: { borderColor: colors.primary + '55', backgroundColor: colors.primary + '0D' },
+  unblockButtonText: { color: colors.primary },
 });
 
 const s = StyleSheet.create({
@@ -574,6 +1029,14 @@ const s = StyleSheet.create({
     borderRadius: radius.full,
   },
   addBtnText: { color: colors.white, fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
+  contactsBtn: {
+    alignItems: 'center', justifyContent: 'center',
+    width: 38, height: 38,
+    borderRadius: radius.full,
+    borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.surface,
+    marginRight: spacing[2],
+  },
 
   searchBox: {
     flexDirection: 'row', alignItems: 'center',
@@ -606,6 +1069,12 @@ const s = StyleSheet.create({
   avatarText: { fontSize: 15, fontWeight: fontWeight.bold },
   info: { flex: 1 },
   name: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  blockedBadge: {
+    alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 3,
+    marginTop: 3, paddingHorizontal: 6, paddingVertical: 2,
+    borderRadius: radius.full, backgroundColor: colors.error + '10',
+  },
+  blockedBadgeText: { fontSize: 10, color: colors.error, fontWeight: fontWeight.semibold },
   sub: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
   last: { fontSize: 11, color: colors.textTertiary, marginTop: 2 },
   right: { alignItems: 'flex-end' },
@@ -655,6 +1124,51 @@ const m = StyleSheet.create({
     fontSize: fontSize.sm, color: colors.textPrimary,
     borderWidth: 1, borderColor: colors.border + '50',
   },
+  contactButton: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[3],
+    backgroundColor: colors.primary + '0D', borderWidth: 1, borderColor: colors.primary + '35',
+    borderRadius: radius.lg, padding: spacing[3], marginBottom: spacing[4],
+  },
+  // Sabit yükseklik: az kişi listelense de yarım açılmasın. m.sheet'teki
+  // maxHeight %90'a kırpar, üstte kalan şerit backdrop olarak dokunulabilir kalır.
+  pickerSheet: { height: '92%' },
+  pickerSubtitle: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
+  pickerSearch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[2],
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceVariant,
+    marginBottom: spacing[2],
+  },
+  pickerSearchInput: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary, padding: 0 },
+  pickerSelectAll: { alignSelf: 'flex-start', paddingVertical: spacing[1] },
+  pickerSelectAllText: {
+    fontSize: fontSize.sm,
+    color: colors.primary,
+    fontWeight: fontWeight.semibold,
+  },
+  pickerList: { paddingBottom: spacing[2] },
+  pickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    paddingVertical: spacing[3],
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  pickerName: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: fontWeight.medium },
+  pickerPhone: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
+  pickerEmpty: {
+    textAlign: 'center',
+    color: colors.textSecondary,
+    fontSize: fontSize.sm,
+    paddingVertical: spacing[6],
+  },
+  contactButtonTitle: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold },
+  contactButtonSubtitle: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
 
   actions: { flexDirection: 'row', gap: spacing[3], marginTop: spacing[3] },
   btn: { flex: 1, paddingVertical: 14, borderRadius: radius.lg, alignItems: 'center' },
