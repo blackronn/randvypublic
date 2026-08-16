@@ -162,7 +162,9 @@ export default function MenuScreen() {
       items: [
         { icon: 'bar-chart-2', iconBg: '#6366f1', label: 'Gelir Raporu', subtitle: 'Günlük, haftalık ve aylık gelir takibi', href: '/business-panel/rapor' },
         { icon: 'list', iconBg: '#3b82f6', label: 'Tüm Randevular', subtitle: 'Geçmiş ve gelecek randevuları gör', href: '/business-panel/appointments' },
-        { icon: 'shopping-bag', iconBg: '#10b981', label: 'Checkout & Satışlar', subtitle: 'Gelir takibi, bahşiş ve ödeme raporları', href: '/business-panel/checkout' },
+        { icon: 'shopping-bag', iconBg: '#10b981', label: 'Adisyon & Satışlar', subtitle: 'Satış oluştur, tahsilat al ve geçmişi gör', href: '/business-panel/checkout' },
+        { icon: 'trending-down', iconBg: '#ef4444', label: 'Masraflar', subtitle: 'Gider ekle, kategorilere ayır ve takip et', href: '/business-panel/masraflar' },
+        { icon: 'dollar-sign', iconBg: '#0ea5e9', label: 'Kasa Raporu', subtitle: 'Gelir, masraf ve net kasa özeti', href: '/business-panel/kasa-raporu' },
       ],
     },
     ...(isOwner
@@ -170,6 +172,9 @@ export default function MenuScreen() {
           {
             title: 'İşletme Yönetimi',
             items: [
+              { icon: 'credit-card', iconBg: '#f59e0b', label: 'Borç Takibi', subtitle: 'Borcu olan müşteriler ve tahsilat', href: '/business-panel/borc-takibi' },
+              { icon: 'zap', iconBg: '#8b5cf6', label: 'Entegrasyonlar', subtitle: 'Otomatik onay, mesaj bildirimleri ve takvim', href: '/business-panel/entegrasyonlar' },
+              { icon: 'message-square', iconBg: '#14b8a6', label: 'Müşteri Geri Bildirimleri', subtitle: 'Yorumları ve puanları incele', href: '/business-panel/geri-bildirimler' },
               { icon: 'scissors', iconBg: '#0c8a5c', label: 'Hizmetler Kurulumu', subtitle: 'Hizmet ekle, düzenle ve kategorilere ayır', href: '/business-panel/services' },
               { icon: 'gift', iconBg: '#8b5cf6', label: 'Paketler', subtitle: 'Seans paketleri oluştur, sat ve müşteri paketlerini yönet', href: '/business-panel/paketler' },
               { icon: 'tag', iconBg: '#e11d48', label: 'Kampanyalar', subtitle: 'Süreli indirim ve hizmet kampanyaları oluştur', href: '/business-panel/campaigns' },
@@ -256,7 +261,8 @@ export default function MenuScreen() {
       </View>
 
       {/* ── Otomatik Onay Switch (kompakt — raporların üstünde) ── */}
-      {isOwner && <AutoConfirmToggle />}
+      {/* Otomatik onay ayari Entegrasyonlar ekranina tasindi; burada ikinci
+          bir kopyasi tutulmuyor. */}
 
       {/* ── Menü Bölümleri ── */}
       {sections.map((section) => (

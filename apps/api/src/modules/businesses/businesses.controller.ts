@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import { asyncHandler, sendSuccess } from '../../utils/errors.js';
+import { prisma } from '@appointly/database';
 import { businessesService } from './businesses.service.js';
+import { buildReportCsv, reportFileName } from './report-export.js';
 
 export class BusinessesController {
   list = asyncHandler(async (req: Request, res: Response) => {
@@ -104,6 +106,38 @@ export class BusinessesController {
       req.query.to as string | undefined,
     );
     sendSuccess(res, report);
+  });
+
+  /** Gelir raporunu Excel'de acilabilen CSV olarak indirir. */
+  exportReports = asyncHandler(async (req: Request, res: Response) => {
+    const businessId = req.params.id;
+    const report = await businessesService.getReports(
+      businessId,
+      req.user!.userId,
+      req.user!.role,
+      req.query.from as string | undefined,
+      req.query.to as string | undefined,
+    );
+
+    const business = await prisma.business.findUnique({
+      where: { id: businessId },
+      select: { name: true },
+    });
+
+    const csv = buildReportCsv({
+      businessName: business?.name ?? 'İşletme',
+      from: report.from,
+      to: report.to,
+      summary: report.summary,
+      dailyRevenue: report.dailyRevenue,
+      byService: report.byService,
+      byStaff: report.byStaff,
+    });
+
+    const fileName = reportFileName(business?.name ?? 'isletme', report.from, report.to);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.send(csv);
   });
 }
 

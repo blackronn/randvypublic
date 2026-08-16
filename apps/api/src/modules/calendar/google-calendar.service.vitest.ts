@@ -29,6 +29,14 @@ describe('Google Calendar return URL allowlist', () => {
     expect(isAllowedGoogleCalendarReturnUrl('https://randvy.com/account')).toBe(false);
   });
 
+  it('allows the web panel without extra configuration', () => {
+    process.env.NODE_ENV = 'production';
+    delete process.env.GOOGLE_CALENDAR_RETURN_URL_PREFIXES;
+    // APP_URL varsayilani https://randvy.com — panel yolu acik, digerleri kapali.
+    expect(isAllowedGoogleCalendarReturnUrl('https://randvy.com/business-panel/integrations')).toBe(true);
+    expect(isAllowedGoogleCalendarReturnUrl('https://randvy.com/account')).toBe(false);
+  });
+
   it('disables Expo and localhost callbacks in production', () => {
     process.env.NODE_ENV = 'production';
     expect(isAllowedGoogleCalendarReturnUrl('exp://192.168.1.5:8081/business-panel')).toBe(false);

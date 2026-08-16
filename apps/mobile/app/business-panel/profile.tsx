@@ -33,7 +33,6 @@ interface BusinessSubscription {
   endDate: string;
 }
 
-type WhatsAppPreference = 'whatsappConfirmationEnabled' | 'whatsappReminderEnabled';
 interface PortfolioImage {
   id: string;
   url: string;
@@ -104,9 +103,6 @@ export default function BusinessProfileScreen() {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadingPortfolio, setUploadingPortfolio] = useState(false);
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
-  const [whatsappConfirmation, setWhatsappConfirmation] = useState(false);
-  const [whatsappReminder, setWhatsappReminder] = useState(false);
-  const [whatsappSaving, setWhatsappSaving] = useState<WhatsAppPreference | null>(null);
 
   const { data: subscription, isLoading: subscriptionLoading } = useApiQuery<BusinessSubscription | null>(
     ['business-subscription', businessId],
@@ -137,49 +133,10 @@ export default function BusinessProfileScreen() {
   const completedCount = steps.filter((s) => s.done).length;
 
   useEffect(() => {
-    setWhatsappConfirmation(business?.whatsappConfirmationEnabled === true);
-    setWhatsappReminder(business?.whatsappReminderEnabled === true);
+    // WhatsApp tercihleri Entegrasyonlar ekranindan yonetiliyor.
   }, [business?.whatsappConfirmationEnabled, business?.whatsappReminderEnabled]);
 
-  const subscriptionEligible = !!subscription
-    && ['TRIALING', 'ACTIVE', 'CANCELLED'].includes(subscription.status)
-    && new Date(subscription.endDate).getTime() > Date.now();
-  const whatsappAvailable = isOwner && business?.isApproved === true && subscriptionEligible;
-  const whatsappLockReason = business?.isApproved !== true
-    ? 'İşletmeniz onaylandıktan sonra kullanılabilir.'
-    : !subscriptionEligible
-      ? 'Aktif deneme veya abonelik gereklidir.'
-      : null;
-
-  const handleToggleWhatsApp = async (preference: WhatsAppPreference, next: boolean) => {
-    if (!businessId || !whatsappAvailable) return;
-    const previous = preference === 'whatsappConfirmationEnabled'
-      ? whatsappConfirmation
-      : whatsappReminder;
-
-    if (preference === 'whatsappConfirmationEnabled') setWhatsappConfirmation(next);
-    else setWhatsappReminder(next);
-    setWhatsappSaving(preference);
-
-    try {
-      await api.put(`/api/businesses/${businessId}`, { [preference]: next });
-      await queryClient.invalidateQueries({ queryKey: ['auth', 'me', 'business'] });
-      Toast.show({
-        type: 'success',
-        text1: next ? 'WhatsApp bildirimi açıldı' : 'WhatsApp bildirimi kapatıldı',
-      });
-    } catch (error: any) {
-      if (preference === 'whatsappConfirmationEnabled') setWhatsappConfirmation(previous);
-      else setWhatsappReminder(previous);
-      Toast.show({
-        type: 'error',
-        text1: 'Ayar güncellenemedi',
-        text2: error?.response?.data?.message,
-      });
-    } finally {
-      setWhatsappSaving(null);
-    }
-  };
+  // WhatsApp uygunluk kontrolu ve ayar degistirme Entegrasyonlar ekraninda.
 
   // ── Cover fotoğrafı ────────────────────────────────────────────────────────
   const coverUri =
@@ -459,58 +416,27 @@ export default function BusinessProfileScreen() {
           </View>
         )}
 
+        {/*
+          WhatsApp bildirim ayarlari Entegrasyonlar ekranina tasindi.
+          Ayni ayarin ikinci bir kopyasi burada tutulmuyor; degerler ayni
+          API alanlarindan (whatsappConfirmationEnabled / whatsappReminderEnabled)
+          okundugu icin kayitli tercihler korunuyor.
+        */}
         {isOwner && (
-          <View style={s.whatsappSection}>
-            <Text style={s.sectionTitle}>WhatsApp Bildirimleri</Text>
-            <View style={s.whatsappCard}>
-              <View style={s.whatsappHeader}>
-                <View style={s.whatsappIcon}>
-                  <Feather name="message-circle" size={20} color="#128c7e" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.whatsappTitle}>Müşteri mesajları</Text>
-                  <Text style={s.whatsappSubtitle}>Gönderilecek WhatsApp mesajlarını seç.</Text>
-                </View>
-              </View>
-
-              {whatsappLockReason && (
-                <View style={s.whatsappLocked}>
-                  <Feather name="lock" size={13} color="#92400e" />
-                  <Text style={s.whatsappLockedText}>{whatsappLockReason}</Text>
-                </View>
-              )}
-
-              <View style={s.whatsappOption}>
-                <View style={s.whatsappOptionCopy}>
-                  <Text style={s.whatsappOptionTitle}>Randevu onay mesajı</Text>
-                  <Text style={s.whatsappOptionText}>Randevu onaylandığında müşteriye bilgi verir.</Text>
-                </View>
-                <Switch
-                  value={whatsappConfirmation}
-                  onValueChange={(next) => void handleToggleWhatsApp('whatsappConfirmationEnabled', next)}
-                  disabled={!whatsappAvailable || subscriptionLoading || whatsappSaving !== null}
-                  trackColor={{ false: colors.border, true: '#128c7e55' }}
-                  thumbColor={whatsappConfirmation ? '#128c7e' : colors.outline ?? '#fff'}
-                />
-              </View>
-
-              <View style={s.whatsappDivider} />
-
-              <View style={s.whatsappOption}>
-                <View style={s.whatsappOptionCopy}>
-                  <Text style={s.whatsappOptionTitle}>2 saat kala hatırlatma</Text>
-                  <Text style={s.whatsappOptionText}>Onaylı randevuyu yaklaşık 2 saat önce hatırlatır.</Text>
-                </View>
-                <Switch
-                  value={whatsappReminder}
-                  onValueChange={(next) => void handleToggleWhatsApp('whatsappReminderEnabled', next)}
-                  disabled={!whatsappAvailable || subscriptionLoading || whatsappSaving !== null}
-                  trackColor={{ false: colors.border, true: '#128c7e55' }}
-                  thumbColor={whatsappReminder ? '#128c7e' : colors.outline ?? '#fff'}
-                />
-              </View>
+          <TouchableOpacity
+            style={s.integrationsLink}
+            onPress={() => router.push('/business-panel/entegrasyonlar' as any)}
+            activeOpacity={0.75}
+          >
+            <Feather name="zap" size={18} color={colors.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.integrationsTitle}>Entegrasyonlar</Text>
+              <Text style={s.integrationsSubtitle}>
+                Otomatik onay, mesaj bildirimleri ve takvim ayarları
+              </Text>
             </View>
-          </View>
+            <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+          </TouchableOpacity>
         )}
 
         {/* ── Hesap bilgileri ── */}
@@ -700,6 +626,14 @@ const s = StyleSheet.create({
   galleryAddCount: { fontSize: fontSize.xs, color: colors.textTertiary },
 
   // WhatsApp notifications
+  integrationsLink: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[3],
+    marginTop: spacing[5], marginHorizontal: spacing[4], padding: spacing[3],
+    borderRadius: radius.lg, backgroundColor: colors.surface,
+    borderWidth: 1, borderColor: colors.border,
+  },
+  integrationsTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold as any, color: colors.textPrimary },
+  integrationsSubtitle: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
   whatsappSection: { marginTop: spacing[5], paddingHorizontal: spacing[4] },
   whatsappCard: {
     backgroundColor: colors.white,

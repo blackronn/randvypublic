@@ -14,6 +14,10 @@ import { serviceCategoriesRouter } from '../service-categories/service-categorie
 import { businessImagesRouter } from '../business-images/business-images.routes.js';
 import { socialLinksRouter } from './social-links.routes.js';
 import { checkoutRouter } from './checkout.routes.js';
+import { expensesRouter } from './expenses.routes.js';
+import { debtsRouter } from './debts.routes.js';
+import { cashReportRouter } from './cash-report.routes.js';
+import { feedbackRouter } from './feedback.routes.js';
 import { customersRouter } from './customers.routes.js';
 import { portfolioRouter } from './portfolio.routes.js';
 import { campaignsRouter } from '../campaigns/campaigns.routes.js';
@@ -163,6 +167,13 @@ businessesRouter.get(
   '/:id/reports',
   authenticate,
   businessesController.getReports,
+);
+
+// '/:id/reports' ile cakismamasi icin ayri, daha uzun yol.
+businessesRouter.get(
+  '/:id/reports/export',
+  authenticate,
+  businessesController.exportReports,
 );
 
 businessesRouter.put(
@@ -467,6 +478,10 @@ businessesRouter.use('/:businessId/portfolio', portfolioRouter);
 businessesRouter.use('/:businessId/campaigns', campaignsRouter);
 businessesRouter.use('/:businessId/social-links', socialLinksRouter);
 businessesRouter.use('/:businessId/checkouts', checkoutRouter);
+businessesRouter.use('/:businessId/expenses', expensesRouter);
+businessesRouter.use('/:businessId/debts', debtsRouter);
+businessesRouter.use('/:businessId/cash-report', cashReportRouter);
+businessesRouter.use('/:businessId/feedback', feedbackRouter);
 businessesRouter.use('/:businessId/customers', customersRouter);
 businessesRouter.use('/:businessId/time-off', timeOffRouter);
 businessesRouter.use('/:businessId/packages', packagesRouter);

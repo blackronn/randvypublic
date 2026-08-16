@@ -4,6 +4,7 @@ import { AppointmentStatus } from '@prisma/client';
 import { assertBusinessMember } from '../../lib/business-access.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { needsSecretReseal, openSecret, sealSecret } from '../../utils/secret-box.js';
+import { getTrustedWebBaseUrl } from '../../utils/public-url.js';
 
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -71,6 +72,20 @@ function matchesConfiguredReturnUrl(candidate: URL, configuredValue: string): bo
   }
 }
 
+/**
+ * Web panelinin dönüş adresi. `APP_URL` zaten dağıtımda tanımlı olduğu için
+ * takvim akışı ayrıca `GOOGLE_CALENDAR_RETURN_URL_PREFIXES` ayarlanmasını
+ * gerektirmez. Origin'in tamamı değil yalnızca panel yolu açılır; hesap gibi
+ * diğer sayfalar dönüş hedefi olamaz.
+ */
+function webPanelReturnPrefix(): string | null {
+  try {
+    return `${getTrustedWebBaseUrl()}/business-panel`;
+  } catch {
+    return null;
+  }
+}
+
 export function isAllowedGoogleCalendarReturnUrl(returnUrl: string): boolean {
   const configured = (process.env.GOOGLE_CALENDAR_RETURN_URL_PREFIXES ?? '')
     .split(',')
@@ -82,6 +97,7 @@ export function isAllowedGoogleCalendarReturnUrl(returnUrl: string): boolean {
     ...(process.env.NODE_ENV === 'production'
       ? []
       : ['exp://', 'http://localhost/', 'http://127.0.0.1/']),
+    ...[webPanelReturnPrefix()].filter((value): value is string => value !== null),
     ...configured,
   ];
   try {

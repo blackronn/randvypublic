@@ -56,7 +56,7 @@ function statusLabel(status: AppointmentStatus): string {
 export default function BusinessAppointmentsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { businessId } = useOwnedBusiness();
+  const { businessId, isOwner } = useOwnedBusiness();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ status?: string }>();
   const [statusFilter, setStatusFilter] = useState<AppointmentStatus | 'ALL'>(
@@ -70,14 +70,17 @@ export default function BusinessAppointmentsScreen() {
     }
   }, [params.status]);
 
-  // mine=true → owner/staff sadece kendi randevularını görür (kişisel queue).
+  // İşletme sahibi tüm randevuları görür, personel yalnızca kendisininkini.
+  // Önceden herkese mine=true gönderiliyordu: başka personele atanan randevu
+  // "Bekleyen" sayacında görünüyor ama listede çıkmıyordu, onaylanamıyordu.
+  const mineQuery = isOwner ? '' : '&mine=true';
   const queryUrl =
     statusFilter === 'ALL'
-      ? `/api/businesses/${businessId}/appointments?limit=50&mine=true`
-      : `/api/businesses/${businessId}/appointments?status=${statusFilter}&limit=50&mine=true`;
+      ? `/api/businesses/${businessId}/appointments?limit=50${mineQuery}`
+      : `/api/businesses/${businessId}/appointments?status=${statusFilter}&limit=50${mineQuery}`;
 
   const { data, isLoading, refetch, isRefetching } = useApiQuery<{ items: PanelAppointment[] }>(
-    ['business-appointments', businessId, statusFilter, 'mine'],
+    ['business-appointments', businessId, statusFilter, isOwner ? 'all' : 'mine'],
     queryUrl,
     { enabled: !!businessId },
   );

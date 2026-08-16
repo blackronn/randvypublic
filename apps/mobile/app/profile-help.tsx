@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import * as ImagePicker from 'expo-image-picker';
 import {
   KeyboardAvoidingView,
   Linking,
   Platform,
   ScrollView,
   StyleSheet,
+  Image,
   Text,
   TextInput,
   TouchableOpacity,
@@ -18,6 +20,10 @@ import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme
 import { api } from '@/services/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { getApiError } from '@/utils/api-error';
+import { resolveImageUrl } from '@/utils/resolve-url';
+
+/** Destek kaydina eklenebilecek en fazla ekran goruntusu sayisi. */
+const MAX_SHOTS = 3;
 
 const FAQ = [
   { q: 'Randevumu nasıl iptal ederim?', a: 'Randevularım ekranından ilgili randevuyu açıp "İptal Et" diyebilirsin. İşletmenin iptal politikasına göre süre sınırı olabilir.' },
@@ -33,6 +39,48 @@ export default function HelpScreen() {
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** Opsiyonel ekran görüntüleri — yüklenmiş URL'ler. */
+  const [shots, setShots] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
+
+  const pickScreenshot = async () => {
+    if (shots.length >= MAX_SHOTS) return;
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setError('Ekran görüntüsü eklemek için galeri izni vermelisin.');
+      return;
+    }
+
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.8,
+    });
+    if (picked.canceled || !picked.assets?.[0]) return;
+
+    const asset = picked.assets[0];
+    setUploading(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append('image', {
+        uri: asset.uri,
+        name: asset.fileName ?? 'ekran-goruntusu.jpg',
+        type: asset.mimeType ?? 'image/jpeg',
+      } as any);
+
+      const res = await api.post<{ data: { url: string } }>(
+        '/api/upload/image?type=support',
+        form,
+        { headers: { 'Content-Type': 'multipart/form-data' } },
+      );
+      const url = res.data?.data?.url;
+      if (url) setShots((current) => [...current, url]);
+    } catch (err) {
+      setError(getApiError(err).message);
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const submitTicket = async () => {
     const cleanSubject = subject.trim();
@@ -55,9 +103,12 @@ export default function HelpScreen() {
         subject: cleanSubject,
         description: cleanDescription,
         businessId: businessId ?? undefined,
+        // Zorunlu değil: hiç görsel eklenmediyse alan gönderilmez.
+        ...(shots.length > 0 && { attachments: shots }),
       });
       setSubject('');
       setDescription('');
+      setShots([]);
       Toast.show({
         type: 'success',
         text1: 'Destek kaydı oluşturuldu',
@@ -127,10 +178,41 @@ export default function HelpScreen() {
               maxLength={5000}
             />
 
+            <Text style={s.label}>Ekran görüntüsü <Text style={s.optional}>(opsiyonel)</Text></Text>
+            <View style={s.shotRow}>
+              {shots.map((url, i) => (
+                <View key={url} style={s.shotThumbWrap}>
+                  <Image source={{ uri: resolveImageUrl(url) }} style={s.shotThumb} />
+                  <TouchableOpacity
+                    style={s.shotRemove}
+                    onPress={() => setShots((cur) => cur.filter((_, idx) => idx !== i))}
+                    hitSlop={8}
+                  >
+                    <Feather name="x" size={12} color={colors.white} />
+                  </TouchableOpacity>
+                </View>
+              ))}
+              {shots.length < MAX_SHOTS && (
+                <TouchableOpacity
+                  style={s.shotAdd}
+                  onPress={() => void pickScreenshot()}
+                  disabled={uploading}
+                  activeOpacity={0.75}
+                >
+                  <Feather
+                    name={uploading ? 'loader' : 'image'}
+                    size={18}
+                    color={colors.primary}
+                  />
+                  <Text style={s.shotAddText}>{uploading ? 'Yükleniyor…' : 'Ekle'}</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
             <TouchableOpacity
-              style={[s.btn, submitting && { opacity: 0.6 }]}
+              style={[s.btn, (submitting || uploading) && { opacity: 0.6 }]}
               onPress={submitTicket}
-              disabled={submitting}
+              disabled={submitting || uploading}
               activeOpacity={0.85}
             >
               <Text style={s.btnText}>{submitting ? 'Gönderiliyor...' : 'Destek Kaydı Aç'}</Text>
@@ -236,6 +318,22 @@ const s = StyleSheet.create({
   textarea: { minHeight: 118, lineHeight: 21 },
   btn: { backgroundColor: colors.primary, borderRadius: radius.lg, paddingVertical: 15, alignItems: 'center' },
   btnText: { color: colors.white, fontSize: fontSize.md, fontWeight: fontWeight.semibold },
+  optional: { color: colors.textTertiary, fontWeight: fontWeight.regular },
+  shotRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2], marginBottom: spacing[3] },
+  shotThumbWrap: { position: 'relative' },
+  shotThumb: { width: 64, height: 64, borderRadius: radius.md, backgroundColor: colors.surfaceVariant },
+  shotRemove: {
+    position: 'absolute', top: -6, right: -6,
+    width: 20, height: 20, borderRadius: 10,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.error,
+  },
+  shotAdd: {
+    width: 64, height: 64, borderRadius: radius.md,
+    alignItems: 'center', justifyContent: 'center', gap: 2,
+    borderWidth: 1, borderStyle: 'dashed', borderColor: colors.primary,
+  },
+  shotAddText: { fontSize: 10, color: colors.primary, fontWeight: fontWeight.medium },
   faqItem: { padding: spacing[3] },
   faqBorder: { borderBottomWidth: 1, borderBottomColor: colors.border + '30' },
   q: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary, marginBottom: 4 },

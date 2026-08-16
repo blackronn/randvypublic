@@ -86,7 +86,7 @@ export default function MusterilerScreen() {
     return () => clearTimeout(t);
   }, [query]);
 
-  const { data, isLoading } = useApiQuery<CustomersResp>(
+  const { data, isLoading, error, refetch } = useApiQuery<CustomersResp>(
     ['biz-manual-customers', businessId, debouncedQuery],
     `/api/businesses/${businessId}/customers${debouncedQuery.trim() ? `?search=${encodeURIComponent(debouncedQuery.trim())}` : ''}`,
     // keepPreviousData: arama değişince ekranı (ve klavyeyi) söküp spinner GÖSTERME;
@@ -148,6 +148,24 @@ export default function MusterilerScreen() {
         contentContainerStyle={s.list}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
+          /*
+            Hata durumunu "müşteri yok" diye göstermek yanlış: liste sorgusu
+            patladığında müşteriler silinmiş gibi görünüyordu. Artık hata
+            ayrı gösteriliyor ve tekrar denenebiliyor.
+          */
+          error ? (
+            <View style={s.empty}>
+              <Feather name="alert-circle" size={40} color={colors.error} />
+              <Text style={s.emptyText}>Müşteriler yüklenemedi</Text>
+              <Text style={s.emptyHint}>
+                {apiErrorMessage(error, 'Bağlantı kurulamadı.')}
+              </Text>
+              <TouchableOpacity style={s.emptyCta} activeOpacity={0.8} onPress={() => void refetch()}>
+                <Feather name="refresh-cw" size={14} color={colors.primary} />
+                <Text style={s.emptyCtaText}>Tekrar dene</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
           <View style={s.empty}>
             <Feather name="users" size={40} color={colors.textTertiary} />
             <Text style={s.emptyText}>
@@ -164,6 +182,7 @@ export default function MusterilerScreen() {
               </TouchableOpacity>
             )}
           </View>
+          )
         }
         renderItem={({ item }) => {
           const color = avatarColor(item.id);
@@ -975,6 +994,38 @@ function CustomerDetailModal({
 }) {
   const [note, setNote] = useState('');
   const [savingNote, setSavingNote] = useState(false);
+  // İsim düzenleme — elle düzeltilen isim backend'de kilitlenir (nameSource),
+  // sonraki web randevuları üzerine yazamaz.
+  const [editingName, setEditingName] = useState(false);
+  const [firstNameDraft, setFirstNameDraft] = useState('');
+  const [lastNameDraft, setLastNameDraft] = useState('');
+  const [savingName, setSavingName] = useState(false);
+
+  const saveName = async () => {
+    if (!customer || !businessId || !firstNameDraft.trim()) return;
+    setSavingName(true);
+    try {
+      await api.patch(`/api/businesses/${businessId}/customers/${customer.id}`, {
+        firstName: firstNameDraft.trim(),
+        lastName: lastNameDraft.trim() || undefined,
+      });
+      setEditingName(false);
+      onUpdated({
+        ...customer,
+        firstName: firstNameDraft.trim(),
+        lastName: lastNameDraft.trim(),
+      });
+      Toast.show({ type: 'success', text1: 'Müşteri adı güncellendi' });
+    } catch (e: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'İsim güncellenemedi',
+        text2: apiErrorMessage(e, 'Lütfen tekrar deneyin.'),
+      });
+    } finally {
+      setSavingName(false);
+    }
+  };
   const [updatingBlock, setUpdatingBlock] = useState(false);
 
   useEffect(() => {
@@ -1063,7 +1114,55 @@ function CustomerDetailModal({
               <Text style={[s.avatarText, { color, fontSize: 22 }]}>{initials(customer)}</Text>
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={d.name}>{customer.firstName} {customer.lastName ?? ''}</Text>
+              {editingName ? (
+                <View style={d.nameEditRow}>
+                  <TextInput
+                    style={d.nameInput}
+                    value={firstNameDraft}
+                    onChangeText={setFirstNameDraft}
+                    placeholder="Ad"
+                    placeholderTextColor={colors.textTertiary}
+                    autoCapitalize="words"
+                    autoFocus
+                  />
+                  <TextInput
+                    style={d.nameInput}
+                    value={lastNameDraft}
+                    onChangeText={setLastNameDraft}
+                    placeholder="Soyad"
+                    placeholderTextColor={colors.textTertiary}
+                    autoCapitalize="words"
+                  />
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={d.nameRow}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    setFirstNameDraft(customer.firstName);
+                    setLastNameDraft(customer.lastName ?? '');
+                    setEditingName(true);
+                  }}
+                >
+                  <Text style={d.name}>{customer.firstName} {customer.lastName ?? ''}</Text>
+                  <Feather name="edit-2" size={14} color={colors.textTertiary} />
+                </TouchableOpacity>
+              )}
+              {editingName && (
+                <View style={d.nameActions}>
+                  <TouchableOpacity onPress={() => setEditingName(false)} disabled={savingName}>
+                    <Text style={d.nameCancel}>Vazgeç</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => void saveName()}
+                    disabled={savingName || !firstNameDraft.trim()}
+                  >
+                    <Text style={[d.nameSave, (savingName || !firstNameDraft.trim()) && { opacity: 0.5 }]}>
+                      {savingName ? 'Kaydediliyor...' : 'Kaydet'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
               {customer.isBlocked ? (
                 <View style={d.blockedStatus}>
                   <Feather name="slash" size={11} color={colors.error} />
@@ -1219,6 +1318,16 @@ const d = StyleSheet.create({
   detailSheet: { height: '92%' },
   detailBody: { paddingBottom: spacing[4] },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], marginBottom: spacing[3] },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2] },
+  nameEditRow: { flexDirection: 'row', gap: spacing[2] },
+  nameInput: {
+    flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
+    paddingHorizontal: spacing[2], paddingVertical: 6,
+    fontSize: fontSize.sm, color: colors.textPrimary,
+  },
+  nameActions: { flexDirection: 'row', gap: spacing[4], marginTop: spacing[2] },
+  nameCancel: { fontSize: fontSize.sm, color: colors.textSecondary },
+  nameSave: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold },
   name: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
   metaSmall: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 3 },
   row: {
@@ -1334,6 +1443,7 @@ const s = StyleSheet.create({
     paddingTop: 80, gap: spacing[3],
   },
   emptyText: { fontSize: fontSize.sm, color: colors.textTertiary },
+  emptyHint: { fontSize: fontSize.xs, color: colors.textTertiary, textAlign: 'center', paddingHorizontal: spacing[6] },
   emptyCta: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
     paddingHorizontal: spacing[4], paddingVertical: spacing[2],

@@ -5,6 +5,15 @@ import { PaymentMethod } from '@prisma/client';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 import { assertBusinessMember, isBusinessCustomer } from '../../lib/business-access.js';
+import {
+  calculateSaleTotals,
+  lineTotal,
+  remainingDue,
+  resolvePaymentStatus,
+  sumPayments,
+  assertPaymentFits,
+  type SaleItemInput,
+} from './sales-policy.js';
 import { resolveCheckoutStaffScope } from './checkout-scope.js';
 import { calculateCheckoutTotal, canManageCheckout } from './checkout-policy.js';
 import { packagesService } from '../packages/packages.service.js';
@@ -44,6 +53,7 @@ checkoutRouter.get(
     query('paymentMethod').optional().isIn(PAYMENT_METHODS),
     query('page').optional().isInt({ min: 1 }),
     query('limit').optional().isInt({ min: 1, max: 100 }),
+    query('includeCancelled').optional().isBoolean(),
   ],
   validateRequest,
   asyncHandler(async (req, res) => {
@@ -55,6 +65,8 @@ checkoutRouter.get(
     let   staffId       = q.staffId;
     const paymentMethod = q.paymentMethod;
     const mine = q.mine === 'true' || q.mine === '1';
+    // Iptal edilen adisyonlar varsayilan olarak listelenmez ve ozete girmez.
+    const includeCancelled = q.includeCancelled === 'true' || q.includeCancelled === '1';
     const page  = parseInt(q.page  ?? '1');
     const limit = parseInt(q.limit ?? '20');
     const skip  = (page - 1) * limit;
@@ -71,7 +83,10 @@ checkoutRouter.get(
         sendSuccess(res, {
           total: 0,
           checkouts: [],
-          summary: { totalRevenue: 0, totalTips: 0, totalSubtotal: 0, totalDiscount: 0, count: 0 },
+          summary: {
+            totalRevenue: 0, totalTips: 0, totalSubtotal: 0, totalDiscount: 0,
+            totalCollected: 0, totalDue: 0, count: 0,
+          },
         });
         return;
       }
@@ -80,6 +95,7 @@ checkoutRouter.get(
 
     const where = {
       businessId,
+      ...(includeCancelled ? {} : { isCancelled: false }),
       ...(staffId       ? { staffId }                          : {}),
       ...(paymentMethod ? { paymentMethod: paymentMethod as PaymentMethod } : {}),
       ...(from || to    ? {
@@ -90,7 +106,7 @@ checkoutRouter.get(
       } : {}),
     };
 
-    const [total, checkouts, summary] = await Promise.all([
+    const [total, rows, summary, collected] = await Promise.all([
       prisma.checkout.count({ where }),
       prisma.checkout.findMany({
         where,
@@ -100,7 +116,10 @@ checkoutRouter.get(
         include: {
           staff:    { select: { firstName: true, lastName: true, color: true } },
           customer: { select: { firstName: true, lastName: true, avatarUrl: true } },
+          manualCustomer: { select: { firstName: true, lastName: true, phone: true } },
           appointment: { select: { id: true, startTime: true } },
+          items: { orderBy: { sortOrder: 'asc' } },
+          payments: { where: { isCancelled: false }, orderBy: { paidAt: 'desc' } },
         },
       }),
       prisma.checkout.aggregate({
@@ -108,16 +127,36 @@ checkoutRouter.get(
         _sum: { total: true, tipAmount: true, subtotal: true, discount: true },
         _count: true,
       }),
+      // Ayni filtredeki adisyonlarin tahsilat toplami. Ozetteki "tahsil edilen"
+      // tutar adisyon toplamindan degil, daima tahsilat kayitlarindan gelir.
+      prisma.checkoutPayment.aggregate({
+        where: { businessId, isCancelled: false, checkout: where },
+        _sum: { amount: true },
+      }),
     ]);
+
+    // Her satira tahsil edilen / kalan tutar eklenir; panel "veresiye" satislari
+    // ayrica sorgu yapmadan gosterebilsin diye.
+    const checkouts = rows.map((row) => ({
+      ...row,
+      paidAmount: sumPayments(row.payments),
+      dueAmount: remainingDue(row.total, row.payments),
+      paymentStatus: resolvePaymentStatus(row.total, row.payments),
+    }));
+
+    const totalRevenue = summary._sum.total ?? 0;
+    const totalCollected = collected._sum.amount ?? 0;
 
     sendSuccess(res, {
       total,
       checkouts,
       summary: {
-        totalRevenue: summary._sum.total ?? 0,
+        totalRevenue,
         totalTips:    summary._sum.tipAmount ?? 0,
         totalSubtotal: summary._sum.subtotal ?? 0,
         totalDiscount: summary._sum.discount ?? 0,
+        totalCollected,
+        totalDue: Math.max(0, totalRevenue - totalCollected),
         count:         summary._count,
       },
     });
@@ -140,17 +179,25 @@ checkoutRouter.get(
       include: {
         staff:       { select: { firstName: true, lastName: true, color: true } },
         customer:    { select: { firstName: true, lastName: true, avatarUrl: true, phone: true, email: true } },
+        manualCustomer: { select: { firstName: true, lastName: true, phone: true } },
         appointment: { select: { id: true, startTime: true, service: { select: { name: true } } } },
+        items:       { orderBy: { sortOrder: 'asc' } },
+        payments:    { where: { isCancelled: false }, orderBy: { paidAt: 'desc' } },
       },
     });
-    if (!checkout) throw new AppError('Checkout bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    if (!checkout) throw new AppError('Adisyon bulunamadı', 404, ErrorCodes.NOT_FOUND);
     await assertCanManageCheckout({
       businessId,
       userId: req.user!.userId,
       role: req.user!.role as 'BUSINESS_OWNER' | 'STAFF',
       checkoutStaffId: checkout.staffId,
     });
-    sendSuccess(res, checkout);
+    sendSuccess(res, {
+      ...checkout,
+      paidAmount: sumPayments(checkout.payments),
+      dueAmount: remainingDue(checkout.total, checkout.payments),
+      paymentStatus: resolvePaymentStatus(checkout.total, checkout.payments),
+    });
   }),
 );
 
@@ -172,6 +219,18 @@ checkoutRouter.post(
     body('paymentMethod').isIn(PAYMENT_METHODS),
     body('notes').optional({ values: 'falsy' }).isString(),
     body('serviceName').optional({ values: 'falsy' }).isString(),
+    // Kayitli olmayan musteri: yalnizca ad-soyad, telefon zorunlu degil.
+    body('guestName').optional({ values: 'falsy' }).isString().trim().isLength({ max: 120 }),
+    // Hizmet kalemleri. Verilirse toplam BUNLARDAN hesaplanir, istemciden
+    // gelen subtotal yok sayilir.
+    body('items').optional().isArray({ max: 50 }),
+    body('items.*.nameSnapshot').optional().isString().trim().isLength({ min: 1, max: 200 }),
+    body('items.*.unitPrice').optional().isInt({ min: 0 }),
+    body('items.*.quantity').optional().isInt({ min: 1, max: 99 }),
+    body('items.*.discount').optional().isInt({ min: 0 }),
+    body('items.*.serviceId').optional({ values: 'falsy' }).isUUID(),
+    // Pesin tahsil edilen tutar. Verilmezse tamami tahsil edilmis sayilir.
+    body('paidAmount').optional().isInt({ min: 0 }),
   ],
   validateRequest,
   asyncHandler(async (req, res) => {
@@ -209,10 +268,31 @@ checkoutRouter.post(
       if (ownStaff) staffId = ownStaff.id;
     }
 
-    const total = calculateCheckoutTotal({ subtotal, discount, tipAmount });
+    // Kalem verildiyse toplam SUNUCUDA yeniden hesaplanir; istemciden gelen
+    // subtotal/total'a guvenilmez.
+    const rawItems = Array.isArray((req.body as { items?: SaleItemInput[] }).items)
+      ? (req.body as { items: SaleItemInput[] }).items
+      : [];
+    const hasItems = rawItems.length > 0;
+
+    const computed = hasItems
+      ? calculateSaleTotals(rawItems, discount, tipAmount)
+      : null;
+
+    const effectiveSubtotal = computed ? computed.subtotal : subtotal;
+    const effectiveDiscount = computed ? computed.discount : discount;
+    const total = computed
+      ? computed.total
+      : calculateCheckoutTotal({ subtotal, discount, tipAmount });
+
     if (total < 0) {
       throw new AppError('İndirim toplam tutardan yüksek olamaz', 422, ErrorCodes.VALIDATION_ERROR);
     }
+
+    const guestName = (raw as { guestName?: string }).guestName?.trim() || undefined;
+    const paidRaw = (req.body as { paidAmount?: number }).paidAmount;
+    // Belirtilmezse eski davranis: tamami tahsil edilmis.
+    const paidAmount = Math.min(paidRaw === undefined ? total : Math.max(0, paidRaw), total);
 
     // Referans bütünlüğü: body'den gelen tüm id'ler bu işletmeye ait olmalı.
     // Aksi halde owner, rastgele bir customerId (User) referanslayıp tekil checkout
@@ -246,20 +326,121 @@ checkoutRouter.post(
           tx, appointmentId, 'CONSUME', { userId: req.user!.userId },
         );
       }
-      return tx.checkout.create({
+      const created = await tx.checkout.create({
         data: {
           businessId, appointmentId, staffId, customerId, manualCustomerId,
-          subtotal, discount, tipAmount, tipStaffId,
-          total, paymentMethod, notes, serviceName,
+          subtotal: effectiveSubtotal, discount: effectiveDiscount, tipAmount, tipStaffId,
+          total, paymentMethod, notes, serviceName, guestName,
+          paymentStatus: resolvePaymentStatus(total, [{ amount: paidAmount }]) as never,
+          createdById: req.user!.userId,
+          ...(hasItems && {
+            items: {
+              create: rawItems.map((item, index) => ({
+                serviceId: item.serviceId || null,
+                nameSnapshot: item.nameSnapshot,
+                unitPrice: Math.round(item.unitPrice),
+                quantity: Math.round(item.quantity),
+                discount: Math.round(item.discount ?? 0),
+                total: lineTotal(item),
+                sortOrder: index,
+              })),
+            },
+          }),
         },
         include: {
           staff: { select: { firstName: true, lastName: true } },
           customer: { select: { firstName: true, lastName: true } },
+          items: { orderBy: { sortOrder: 'asc' } },
         },
       });
+
+      // Tahsilat ayri tabloya yazilir; kasa raporu yalnizca oradan beslenir.
+      if (paidAmount > 0) {
+        await tx.checkoutPayment.create({
+          data: {
+            businessId, checkoutId: created.id, customerId, manualCustomerId,
+            amount: paidAmount, method: paymentMethod, createdById: req.user!.userId,
+          },
+        });
+      }
+
+      return created;
     }, { isolationLevel: 'Serializable' });
 
     sendSuccess(res, checkout, 201);
+  }),
+);
+
+/**
+ * POST /:checkoutId/payments — mevcut adisyona tahsilat ekler.
+ * Kalan borctan fazla tahsilat reddedilir; aksi halde kasa sisirilir.
+ */
+checkoutRouter.post(
+  '/:checkoutId/payments',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF'),
+  [
+    param('businessId').isUUID(),
+    param('checkoutId').isUUID(),
+    body('amount').isInt({ min: 1 }),
+    body('method').isIn(PAYMENT_METHODS),
+    body('note').optional({ values: 'falsy' }).isString().isLength({ max: 300 }),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const businessId = req.params.businessId as string;
+    const checkoutId = req.params.checkoutId as string;
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+
+    const checkout = await prisma.checkout.findFirst({
+      where: { id: checkoutId, businessId },
+      select: {
+        id: true, total: true, isCancelled: true, customerId: true, manualCustomerId: true,
+        payments: { where: { isCancelled: false }, select: { amount: true } },
+      },
+    });
+    if (!checkout) throw new AppError('Adisyon bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    if (checkout.isCancelled) {
+      throw new AppError('İptal edilmiş adisyona tahsilat eklenemez', 409, ErrorCodes.CONFLICT);
+    }
+
+    const amount = Number((req.body as { amount: number }).amount);
+    const fit = assertPaymentFits(amount, checkout.total, checkout.payments);
+    if (!fit.ok) {
+      throw new AppError(
+        `Tahsilat kalan borçtan fazla olamaz (kalan: ${fit.remaining})`,
+        422,
+        ErrorCodes.VALIDATION_ERROR,
+      );
+    }
+
+    const payment = await prisma.$transaction(async (tx) => {
+      const created = await tx.checkoutPayment.create({
+        data: {
+          businessId,
+          checkoutId,
+          customerId: checkout.customerId,
+          manualCustomerId: checkout.manualCustomerId,
+          amount,
+          method: (req.body as { method: PaymentMethod }).method,
+          note: (req.body as { note?: string }).note?.trim() || null,
+          createdById: req.user!.userId,
+        },
+      });
+      await tx.checkout.update({
+        where: { id: checkoutId },
+        data: {
+          paymentStatus: resolvePaymentStatus(
+            checkout.total,
+            [...checkout.payments, { amount }],
+          ) as never,
+          updatedById: req.user!.userId,
+        },
+      });
+      return created;
+    });
+
+    sendSuccess(res, { payment, remaining: fit.remaining - amount }, 201, 'Tahsilat eklendi');
   }),
 );
 
@@ -366,7 +547,25 @@ checkoutRouter.delete(
       checkoutStaffId: existing.staffId,
     });
 
-    await prisma.checkout.delete({ where: { id: checkoutId } });
-    sendSuccess(res, { id: checkoutId });
+    // Hard delete degil iptal: gecmis kasa raporlarinin yeniden
+    // hesaplanabilir kalmasi ve denetim izinin korunmasi icin satir durur.
+    // Adisyonun tahsilatlari da iptal edilir, aksi halde iptal edilmis satisin
+    // parasi kasada gelir olarak kalirdi.
+    await prisma.$transaction([
+      prisma.checkout.update({
+        where: { id: checkoutId },
+        data: {
+          isCancelled: true,
+          cancelledAt: new Date(),
+          cancelReason: (req.body as { reason?: string })?.reason?.trim() || null,
+          updatedById: req.user!.userId,
+        },
+      }),
+      prisma.checkoutPayment.updateMany({
+        where: { checkoutId, isCancelled: false },
+        data: { isCancelled: true },
+      }),
+    ]);
+    sendSuccess(res, { id: checkoutId, isCancelled: true }, 200, 'Adisyon iptal edildi');
   }),
 );

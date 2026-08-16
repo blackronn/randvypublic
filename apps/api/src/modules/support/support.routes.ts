@@ -56,6 +56,9 @@ const createSupportTicketMiddlewares = [
     .withMessage('Mesaj 10-5000 karakter olmalı'),
   body('businessId').optional({ values: 'falsy' }).isUUID(),
   body('priority').optional().isIn(['LOW', 'MEDIUM', 'HIGH', 'URGENT']),
+  // Ekran goruntusu opsiyonel; /api/upload/image?type=support ile yuklenen URL'ler.
+  body('attachments').optional().isArray({ max: 3 }).withMessage('En fazla 3 görsel eklenebilir'),
+  body('attachments.*').isString().isLength({ max: 500 }),
   validateRequest,
   asyncHandler(async (req, res) => {
     const user = req.user!;
@@ -70,6 +73,7 @@ const createSupportTicketMiddlewares = [
         source,
         reporterUserId: user.userId,
         businessId,
+        attachments: (req.body.attachments as string[] | undefined) ?? [],
       },
       select: {
         id: true,

@@ -23,10 +23,12 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
 import { LoadingSpinner } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import type { PaymentMethod } from '@/constants/payment';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 type FilterPeriod = 'today' | 'week' | 'month' | 'all';
-type PayMethod = 'CASH' | 'CARD' | 'ONLINE' | 'OTHER';
+/** Ortak sabitten türetilir; yeni yöntem eklenince buradaki haritalar derlemede zorlanır. */
+type PayMethod = PaymentMethod;
 type Mode = 'list' | 'form' | 'receipt';
 
 interface CheckoutItem {
@@ -39,9 +41,50 @@ interface CheckoutItem {
   serviceName?: string;
   notes?: string;
   checkedOutAt: string;
+  /** Kaydı olmayan müşteri için girilen ad; kalıcı müşteri kaydını değiştirmez. */
+  guestName?: string | null;
+  /** Tahsil edilen ve kalan tutar — sunucuda tahsilat kayıtlarından hesaplanır. */
+  paidAmount?: number;
+  dueAmount?: number;
+  items?: Array<{ id: string; nameSnapshot: string; quantity: number }>;
   staff?: { firstName: string; lastName: string };
   customer?: { firstName: string; lastName: string };
+  manualCustomer?: { firstName: string; lastName: string | null } | null;
   appointment?: { startTime: string };
+}
+
+/** Adisyonun hizmet başlığı: kalemler varsa onlardan, yoksa eski tekil ada düşer. */
+function checkoutTitle(checkout: CheckoutItem): string {
+  if (checkout.items && checkout.items.length > 0) {
+    return checkout.items
+      .map((item) => (item.quantity > 1 ? `${item.nameSnapshot} ×${item.quantity}` : item.nameSnapshot))
+      .join(' + ');
+  }
+  if (checkout.serviceName) return checkout.serviceName;
+  if (checkout.customer) {
+    return `${checkout.customer.firstName} ${checkout.customer.lastName ?? ''}`.trim();
+  }
+  if (checkout.manualCustomer) {
+    return `${checkout.manualCustomer.firstName} ${checkout.manualCustomer.lastName ?? ''}`.trim();
+  }
+  return checkout.guestName?.trim() || 'Satış';
+}
+
+/** Adisyondaki tek hizmet satırı (form içi gösterim). */
+interface SaleLine {
+  serviceId: string;
+  nameSnapshot: string;
+  /** TL cinsinden; API'ye gönderilirken kuruşa çevrilir. */
+  unitPrice: number;
+  quantity: number;
+  discount: number;
+}
+
+interface PanelServiceLite {
+  id: string;
+  name: string;
+  price: number;
+  isActive: boolean;
 }
 
 interface Summary {
@@ -52,11 +95,12 @@ interface Summary {
   count: number;
 }
 
+// Kart rozeti dar olduğu için ortak sabitteki uzun adlar yerine kısa etiketler kullanılır.
 const PAY_LABEL: Record<PayMethod, string> = {
-  CASH: 'Nakit', CARD: 'Kart', ONLINE: 'Online', OTHER: 'Diğer',
+  CASH: 'Nakit', CARD: 'Kart', TRANSFER: 'Havale', ONLINE: 'Online', OTHER: 'Diğer',
 };
 const PAY_COLOR: Record<PayMethod, string> = {
-  CASH: '#10b981', CARD: '#6C47FF', ONLINE: '#3b82f6', OTHER: '#f59e0b',
+  CASH: '#10b981', CARD: '#6C47FF', TRANSFER: '#0ea5e9', ONLINE: '#3b82f6', OTHER: '#f59e0b',
 };
 
 function apiErrorMessage(error: unknown, fallback: string): string {
@@ -154,8 +198,8 @@ export default function CheckoutScreen() {
   const handleReceiptDelete = () => {
     if (!receipt || !businessId) return;
     Alert.alert(
-      'Checkout silinsin mi?',
-      'Bu finansal kayıt gelir raporlarından kalıcı olarak kaldırılır. Bağlı randevu silinmez.',
+      'Adisyon iptal edilsin mi?',
+      'Adisyon iptal edilir ve kasa raporundan düşer. Kayıt geçmişte kalır, bağlı randevu silinmez.',
       [
         { text: 'Vazgeç', style: 'cancel' },
         {
@@ -167,11 +211,11 @@ export default function CheckoutScreen() {
                 await api.delete(`/api/businesses/${businessId}/checkouts/${receipt.id}`);
                 invalidateCheckoutData();
                 handleReceiptClose();
-                Toast.show({ type: 'success', text1: 'Checkout silindi' });
+                Toast.show({ type: 'success', text1: 'Adisyon iptal edildi' });
               } catch (error: unknown) {
                 Toast.show({
                   type: 'error',
-                  text1: apiErrorMessage(error, 'Checkout silinemedi'),
+                  text1: apiErrorMessage(error, 'Adisyon iptal edilemedi'),
                 });
               }
             })();
@@ -211,7 +255,7 @@ export default function CheckoutScreen() {
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Feather name="x" size={22} color={colors.textPrimary} />
           </TouchableOpacity>
-          <Text style={s.headerTitle}>{editingCheckout ? 'Checkout Düzenle' : 'Ödeme Al'}</Text>
+          <Text style={s.headerTitle}>{editingCheckout ? 'Adisyonu Düzenle' : 'Yeni Adisyon'}</Text>
           <View style={{ width: 22 }} />
         </View>
 
@@ -240,7 +284,7 @@ export default function CheckoutScreen() {
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
           <Feather name="arrow-left" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={s.headerTitle}>Checkout</Text>
+        <Text style={s.headerTitle}>Adisyon & Satışlar</Text>
         <TouchableOpacity style={s.newBtn} onPress={() => { setEditingCheckout(null); setMode('form'); }}>
           <Feather name="plus" size={18} color={colors.white} />
         </TouchableOpacity>
@@ -288,7 +332,7 @@ export default function CheckoutScreen() {
           ListEmptyComponent={
             <View style={s.empty}>
               <Feather name="shopping-bag" size={40} color={colors.textTertiary} />
-              <Text style={s.emptyText}>Bu dönemde checkout yok</Text>
+              <Text style={s.emptyText}>Bu dönemde adisyon yok</Text>
             </View>
           }
           renderItem={({ item }) => {
@@ -306,11 +350,7 @@ export default function CheckoutScreen() {
                   )}
                 </View>
                 <View style={s.cardBody}>
-                  <Text style={s.cardService} numberOfLines={1}>
-                    {item.serviceName ?? (item.customer
-                      ? `${item.customer?.firstName} ${item.customer?.lastName}`
-                      : 'Checkout')}
-                  </Text>
+                  <Text style={s.cardService} numberOfLines={1}>{checkoutTitle(item)}</Text>
                   {item.staff && (
                     <Text style={s.cardStaff}>{item.staff.firstName} {item.staff.lastName}</Text>
                   )}
@@ -318,7 +358,14 @@ export default function CheckoutScreen() {
                     {format(new Date(item.checkedOutAt), 'd MMM HH:mm', { locale: tr })}
                   </Text>
                 </View>
-                <Text style={s.cardTotal}>₺{(item.total / 100).toLocaleString('tr-TR')}</Text>
+                <View style={s.cardAmounts}>
+                  <Text style={s.cardTotal}>₺{(item.total / 100).toLocaleString('tr-TR')}</Text>
+                  {(item.dueAmount ?? 0) > 0 && (
+                    <Text style={s.cardDue}>
+                      ₺{((item.dueAmount ?? 0) / 100).toLocaleString('tr-TR')} kalan
+                    </Text>
+                  )}
+                </View>
               </TouchableOpacity>
             );
           }}
@@ -361,14 +408,57 @@ function CheckoutForm({
   const [tipCustom, setTipCustom] = useState(checkout?.tipAmount ? String(checkout.tipAmount / 100) : '');
   const [method, setMethod] = useState<PayMethod>(checkout?.paymentMethod ?? 'CASH');
   const [notes, setNotes] = useState(checkout?.notes ?? '');
+  /** Kayıtlı olmayan müşteri için yalnızca ad-soyad; telefon zorunlu değil. */
+  const [guestName, setGuestName] = useState('');
+  /** Boş bırakılırsa tamamı tahsil edilmiş sayılır (eski davranış). */
+  const [paidAmount, setPaidAmount] = useState('');
+  /** Seçilen hizmetler. Doluysa toplam bunlardan hesaplanır. */
+  const [lines, setLines] = useState<SaleLine[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const { data: serviceList } = useApiQuery<PanelServiceLite[]>(
+    ['biz-services-for-sale', businessId],
+    `/api/businesses/${businessId}/services/manage`,
+    { enabled: !!businessId },
+  );
+
+  const addLine = (service: PanelServiceLite) => {
+    setLines((current) => {
+      const existing = current.find((line) => line.serviceId === service.id);
+      if (existing) {
+        return current.map((line) =>
+          line.serviceId === service.id ? { ...line, quantity: line.quantity + 1 } : line,
+        );
+      }
+      return [...current, {
+        serviceId: service.id,
+        nameSnapshot: service.name,
+        unitPrice: service.price,
+        quantity: 1,
+        discount: 0,
+      }];
+    });
+  };
+
+  const changeQuantity = (serviceId: string, delta: number) => {
+    setLines((current) => current
+      .map((line) => line.serviceId === serviceId
+        ? { ...line, quantity: Math.max(0, line.quantity + delta) }
+        : line)
+      .filter((line) => line.quantity > 0));
+  };
+
+  // Kalem varsa tutar alanı kilitlenir; toplam kalemlerden gelir.
+  const linesSubtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
   const [editableServiceName, setEditableServiceName] = useState(checkout?.serviceName ?? serviceName ?? '');
   const [saving, setSaving] = useState(false);
 
   const PAY_METHODS: { key: PayMethod; label: string; icon: ComponentProps<typeof Feather>['name'] }[] = [
-    { key: 'CASH',   label: 'Nakit',  icon: 'dollar-sign' },
-    { key: 'CARD',   label: 'Kart',   icon: 'credit-card' },
-    { key: 'ONLINE', label: 'Online', icon: 'smartphone' },
-    { key: 'OTHER',  label: 'Diğer',  icon: 'more-horizontal' },
+    { key: 'CASH',     label: 'Nakit',  icon: 'dollar-sign' },
+    { key: 'CARD',     label: 'Kart',   icon: 'credit-card' },
+    { key: 'TRANSFER', label: 'Havale', icon: 'repeat' },
+    { key: 'ONLINE',   label: 'Online', icon: 'smartphone' },
+    { key: 'OTHER',    label: 'Diğer',  icon: 'more-horizontal' },
   ];
 
   /**
@@ -380,15 +470,24 @@ function CheckoutForm({
     setter(/^0[0-9]/.test(next) ? next.replace(/^0+/, '') : next);
   };
 
-  const sub = parseFloat(subtotal) || 0;
+  const sub = lines.length > 0 ? linesSubtotal : (parseFloat(subtotal) || 0);
   const disc = parseFloat(discount) || 0;
   const tipAmt = tipMode === 'preset'
     ? Math.round(sub * tipPreset / 100 * 100) / 100
     : (parseFloat(tipCustom) || 0);
   const total = Math.max(0, sub - disc + tipAmt);
 
+  const paidNum = paidAmount.trim() === '' ? null : parseFloat(paidAmount.replace(',', '.'));
+  const totalKurus = Math.round(total * 100);
+  const paidKurus = paidNum === null ? totalKurus : Math.round(paidNum * 100);
+  const dueKurus = Math.max(0, totalKurus - paidKurus);
+
   const handleSave = async () => {
     if (sub <= 0) { Toast.show({ type: 'error', text1: 'Tutar giriniz' }); return; }
+    if (paidKurus > totalKurus) {
+      Toast.show({ type: 'error', text1: 'Tahsil edilen tutar toplamdan fazla olamaz' });
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -401,6 +500,11 @@ function CheckoutForm({
         paymentMethod: method,
         notes: notes.trim() || undefined,
         serviceName: editableServiceName.trim() || null,
+        // Kayitli olmayan musteri: yalnizca bu adisyona ait ad. Kalici musteri
+        // kaydini degistirmez, telefon zorunlu degil.
+        guestName: guestName.trim() || undefined,
+        // Tahsil edilen tutar; kalan borc otomatik hesaplanir.
+        paidAmount: paidKurus,
       };
       const res = checkout
         ? await api.patch(`/api/businesses/${businessId}/checkouts/${checkout.id}`, {
@@ -453,18 +557,70 @@ function CheckoutForm({
           />
         </View>
 
+        {/* ── Hizmetler ── */}
+        <View style={f.section}>
+          <View style={f.lineHeaderRow}>
+            <Text style={f.sectionLabel}>HİZMETLER</Text>
+            <TouchableOpacity onPress={() => setPickerOpen((open) => !open)}>
+              <Text style={f.lineAdd}>{pickerOpen ? 'Kapat' : '+ Hizmet ekle'}</Text>
+            </TouchableOpacity>
+          </View>
+
+          {pickerOpen && (
+            <View style={f.pickerBox}>
+              {(serviceList ?? []).filter((service) => service.isActive).map((service) => (
+                <TouchableOpacity
+                  key={service.id}
+                  style={f.pickerRow}
+                  onPress={() => addLine(service)}
+                >
+                  <Text style={f.pickerName} numberOfLines={1}>{service.name}</Text>
+                  <Text style={f.pickerPrice}>₺{service.price.toLocaleString('tr-TR')}</Text>
+                </TouchableOpacity>
+              ))}
+              {(serviceList ?? []).filter((service) => service.isActive).length === 0 && (
+                <Text style={f.pickerEmpty}>Tanımlı aktif hizmet yok</Text>
+              )}
+            </View>
+          )}
+
+          {lines.map((line) => (
+            <View key={line.serviceId} style={f.lineRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={f.lineName} numberOfLines={1}>{line.nameSnapshot}</Text>
+                <Text style={f.lineMeta}>
+                  ₺{line.unitPrice.toLocaleString('tr-TR')} × {line.quantity}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => changeQuantity(line.serviceId, -1)} hitSlop={8}>
+                <Feather name="minus-circle" size={20} color={colors.textTertiary} />
+              </TouchableOpacity>
+              <Text style={f.lineQty}>{line.quantity}</Text>
+              <TouchableOpacity onPress={() => changeQuantity(line.serviceId, 1)} hitSlop={8}>
+                <Feather name="plus-circle" size={20} color={colors.primary} />
+              </TouchableOpacity>
+              <Text style={f.lineTotal}>
+                ₺{(line.unitPrice * line.quantity).toLocaleString('tr-TR')}
+              </Text>
+            </View>
+          ))}
+        </View>
+
         {/* ── Tutar ── */}
         <View style={f.section}>
-          <Text style={f.sectionLabel}>TUTAR</Text>
+          <Text style={f.sectionLabel}>
+            {lines.length > 0 ? 'TUTAR (HİZMETLERDEN HESAPLANDI)' : 'TUTAR'}
+          </Text>
           <View style={f.amountInputWrap}>
             <Text style={f.currencyPrefix}>₺</Text>
             <TextInput
               style={f.amountInput}
-              value={subtotal}
+              value={lines.length > 0 ? linesSubtotal.toFixed(2) : subtotal}
               onChangeText={amountChange(setSubtotal)}
               keyboardType="decimal-pad"
               placeholder="0.00"
               placeholderTextColor={colors.textTertiary}
+              editable={lines.length === 0}
             />
           </View>
         </View>
@@ -559,6 +715,45 @@ function CheckoutForm({
 
         {/* ── Not ── */}
         <View style={f.section}>
+          {/* Kayıtlı olmayan müşteri — telefon istenmez, kalıcı kaydı etkilemez. */}
+          {!customerId && (
+            <View style={f.section}>
+              <Text style={f.sectionLabel}>MÜŞTERİ ADI (KAYITLI DEĞİLSE)</Text>
+              <View style={f.smallInputWrap}>
+                <TextInput
+                  style={f.smallInput}
+                  value={guestName}
+                  onChangeText={setGuestName}
+                  placeholder="Ad Soyad"
+                  placeholderTextColor={colors.textTertiary}
+                  autoCapitalize="words"
+                />
+              </View>
+            </View>
+          )}
+
+          {/* Tahsilat — boş bırakılırsa tamamı tahsil edilmiş sayılır. */}
+          <View style={f.section}>
+            <Text style={f.sectionLabel}>TAHSİL EDİLEN (VERESİYE İÇİN AZ GİRİN)</Text>
+            <View style={f.smallInputWrap}>
+              <Text style={f.currencyPrefix}>₺</Text>
+              <TextInput
+                style={f.smallInput}
+                value={paidAmount}
+                onChangeText={amountChange(setPaidAmount)}
+                keyboardType="decimal-pad"
+                placeholder={total.toFixed(2)}
+                placeholderTextColor={colors.textTertiary}
+              />
+            </View>
+            {dueKurus > 0 && (
+              <Text style={f.dueHint}>
+                Kalan borç: ₺{(dueKurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
+                {'  '}· Borç Takibi ekranından tahsil edebilirsiniz
+              </Text>
+            )}
+          </View>
+
           <Text style={f.sectionLabel}>NOT (İSTEĞE BAĞLI)</Text>
           <TextInput
             style={f.notesInput}
@@ -858,7 +1053,9 @@ const s = StyleSheet.create({
   cardService: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
   cardStaff: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
   cardDate: { fontSize: 11, color: colors.textTertiary, marginTop: 2 },
-  cardTotal: { paddingRight: spacing[3], fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  cardAmounts: { paddingRight: spacing[3], alignItems: 'flex-end' },
+  cardTotal: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  cardDue: { fontSize: 11, color: '#ef4444', marginTop: 2 },
   empty: { alignItems: 'center', paddingTop: 80, gap: spacing[3] },
   emptyText: { fontSize: fontSize.sm, color: colors.textTertiary },
 });
@@ -877,6 +1074,36 @@ const f = StyleSheet.create({
   servicePillPrice: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.bold },
 
   section: { marginBottom: spacing[4] },
+  lineHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  lineAdd: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold as any },
+  pickerBox: {
+    borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
+    marginTop: spacing[2], maxHeight: 220, overflow: 'hidden',
+  },
+  pickerRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: spacing[3], paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
+  },
+  pickerName: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary },
+  pickerPrice: { fontSize: fontSize.sm, color: colors.textSecondary },
+  pickerEmpty: { padding: spacing[3], fontSize: fontSize.xs, color: colors.textTertiary },
+  lineRow: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[2],
+    paddingVertical: spacing[2],
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
+  },
+  lineName: { fontSize: fontSize.sm, color: colors.textPrimary },
+  lineMeta: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
+  lineQty: { minWidth: 22, textAlign: 'center', fontSize: fontSize.sm, color: colors.textPrimary },
+  lineTotal: {
+    minWidth: 72, textAlign: 'right',
+    fontSize: fontSize.sm, fontWeight: fontWeight.semibold as any, color: colors.textPrimary,
+  },
+  dueHint: {
+    fontSize: fontSize.xs, color: colors.warning,
+    marginTop: spacing[2], lineHeight: 16,
+  },
   sectionLabel: {
     fontSize: 11, fontWeight: fontWeight.bold, color: colors.textTertiary,
     textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: spacing[2],

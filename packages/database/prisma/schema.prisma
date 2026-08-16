@@ -32,6 +32,8 @@ enum AppointmentStatus {
 enum CheckoutPaymentMethod {
   CASH
   CARD
+  /// Havale / EFT
+  TRANSFER
   ONLINE
   OTHER
 }
@@ -134,6 +136,7 @@ model User {
   deviceTokens           DeviceToken[]
   manualLinks            ManualCustomer[]
   checkouts              Checkout[]
+  checkoutPayments       CheckoutPayment[]
   customerPackages       CustomerPackage[]
   packageLedgerEntries   PackageLedgerEntry[] @relation("PackageLedgerActorUser")
   favorites              CustomerFavorite[]
@@ -269,6 +272,9 @@ model Business {
   qrCodes           QrCode[]
   adminNotes        AdminNote[]
   supportTickets    SupportTicket[]
+  checkoutPayments  CheckoutPayment[]
+  expenses          Expense[]
+  expenseCategories ExpenseCategory[]
   abuseReports      AbuseReport[]
   auditLogs         AdminAuditLog[]
   messageLogs       MessageLog[]
@@ -397,6 +403,7 @@ model Service {
   campaignServices CampaignService[]
   packageTemplateItems PackageTemplateItem[]
   customerPackageItems CustomerPackageItem[]
+  checkoutItems        CheckoutItem[]
 
   @@index([businessId, isActive])
   @@index([businessId, sortOrder])
@@ -468,6 +475,7 @@ model Staff {
   portfolioImages BusinessPortfolioImage[]
   workHours     StaffWorkHour[]
   checkouts     Checkout[]
+  expenses      Expense[]
   timeOffs      TimeOff[]
   googleCalendarConnections GoogleCalendarConnection[]
   packageTemplateStaff PackageTemplateStaff[]
@@ -990,6 +998,8 @@ model SupportTicket {
   status          SupportTicketStatus   @default(OPEN)
   priority        SupportTicketPriority @default(MEDIUM)
   source          SupportTicketSource   @default(BUSINESS)
+  /// Opsiyonel ekran goruntusu URL'leri.
+  attachments     String[]              @default([])
   resolvedAt      DateTime?             @map("resolved_at")
   createdAt       DateTime              @default(now()) @map("created_at")
   updatedAt       DateTime              @updatedAt @map("updated_at")
@@ -1206,6 +1216,7 @@ model ManualCustomer {
   business   Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
   linkedUser User?      @relation(fields: [linkedUserId], references: [id], onDelete: SetNull)
   checkouts  Checkout[]
+  checkoutPayments CheckoutPayment[]
   appointments Appointment[]
   customerPackages CustomerPackage[]
 
@@ -1231,8 +1242,18 @@ model Checkout {
   paymentStatus    CheckoutPaymentStatus @default(PAID) @map("payment_status")
   notes            String?
   serviceName      String?               @map("service_name")
+  /// Kayitli olmayan musteri icin yalnizca bu adisyona ait ad-soyad.
+  /// ManualCustomer kaydina yazilmaz; kalici musteri bilgisini degistirmez.
+  guestName        String?               @map("guest_name")
+  /// Iptal edilen adisyon: gecmis raporlar bozulmasin diye satir silinmez.
+  isCancelled      Boolean               @default(false) @map("is_cancelled")
+  cancelledAt      DateTime?             @map("cancelled_at")
+  cancelReason     String?               @map("cancel_reason")
+  createdById      String?               @map("created_by_id") @db.Uuid
+  updatedById      String?               @map("updated_by_id") @db.Uuid
   checkedOutAt     DateTime              @default(now()) @map("checked_out_at")
   createdAt        DateTime              @default(now()) @map("created_at")
+  updatedAt        DateTime              @updatedAt @map("updated_at")
 
   business       Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
   appointment    Appointment?    @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
@@ -1240,11 +1261,119 @@ model Checkout {
   customer       User?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
   manualCustomer ManualCustomer? @relation(fields: [manualCustomerId], references: [id], onDelete: SetNull)
   customerPackages CustomerPackage[]
+  items            CheckoutItem[]
+  payments         CheckoutPayment[]
 
   @@index([businessId])
   @@index([businessId, checkedOutAt])
+  @@index([businessId, isCancelled, checkedOutAt])
   @@index([staffId])
   @@map("checkouts")
+}
+
+/// Adisyondaki tek hizmet satiri.
+/// Fiyat ve ad SNAPSHOT: hizmet sonradan silinse veya fiyati degisse bile
+/// gecmis satis kaydi satis anindaki haliyle kalir.
+model CheckoutItem {
+  id           String   @id @default(uuid()) @db.Uuid
+  checkoutId   String   @map("checkout_id") @db.Uuid
+  serviceId    String?  @map("service_id") @db.Uuid
+  nameSnapshot String   @map("name_snapshot")
+  unitPrice    Int      @map("unit_price")
+  quantity     Int      @default(1)
+  discount     Int      @default(0)
+  total        Int
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  checkout Checkout @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+  service  Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+
+  @@index([checkoutId])
+  @@index([serviceId])
+  @@map("checkout_items")
+}
+
+/// Tahsilat kaydi. Kismi odeme ve sonradan yapilan borc tahsilati burada tutulur;
+/// kasa raporu gelirleri YALNIZCA bu tablodan hesaplanir, boylece ayni tutar hem
+/// satis geliri hem tahsilat olarak iki kez sayilmaz.
+model CheckoutPayment {
+  id               String                @id @default(uuid()) @db.Uuid
+  businessId       String                @map("business_id") @db.Uuid
+  /// Manuel borc tahsilatinda adisyona bagli olmayabilir.
+  checkoutId       String?               @map("checkout_id") @db.Uuid
+  customerId       String?               @map("customer_id") @db.Uuid
+  manualCustomerId String?               @map("manual_customer_id") @db.Uuid
+  amount           Int
+  method           CheckoutPaymentMethod
+  paidAt           DateTime              @default(now()) @map("paid_at")
+  note             String?
+  isCancelled      Boolean               @default(false) @map("is_cancelled")
+  createdById      String?               @map("created_by_id") @db.Uuid
+  createdAt        DateTime              @default(now()) @map("created_at")
+  updatedAt        DateTime              @updatedAt @map("updated_at")
+
+  business       Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  checkout       Checkout?       @relation(fields: [checkoutId], references: [id], onDelete: SetNull)
+  customer       User?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  manualCustomer ManualCustomer? @relation(fields: [manualCustomerId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, isCancelled, paidAt])
+  @@index([checkoutId])
+  @@index([manualCustomerId])
+  @@index([customerId])
+  @@map("checkout_payments")
+}
+
+/// Masraf kategorisi.
+/// businessId null olan kayitlar sistem varsayilanidir ve tum isletmelerde
+/// secilebilir; dolu olanlar yalnizca o isletmeye aittir.
+model ExpenseCategory {
+  id         String   @id @default(uuid()) @db.Uuid
+  businessId String?  @map("business_id") @db.Uuid
+  name       String
+  sortOrder  Int      @default(0) @map("sort_order")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  business Business? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  expenses Expense[]
+
+  /// Ayni isletmede ayni isimde iki kategori olmasin.
+  @@unique([businessId, name])
+  @@index([businessId, isActive])
+  @@map("expense_categories")
+}
+
+model Expense {
+  id            String                @id @default(uuid()) @db.Uuid
+  businessId    String                @map("business_id") @db.Uuid
+  categoryId    String?               @map("category_id") @db.Uuid
+  description   String
+  /// Masrafin ait oldugu gun (Istanbul saatine gore gun basi).
+  expenseDate   DateTime              @map("expense_date")
+  amount        Int
+  paymentMethod CheckoutPaymentMethod @map("payment_method")
+  /// Harcamayi yapan personel.
+  staffId       String?               @map("staff_id") @db.Uuid
+  notes         String?
+  /// Fis/fatura gorseli. Opsiyonel.
+  receiptUrl    String?               @map("receipt_url")
+  isCancelled   Boolean               @default(false) @map("is_cancelled")
+  cancelledAt   DateTime?             @map("cancelled_at")
+  createdById   String?               @map("created_by_id") @db.Uuid
+  updatedById   String?               @map("updated_by_id") @db.Uuid
+  createdAt     DateTime              @default(now()) @map("created_at")
+  updatedAt     DateTime              @updatedAt @map("updated_at")
+
+  business Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  category ExpenseCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  staff    Staff?           @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, isCancelled, expenseDate])
+  @@index([categoryId])
+  @@index([staffId])
+  @@map("expenses")
 }
 
 model PackageTemplate {

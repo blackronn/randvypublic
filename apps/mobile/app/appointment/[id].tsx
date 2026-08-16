@@ -15,6 +15,7 @@ import { Feather } from '@expo/vector-icons';
 import GorhomBottomSheet from '@gorhom/bottom-sheet';
 import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
 import { useApiQuery, useApiMutation } from '@/hooks/useApi';
+import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { ScreenShell } from '@/components/ScreenShell';
 import { Badge, EmptyState, Avatar, Button, StarRating, AppBottomSheet } from '@/components/ui';
 import { formatAppointmentDate } from '@/utils/date';
@@ -59,6 +60,22 @@ interface Review {
 interface Appointment {
   id: string;
   customerId: string;
+  walkInName?: string | null;
+  customer?: {
+    id: string;
+    firstName: string;
+    lastName?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    avatarUrl?: string | null;
+  } | null;
+  manualCustomer?: {
+    id: string;
+    firstName: string;
+    lastName?: string | null;
+    phone?: string | null;
+    email?: string | null;
+  } | null;
   businessId: string;
   staffId: string;
   serviceId: string;
@@ -91,6 +108,7 @@ const CANCEL_REASONS = [
 export default function AppointmentDetailScreen() {
   const { id, review } = useLocalSearchParams<{ id: string; review?: string }>();
   const router = useRouter();
+  const { businessId: ownedBusinessId } = useOwnedBusiness();
 
   // Bottom Sheet Refs
   const cancelSheetRef = useRef<GorhomBottomSheet>(null);
@@ -125,7 +143,16 @@ export default function AppointmentDetailScreen() {
     const appointment = detailData?.appointment;
     const shouldOpenReview = review === '1' || review === 'true';
 
-    if (!shouldOpenReview || !appointment || appointment.status !== 'COMPLETED' || appointment.review) {
+    // Isletme kendi randevusuna bakarken degerlendirme sayfasi acilmamali.
+    const viewingOwnBusiness = !!ownedBusinessId && appointment?.business?.id === ownedBusinessId;
+
+    if (
+      !shouldOpenReview
+      || !appointment
+      || viewingOwnBusiness
+      || appointment.status !== 'COMPLETED'
+      || appointment.review
+    ) {
       return;
     }
 
@@ -134,11 +161,11 @@ export default function AppointmentDetailScreen() {
     }, 350);
 
     return () => clearTimeout(timer);
-  }, [detailData?.appointment, review]);
+  }, [detailData?.appointment, review, ownedBusinessId]);
 
   if (isLoading) {
     return (
-      <ScreenShell title="Randevu Detayı" subtitle="Yükleniyor..." onBack={() => router.back()} compactHeader>
+      <ScreenShell subtitle="Yükleniyor..." compactHeader>
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
           <Text style={styles.loadingText}>Randevu detayları yükleniyor...</Text>
@@ -149,7 +176,7 @@ export default function AppointmentDetailScreen() {
 
   if (error || !detailData?.appointment) {
     return (
-      <ScreenShell title="Randevu Detayı" subtitle="Hata oluştu" onBack={() => router.back()} compactHeader>
+      <ScreenShell subtitle="Hata oluştu" compactHeader>
         <View style={styles.centerContainer}>
           <EmptyState
             icon={<Feather name="alert-triangle" size={48} color={colors.error} />}
@@ -273,12 +300,22 @@ export default function AppointmentDetailScreen() {
   const statusInfo = getStatusInfo(appointment.status);
   const isCancellable = appointment.status === 'PENDING' || appointment.status === 'CONFIRMED';
   const isCompleted = appointment.status === 'COMPLETED';
+  /// Randevu, kullanicinin kendi isletmesine mi ait?
+  const isOwnBusiness = !!ownedBusinessId && appointment.business.id === ownedBusinessId;
+
+  // Musteri bilgisi uc kaynaktan gelebilir: uygulama uyesi, isletmenin manuel
+  // musteri kaydi veya yalnizca isim girilmis walk-in.
+  const bookedBy = appointment.customer ?? appointment.manualCustomer ?? null;
+  const customerName = bookedBy
+    ? `${bookedBy.firstName} ${bookedBy.lastName ?? ''}`.trim()
+    : appointment.walkInName?.trim() || 'İsimsiz müşteri';
+  const customerPhone = bookedBy?.phone ?? null;
+  const customerDigits = customerPhone?.replace(/[^0-9+]/g, '') ?? '';
 
   return (
     <ScreenShell
-      title="Randevu Detayı"
+      // Baslik native header'da; burada tekrar yazilmiyor, kod kaliyor.
       subtitle={`Kod: #${appointment.id.slice(0, 8).toUpperCase()}`}
-      onBack={() => router.back()}
       compactHeader
     >
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
@@ -291,7 +328,12 @@ export default function AppointmentDetailScreen() {
           </Text>
         </View>
 
-        {/* Business Card */}
+        {/*
+          İşletme kartı ve konum yalnızca müşteriye gösterilir. İşletme kendi
+          randevusuna bakarken kendi adını, telefonunu ve adresini görmesi
+          anlamsız — ona randevu zamanı ve müşteri bilgileri lazım.
+        */}
+        {!isOwnBusiness && (
         <View style={styles.sectionCard}>
           <View style={styles.businessHeader}>
             <Avatar
@@ -340,8 +382,9 @@ export default function AppointmentDetailScreen() {
             </TouchableOpacity>
           </View>
         </View>
+        )}
 
-        {/* Location Card */}
+        {!isOwnBusiness && (
         <View style={styles.sectionCard}>
           <Text style={styles.sectionTitle}>Konum</Text>
           <View style={styles.locationRow}>
@@ -367,6 +410,52 @@ export default function AppointmentDetailScreen() {
             </Text>
           </TouchableOpacity>
         </View>
+        )}
+
+        {/* Musteri karti — yalnizca isletme kendi randevusuna bakarken. */}
+        {isOwnBusiness && (
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Müşteri</Text>
+            <View style={styles.businessHeader}>
+              <Avatar
+                name={customerName}
+                url={appointment.customer?.avatarUrl || undefined}
+                size="lg"
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.businessName}>{customerName}</Text>
+                <Text style={styles.businessSub}>
+                  {customerPhone ?? 'Telefon kayıtlı değil'}
+                </Text>
+                {bookedBy?.email ? (
+                  <Text style={styles.businessSub}>{bookedBy.email}</Text>
+                ) : null}
+              </View>
+            </View>
+
+            <View style={styles.businessActions}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                disabled={!customerDigits}
+                onPress={() => void Linking.openURL(`sms:${customerDigits}`)}
+                style={[styles.actionBtn, styles.actionBtnOutline, !customerDigits && { opacity: 0.5 }]}
+              >
+                <Feather name="message-circle" size={16} color={colors.primary} />
+                <Text style={styles.actionBtnTextOutline}>SMS</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.8}
+                disabled={!customerDigits}
+                onPress={() => void Linking.openURL(`tel:${customerDigits}`)}
+                style={[styles.actionBtn, styles.actionBtnPrimary, !customerDigits && { opacity: 0.5 }]}
+              >
+                <Feather name="phone" size={16} color={colors.white} />
+                <Text style={styles.actionBtnTextPrimary}>Ara</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
 
         {/* Date & Time Card */}
         <View style={styles.sectionCard}>
@@ -457,9 +546,15 @@ export default function AppointmentDetailScreen() {
         ) : null}
 
         {/* Reviews Section Card */}
-        {isCompleted && (
+        {/*
+          Isletme kendi randevusuna bakarken degerlendirme istenmez; yalnizca
+          musterinin yazdigi yorum varsa salt okunur gosterilir.
+        */}
+        {isCompleted && (!isOwnBusiness || appointment.review) && (
           <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>Hizmet Değerlendirmesi</Text>
+            <Text style={styles.sectionTitle}>
+              {isOwnBusiness ? 'Müşteri Değerlendirmesi' : 'Hizmet Değerlendirmesi'}
+            </Text>
             {appointment.review ? (
               <View style={styles.reviewContainer}>
                 <View style={styles.reviewStarsRow}>

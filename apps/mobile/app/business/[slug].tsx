@@ -611,11 +611,14 @@ export default function BusinessProfileScreen() {
             )}
 
             {/* Header buttons */}
-            <View style={[s.headerBtns, { top: insets.top + 8 }]}>
-              <TouchableOpacity style={s.headerBtn} onPress={() => router.back()}>
-                <Feather name="arrow-left" size={20} color={colors.textPrimary} />
-              </TouchableOpacity>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
+            {/*
+              Fotoğrafın üstünde native başlık var; galeri zaten güvenli alanın
+              altında başlıyor. Buraya insets.top eklemek butonları fotoğrafın
+              ortasına kadar itiyordu — sabit küçük bir boşluk yeterli.
+            */}
+            <View style={[s.headerBtns, { top: 8 }]}>
+              {/* Geri butonu üstteki başlıkta; burada yalnızca paylaş + favori. */}
+              <View style={{ flexDirection: 'row', gap: 6 }}>
                 <TouchableOpacity style={s.headerBtn} onPress={onShare}>
                   <Feather name="share" size={18} color={colors.textPrimary} />
                 </TouchableOpacity>
@@ -716,7 +719,9 @@ const s = StyleSheet.create({
   galDots: { position: 'absolute', bottom: 10, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 5 },
   galDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.45)' },
   galDotActive: { width: 18, backgroundColor: '#fff' },
-  headerBtns: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between' },
+  // Geri sol ust kosede, paylas+favori sag ust kosede: fotografin kenarlarina
+  // yaslanmalari icin bosluk minimumda.
+  headerBtns: { position: 'absolute', left: 6, right: 6, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'flex-start' },
   headerBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.92)', alignItems: 'center', justifyContent: 'center', ...shadow.sm },
   headerBtnFav: { backgroundColor: '#ef4444' },
 

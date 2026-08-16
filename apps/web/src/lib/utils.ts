@@ -23,6 +23,16 @@ export function formatDuration(minutes: number) {
   return m === 0 ? `${h} sa` : `${h} sa ${m} dk`;
 }
 
+/**
+ * API hatasından kullanıcıya gösterilecek mesajı çıkarır.
+ * Sunucu Türkçe bir `message` döndüyse onu, yoksa verilen yedeği kullanır.
+ */
+export function apiMessage(error: unknown, fallback: string): string {
+  const response = (error as { response?: { data?: { message?: string; error?: string } } })
+    ?.response;
+  return response?.data?.message ?? response?.data?.error ?? fallback;
+}
+
 export function initialsFromName(name?: string | null) {
   if (!name) return '';
   return name

@@ -9,7 +9,7 @@ import { getIstanbulDateRange } from '../../utils/time.js';
 import { dispatchInAppNotification } from '../../utils/notify.helpers.js';
 import { deliverAppointmentCancellation } from '../../utils/appointment-cancellation.js';
 import { syncAppointmentToGoogleCalendar } from '../calendar/google-calendar.service.js';
-import { timeOffAppointmentRange, timeOffCancellationReason } from './time-off-policy.js';
+import { timeOffAppointmentRanges, timeOffCancellationReason } from './time-off-policy.js';
 
 export const timeOffRouter = Router({ mergeParams: true });
 
@@ -52,11 +52,14 @@ interface TimeOffBody {
 
 function parseTimeOffBody(value: TimeOffBody) {
   const isAllDay = value.isAllDay ?? true;
-  const range = timeOffAppointmentRange({ ...value, isAllDay });
-  if (range.end <= range.start) {
-    throw new AppError('Bitiş başlangıçtan sonra olmalıdır', 400, ErrorCodes.VALIDATION_ERROR);
+  // Saatlik izin cok gunluyse her gun icin ayri aralik doner.
+  const ranges = timeOffAppointmentRanges({ ...value, isAllDay });
+  for (const range of ranges) {
+    if (range.end <= range.start) {
+      throw new AppError('Bitiş başlangıçtan sonra olmalıdır', 400, ErrorCodes.VALIDATION_ERROR);
+    }
   }
-  return { ...value, isAllDay, range };
+  return { ...value, isAllDay, ranges, range: ranges[0] };
 }
 
 // ─── Listele ────────────────────────────────────────────────────────────────
@@ -114,7 +117,7 @@ timeOffRouter.post(
     const { businessId } = req.params as { businessId: string };
     const input = parseTimeOffBody(req.body as TimeOffBody);
     const {
-      staffId, isAllDay, reason, cancelConflictingAppointments, range,
+      staffId, isAllDay, reason, cancelConflictingAppointments, ranges,
     } = input;
 
     await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
@@ -134,8 +137,10 @@ timeOffRouter.post(
             businessId,
             ...(staffId ? { staffId } : {}),
             status: { in: [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED] },
-            startTime: { lt: range.end },
-            endTime: { gt: range.start },
+            OR: ranges.map((range) => ({
+              startTime: { lt: range.end },
+              endTime: { gt: range.start },
+            })),
           },
           include: {
             customer: {
@@ -194,21 +199,26 @@ timeOffRouter.post(
           });
         }
 
-        const created = await tx.timeOff.create({
-          data: {
-            businessId,
-            staffId: staffId ?? null,
-            startDate: range.start,
-            endDate: range.end,
-            isAllDay,
-            reason: reason ?? null,
-          },
-          include: {
-            staff: { select: { id: true, firstName: true, lastName: true, color: true } },
-          },
-        });
+        // Her aralik ayri kayit: saatlik izinde gunler birbirine baglanmamali.
+        const createdRows = [];
+        for (const range of ranges) {
+          createdRows.push(await tx.timeOff.create({
+            data: {
+              businessId,
+              staffId: staffId ?? null,
+              startDate: range.start,
+              endDate: range.end,
+              isAllDay,
+              reason: reason ?? null,
+            },
+            include: {
+              staff: { select: { id: true, firstName: true, lastName: true, color: true } },
+            },
+          }));
+        }
+        const created = createdRows[0];
 
-        return { created, cancelledAppointments: conflicts };
+        return { created, createdCount: createdRows.length, cancelledAppointments: conflicts };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
@@ -274,7 +284,17 @@ timeOffRouter.patch(
   asyncHandler(async (req, res) => {
     const { businessId, id } = req.params as { businessId: string; id: string };
     const input = parseTimeOffBody(req.body as TimeOffBody);
-    const { staffId, isAllDay, reason, cancelConflictingAppointments, range } = input;
+    const { staffId, isAllDay, reason, cancelConflictingAppointments, range, ranges } = input;
+
+    // Guncelleme tek kayit uzerinde calisiyor. Saatlik izni cok gune yaymak
+    // birden fazla kayit gerektirdigi icin burada desteklenmiyor.
+    if (ranges.length > 1) {
+      throw new AppError(
+        'Saatlik izni birden fazla güne yaymak için kaydı silip yeniden oluşturun',
+        400,
+        ErrorCodes.VALIDATION_ERROR,
+      );
+    }
 
     await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
 
@@ -295,8 +315,10 @@ timeOffRouter.patch(
             businessId,
             ...(staffId ? { staffId } : {}),
             status: { in: [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED] },
-            startTime: { lt: range.end },
-            endTime: { gt: range.start },
+            OR: ranges.map((range) => ({
+              startTime: { lt: range.end },
+              endTime: { gt: range.start },
+            })),
           },
           include: {
             customer: { select: { firstName: true, lastName: true } },

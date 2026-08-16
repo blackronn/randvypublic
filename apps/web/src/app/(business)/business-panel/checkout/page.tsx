@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { Pencil, Trash2 } from 'lucide-react';
 
 type Period = 'today' | 'week' | 'month' | 'all';
-type PayMethod = 'CASH' | 'CARD' | 'ONLINE' | 'OTHER';
+type PayMethod = 'CASH' | 'CARD' | 'TRANSFER' | 'ONLINE' | 'OTHER';
 
 interface CheckoutItem {
   id: string;
@@ -24,14 +24,25 @@ interface CheckoutItem {
   serviceName?: string;
   notes?: string;
   checkedOutAt: string;
+  /** Kaydı olmayan müşteri için girilen ad; kalıcı müşteri kaydını değiştirmez. */
+  guestName?: string | null;
+  /** Tahsil edilen ve kalan tutar — sunucuda tahsilat kayıtlarından hesaplanır. */
+  paidAmount?: number;
+  dueAmount?: number;
+  paymentStatus?: 'PENDING' | 'PARTIALLY_PAID' | 'PAID';
+  items?: Array<{ id: string; nameSnapshot: string; quantity: number }>;
   staff?: { firstName: string; lastName: string };
   customer?: { firstName: string; lastName: string };
+  manualCustomer?: { firstName: string; lastName: string | null } | null;
   appointment?: { id: string; startTime: string };
 }
 
 interface Summary {
   totalRevenue: number;
   totalTips: number;
+  /** Tahsil edilen toplam — adisyon tutarından değil, tahsilatlardan gelir. */
+  totalCollected?: number;
+  totalDue?: number;
   count: number;
 }
 
@@ -42,11 +53,35 @@ interface CheckoutResponse {
 }
 
 const PAY_LABEL: Record<PayMethod, string> = {
-  CASH: 'Nakit', CARD: 'Kart', ONLINE: 'Online', OTHER: 'Diğer',
+  CASH: 'Nakit', CARD: 'Kredi Kartı', TRANSFER: 'Havale', ONLINE: 'Online Ödeme', OTHER: 'Diğer',
 };
 
 const fmt = (kurus: number) =>
   `₺${(kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** Adisyonun hizmet başlığı: kalemler varsa onlardan, yoksa eski tekil ada düşer. */
+function lineLabel(checkout: CheckoutItem): string {
+  if (checkout.items && checkout.items.length > 0) {
+    return checkout.items
+      .map((item) => (item.quantity > 1 ? `${item.nameSnapshot} ×${item.quantity}` : item.nameSnapshot))
+      .join(' + ');
+  }
+  return checkout.serviceName || 'Satış';
+}
+
+/**
+ * Müşteri adı. Kalıcı kayıt (kullanıcı ya da manuel müşteri) varsa o gösterilir;
+ * yalnızca misafir adı girilmişse o kullanılır — misafir adı kalıcı kaydı ezmez.
+ */
+function customerLabel(checkout: CheckoutItem): string {
+  if (checkout.customer) {
+    return `${checkout.customer.firstName} ${checkout.customer.lastName ?? ''}`.trim();
+  }
+  if (checkout.manualCustomer) {
+    return `${checkout.manualCustomer.firstName} ${checkout.manualCustomer.lastName ?? ''}`.trim();
+  }
+  return checkout.guestName?.trim() || 'İsimsiz müşteri';
+}
 
 function periodRange(p: Period) {
   const start = (d: Date) => { d.setHours(0,0,0,0); return d; };
@@ -110,7 +145,7 @@ function CheckoutList() {
   const handleDelete = async (checkout: CheckoutItem) => {
     if (!business) return;
     const confirmed = window.confirm(
-      'Bu checkout kaydı gelir raporlarından kalıcı olarak silinecek. Bağlı randevu silinmeyecek. Devam edilsin mi?',
+      'Adisyon iptal edilir ve kasa raporundan düşer. Kayıt geçmişte kalır, bağlı randevu silinmez. Devam edilsin mi?',
     );
     if (!confirmed) return;
 
@@ -123,7 +158,7 @@ function CheckoutList() {
         qc.invalidateQueries({ queryKey: ['business-today', business.id] }),
       ]);
     } catch (error: any) {
-      window.alert(error?.response?.data?.message ?? 'Checkout silinemedi.');
+      window.alert(error?.response?.data?.message ?? 'Adisyon iptal edilemedi.');
     } finally {
       setDeletingId(null);
     }
@@ -132,8 +167,8 @@ function CheckoutList() {
   return (
     <div className="p-6 sm:p-8 max-w-5xl">
       <PanelHeader
-        title="Checkout ve Satışlar"
-        subtitle="Gelir takibi, bahşiş ve ödeme raporları"
+        title="Adisyon & Satışlar"
+        subtitle="Satış oluştur, tahsilat al ve geçmişi gör"
         right={
           <Button size="sm" onClick={() => router.push('/business-panel/checkout?mode=new')}>
             Yeni Ödeme
@@ -162,18 +197,25 @@ function CheckoutList() {
       </div>
 
       {summary && (
-        <div className="grid sm:grid-cols-3 gap-4 mb-6">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <div className="bg-white rounded-xl border border-border-soft p-4">
-            <p className="text-xs text-ink-dim">Toplam Gelir</p>
+            <p className="text-xs text-ink-dim">Satış Tutarı</p>
             <p className="text-2xl font-bold mt-1">{fmt(summary.totalRevenue ?? 0)}</p>
           </div>
           <div className="bg-white rounded-xl border border-border-soft p-4">
-            <p className="text-xs text-ink-dim">Toplam Bahşiş</p>
-            <p className="text-2xl font-bold mt-1 text-success">{fmt(summary.totalTips ?? 0)}</p>
+            <p className="text-xs text-ink-dim">Tahsil Edilen</p>
+            <p className="text-2xl font-bold mt-1 text-success">{fmt(summary.totalCollected ?? 0)}</p>
+          </div>
+          <div className="bg-white rounded-xl border border-border-soft p-4">
+            <p className="text-xs text-ink-dim">Kalan Borç</p>
+            <p className={cn('text-2xl font-bold mt-1', (summary.totalDue ?? 0) > 0 && 'text-danger')}>
+              {fmt(summary.totalDue ?? 0)}
+            </p>
           </div>
           <div className="bg-white rounded-xl border border-border-soft p-4">
             <p className="text-xs text-ink-dim">İşlem Sayısı</p>
             <p className="text-2xl font-bold mt-1">{summary.count ?? 0}</p>
+            <p className="text-xs text-ink-dim mt-0.5">{fmt(summary.totalTips ?? 0)} bahşiş</p>
           </div>
         </div>
       )}
@@ -193,6 +235,7 @@ function CheckoutList() {
                 <th className="text-right p-3">İndirim</th>
                 <th className="text-right p-3">Bahşiş</th>
                 <th className="text-right p-3">Toplam</th>
+                <th className="text-right p-3">Kalan</th>
                 <th className="text-right p-3">İşlemler</th>
               </tr>
             </thead>
@@ -206,10 +249,8 @@ function CheckoutList() {
                     })}
                   </td>
                   <td className="p-3">
-                    <p className="font-medium">{c.serviceName ?? 'Hizmet'}</p>
-                    {c.customer && (
-                      <p className="text-xs text-ink-dim">{c.customer.firstName} {c.customer.lastName}</p>
-                    )}
+                    <p className="font-medium">{lineLabel(c)}</p>
+                    <p className="text-xs text-ink-dim">{customerLabel(c)}</p>
                   </td>
                   <td className="p-3 text-ink-mid">
                     {c.staff ? `${c.staff.firstName} ${c.staff.lastName}` : '—'}
@@ -223,13 +264,20 @@ function CheckoutList() {
                     {c.tipAmount > 0 ? `+${fmt(c.tipAmount)}` : '—'}
                   </td>
                   <td className="p-3 text-right font-semibold">{fmt(c.total ?? 0)}</td>
+                  <td className="p-3 text-right">
+                    {(c.dueAmount ?? 0) > 0 ? (
+                      <span className="font-semibold text-danger">{fmt(c.dueAmount ?? 0)}</span>
+                    ) : (
+                      <Badge variant="success">Ödendi</Badge>
+                    )}
+                  </td>
                   <td className="p-3">
                     <div className="flex items-center justify-end gap-1">
                       <button
                         type="button"
                         onClick={() => router.push(`/business-panel/checkout?mode=new&edit=${c.id}`)}
                         className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-primary/10 hover:text-primary"
-                        aria-label="Checkout düzenle"
+                        aria-label="Adisyonu düzenle"
                       >
                         <Pencil size={16} />
                       </button>
@@ -238,7 +286,7 @@ function CheckoutList() {
                         onClick={() => void handleDelete(c)}
                         disabled={deletingId === c.id}
                         className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-red-50 hover:text-danger disabled:opacity-50"
-                        aria-label="Checkout sil"
+                        aria-label="Adisyonu iptal et"
                       >
                         <Trash2 size={16} />
                       </button>
@@ -248,7 +296,7 @@ function CheckoutList() {
               ))}
               {checkouts.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="p-12 text-center text-ink-dim">Bu dönemde işlem yok.</td>
+                  <td colSpan={10} className="p-12 text-center text-ink-dim">Bu dönemde işlem yok.</td>
                 </tr>
               )}
             </tbody>
@@ -262,7 +310,8 @@ function CheckoutList() {
 // ─── FORM ──────────────────────────────────────────────────────────────────────
 const PAY_METHODS: { key: PayMethod; label: string }[] = [
   { key: 'CASH', label: 'Nakit' },
-  { key: 'CARD', label: 'Kart' },
+  { key: 'CARD', label: 'Kredi Kartı' },
+  { key: 'TRANSFER', label: 'Havale' },
   { key: 'ONLINE', label: 'Online' },
   { key: 'OTHER', label: 'Diğer' },
 ];
@@ -360,7 +409,7 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
       await qc.invalidateQueries({ queryKey: ['calendar', business.id] });
       onDone();
     } catch (e: any) {
-      setError(e?.response?.data?.message ?? (checkoutId ? 'Checkout güncellenemedi.' : 'Ödeme alınamadı.'));
+      setError(e?.response?.data?.message ?? (checkoutId ? 'Adisyon güncellenemedi.' : 'Ödeme alınamadı.'));
     } finally {
       setSaving(false);
     }
@@ -373,7 +422,7 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
   return (
     <div className="p-6 sm:p-8 max-w-2xl">
       <PanelHeader
-        title={checkoutId ? 'Checkout Düzenle' : 'Ödeme Al'}
+        title={checkoutId ? 'Adisyonu Düzenle' : 'Yeni Adisyon'}
         subtitle={checkoutId ? 'Finansal kayıt bilgilerini güncelle' : (serviceName ? `${serviceName}` : 'Yeni ödeme oluştur')}
         right={
           <Button size="sm" variant="ghost" onClick={() => router.push('/business-panel/checkout')}>

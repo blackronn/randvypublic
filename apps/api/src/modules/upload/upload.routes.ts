@@ -12,8 +12,8 @@ uploadRouter.post(
   authenticate,
   uploadRateLimiter,
   query('type')
-    .isIn(['avatar', 'cover', 'gallery', 'portfolio'])
-    .withMessage('type query parametresi avatar, cover, gallery veya portfolio olmalıdır'),
+    .isIn(['avatar', 'cover', 'gallery', 'portfolio', 'support', 'expense'])
+    .withMessage('type query parametresi geçersiz'),
   validateRequest,
   imageUpload.single('image'),
   asyncHandler(async (req, res) => {

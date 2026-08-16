@@ -87,13 +87,21 @@ function AnimatedStat({
 }) {
   const anim = useRef(new Animated.Value(0)).current;
   const numericValue = typeof value === 'number' ? value : parseFloat(value as string) || 0;
+  const [displayValue, setDisplayValue] = useState(0);
 
   useEffect(() => {
+    // Sayac degerini listener ile yuvarlayarak yaziyoruz. Onceki surumde
+    // anim.interpolate string aralikla ('0' -> '1250') kullaniliyordu; RN bunu
+    // karakter bazinda yorumlayip ara karelerde anlamsiz rakamlar uretiyordu.
+    const id = anim.addListener(({ value: current }) => {
+      setDisplayValue(Math.round(current));
+    });
     Animated.timing(anim, {
       toValue: numericValue,
       duration: 800,
       useNativeDriver: false,
     }).start();
+    return () => anim.removeListener(id);
   }, [numericValue]);
 
   const inner = (
@@ -118,11 +126,7 @@ function AnimatedStat({
       </View>
       <Text style={stat.value}>
         {unit && unit !== '%' ? unit : ''}
-        {typeof value === 'string' ? value : (
-          <Animated.Text>
-            {anim.interpolate({ inputRange: [0, numericValue || 1], outputRange: ['0', String(numericValue)] })}
-          </Animated.Text>
-        )}
+        {typeof value === 'string' ? value : displayValue}
         {unit === '%' ? '%' : ''}
       </Text>
       <Text style={stat.label}>{label}</Text>
@@ -281,8 +285,12 @@ export default function BugunScreen() {
   );
 
   const { data: pendingData, refetch: rPending } = useApiQuery<{ items: PanelAppointment[] }>(
-    ['biz-pending', businessId, 'mine'],
-    `/api/businesses/${businessId}/appointments?status=PENDING&limit=10&mine=true`,
+    // Kapsam 'Bekleyen' sayacıyla aynı olmalı: sayaç /stats'tan geliyor ve
+    // işletme sahibine TÜM bekleyenleri sayıyor. Liste her zaman mine=true
+    // gönderdiği için başka personele atanan randevu sayılıyor ama
+    // listelenmiyordu — sayaç 1 yazıp ekran boş kalıyordu.
+    ['biz-pending', businessId, isOwner ? 'all' : 'mine'],
+    `/api/businesses/${businessId}/appointments?status=PENDING&limit=10${isOwner ? '' : '&mine=true'}`,
     { enabled: !!businessId },
   );
 

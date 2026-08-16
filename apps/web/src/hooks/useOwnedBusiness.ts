@@ -17,6 +17,9 @@ export interface OwnedBusinessSummary {
   category?: { id: string; name: string; slug: string };
   address?: { street: string; city: string; district?: string | null } | null;
   isApproved?: boolean;
+  /** `/api/auth/me` işletme kaydını `include` ile döndüğü için bu bayraklar da gelir. */
+  whatsappConfirmationEnabled?: boolean;
+  whatsappReminderEnabled?: boolean;
 }
 
 interface MeResponse {

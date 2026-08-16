@@ -5,7 +5,9 @@ import { Feather } from '@expo/vector-icons';
 import { colors, fontSize, fontWeight, spacing } from '@/constants/theme';
 
 export interface ScreenShellProps {
-  title: string;
+  /** Boş bırakılırsa başlık satırı hiç çizilmez — ekranın kendi native
+   *  başlığı varsa iki başlık üst üste gelmesin diye. */
+  title?: string;
   subtitle?: string;
   onBack?: () => void;
   compactHeader?: boolean;
@@ -28,7 +30,7 @@ export function ScreenShell({ title, subtitle, onBack, compactHeader = false, ch
             </TouchableOpacity>
           ) : null}
           <View style={styles.titleTextWrap}>
-            <Text style={styles.title}>{title}</Text>
+            {title ? <Text style={styles.title}>{title}</Text> : null}
             {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
           </View>
         </View>

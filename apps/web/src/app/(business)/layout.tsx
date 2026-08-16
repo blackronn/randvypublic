@@ -21,6 +21,11 @@ import {
   LogOut,
   Menu,
   X,
+  DollarSign,
+  TrendingUp,
+  AlertTriangle,
+  Star,
+  Zap,
 } from '@/components/icons';
 import { useAuthStore } from '@/stores/auth.store';
 import { Avatar } from '@/components/ui/Avatar';
@@ -32,6 +37,8 @@ type NavItem = {
   label: string;
   icon: typeof LayoutDashboard;
   exact?: boolean;
+  /** Yalnızca işletme sahibine gösterilir (uç da aynı rolü zorunlu kılar). */
+  ownerOnly?: boolean;
 };
 type NavGroup = { title: string; ownerOnly?: boolean; items: NavItem[] };
 
@@ -42,6 +49,9 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/business-panel', label: 'Bugün', icon: LayoutDashboard, exact: true },
       { href: '/business-panel/calendar', label: 'Takvim', icon: Calendar },
       { href: '/business-panel/customers', label: 'Müşteriler', icon: Users },
+      { href: '/business-panel/checkout', label: 'Adisyon & Satışlar', icon: ShoppingBag },
+      { href: '/business-panel/debts', label: 'Borç Takibi', icon: AlertTriangle },
+      { href: '/business-panel/feedback', label: 'Müşteri Geri Bildirimleri', icon: Star },
     ],
   },
   {
@@ -49,7 +59,8 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/business-panel/reports', label: 'Gelir Raporu', icon: BarChart3 },
       { href: '/business-panel/appointments', label: 'Tüm Randevular', icon: Calendar },
-      { href: '/business-panel/checkout', label: 'Checkout & Satışlar', icon: ShoppingBag },
+      { href: '/business-panel/expenses', label: 'Masraflar', icon: DollarSign },
+      { href: '/business-panel/cash-report', label: 'Kasa Raporu', icon: TrendingUp, ownerOnly: true },
     ],
   },
   {
@@ -64,6 +75,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/business-panel/gallery', label: 'Galeri', icon: ImageIcon },
       { href: '/business-panel/social-media', label: 'Sosyal Medya', icon: Share2 },
       { href: '/business-panel/settings', label: 'Çalışma Saatleri', icon: Settings },
+      { href: '/business-panel/integrations', label: 'Entegrasyonlar', icon: Zap },
     ],
   },
   {
@@ -126,6 +138,7 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
               </p>
               <nav className="space-y-0.5">
                 {group.items.map((n) => {
+                  if (n.ownerOnly && !isOwner) return null;
                   const active = n.exact ? pathname === n.href : pathname.startsWith(n.href);
                   return (
                     <Link
