@@ -8,7 +8,7 @@ import {
 import { createHmac, randomInt, timingSafeEqual } from 'crypto';
 import jwt from 'jsonwebtoken';
 import {
-  assertAssignedStaffOrAdmin,
+  assertOwnerOrAssignedStaff,
   assertCanViewAppointment,
   getAppointmentOrThrow,
 } from '../../lib/appointment-access.js';
@@ -1498,8 +1498,9 @@ export class AppointmentsService {
 
   async confirm(appointmentId: string, userId: string, role: string) {
     const appointment = await getAppointmentOrThrow(appointmentId);
-    // Sadece atanan personel (veya owner, kendine atanmışsa) onaylayabilir
-    await assertAssignedStaffOrAdmin(appointment, userId, role);
+    // İşletme sahibi tüm personelin randevularını onaylayabilir; personel ise
+    // yalnızca kendisine atananları.
+    await assertOwnerOrAssignedStaff(appointment, userId, role);
 
     if (appointment.status !== AppointmentStatus.PENDING) {
       throw new AppError('Yalnızca bekleyen randevular onaylanabilir', 400, ErrorCodes.BAD_REQUEST);
@@ -1558,15 +1559,15 @@ export class AppointmentsService {
     const isCustomer = appointment.customerId === userId;
     const isAdmin = role === 'ADMIN';
 
-    // İşletme tarafı: SADECE bu randevuya ATANAN staff veya admin iptal edebilir.
-    // Owner kendi staff kaydı ile atanmışsa iptal edebilir.
-    // Diğer staff'a atanmış randevuyu owner bile iptal EDEMEZ — bu yetki o staff'a aittir.
+    // İşletme tarafı: işletme sahibi tüm randevuları, personel ise yalnızca
+    // kendisine atananları iptal edebilir.
     const isAssignedStaff = appointment.staff.userId === userId;
-    const isBusinessSide = isAdmin || isAssignedStaff;
+    const isOwner = appointment.business.ownerId === userId;
+    const isBusinessSide = isAdmin || isOwner || isAssignedStaff;
 
     if (!isCustomer && !isBusinessSide) {
       throw new AppError(
-        'Bu randevuyu iptal etme yetkiniz yok. Sadece atanan personel iptal edebilir.',
+        'Bu randevuyu iptal etme yetkiniz yok.',
         403,
         ErrorCodes.FORBIDDEN,
       );
@@ -1660,8 +1661,9 @@ export class AppointmentsService {
 
   async complete(appointmentId: string, userId: string, role: string) {
     const appointment = await getAppointmentOrThrow(appointmentId);
-    // Sadece atanan personel (veya owner, kendine atanmışsa) tamamlayabilir
-    await assertAssignedStaffOrAdmin(appointment, userId, role);
+    // İşletme sahibi tüm personelin randevusunu tamamlayabilir; personel ise
+    // yalnızca kendisine atananları.
+    await assertOwnerOrAssignedStaff(appointment, userId, role);
 
     if (appointment.status !== AppointmentStatus.CONFIRMED) {
       throw new AppError('Yalnızca onaylanmış randevular tamamlanabilir', 400, ErrorCodes.BAD_REQUEST);
@@ -1697,7 +1699,8 @@ export class AppointmentsService {
 
   async markNoShow(appointmentId: string, userId: string, role: string) {
     const appointment = await getAppointmentOrThrow(appointmentId);
-    await assertAssignedStaffOrAdmin(appointment, userId, role);
+    // İşletme sahibi tüm personelin randevusunu no-show işaretleyebilir.
+    await assertOwnerOrAssignedStaff(appointment, userId, role);
 
     if (appointment.status !== AppointmentStatus.CONFIRMED) {
       throw new AppError('Yalnızca onaylanmış randevular için no-show işaretlenebilir', 400, ErrorCodes.BAD_REQUEST);

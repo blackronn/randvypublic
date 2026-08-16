@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, type ReactElement } from 'react';
 import Link from 'next/link';
 import { Calendar, Clock, X, User } from '@/components/icons';
 import { useMyAppointments, useCancelAppointment } from '@/hooks/useAppointments';
@@ -28,7 +28,10 @@ const STATUS_LABELS: Record<string, { label: string; v: StatusVariant }> = {
 };
 const DEFAULT_STATUS = { label: 'Bekleniyor', v: 'neutral' as StatusVariant };
 
-export default function AppointmentsPage() {
+// Donus tipi acikca yazilir: monorepoda iki farkli @types/react surumu bir
+// arada oldugu icin (web 18, mobil Expo ile 19) TypeScript cikarsadigi tipi
+// derin bir .pnpm yoluna referans vermeden adlandiramiyor ve derleme kiriliyor.
+export default function AppointmentsPage(): ReactElement {
   const [filter, setFilter] = useState<'upcoming' | 'past' | 'all'>('upcoming');
   const { data, isLoading } = useMyAppointments(filter);
   const cancel = useCancelAppointment();

@@ -313,13 +313,21 @@ export default function AppointmentDetailScreen() {
   const customerDigits = customerPhone?.replace(/[^0-9+]/g, '') ?? '';
 
   return (
-    <ScreenShell
-      // Baslik native header'da; burada tekrar yazilmiyor, kod kaliyor.
-      subtitle={`Kod: #${appointment.id.slice(0, 8).toUpperCase()}`}
-      compactHeader
-    >
+    <ScreenShell compactHeader>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        
+
+        {/* Baslik icerigin icinde: sabit degil, sayfayla birlikte kayar. */}
+        <View style={styles.pageHeader}>
+          <TouchableOpacity
+            onPress={() => router.back()}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            style={styles.pageBackBtn}
+          >
+            <Feather name="arrow-left" size={22} color={colors.textPrimary} />
+          </TouchableOpacity>
+          <Text style={styles.pageTitle}>Randevu Detayı</Text>
+        </View>
+
         {/* Status Banner */}
         <View style={[styles.statusBanner, { backgroundColor: statusInfo.bg }]}>
           <Feather name="info" size={16} color={statusInfo.color} />
@@ -593,9 +601,15 @@ export default function AppointmentDetailScreen() {
               leftIcon={<Feather name="x-circle" size={18} color={colors.white} />}
               onPress={handleOpenCancel}
             />
-            <Text style={styles.cancellationWarning}>
-              * Randevuya son 2 saat kalaya kadar ücretsiz iptal edebilirsiniz.
-            </Text>
+            {/*
+              İptal politikası müşteriye yönelik bir bilgi. İşletme kendi
+              randevusuna bakarken bu uyarı anlamsız — ona gösterilmez.
+            */}
+            {!isOwnBusiness && (
+              <Text style={styles.cancellationWarning}>
+                * Randevuya son 2 saat kalaya kadar ücretsiz iptal edebilirsiniz.
+              </Text>
+            )}
           </View>
         )}
 
@@ -717,6 +731,27 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingBottom: spacing[12],
     gap: spacing[4],
+  },
+  pageHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    paddingTop: spacing[2],
+  },
+  pageBackBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  pageTitle: {
+    fontSize: fontSize.xl,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
   },
   statusBanner: {
     flexDirection: 'row',

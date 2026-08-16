@@ -15,26 +15,32 @@ export interface ScreenShellProps {
 }
 
 export function ScreenShell({ title, subtitle, onBack, compactHeader = false, children }: ScreenShellProps) {
+  // Gosterilecek hicbir sey yoksa baslik bandi cizilmez; aksi halde icerigin
+  // ustunde bos bir bosluk kalirdi.
+  const hasHeader = !!title || !!subtitle || !!onBack;
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={[styles.header, compactHeader && styles.headerCompact]}>
-        <View style={styles.titleRow}>
-          {onBack ? (
-            <TouchableOpacity
-              onPress={onBack}
-              style={styles.backButton}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              activeOpacity={0.75}
-            >
-              <Feather name="arrow-left" size={22} color={colors.textPrimary} />
-            </TouchableOpacity>
-          ) : null}
-          <View style={styles.titleTextWrap}>
-            {title ? <Text style={styles.title}>{title}</Text> : null}
-            {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+      {hasHeader && (
+        <View style={[styles.header, compactHeader && styles.headerCompact]}>
+          <View style={styles.titleRow}>
+            {onBack ? (
+              <TouchableOpacity
+                onPress={onBack}
+                style={styles.backButton}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                activeOpacity={0.75}
+              >
+                <Feather name="arrow-left" size={22} color={colors.textPrimary} />
+              </TouchableOpacity>
+            ) : null}
+            <View style={styles.titleTextWrap}>
+              {title ? <Text style={styles.title}>{title}</Text> : null}
+              {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+            </View>
           </View>
         </View>
-      </View>
+      )}
       <View style={styles.body}>{children}</View>
     </SafeAreaView>
   );
