@@ -25,6 +25,8 @@ export interface AppBottomSheetProps extends Omit<GorhomProps, 'children'> {
   keyboardBlurBehavior?: 'none' | 'restore';
   /** İçerik scroll'u aktif mi — picker gibi nested scroll alanlarında kapatılabilir. */
   contentScrollEnabled?: boolean;
+  /** Boş içerik alanına dokunulduğunda klavyeyi kapatır. */
+  dismissKeyboardOnBlankTap?: boolean;
 }
 
 export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>(
@@ -36,6 +38,7 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
       keyboardBehavior = 'interactive',
       keyboardBlurBehavior = 'restore',
       contentScrollEnabled = true,
+      dismissKeyboardOnBlankTap = false,
       ...props
     },
     ref,
@@ -98,8 +101,8 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
             // Footer ölçülene kadar fallback 140 (görsel hata yerine güvenli üstten kesim)
             footer ? { paddingBottom: (footerHeight || 140) + 16 } : null,
           ]}
-          // Buton ve checkbox'ları tıkladığında klavye kapanmasın
-          keyboardShouldPersistTaps="always"
+          // İstenen formlarda kontroller çalışır, boş alana dokununca klavye kapanır.
+          keyboardShouldPersistTaps={dismissKeyboardOnBlankTap ? 'handled' : 'always'}
           // Kullanıcı LİSTEYİ SÜRÜKLEYİNCE klavyeyi kapat — buton tıklamasında değil
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}

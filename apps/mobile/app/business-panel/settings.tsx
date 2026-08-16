@@ -1,17 +1,24 @@
 import { useEffect, useState } from 'react';
 import {
+  Alert,
+  Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
+import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import { useQueryClient } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { useAuthStore } from '@/stores/auth.store';
-import { api } from '@/services/api';
-import { Button, Input, LoadingSpinner, ScreenHeader } from '@/components/ui';
+import { api, type ApiSuccessResponse } from '@/services/api';
+import { Feather } from '@expo/vector-icons';
+import { Button, LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 
 const DAYS = [
@@ -38,14 +45,36 @@ const DEFAULT_HOURS: WorkHour[] = DAYS.map((d) => ({
   isClosed: d.key === 6, // Sunday closed by default
 }));
 
+type TimeField = 'openTime' | 'closeTime';
+
+interface TimePickerState {
+  dayOfWeek: number;
+  field: TimeField;
+}
+
+function timeToPickerDate(time: string): Date {
+  const [hour = '09', minute = '00'] = time.split(':');
+  const date = new Date();
+  date.setHours(Number.parseInt(hour, 10) || 0, Number.parseInt(minute, 10) || 0, 0, 0);
+  return date;
+}
+
+function dateToQuarterTime(date: Date): string {
+  const rounded = new Date(date);
+  rounded.setMinutes(Math.round(rounded.getMinutes() / 15) * 15, 0, 0);
+  return `${String(rounded.getHours()).padStart(2, '0')}:${String(rounded.getMinutes()).padStart(2, '0')}`;
+}
+
 function WorkHourRow({
   day,
   hour,
   onChange,
+  onSelectTime,
 }: {
   day: { key: number; label: string };
   hour: WorkHour;
   onChange: (updated: WorkHour) => void;
+  onSelectTime: (field: TimeField) => void;
 }) {
   return (
     <View style={styles.dayRow}>
@@ -63,23 +92,17 @@ function WorkHourRow({
       {!hour.isClosed && (
         <View style={styles.timeRow}>
           <View style={styles.timeInputWrap}>
-            <Input
-              value={hour.openTime}
-              onChangeText={(t) => onChange({ ...hour, openTime: t })}
-              placeholder="09:00"
-              style={styles.timeInput}
-              keyboardType="numbers-and-punctuation"
-            />
+            <TouchableOpacity style={styles.timeButton} onPress={() => onSelectTime('openTime')}>
+              <Text style={styles.timeButtonText}>{hour.openTime}</Text>
+              <Feather name="chevron-down" size={14} color={colors.textTertiary} />
+            </TouchableOpacity>
           </View>
           <Text style={styles.timeSep}>–</Text>
           <View style={styles.timeInputWrap}>
-            <Input
-              value={hour.closeTime}
-              onChangeText={(t) => onChange({ ...hour, closeTime: t })}
-              placeholder="18:00"
-              style={styles.timeInput}
-              keyboardType="numbers-and-punctuation"
-            />
+            <TouchableOpacity style={styles.timeButton} onPress={() => onSelectTime('closeTime')}>
+              <Text style={styles.timeButtonText}>{hour.closeTime}</Text>
+              <Feather name="chevron-down" size={14} color={colors.textTertiary} />
+            </TouchableOpacity>
           </View>
         </View>
       )}
@@ -94,6 +117,7 @@ function WorkHourRow({
 }
 
 export default function BusinessSettingsScreen() {
+  const queryClient = useQueryClient();
   const { businessId, isOwner } = useOwnedBusiness();
   const role = useAuthStore((s) => s.user?.role);
   const isStaff = role === 'STAFF';
@@ -122,6 +146,8 @@ export default function BusinessSettingsScreen() {
 
   const [hours, setHours] = useState<WorkHour[]>(DEFAULT_HOURS);
   const [saving, setSaving] = useState(false);
+  const [timePicker, setTimePicker] = useState<TimePickerState | null>(null);
+  const [applyPromptSource, setApplyPromptSource] = useState<WorkHour | null>(null);
 
   useEffect(() => {
     if (hoursData) {
@@ -138,18 +164,78 @@ export default function BusinessSettingsScreen() {
     setHours((prev) => prev.map((h) => (h.dayOfWeek === dayOfWeek ? updated : h)));
   };
 
+  const updateSelectedTime = (selectedDate: Date): WorkHour | null => {
+    if (!timePicker) return null;
+    const source = hours.find((hour) => hour.dayOfWeek === timePicker.dayOfWeek);
+    if (!source) return null;
+    const updated = {
+      ...source,
+      [timePicker.field]: dateToQuarterTime(selectedDate),
+      isClosed: false,
+    };
+    updateHour(timePicker.dayOfWeek, updated);
+    return updated;
+  };
+
+  const applyHoursToAllDays = (source: WorkHour) => {
+    setHours((prev) => prev.map((hour) => ({
+      ...hour,
+      openTime: source.openTime,
+      closeTime: source.closeTime,
+      isClosed: false,
+    })));
+    setApplyPromptSource(null);
+    Toast.show({ type: 'success', text1: 'Saatler tüm günlere uygulandı' });
+  };
+
+  const showAutofillPrompt = (source: WorkHour) => {
+    if (source.isClosed || source.openTime >= source.closeTime) return;
+    if (Platform.OS === 'ios') {
+      setApplyPromptSource(source);
+    } else {
+      setTimeout(() => setApplyPromptSource(source), 200);
+    }
+  };
+
+  const finishTimeSelection = (selectedSource?: WorkHour | null) => {
+    const shouldPrompt = timePicker?.field === 'closeTime';
+    const source = selectedSource ?? (
+      timePicker
+        ? hours.find((hour) => hour.dayOfWeek === timePicker.dayOfWeek) ?? null
+        : null
+    );
+    setTimePicker(null);
+    if (source && shouldPrompt) showAutofillPrompt(source);
+  };
+
+  const handleTimePickerChange = (event: DateTimePickerEvent, selectedDate?: Date) => {
+    if (event.type === 'dismissed') {
+      setTimePicker(null);
+      return;
+    }
+    const updated = selectedDate ? updateSelectedTime(selectedDate) : null;
+    if (Platform.OS !== 'ios') finishTimeSelection(updated);
+  };
+
   const handleSave = async () => {
+    if (!businessId) {
+      Alert.alert('Kayıt başarısız', 'İşletme bilgisi henüz yüklenmedi. Lütfen tekrar deneyin.');
+      return;
+    }
     // Validate time format
-    const timeRegex = /^\d{2}:\d{2}$/;
+    const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
     for (const h of hours) {
       if (!h.isClosed) {
         if (!timeRegex.test(h.openTime) || !timeRegex.test(h.closeTime)) {
-          Toast.show({ type: 'error', text1: 'Saat formatı HH:mm olmalı (ör: 09:00)' });
+          Alert.alert('Saatler kaydedilemedi', 'Saat formatı HH:mm olmalı (örnek: 09:00).');
           return;
         }
         if (h.openTime >= h.closeTime) {
           const day = DAYS.find((d) => d.key === h.dayOfWeek)?.label;
-          Toast.show({ type: 'error', text1: `${day}: Açılış saati kapanış saatinden önce olmalı` });
+          Alert.alert(
+            'Saatler kaydedilemedi',
+            `${day}: Açılış saati kapanış saatinden önce olmalı.`,
+          );
           return;
         }
       }
@@ -161,10 +247,33 @@ export default function BusinessSettingsScreen() {
         ? `/api/businesses/${businessId}/staff/${staffId}/hours`
         : `/api/businesses/${businessId}/hours`;
 
-      await api.put(url, { hours });
+      await api.put<ApiSuccessResponse<WorkHour[]>>(url, { hours });
+
+      // PUT başarılı döndükten sonra sunucudan yeniden okuyarak gerçekten kalıcı
+      // olduğunu doğrula. Aynı veri React Query önbelleğine de yazılır; ekrandan
+      // çıkıp girildiğinde eski saatlerin kısa süreliğine geri gelmesini engeller.
+      const verifiedResponse = await api.get<ApiSuccessResponse<WorkHour[]>>(url);
+      const verifiedHours = DAYS.map((day) => (
+        verifiedResponse.data.data.find((hour) => hour.dayOfWeek === day.key)
+        ?? DEFAULT_HOURS[day.key]
+      ));
+      const requestedSignature = hours
+        .map((hour) => `${hour.dayOfWeek}:${hour.openTime}:${hour.closeTime}:${hour.isClosed}`)
+        .sort()
+        .join('|');
+      const verifiedSignature = verifiedHours
+        .map((hour) => `${hour.dayOfWeek}:${hour.openTime}:${hour.closeTime}:${hour.isClosed}`)
+        .sort()
+        .join('|');
+      if (requestedSignature !== verifiedSignature) {
+        throw new Error('Saatler sunucuda doğrulanamadı. Lütfen tekrar deneyin.');
+      }
+      setHours(verifiedHours);
+      queryClient.setQueryData(['work-hours', businessId, staffId], verifiedHours);
       Toast.show({ type: 'success', text1: 'Çalışma saatleri kaydedildi' });
-    } catch {
-      Toast.show({ type: 'error', text1: 'Kayıt başarısız' });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Çalışma saatleri kaydedilemedi';
+      Alert.alert('Kayıt başarısız', message);
     } finally {
       setSaving(false);
     }
@@ -176,6 +285,32 @@ export default function BusinessSettingsScreen() {
   const pageSubtitle = isStaff
     ? 'Müsait olduğunuz günleri ve saatleri ayarlayın'
     : 'Müşterilerin randevu alabileceği saatleri ayarlayın';
+
+  const applyPromptCard = applyPromptSource ? (
+    <View style={styles.applyPromptCard}>
+      <View style={styles.applyPromptIcon}>
+        <Feather name="copy" size={22} color={colors.primary} />
+      </View>
+      <Text style={styles.applyPromptTitle}>Çalışma saatini nasıl uygulayalım?</Text>
+      <Text style={styles.applyPromptText}>
+        {DAYS.find((day) => day.key === applyPromptSource.dayOfWeek)?.label}{' '}
+        için {applyPromptSource.openTime}–{applyPromptSource.closeTime} seçildi.
+      </Text>
+      <Button
+        title="Tümüne Uygula"
+        onPress={() => applyHoursToAllDays(applyPromptSource)}
+        fullWidth
+        style={{ marginTop: spacing[4] }}
+      />
+      <Button
+        title="Tek Tek Devam Et"
+        variant="outline"
+        onPress={() => setApplyPromptSource(null)}
+        fullWidth
+        style={{ marginTop: spacing[2] }}
+      />
+    </View>
+  ) : null;
 
   return (
     <View style={styles.container}>
@@ -192,6 +327,7 @@ export default function BusinessSettingsScreen() {
               day={day}
               hour={hour}
               onChange={(updated) => updateHour(day.key, updated)}
+              onSelectTime={(field) => setTimePicker({ dayOfWeek: day.key, field })}
             />
           );
         })}
@@ -207,6 +343,90 @@ export default function BusinessSettingsScreen() {
 
       <View style={{ height: spacing[10] }} />
     </ScrollView>
+
+    <Modal
+      visible={Platform.OS === 'ios' && (!!timePicker || !!applyPromptSource)}
+      transparent
+      animationType="fade"
+      onRequestClose={() => {
+        setTimePicker(null);
+        setApplyPromptSource(null);
+      }}
+    >
+      <View style={styles.timePickerModalOverlay}>
+        <TouchableOpacity
+          style={styles.timePickerModalBackdrop}
+          activeOpacity={1}
+          onPress={() => {
+            setTimePicker(null);
+            setApplyPromptSource(null);
+          }}
+        />
+        {timePicker ? (
+          <View style={styles.nativePickerBox}>
+            <Text style={styles.nativePickerTitle}>
+              {timePicker.field === 'openTime' ? 'Açılış Saati' : 'Kapanış Saati'}
+            </Text>
+            <DateTimePicker
+              value={timeToPickerDate(
+                hours.find((hour) => hour.dayOfWeek === timePicker.dayOfWeek)?.[timePicker.field] ?? '09:00',
+              )}
+              mode="time"
+              display="spinner"
+              minuteInterval={15}
+              locale="tr-TR"
+              is24Hour
+              themeVariant="light"
+              textColor={colors.textPrimary}
+              onChange={handleTimePickerChange}
+              style={styles.nativePicker}
+            />
+            <View style={styles.timePickerModalActions}>
+              <Button
+                title="Vazgeç"
+                variant="outline"
+                onPress={() => setTimePicker(null)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Tamam"
+                onPress={() => finishTimeSelection()}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        ) : applyPromptCard}
+      </View>
+    </Modal>
+
+    {timePicker && Platform.OS !== 'ios' ? (
+      <DateTimePicker
+        value={timeToPickerDate(
+          hours.find((hour) => hour.dayOfWeek === timePicker.dayOfWeek)?.[timePicker.field] ?? '09:00',
+        )}
+        mode="time"
+        display="default"
+        minuteInterval={15}
+        is24Hour
+        onChange={handleTimePickerChange}
+      />
+    ) : null}
+
+    <Modal
+      visible={Platform.OS !== 'ios' && !!applyPromptSource}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setApplyPromptSource(null)}
+    >
+      <View style={styles.applyPromptOverlay}>
+        <TouchableOpacity
+          style={styles.applyPromptBackdrop}
+          activeOpacity={1}
+          onPress={() => setApplyPromptSource(null)}
+        />
+        {applyPromptCard}
+      </View>
+    </Modal>
     </View>
   );
 }
@@ -251,8 +471,24 @@ const styles = StyleSheet.create({
     gap: spacing[2],
     flex: 1,
   },
-  timeInputWrap: { width: 92, minWidth: 80 },
-  timeInput: { textAlign: 'center', fontSize: fontSize.sm, paddingHorizontal: 0 },
+  timeInputWrap: { width: 86, minWidth: 76 },
+  timeButton: {
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing[2],
+  },
+  timeButtonText: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.textPrimary,
+  },
   timeSep: {
     fontSize: fontSize.md,
     color: colors.textSecondary,
@@ -267,5 +503,63 @@ const styles = StyleSheet.create({
     fontSize: fontSize.sm,
     color: colors.textTertiary,
     fontStyle: 'italic',
+  },
+  nativePickerBox: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    padding: spacing[5],
+  },
+  nativePickerTitle: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.textPrimary,
+    textAlign: 'center',
+  },
+  nativePicker: { alignSelf: 'stretch', width: '100%', height: 190 },
+  timePickerModalOverlay: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing[5],
+  },
+  timePickerModalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.45)' },
+  timePickerModalActions: { flexDirection: 'row', gap: spacing[3], marginTop: spacing[2] },
+  applyPromptOverlay: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing[5],
+  },
+  applyPromptBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.45)' },
+  applyPromptCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    padding: spacing[5],
+    alignItems: 'center',
+  },
+  applyPromptIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary + '15',
+    marginBottom: spacing[3],
+  },
+  applyPromptTitle: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+    textAlign: 'center',
+  },
+  applyPromptText: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginTop: spacing[2],
   },
 });

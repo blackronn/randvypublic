@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { body } from 'express-validator';
 import { authenticate, validateRequest } from '../auth/auth.middleware.js';
 import { imageUpload } from '../../utils/upload.js';
 import { staffController } from './staff.controller.js';
@@ -89,7 +90,13 @@ staffRouter.patch(
 staffRouter.patch(
   '/:staffId/services',
   authenticate,
-  staffIdParamValidator,
+  [
+    ...staffIdParamValidator,
+    // Govde dogrulanmiyordu: serviceIds eksik gelince Prisma sorgusu filtresiz
+    // calisip anlamsiz bir hataya donusuyordu.
+    body('serviceIds').isArray({ max: 500 }).withMessage('Hizmet listesi gerekli'),
+    body('serviceIds.*').isUUID().withMessage('Geçersiz hizmet ID'),
+  ],
   validateRequest,
   staffController.updateServices,
 );

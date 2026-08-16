@@ -1,6 +1,7 @@
 import { prisma } from '@appointly/database';
 import {
   AppointmentStatus,
+  CustomerNameSource,
   Prisma,
   type Appointment,
 } from '@prisma/client';
@@ -52,10 +53,17 @@ const GUEST_TOKEN_AUDIENCE = 'randvy-guest-booking';
 const GUEST_TOKEN_ISSUER = 'randvy-api';
 const MAX_GUEST_OTP_ATTEMPTS = 5;
 
+/**
+ * Web/misafir randevusundan gelen isim mevcut musteri ismini ezebilir mi?
+ *
+ * Oncelik: CONTACT > MANUAL > WEB. Web en dusuk oncelikli kaynak oldugu icin
+ * yalnizca ismi yine webden gelmis bir musterinin ismini tazeleyebilir.
+ * Rehberden secilmis veya isletmenin elle duzelttigi isim kilitlidir.
+ */
 export function shouldRefreshGuestCustomerName(customer: {
-  nameEditedByBusiness: boolean;
+  nameSource: CustomerNameSource;
 }): boolean {
-  return !customer.nameEditedByBusiness;
+  return customer.nameSource === CustomerNameSource.WEB;
 }
 
 export function assertCustomerBookingAllowed(customer: { isBlocked: boolean } | null): void {
@@ -1056,6 +1064,9 @@ export class AppointmentsService {
               email: data.email?.trim() || null,
               notes: 'Misafir kanalından (web) randevu',
               isActive: true,
+              // İsim webden geldi: en düşük öncelik. İşletme sonradan
+              // düzeltirse MANUAL'e yükselir ve bir daha ezilmez.
+              nameSource: CustomerNameSource.WEB,
             },
           });
           console.log('[createGuest] Yeni misafir müşteri oluşturuldu:', manualCustomer.id);

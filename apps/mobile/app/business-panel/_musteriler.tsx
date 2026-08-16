@@ -241,6 +241,29 @@ interface AddProps {
 
 const MAX_CONTACT_IMPORT = 50;
 
+/** lookup-by-phones yanıtı: işletmede zaten kayıtlı numaralar. */
+interface ContactMatch {
+  inputPhone: string;
+  customerId: string;
+  firstName: string;
+  lastName: string | null;
+  nameSource: 'WEB' | 'MANUAL' | 'CONTACT';
+  isAppUser: boolean;
+}
+
+/** Rehberdeki isim ile kayıtlı ismin farklı olduğu durum. */
+interface ImportConflict {
+  contactId: string;
+  phone: string;
+  contactName: string;
+  existingName: string;
+  customerId: string;
+  nameSource: 'WEB' | 'MANUAL' | 'CONTACT';
+  isAppUser: boolean;
+}
+
+type ConflictChoice = 'existing' | 'contact';
+
 function preferredContactPhone(contact: Contacts.ExistingContact): string | null {
   return contact.phoneNumbers?.find((item) => {
     const label = item.label?.toLocaleLowerCase('tr-TR') ?? '';
@@ -283,6 +306,9 @@ function AddCustomerModal({ visible, businessId, onClose, onCreated, autoOpenCon
   const [contactQuery, setContactQuery] = useState('');
   const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
   const [importingContacts, setImportingContacts] = useState(false);
+  const [conflictOpen, setConflictOpen] = useState(false);
+  const [importConflicts, setImportConflicts] = useState<ImportConflict[]>([]);
+  const [conflictChoices, setConflictChoices] = useState<Record<string, ConflictChoice>>({});
 
   const filteredContacts = useMemo(() => {
     const query = contactQuery.trim().toLocaleLowerCase('tr-TR');
@@ -391,48 +417,161 @@ function AddCustomerModal({ visible, businessId, onClose, onCreated, autoOpenCon
     setSelectedContactIds((current) => Array.from(new Set([...current, ...visibleIds])).slice(0, MAX_CONTACT_IMPORT));
   };
 
-  const importSelectedContacts = async () => {
+  /**
+   * İçe aktarmadan önce çakışma kontrolü: seçilen numaralardan hangileri
+   * işletmede zaten kayıtlı? Sadece ismi FARKLI olanlar kullanıcıya sorulur;
+   * aynı isim çakışma değildir, sessizce atlanır.
+   */
+  const prepareImport = async () => {
     if (!businessId || selectedContactIds.length === 0) return;
+    const selected = contacts.filter((c) => c.id && selectedContactIds.includes(c.id));
+    const phones = selected
+      .map((c) => preferredContactPhone(c))
+      .filter((p): p is string => !!p);
+
+    setImportingContacts(true);
+    try {
+      const res = await api.post<{ data: { matches: ContactMatch[] } }>(
+        `/api/businesses/${businessId}/customers/lookup-by-phones`,
+        { phones },
+      );
+      const matches = res.data?.data?.matches ?? [];
+      const byPhone = new Map(matches.map((m) => [m.inputPhone, m]));
+
+      const conflicts: ImportConflict[] = [];
+      for (const contact of selected) {
+        const phone = preferredContactPhone(contact);
+        const match = phone ? byPhone.get(phone) : undefined;
+        if (!phone || !match) continue;
+
+        const names = contactNameParts(contact);
+        const contactName = [names.firstName, names.lastName].filter(Boolean).join(' ').trim();
+        const existingName = [match.firstName, match.lastName].filter(Boolean).join(' ').trim();
+        // Aynı isim çakışma değil.
+        if (contactName.toLocaleLowerCase('tr-TR') === existingName.toLocaleLowerCase('tr-TR')) continue;
+
+        conflicts.push({
+          contactId: contact.id!,
+          phone,
+          contactName,
+          existingName,
+          customerId: match.customerId,
+          nameSource: match.nameSource,
+          isAppUser: match.isAppUser,
+        });
+      }
+
+      if (conflicts.length === 0) {
+        await runImport([]);
+        return;
+      }
+
+      // Akıllı varsayılan: mevcut isim otomatik bir kaynaktan (WEB) geldiyse
+      // rehberdeki isim önden seçili; işletme bilerek yazdıysa mevcut korunur.
+      setConflictChoices(
+        Object.fromEntries(
+          conflicts.map((c) => [c.contactId, c.nameSource === 'WEB' ? 'contact' : 'existing']),
+        ),
+      );
+      setImportConflicts(conflicts);
+      setImportingContacts(false);
+      setConflictOpen(true);
+    } catch (e: any) {
+      // Çakışma kontrolü bir iyileştirme, ön koşul değil. Uç yoksa (eski API)
+      // veya sorgu hata verirse içe aktarmayı engellemek yerine eski davranışa
+      // düşüyoruz: kayıtlı numaralar backend'de 409 ile zaten korunuyor.
+      const status = e?.response?.status;
+      console.warn('[contacts] çakışma kontrolü başarısız:', status, e?.response?.data ?? e?.message);
+      Toast.show({
+        type: 'info',
+        text1: 'İsim kontrolü atlandı',
+        text2: 'Kayıtlı numaralar olduğu gibi korunacak',
+      });
+      await runImport([]);
+    }
+  };
+
+  const runImport = async (conflicts: ImportConflict[]) => {
+    if (!businessId) return;
     setImportingContacts(true);
     let added = 0;
+    let updated = 0;
+    let kept = 0;
     const failedNames: string[] = [];
-    const selected = contacts.filter((contact) => selectedContactIds.includes(contact.id));
+    let firstError: string | null = null;
+    const selected = contacts.filter((c) => c.id && selectedContactIds.includes(c.id));
+    const conflictById = new Map(conflicts.map((c) => [c.contactId, c]));
 
     for (const contact of selected) {
       const selectedPhone = preferredContactPhone(contact);
       if (!selectedPhone) continue;
       const names = contactNameParts(contact);
+      const conflict = contact.id ? conflictById.get(contact.id) : undefined;
+
       try {
+        if (conflict) {
+          const choice = conflictChoices[conflict.contactId] ?? 'existing';
+          if (choice === 'contact') {
+            await api.patch(`/api/businesses/${businessId}/customers/${conflict.customerId}`, {
+              firstName: names.firstName,
+              lastName: names.lastName || undefined,
+              nameSource: 'CONTACT',
+            });
+            updated += 1;
+          } else {
+            // İsim değişmiyor ama seçim bilinçli: kaydı kilitle ki sonraki
+            // web randevusu ismi değiştirmesin.
+            await api.patch(`/api/businesses/${businessId}/customers/${conflict.customerId}`, {
+              nameSource: 'CONTACT',
+            });
+            kept += 1;
+          }
+          continue;
+        }
+
         await api.post(`/api/businesses/${businessId}/customers`, {
           firstName: names.firstName,
           lastName: names.lastName || undefined,
           phone: selectedPhone,
           email: contact.emails?.[0]?.email ?? undefined,
+          // Rehberden gelen isim en yüksek öncelikli: web randevusu ezemez.
+          nameSource: 'CONTACT',
         });
         added += 1;
-      } catch {
+      } catch (e: any) {
         failedNames.push(contactDisplayName(contact) || selectedPhone);
+        // İlk gerçek hatayı sakla: hepsi başarısızsa sebebi kullanıcıya göster.
+        if (!firstError) {
+          firstError = e?.response?.data?.message ?? e?.message ?? null;
+        }
       }
     }
+
+    setConflictOpen(false);
+    setImportConflicts([]);
 
     setImportingContacts(false);
     setSelectedContactIds([]);
     setContactPickerOpen(false);
-    if (added > 0) onCreated();
+    if (added + updated + kept > 0) onCreated();
 
     // iOS'ta üst üste duran iki modal aynı anda kapatılırsa arka plan katmanı
     // ekranda kalıyor ve dokunuşlar çalışmıyor. Önce seçiciyi kapatıp dismiss
     // animasyonunu bekliyor, sonra formu kapatıyoruz. Bildirim de Alert yerine
     // Toast: Alert kapanmakta olan modala bağlanınca aynı kilitlenme oluyor.
+    const summary = [
+      added > 0 ? `${added} yeni` : '',
+      updated > 0 ? `${updated} isim güncellendi` : '',
+      kept > 0 ? `${kept} mevcut korundu` : '',
+      failedNames.length > 0 ? `${failedNames.length} eklenemedi` : '',
+    ].filter(Boolean).join(' · ');
+
     setTimeout(() => {
       onClose();
       Toast.show({
-        type: added > 0 ? 'success' : 'error',
-        text1: added > 0 ? `${added} müşteri eklendi` : 'Müşteri eklenemedi',
-        text2:
-          failedNames.length > 0
-            ? `${failedNames.length} kişi zaten kayıtlı veya eklenemedi`
-            : undefined,
+        type: added + updated + kept > 0 ? 'success' : 'error',
+        text1: added + updated + kept > 0 ? 'Rehber aktarımı tamamlandı' : 'Müşteri eklenemedi',
+        text2: added + updated + kept === 0 && firstError ? firstError : (summary || undefined),
       });
     }, 320);
   };
@@ -661,7 +800,7 @@ function AddCustomerModal({ visible, businessId, onClose, onCreated, autoOpenCon
                   m.btnPrimary,
                   (importingContacts || selectedContactIds.length === 0) && { opacity: 0.6 },
                 ]}
-                onPress={() => void importSelectedContacts()}
+                onPress={() => void prepareImport()}
                 disabled={importingContacts || selectedContactIds.length === 0}
               >
                 <Text style={m.btnPrimaryText}>
@@ -675,6 +814,115 @@ function AddCustomerModal({ visible, businessId, onClose, onCreated, autoOpenCon
             </View>
           </View>
         </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ── Rehber: isim çakışması ── */}
+      <Modal
+        visible={conflictOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setConflictOpen(false)}
+      >
+        <View style={m.overlay}>
+          <TouchableOpacity
+            style={m.backdrop}
+            activeOpacity={1}
+            onPress={() => setConflictOpen(false)}
+          />
+          <View style={[m.sheet, m.pickerSheet]}>
+            <View style={m.handleBar} />
+            <View style={m.headerRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={m.title}>Hangi isim kalsın?</Text>
+                <Text style={m.pickerSubtitle}>
+                  {importConflicts.length} kişi sistemde farklı isimle kayıtlı
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setConflictOpen(false)} style={m.closeBtn}>
+                <Feather name="x" size={20} color={colors.textTertiary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={m.conflictBulkRow}>
+              <TouchableOpacity
+                onPress={() => setConflictChoices(
+                  Object.fromEntries(importConflicts.map((c) => [c.contactId, 'contact' as const])),
+                )}
+              >
+                <Text style={m.pickerSelectAllText}>Tümünde rehberdekini kullan</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setConflictChoices(
+                  Object.fromEntries(importConflicts.map((c) => [c.contactId, 'existing' as const])),
+                )}
+              >
+                <Text style={m.pickerSelectAllText}>Tümünde mevcudu koru</Text>
+              </TouchableOpacity>
+            </View>
+
+            <FlatList
+              data={importConflicts}
+              keyExtractor={(item) => item.contactId}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={m.pickerList}
+              style={{ flex: 1 }}
+              renderItem={({ item }) => {
+                const choice = conflictChoices[item.contactId] ?? 'existing';
+                const option = (value: ConflictChoice, label: string, name: string) => (
+                  <TouchableOpacity
+                    style={m.conflictOption}
+                    activeOpacity={0.7}
+                    onPress={() => setConflictChoices((c) => ({ ...c, [item.contactId]: value }))}
+                  >
+                    <Feather
+                      name={choice === value ? 'check-circle' : 'circle'}
+                      size={18}
+                      color={choice === value ? colors.primary : colors.textTertiary}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text style={m.conflictOptionLabel}>{label}</Text>
+                      <Text style={m.conflictOptionName} numberOfLines={1}>{name}</Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+                return (
+                  <View style={m.conflictRow}>
+                    <View style={m.conflictHead}>
+                      <Text style={m.conflictPhone}>{item.phone}</Text>
+                      {item.isAppUser && (
+                        <View style={m.conflictBadge}>
+                          <Feather name="smartphone" size={10} color={colors.primary} />
+                          <Text style={m.conflictBadgeText}>uygulama kullanıcısı</Text>
+                        </View>
+                      )}
+                    </View>
+                    {option('existing', 'Mevcut', item.existingName || '—')}
+                    {option('contact', 'Rehber', item.contactName || '—')}
+                  </View>
+                );
+              }}
+            />
+
+            <View style={m.actions}>
+              <TouchableOpacity
+                style={[m.btn, m.btnGhost]}
+                onPress={() => setConflictOpen(false)}
+                disabled={importingContacts}
+              >
+                <Text style={m.btnGhostText}>Vazgeç</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[m.btn, m.btnPrimary, importingContacts && { opacity: 0.6 }]}
+                onPress={() => void runImport(importConflicts)}
+                disabled={importingContacts}
+              >
+                <Text style={m.btnPrimaryText}>
+                  {importingContacts ? 'Ekleniyor...' : 'Onayla ve ekle'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
       </Modal>
     </Modal>
   );
@@ -1151,6 +1399,33 @@ const m = StyleSheet.create({
     fontWeight: fontWeight.semibold,
   },
   pickerList: { paddingBottom: spacing[2] },
+  conflictBulkRow: {
+    flexDirection: 'row', justifyContent: 'space-between',
+    paddingVertical: spacing[2],
+  },
+  conflictRow: {
+    paddingVertical: spacing[3],
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  conflictHead: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[2],
+    marginBottom: spacing[2],
+  },
+  conflictPhone: { fontSize: fontSize.xs, color: colors.textSecondary },
+  conflictBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 3,
+    paddingHorizontal: spacing[2], paddingVertical: 2,
+    borderRadius: radius.full,
+    backgroundColor: colors.primary + '15',
+  },
+  conflictBadgeText: { fontSize: 10, color: colors.primary, fontWeight: fontWeight.medium },
+  conflictOption: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[3],
+    paddingVertical: spacing[2],
+  },
+  conflictOptionLabel: { fontSize: 10, color: colors.textTertiary, textTransform: 'uppercase' },
+  conflictOptionName: { fontSize: fontSize.sm, color: colors.textPrimary },
   pickerRow: {
     flexDirection: 'row',
     alignItems: 'center',

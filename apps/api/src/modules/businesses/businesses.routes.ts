@@ -139,7 +139,8 @@ businessesRouter.get(
 businessesRouter.post(
   '/',
   authenticate,
-  requireRole('BUSINESS_OWNER'),
+  // Musteri hesabi da isletme acabilir; rol create icinde yukseltilir.
+  requireRole('CUSTOMER', 'BUSINESS_OWNER'),
   createBusinessValidator,
   validateRequest,
   businessesController.create,

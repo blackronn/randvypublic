@@ -350,8 +350,12 @@ function CheckoutForm({
   serviceName?: string;
   onDone: (c: CheckoutItem) => void;
 }) {
-  const [subtotal, setSubtotal] = useState(String(checkout ? checkout.subtotal / 100 : (prefillSubtotal ?? 0)));
-  const [discount, setDiscount] = useState(String(checkout ? checkout.discount / 100 : 0));
+  // Sifir degerde alani bos birak: "0" yazili kalirsa uzerine yazinca "0500" oluyor.
+  const initialAmount = (value: number) => (value > 0 ? String(value) : '');
+  const [subtotal, setSubtotal] = useState(
+    initialAmount(checkout ? checkout.subtotal / 100 : (prefillSubtotal ?? 0)),
+  );
+  const [discount, setDiscount] = useState(initialAmount(checkout ? checkout.discount / 100 : 0));
   const [tipMode, setTipMode] = useState<'preset' | 'custom'>(checkout?.tipAmount ? 'custom' : 'preset');
   const [tipPreset, setTipPreset] = useState<number>(0);   // %
   const [tipCustom, setTipCustom] = useState(checkout?.tipAmount ? String(checkout.tipAmount / 100) : '');
@@ -366,6 +370,15 @@ function CheckoutForm({
     { key: 'ONLINE', label: 'Online', icon: 'smartphone' },
     { key: 'OTHER',  label: 'Diğer',  icon: 'more-horizontal' },
   ];
+
+  /**
+   * Tutar alanlarinda bastaki gereksiz sifiri temizler: alanda "0" varken
+   * 5'e basinca "05" degil "5" olur. "0.5" gibi ondalikli girisler korunur.
+   */
+  const amountChange = (setter: (value: string) => void) => (raw: string) => {
+    const next = raw.replace(',', '.');
+    setter(/^0[0-9]/.test(next) ? next.replace(/^0+/, '') : next);
+  };
 
   const sub = parseFloat(subtotal) || 0;
   const disc = parseFloat(discount) || 0;
@@ -448,7 +461,7 @@ function CheckoutForm({
             <TextInput
               style={f.amountInput}
               value={subtotal}
-              onChangeText={setSubtotal}
+              onChangeText={amountChange(setSubtotal)}
               keyboardType="decimal-pad"
               placeholder="0.00"
               placeholderTextColor={colors.textTertiary}
@@ -464,7 +477,7 @@ function CheckoutForm({
             <TextInput
               style={f.smallInput}
               value={discount}
-              onChangeText={setDiscount}
+              onChangeText={amountChange(setDiscount)}
               keyboardType="decimal-pad"
               placeholder="0.00"
               placeholderTextColor={colors.textTertiary}
@@ -510,7 +523,7 @@ function CheckoutForm({
               <TextInput
                 style={f.smallInput}
                 value={tipCustom}
-                onChangeText={setTipCustom}
+                onChangeText={amountChange(setTipCustom)}
                 keyboardType="decimal-pad"
                 placeholder="0.00"
                 placeholderTextColor={colors.textTertiary}

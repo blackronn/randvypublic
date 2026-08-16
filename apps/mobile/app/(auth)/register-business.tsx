@@ -25,6 +25,7 @@ import { api } from '@/services/api';
 import { useAuthStore } from '@/stores/auth.store';
 import { usePendingBusiness } from '@/stores/pending-business.store';
 import { getApiError } from '@/utils/api-error';
+import { LocationPickerModal } from '@/components/LocationPickerModal';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -107,6 +108,15 @@ const cm = StyleSheet.create({
   sep: { height: 1, backgroundColor: colors.border + '22', marginLeft: spacing[4] },
 });
 
+/** Manuel adres modalındaki "haritadan seç" bağlantısı. */
+const mapBtn = StyleSheet.create({
+  row: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 8, paddingVertical: 12, marginTop: 4,
+  },
+  text: { fontSize: 14, color: colors.primary, fontWeight: '600' },
+});
+
 const mm = StyleSheet.create({
   flex: { flex: 1 },
   sheet: {
@@ -151,6 +161,7 @@ function FieldLabel({ label, optional, required }: { label: string; optional?: b
 // ─── Main ─────────────────────────────────────────────────────────────────────
 export default function RegisterBusinessScreen() {
   const isLoggedIn = useAuthStore(st => st.isAuthenticated);
+  const updateUser = useAuthStore(st => st.updateUser);
   const { setPending } = usePendingBusiness();
 
   const [apiError, setApiError] = useState('');
@@ -192,6 +203,7 @@ export default function RegisterBusinessScreen() {
   const [showManualAddress, setShowManualAddress] = useState(false);
   const [manualAddressError, setManualAddressError] = useState('');
   const [geocoding, setGeocoding] = useState(false);
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
 
   // Modal kapanırken önce odağı ve klavyeyi temizlemek, özellikle Android'de
   // klavyenin kapanmış modalın üzerinde kalmasını engeller.
@@ -269,15 +281,29 @@ export default function RegisterBusinessScreen() {
     let coordinates = { latitude: bizAddr.latitude, longitude: bizAddr.longitude };
     try {
       const query = [bizAddr.street, bizAddr.district, bizAddr.city, bizAddr.postalCode, 'Türkiye'].filter(Boolean).join(', ');
-      const res: any = await api.get(`/api/places/geocode?address=${encodeURIComponent(query)}`);
-      const found = res.data?.data;
+      // Geocode yalnızca haritanın başlangıç merkezini belirler; sonucu
+      // beklemek zorunda değiliz. API'ye ulaşılamadığında istek takılıp
+      // harita hiç açılmıyordu, o yüzden kısa bir süre sınırı koyuyoruz.
+      const res: any = await Promise.race([
+        api.get(`/api/places/geocode?address=${encodeURIComponent(query)}`),
+        new Promise((resolve) => setTimeout(() => resolve(null), 3000)),
+      ]);
+      const found = res?.data?.data;
       if (found?.latitude && found?.longitude) coordinates = found;
-    } catch { /* Kullanıcı koordinat girmeden de devam edebilir. */ }
+    } catch { /* Geocode tutmazsa konum haritadan seçtirilir. */ }
     setBizAddr((a) => ({ ...a, ...coordinates }));
     setBizPlaceId('');
     setGoogleFilled(false);
     setGeocoding(false);
     closeManualAddress();
+
+    // Adres araması her zaman doğru koordinat vermiyor. Elle adres girildiğinde
+    // konumu her hâlükârda haritadan onaylatıyoruz; aksi halde koordinat boş
+    // veya yanlış kalıyor ve işletme haritada görünmüyordu.
+    //
+    // iOS'ta kapanmakta olan modalın üstüne yeni modal sunulursa yenisi hiç
+    // görünmüyor; manuel adres modalının dismiss animasyonunu bekliyoruz.
+    setTimeout(() => setShowLocationPicker(true), 400);
   };
 
   // ── Validate ──
@@ -302,6 +328,10 @@ export default function RegisterBusinessScreen() {
     if (!bizName.trim()) e.name = 'İşletme adı gerekli';
     if (!bizAddr.city.trim()) e.address = 'İl gerekli';
     if (!bizAddr.street.trim()) e.address = 'Açık adres gerekli';
+    // Koordinat olmadan işletme haritada ve yakındakiler aramasında çıkmıyor.
+    if (bizAddr.latitude == null || bizAddr.longitude == null) {
+      e.address = 'Konumu haritadan seçin';
+    }
     if (!bizCatId) e.cat = 'Kategori seçin';
     const ph = bizPhone.replace(/\D/g, '');
     if (!ph || ph.length < 10) e.phone = 'Geçerli telefon girin (10 hane)';
@@ -332,6 +362,15 @@ export default function RegisterBusinessScreen() {
     try {
       if (isLoggedIn) {
         await api.post('/api/businesses', bizPayload);
+        // Müşteri hesabının üzerine açıldıysa rol backend'de BUSINESS_OWNER'a
+        // yükseliyor. Store'daki eski rolle panele girilirse yetki kontrolleri
+        // kullanıcıyı geri atar; önce kullanıcıyı tazeliyoruz.
+        try {
+          const me = await authService.getMe();
+          await updateUser(me);
+        } catch {
+          /* tazeleme başarısızsa panel kendi sorgusuyla toparlar */
+        }
         Toast.show({
           type: 'success',
           text1: 'İşletmen oluşturuldu! 🎉',
@@ -340,17 +379,21 @@ export default function RegisterBusinessScreen() {
         router.replace('/business-panel');
       } else {
         setPending(bizPayload);
+        const normalizedOwnerPhone = `+90${ownerPhone.replace(/\D/g, '').slice(-10)}`;
         await authService.register({
           firstName: ownerFirst.trim(),
           lastName: ownerLast.trim(),
           email: ownerEmail.trim(),
           password: ownerPass,
-          phone: `+90${ownerPhone.replace(/\D/g, '').slice(-10)}`,
+          phone: normalizedOwnerPhone,
           role: 'BUSINESS_OWNER',
           termsAccepted: true,
           termsVersion: '2026-07-10',
         });
-        router.push({ pathname: '/(auth)/verify-email', params: { email: ownerEmail.trim() } });
+        router.push({
+          pathname: '/(auth)/verify-email',
+          params: { email: ownerEmail.trim(), phone: normalizedOwnerPhone },
+        });
       }
     } catch (err) {
       const { status, message } = getApiError(err);
@@ -367,7 +410,10 @@ export default function RegisterBusinessScreen() {
             await authService.resendVerification(ownerEmail.trim());
             router.push({
               pathname: '/(auth)/verify-email',
-              params: { email: ownerEmail.trim() },
+              params: {
+                email: ownerEmail.trim(),
+                phone: `+90${ownerPhone.replace(/\D/g, '').slice(-10)}`,
+              },
             });
             return;
           }
@@ -710,8 +756,18 @@ export default function RegisterBusinessScreen() {
                     <TextInput style={s.addrInput} value={bizAddr.city} onChangeText={v => setBizAddr(a => ({ ...a, city: v }))} placeholder="Şehir" placeholderTextColor={colors.textTertiary} />
                   </View>
                 </View>
-                {bizAddr.latitude != null && bizAddr.longitude != null && (
-                  <Text style={s.addrCoord}>📍 {bizAddr.latitude.toFixed(5)}, {bizAddr.longitude.toFixed(5)}</Text>
+                {bizAddr.latitude != null && bizAddr.longitude != null ? (
+                  <View style={s.addrCoordRow}>
+                    <Text style={s.addrCoord}>📍 {bizAddr.latitude.toFixed(5)}, {bizAddr.longitude.toFixed(5)}</Text>
+                    <TouchableOpacity onPress={() => setShowLocationPicker(true)} hitSlop={8}>
+                      <Text style={s.addrCoordAction}>Haritada düzenle</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <TouchableOpacity style={s.pickLocationBtn} onPress={() => setShowLocationPicker(true)}>
+                    <Feather name="map-pin" size={16} color={colors.primary} />
+                    <Text style={s.pickLocationText}>Konumu haritadan seç</Text>
+                  </TouchableOpacity>
                 )}
                 {errs.address ? <Text style={s.errText}>{errs.address}</Text> : null}
               </View>
@@ -816,16 +872,52 @@ export default function RegisterBusinessScreen() {
                 <TextInput style={[s.inputRow, mm.addressInput]} multiline placeholder="Mahalle, cadde, sokak, bina no" placeholderTextColor={colors.textTertiary} value={bizAddr.street} onChangeText={street => setBizAddr(a => ({ ...a, street }))} onBlur={Keyboard.dismiss} />
                 <FieldLabel label="Posta kodu" optional />
                 <TextInput style={s.inputRow} keyboardType="number-pad" placeholder="34000" placeholderTextColor={colors.textTertiary} value={bizAddr.postalCode} onChangeText={postalCode => setBizAddr(a => ({ ...a, postalCode }))} onBlur={Keyboard.dismiss} />
-                <Text style={s.helperText}>Adres önce Google ile çözümlenir. Çözümlenemezse koordinatsız kaydedilir; sahte konum atanmaz.</Text>
+                <Text style={s.helperText}>
+                  Adresi kaydettikten sonra işletmenizin tam konumunu haritadan
+                  işaretleyeceksiniz. Harita yalnızca konum içindir, adresi değiştirmez.
+                </Text>
                 {manualAddressError ? <Text style={s.errText}>{manualAddressError}</Text> : null}
               </ScrollView>
               <View style={mm.footer}>
-                <Button title={geocoding ? 'Konum aranıyor…' : 'Adresi kullan'} onPress={() => void saveManualAddress()} loading={geocoding} disabled={geocoding} fullWidth />
+                <Button
+                  title={geocoding ? 'Konum aranıyor…' : 'Devam et ve konumu seç'}
+                  onPress={() => void saveManualAddress()}
+                  loading={geocoding}
+                  disabled={geocoding}
+                  fullWidth
+                />
+                {/*
+                  Adres araması takılırsa veya kullanıcı doğrudan haritaya gitmek
+                  isterse ikinci bir giriş. Modal kapanmadan harita açılırsa iOS
+                  yeni modalı hiç göstermiyor, o yüzden dismiss'i bekliyoruz.
+                */}
+                <TouchableOpacity
+                  style={mapBtn.row}
+                  onPress={() => {
+                    closeManualAddress();
+                    setTimeout(() => setShowLocationPicker(true), 400);
+                  }}
+                >
+                  <Feather name="map-pin" size={16} color={colors.primary} />
+                  <Text style={mapBtn.text}>Konumu haritadan seç</Text>
+                </TouchableOpacity>
               </View>
             </Pressable>
           </Pressable>
         </KeyboardAvoidingView>
       </Modal>
+
+      <LocationPickerModal
+        visible={showLocationPicker}
+        initial={{ latitude: bizAddr.latitude, longitude: bizAddr.longitude }}
+        addressLabel={[bizAddr.street, bizAddr.district, bizAddr.city].filter(Boolean).join(', ')}
+        onCancel={() => setShowLocationPicker(false)}
+        onConfirm={(coords) => {
+          setBizAddr((a) => ({ ...a, ...coords }));
+          setShowLocationPicker(false);
+          setErrs((current) => ({ ...current, address: '' }));
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -949,6 +1041,23 @@ const s = StyleSheet.create({
   addrLabel: { fontSize: fontSize.xs, color: colors.textTertiary, width: 44 },
   addrInput: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary, borderBottomWidth: 1, borderBottomColor: colors.border + '40', paddingVertical: 4 },
   addrCoord: { fontSize: 11, color: colors.textTertiary, marginTop: 4 },
+  addrCoordRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    gap: spacing[2],
+  },
+  addrCoordAction: {
+    fontSize: 11, marginTop: 4,
+    color: colors.primary, fontWeight: fontWeight.semibold as any,
+  },
+  pickLocationBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[2],
+    marginTop: spacing[2], paddingVertical: spacing[2], paddingHorizontal: spacing[3],
+    borderRadius: radius.md, borderWidth: 1, borderColor: colors.primary,
+    alignSelf: 'flex-start',
+  },
+  pickLocationText: {
+    fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold as any,
+  },
 
   footer: { alignItems: 'center', paddingVertical: spacing[5] },
   footerText: { fontSize: fontSize.sm, color: colors.textSecondary },

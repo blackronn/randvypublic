@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
+import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import {
   Alert,
   FlatList,
@@ -472,18 +473,53 @@ const TemplateFormSheet = forwardRef<GorhomBottomSheet, TemplateFormSheetProps>(
     };
 
     return (
-      <AppBottomSheet ref={sheetRef} title={editing ? 'Şablonu Düzenle' : 'Yeni Paket Şablonu'} snapPoints={['92%']}>
-        <Input label="Paket adı" value={name} onChangeText={setName} placeholder="10 Seans Masaj" />
-        <Input label="Açıklama (isteğe bağlı)" value={description} onChangeText={setDescription} multiline />
+      <AppBottomSheet
+        ref={sheetRef}
+        title={editing ? 'Şablonu Düzenle' : 'Yeni Paket Şablonu'}
+        snapPoints={['92%']}
+        dismissKeyboardOnBlankTap
+      >
+        <Input
+          label="Paket adı"
+          value={name}
+          onChangeText={setName}
+          placeholder="10 Seans Masaj"
+          inputComponent={BottomSheetTextInput}
+        />
+        <Input
+          label="Açıklama (isteğe bağlı)"
+          value={description}
+          onChangeText={setDescription}
+          multiline
+          inputComponent={BottomSheetTextInput}
+        />
         <View style={{ flexDirection: 'row', gap: spacing[3] }}>
           <View style={{ flex: 1 }}>
-            <Input label="Liste fiyatı (₺, ops.)" value={listPrice} onChangeText={setListPrice} keyboardType="decimal-pad" />
+            <Input
+              label="Liste fiyatı (₺, ops.)"
+              value={listPrice}
+              onChangeText={setListPrice}
+              keyboardType="decimal-pad"
+              inputComponent={BottomSheetTextInput}
+            />
           </View>
           <View style={{ flex: 1 }}>
-            <Input label="Satış fiyatı (₺)" value={salePrice} onChangeText={setSalePrice} keyboardType="decimal-pad" />
+            <Input
+              label="Satış fiyatı (₺)"
+              value={salePrice}
+              onChangeText={setSalePrice}
+              keyboardType="decimal-pad"
+              inputComponent={BottomSheetTextInput}
+            />
           </View>
         </View>
-        <Input label="Geçerlilik (gün)" value={validityDays} onChangeText={setValidityDays} keyboardType="number-pad" />
+        <Input
+          label="Geçerlilik (gün)"
+          value={validityDays}
+          onChangeText={setValidityDays}
+          keyboardType="number-pad"
+          inputComponent={BottomSheetTextInput}
+        />
 
         <Text style={s.fieldLabel}>Hizmetler ve seans sayıları</Text>
         {items.map((item) => (
@@ -499,7 +535,7 @@ const TemplateFormSheet = forwardRef<GorhomBottomSheet, TemplateFormSheetProps>(
                 </TouchableOpacity>
               ))}
             </ScrollView>
-            <TextInput
+            <BottomSheetTextInput
               value={item.sessionCount}
               onChangeText={(v) => updateItemSessions(item.serviceId, v)}
               keyboardType="number-pad"
@@ -636,7 +672,12 @@ const SellPackageSheet = forwardRef<GorhomBottomSheet, SellPackageSheetProps>(
     };
 
     return (
-      <AppBottomSheet ref={sheetRef} title="Yeni Paket Satışı" snapPoints={['92%']}>
+      <AppBottomSheet
+        ref={sheetRef}
+        title="Yeni Paket Satışı"
+        snapPoints={['92%']}
+        dismissKeyboardOnBlankTap
+      >
         <Text style={s.fieldLabel}>Paket şablonu</Text>
         {templates.length === 0 ? (
           <Text style={s.hint}>Önce Şablonlar sekmesinden aktif bir paket oluştur.</Text>
@@ -674,6 +715,7 @@ const SellPackageSheet = forwardRef<GorhomBottomSheet, SellPackageSheetProps>(
               placeholder="Mevcut müşteri ara (isim veya telefon)"
               value={customerQuery}
               onChangeText={setCustomerQuery}
+              inputComponent={BottomSheetTextInput}
             />
             {(customerResults?.customers ?? []).length > 0 && (
               <View style={s.searchResults}>
@@ -689,8 +731,21 @@ const SellPackageSheet = forwardRef<GorhomBottomSheet, SellPackageSheetProps>(
               </View>
             )}
             <Text style={s.hintSmall}>Bulamadın mı? Yeni müşteri bilgilerini gir:</Text>
-            <Input label="Yeni müşteri adı" value={newName} onChangeText={setNewName} placeholder="Ad Soyad" />
-            <Input label="Telefon" value={newPhone} onChangeText={setNewPhone} placeholder="+90 5XX XXX XX XX" keyboardType="phone-pad" />
+            <Input
+              label="Yeni müşteri adı"
+              value={newName}
+              onChangeText={setNewName}
+              placeholder="Ad Soyad"
+              inputComponent={BottomSheetTextInput}
+            />
+            <Input
+              label="Telefon"
+              value={newPhone}
+              onChangeText={setNewPhone}
+              placeholder="+90 5XX XXX XX XX"
+              keyboardType="phone-pad"
+              inputComponent={BottomSheetTextInput}
+            />
           </>
         )}
 
@@ -703,8 +758,20 @@ const SellPackageSheet = forwardRef<GorhomBottomSheet, SellPackageSheetProps>(
           ))}
         </View>
 
-        <Input label="İndirim (₺, isteğe bağlı)" value={discount} onChangeText={setDiscount} keyboardType="decimal-pad" />
-        <Input label="Not (isteğe bağlı)" value={notes} onChangeText={setNotes} multiline />
+        <Input
+          label="İndirim (₺, isteğe bağlı)"
+          value={discount}
+          onChangeText={setDiscount}
+          keyboardType="decimal-pad"
+          inputComponent={BottomSheetTextInput}
+        />
+        <Input
+          label="Not (isteğe bağlı)"
+          value={notes}
+          onChangeText={setNotes}
+          multiline
+          inputComponent={BottomSheetTextInput}
+        />
 
         {selectedTemplate && (
           <View style={s.totalRow}>

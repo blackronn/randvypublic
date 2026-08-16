@@ -79,6 +79,16 @@ enum AppointmentPackageUsageStatus {
   RELEASED
 }
 
+/// Müşteri isminin kaynağı ve önceliği.
+/// CONTACT: telefon rehberinden seçilerek eklendi — en yüksek öncelik.
+/// MANUAL:  işletme elle girdi veya düzeltti.
+/// WEB:     web/misafir randevusundan otomatik geldi — en düşük öncelik.
+enum CustomerNameSource {
+  WEB
+  MANUAL
+  CONTACT
+}
+
 enum NotificationType {
   APPOINTMENT_CONFIRMED
   APPOINTMENT_CANCELLED
@@ -1185,7 +1195,9 @@ model ManualCustomer {
   notes        String?
   tags         String[] @default([])
   linkedUserId String?  @map("linked_user_id") @db.Uuid
-  nameEditedByBusiness Boolean @default(false) @map("name_edited_by_business")
+  /// İsmin nereden geldiği. Yalnızca daha yüksek öncelikli bir kaynak,
+  /// daha düşük öncelikli olanın üzerine yazabilir: CONTACT > MANUAL > WEB.
+  nameSource   CustomerNameSource @default(WEB) @map("name_source")
   isBlocked    Boolean  @default(false) @map("is_blocked")
   isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at")

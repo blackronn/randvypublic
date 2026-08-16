@@ -12,10 +12,10 @@
  * - URL navigation: TabRouterContext üzerinden `goTo(tab)` ile pager.setPage'e
  *   bağlanır. router.push('/(tabs)') hâlâ index'i açar.
  */
-import { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BackHandler, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import PagerView from 'react-native-pager-view';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/stores/auth.store';
@@ -63,7 +63,8 @@ export default function TabsLayout() {
   const visibleTabs = ALL_TABS.filter((t) => {
     if (t.businessOnly && !isBusinessUser) return false;
     if (t.guestHidden && guestMode) return false;
-    if (t.key === 'profile' && isBusinessUser) return false; // business user kendi panelinde
+    // Isletme sahibi de musteri tarafinda profil sahibi: favorileri, yorumlari
+    // ve randevulari var. Profil sekmesi Isletmem'in yanindan kaldirilmaz.
     return true;
   });
 
@@ -84,7 +85,9 @@ export default function TabsLayout() {
   const goTo = (tab: UserTab) => {
     // İşletme tab'ı → kendi paneline yönlendir (pager içinde değil)
     if (tab === 'business-tab') {
-      router.push('/business-panel');
+      // push degil replace: panel kullanici sekmelerinin ustune binerse geri tusu
+      // (ve iOS'ta kenardan kaydirma) kullanici paneline donuyor.
+      router.replace('/business-panel');
       return;
     }
     const idx = visibleTabs.findIndex((t) => t.key === tab);
@@ -93,6 +96,31 @@ export default function TabsLayout() {
     setCurrentIndex(idx);
     syncUrl(idx);
   };
+
+  /**
+   * Android donanım geri tuşu.
+   *
+   * Sekmeler pager içinde olduğu için gezinme geçmişi yok; varsayılan davranış
+   * hangi sekmede olursan ol uygulamadan çıkmak. Beklenen davranış: önce Keşfet'e
+   * dön, Keşfet'teyken çık.
+   *
+   * useFocusEffect şart: üste bir ekran push edildiğinde (işletme detayı vb.)
+   * geri tuşu o ekranı kapatmalı, sekme değiştirmemeli.
+   */
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android') return;
+
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (currentIndex === 0) return false; // Keşfet: varsayılan davranış → çıkış
+        goTo('index');
+        return true;
+      });
+
+      return () => subscription.remove();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentIndex]),
+  );
 
   // URL'den tab değiştiyse pager'ı senkron tut
   useEffect(() => {
@@ -136,7 +164,6 @@ export default function TabsLayout() {
           {ALL_TABS.filter((t) => {
             if (t.businessOnly && !isBusinessUser) return false;
             if (t.guestHidden && guestMode) return false;
-            if (t.key === 'profile' && isBusinessUser) return false;
             return true;
           }).map((t) => {
             const active = t.key === currentTab;

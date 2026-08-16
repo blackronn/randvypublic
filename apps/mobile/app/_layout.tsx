@@ -64,6 +64,11 @@ function AuthGate({ children }: { children: React.ReactNode }) {
         router.replace('/(tabs)');
       }
     } else if (isAuthenticated && inAuthGroup) {
+      // İşletme kaydı, giriş yapmış kullanıcı için de geçerli bir ekran:
+      // müşteri hesabının üzerine işletme açılabiliyor. Buradan atılırsa
+      // "İşletme Kaydı Aç" hiçbir yere gitmiyormuş gibi görünüyor.
+      if (segmentList[1] === 'register-business') return;
+
       // Redirect business users straight to their panel after login
       if (role && BUSINESS_ROLES.has(role)) {
         router.replace('/business-panel');

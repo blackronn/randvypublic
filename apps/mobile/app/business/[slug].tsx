@@ -27,6 +27,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
 import { useApiQuery } from '@/hooks/useApi';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/services/api';
 import { resolveImageUrl } from '@/utils/resolve-url';
 import { useAuthStore } from '@/stores/auth.store';
@@ -446,6 +447,7 @@ function DetailsTab({ business }: { business: BusinessDetail }) {
 export default function BusinessProfileScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const router = useRouter();
+  const qc = useQueryClient();
   const insets = useSafeAreaInsets();
   const setBusiness = useBookingStore(s => s.setBusiness);
   const setService = useBookingStore(s => s.setService);
@@ -518,6 +520,9 @@ export default function BusinessProfileScreen() {
     try {
       if (next) await api.post(`/api/favorites/${business.id}`);
       else await api.delete(`/api/favorites/${business.id}`);
+      // Favoriler ekranı ['my-favorites'] cache'inden besleniyor; invalidate
+      // edilmezse eklenen işletme liste bayatlayana kadar orada görünmüyordu.
+      void qc.invalidateQueries({ queryKey: ['my-favorites'] });
     } catch {
       setIsFav(!next); // geri al
       Toast.show({ type: 'error', text1: 'İşlem başarısız', text2: 'Lütfen tekrar dene' });

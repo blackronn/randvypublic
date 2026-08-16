@@ -118,6 +118,18 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
     return;
   }
 
+  const isProductionRuntime = process.env.NODE_ENV?.trim().toLowerCase() === 'production';
+  const eventEnvironment = event.environment?.trim().toUpperCase();
+  if (isProductionRuntime && eventEnvironment !== 'PRODUCTION') {
+    // Production'da yalnizca acikca PRODUCTION olarak isaretlenen olaylar state
+    // degistirebilir. SANDBOX (ve environment bilgisi eksik) olaylar 2xx ile
+    // yutulur; boylece RevenueCat gereksiz retry yapmaz ve test satin alimlari
+    // gercek abonelik/erisim acamaz veya kapatamaz.
+    console.warn('[rc-webhook] Production disi mağaza olayi atlandi:', event.environment);
+    res.json({ received: true, ignored: 'non_production_environment' });
+    return;
+  }
+
   try {
     // app_user_id = businessId (mobil SDK bu şekilde yapılandırılıyor)
     const businessId = event.app_user_id;

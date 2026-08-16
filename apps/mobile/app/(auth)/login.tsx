@@ -13,7 +13,6 @@ import { useForm, Controller } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Feather } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { AuthScreenHeader } from '@/components/auth/AuthScreenHeader';
 import { Button, Input } from '@/components/ui';
@@ -33,11 +32,12 @@ type FormData = z.infer<typeof schema>;
 
 export default function LoginScreen() {
   const { login } = useAuth();
-  const { verified, email: emailParam, returnTo, fromWelcome } = useLocalSearchParams<{
+  const { verified, email: emailParam, returnTo, fromWelcome, businessMode } = useLocalSearchParams<{
     verified?: string;
     email?: string;
     returnTo?: string;
     fromWelcome?: string;
+    businessMode?: string;
   }>();
   const [apiError, setApiError] = useState<string | null>(null);
   const [showVerifiedBanner, setShowVerifiedBanner] = useState(verified === '1');
@@ -132,8 +132,8 @@ export default function LoginScreen() {
           contentContainerStyle={styles.scroll}
         >
           <AuthScreenHeader
-            title="Giriş Yap"
-            subtitle="Hesabına giriş yap"
+            title={businessMode === '1' ? 'İşletme Girişi' : 'Giriş Yap'}
+            subtitle={businessMode === '1' ? 'İşletme hesabınla giriş yap' : 'Hesabına giriş yap'}
             onBack={
               fromWelcome === '1'
                 ? () => router.replace({ pathname: '/(auth)/welcome', params: { allowBack: '1' } })
@@ -214,9 +214,17 @@ export default function LoginScreen() {
             />
           </View>
 
-          <Pressable onPress={() => router.push('/(auth)/register')} style={styles.registerRow}>
+          <Pressable
+            onPress={() => router.push(
+              businessMode === '1' ? '/(auth)/register-business' : '/(auth)/register',
+            )}
+            style={styles.registerRow}
+          >
             <Text style={styles.footerText}>
-              Hesabın yok mu? <Text style={styles.footerBold}>Kayıt ol</Text>
+              {businessMode === '1' ? 'İşletme hesabın yok mu? ' : 'Hesabın yok mu? '}
+              <Text style={styles.footerBold}>
+                {businessMode === '1' ? 'İşletme kaydı oluştur' : 'Kayıt ol'}
+              </Text>
             </Text>
           </Pressable>
         </ScrollView>

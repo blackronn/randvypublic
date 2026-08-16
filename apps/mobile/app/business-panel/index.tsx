@@ -12,10 +12,10 @@
  * Gizli ekranlar (staff, services, settings, ...) Stack içinde ayrı route
  * olarak kalır; menu'den `router.push('/business-panel/staff')` ile açılır.
  */
-import { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BackHandler, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import PagerView from 'react-native-pager-view';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fontSize, fontWeight } from '@/constants/theme';
@@ -63,6 +63,33 @@ export default function BusinessPanelMaster() {
     setCurrentIndex(i);
     syncUrl(i);
   };
+
+  /**
+   * Android donanım geri tuşu.
+   *
+   * Panel sekmeleri pager içinde, aralarında gezinme geçmişi yok. Beklenen
+   * davranış: önce Bugün sekmesine dön, Bugün'deyken uygulamadan çık.
+   *
+   * Bugün'de exitApp çağırıyoruz çünkü varsayılan davranış kullanıcı sekmelerine
+   * geri dönmek olurdu; işletme kullanıcısı için panel ana ekran sayılıyor.
+   */
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android') return;
+
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (currentIndex !== 0) {
+          goTo(0);
+          return true;
+        }
+        BackHandler.exitApp();
+        return true;
+      });
+
+      return () => subscription.remove();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentIndex]),
+  );
 
   // URL tab parametresi değiştiyse pager'ı senkron tut
   useEffect(() => {

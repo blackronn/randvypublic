@@ -128,13 +128,25 @@ export function applePlanForProduct(productId: string): AppleSubscriptionPlan {
 
 export async function verifyAppleSubscriptionTransaction(transactionId: string) {
   const mode = (process.env.APPLE_APP_STORE_ENV ?? 'auto').trim().toLowerCase();
+  const isProductionRuntime = process.env.NODE_ENV?.trim().toLowerCase() === 'production';
   const productionUrl = 'https://api.storekit.itunes.apple.com';
   const sandboxUrl = 'https://api.storekit-sandbox.itunes.apple.com';
 
   let signedTransactionInfo: string;
+  if (isProductionRuntime && mode === 'sandbox') {
+    throw new AppError(
+      'Production ortaminda Apple sandbox dogrulamasi kullanilamaz',
+      503,
+      ErrorCodes.SERVICE_UNAVAILABLE,
+    );
+  }
+
   if (mode === 'sandbox') {
     signedTransactionInfo = await fetchTransactionFrom(sandboxUrl, transactionId);
-  } else if (mode === 'production') {
+  } else if (mode === 'production' || isProductionRuntime) {
+    // Production calisma ortaminda `auto`, sandbox'a geri dusmez. Apple production
+    // sorgusunun gecici olarak basarisiz olmasi test satin alimini gercek erisime
+    // donusturmemeli.
     signedTransactionInfo = await fetchTransactionFrom(productionUrl, transactionId);
   } else {
     try {
@@ -152,6 +164,13 @@ export async function verifyAppleSubscriptionTransaction(transactionId: string) 
   }
   if (payload.transactionId !== transactionId) {
     throw new AppError('Apple transaction ID uyusmuyor', 400, ErrorCodes.BAD_REQUEST);
+  }
+  if (isProductionRuntime && payload.environment !== 'Production') {
+    throw new AppError(
+      'Apple sandbox transaction production ortaminda kullanilamaz',
+      400,
+      ErrorCodes.BAD_REQUEST,
+    );
   }
   if (payload.revocationDate) {
     throw new AppError('Apple aboneligi iptal/iade edilmis', 400, ErrorCodes.BAD_REQUEST);

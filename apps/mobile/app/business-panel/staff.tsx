@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
+import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { Modal, Platform, Share, StyleSheet, Text, View, FlatList, Switch, RefreshControl, TouchableOpacity, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -195,7 +196,12 @@ export default function BusinessStaffScreen() {
 
   const openEditServices = (member: PanelStaff) => {
     setEditingStaff(member);
-    setSelectedServiceIds((member.services ?? []).map((s) => s.id));
+    // Yalnızca hâlâ aktif olan hizmetleri seçili getir. Personel sonradan
+    // pasifleştirilmiş bir hizmete bağlı kalmışsa o id listede görünmüyor
+    // (liste aktifleri filtreliyor), kaldırılamıyor ama kaydederken
+    // gönderiliyordu; backend pasif hizmeti reddedip 422 döndürüyordu.
+    const activeIds = new Set((services ?? []).filter((s) => s.isActive).map((s) => s.id));
+    setSelectedServiceIds((member.services ?? []).map((s) => s.id).filter((id) => activeIds.has(id)));
     editServicesSheetRef.current?.expand();
   };
 
@@ -204,13 +210,20 @@ export default function BusinessStaffScreen() {
     setSaving(true);
     try {
       await api.patch(`/api/businesses/${businessId}/staff/${editingStaff.id}/services`, {
-        serviceIds: selectedServiceIds,
+        // Tekrar eden id backend'de sayı karşılaştırmasına takılıp 422 üretiyor.
+        serviceIds: [...new Set(selectedServiceIds)],
       });
       Toast.show({ type: 'success', text1: 'Hizmetler güncellendi' });
       editServicesSheetRef.current?.close();
       void queryClient.invalidateQueries();
-    } catch {
-      Toast.show({ type: 'error', text1: 'Güncelleme başarısız' });
+    } catch (e: any) {
+      // Genel mesaj yerine backend'in sebebini göster; aksi halde neyin
+      // reddedildiği görünmüyor.
+      Toast.show({
+        type: 'error',
+        text1: 'Güncelleme başarısız',
+        text2: e?.response?.data?.message ?? e?.message ?? undefined,
+      });
     } finally {
       setSaving(false);
     }
@@ -376,12 +389,13 @@ export default function BusinessStaffScreen() {
         ref={sheetRef}
         title="Personel Ekle"
         snapPoints={['90%']}
+        dismissKeyboardOnBlankTap
         footer={
           <Button title="Kaydet" onPress={handleSave} loading={saving} fullWidth />
         }
       >
-        <Input label="Ad" value={firstName} onChangeText={setFirstName} />
-        <Input label="Soyad" value={lastName} onChangeText={setLastName} />
+        <Input label="Ad" value={firstName} onChangeText={setFirstName} inputComponent={BottomSheetTextInput} />
+        <Input label="Soyad" value={lastName} onChangeText={setLastName} inputComponent={BottomSheetTextInput} />
         <Input
           label="E-posta (girersen hesap oluşturulur — ilk girişte yeni şifre belirleyecek)"
           value={email}
@@ -389,6 +403,7 @@ export default function BusinessStaffScreen() {
           keyboardType="email-address"
           autoCapitalize="none"
           placeholder="personel@ornek.com"
+          inputComponent={BottomSheetTextInput}
         />
         <Input
           label="Telefon (opsiyonel)"
@@ -396,8 +411,15 @@ export default function BusinessStaffScreen() {
           onChangeText={setPhone}
           keyboardType="phone-pad"
           placeholder="+90 5XX XXX XX XX"
+          inputComponent={BottomSheetTextInput}
         />
-        <Input label="Bio (opsiyonel)" value={bio} onChangeText={setBio} multiline />
+        <Input
+          label="Bio (opsiyonel)"
+          value={bio}
+          onChangeText={setBio}
+          multiline
+          inputComponent={BottomSheetTextInput}
+        />
         <Text style={styles.label}>Hizmetler</Text>
         {(services ?? []).filter((s) => s.isActive).map((s) => (
           <Button

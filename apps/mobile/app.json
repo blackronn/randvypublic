@@ -2,7 +2,7 @@
   "expo": {
     "name": "Randvy",
     "slug": "randvy",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "platforms": ["ios", "android"],
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -26,6 +26,9 @@
     },
     "android": {
       "softwareKeyboardLayoutMode": "resize",
+      "blockedPermissions": [
+        "android.permission.WRITE_CONTACTS"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#085C44"
@@ -50,6 +53,12 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Müşteri eklerken telefon rehberinizden kişi seçebilmek için rehber erişimi gerekir."
+        }
+      ],
       [
         "expo-location",
         {

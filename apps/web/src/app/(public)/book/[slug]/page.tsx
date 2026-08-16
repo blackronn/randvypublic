@@ -54,8 +54,7 @@ export default function BookingPage() {
 
   // Misafir checkout state
   const [guestMode, setGuestMode] = useState(true);
-  const [guestFirstName, setGuestFirstName] = useState('');
-  const [guestLastName, setGuestLastName] = useState('');
+  const [guestFullName, setGuestFullName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
   const [guestEmail, setGuestEmail] = useState('');
   const [guestOtp, setGuestOtp] = useState('');
@@ -287,15 +286,13 @@ export default function BookingPage() {
             isLoggedIn={!!user}
             guestMode={guestMode}
             onToggleGuest={() => setGuestMode((v) => !v)}
-            guestFirstName={guestFirstName}
-            guestLastName={guestLastName}
+            guestFullName={guestFullName}
             guestPhone={guestPhone}
             guestEmail={guestEmail}
             guestOtp={guestOtp}
             guestOtpSent={!!guestVerificationId}
             onGuestChange={(field, value) => {
-              if (field === 'firstName') setGuestFirstName(value);
-              if (field === 'lastName') setGuestLastName(value);
+              if (field === 'fullName') setGuestFullName(value);
               if (field === 'phone') {
                 setGuestPhone(value);
                 setGuestVerificationId(null);
@@ -309,7 +306,9 @@ export default function BookingPage() {
 
               // Misafir akışı
               if (!user && guestMode) {
-                if (!guestFirstName.trim()) { setError('Ad zorunlu'); return; }
+                const nameParts = guestFullName.trim().split(/\s+/).filter(Boolean);
+                if (nameParts.length < 2) { setError('Ad ve soyad zorunlu'); return; }
+                const [firstName, ...lastNameParts] = nameParts;
                 const phone = normalizeGuestPhone(guestPhone);
                 if (!phone) { setError('Gecerli telefon numarasi girin (en az 10 hane)'); return; }
                 setGuestSubmitting(true);
@@ -320,8 +319,8 @@ export default function BookingPage() {
                     serviceId: booking.service!.id,
                     serviceIds: selectedServices.map((service) => service.id),
                     startTime: booking.startTime!,
-                    firstName: guestFirstName.trim(),
-                    lastName: guestLastName.trim() || undefined,
+                    firstName,
+                    lastName: lastNameParts.join(' '),
                     phone,
                     email: guestEmail.trim() || undefined,
                     notes: booking.notes || undefined,
@@ -632,7 +631,7 @@ function ConfirmStep({
   business, service, selectedServices, addableServices, extraServiceIds, totals, staff, startTime, notes, onNotesChange,
   onToggleExtraService, onBack, onConfirm, loading, error,
   isLoggedIn, guestMode, onToggleGuest,
-  guestFirstName, guestLastName, guestPhone, guestEmail, guestOtp, guestOtpSent, onGuestChange,
+  guestFullName, guestPhone, guestEmail, guestOtp, guestOtpSent, onGuestChange,
 }: {
   business: { name: string };
   service: BusinessService;
@@ -652,13 +651,12 @@ function ConfirmStep({
   isLoggedIn: boolean;
   guestMode: boolean;
   onToggleGuest: () => void;
-  guestFirstName: string;
-  guestLastName: string;
+  guestFullName: string;
   guestPhone: string;
   guestEmail: string;
   guestOtp: string;
   guestOtpSent: boolean;
-  onGuestChange: (field: 'firstName' | 'lastName' | 'phone' | 'email' | 'otp', value: string) => void;
+  onGuestChange: (field: 'fullName' | 'phone' | 'email' | 'otp', value: string) => void;
 }) {
   const start = new Date(startTime);
   return (
@@ -757,22 +755,15 @@ function ConfirmStep({
           {guestMode && (
             <div className="mt-4 space-y-3 p-4 border border-border-soft rounded-lg">
               <p className="text-xs text-ink-dim">
-                Üyelik açmadan randevu al. Sadece ad ve telefon yeterli.
+                Üyelik açmadan randevu al. Sadece ad soyad ve telefon yeterli.
               </p>
-              <div className="grid grid-cols-2 gap-3">
-                <input
-                  placeholder="Ad *"
-                  value={guestFirstName}
-                  onChange={(e) => onGuestChange('firstName', e.target.value)}
-                  className="w-full p-2.5 rounded-md border border-border-soft text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-                />
-                <input
-                  placeholder="Soyad"
-                  value={guestLastName}
-                  onChange={(e) => onGuestChange('lastName', e.target.value)}
-                  className="w-full p-2.5 rounded-md border border-border-soft text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-                />
-              </div>
+              <input
+                placeholder="Ad Soyad *"
+                value={guestFullName}
+                onChange={(e) => onGuestChange('fullName', e.target.value)}
+                autoComplete="name"
+                className="w-full p-2.5 rounded-md border border-border-soft text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              />
               <div className="flex items-center bg-white border border-border-soft rounded-md focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
                 <input
                   placeholder="+90 5XX XXX XX XX"

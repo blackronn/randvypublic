@@ -1,5 +1,5 @@
 import { prisma } from '@appointly/database';
-import { AppointmentStatus } from '@prisma/client';
+import { AppointmentStatus, UserRole } from '@prisma/client';
 import { assertBusinessMember, assertBusinessOwnerOrAdmin, getBusinessOrThrow } from '../../lib/business-access.js';
 import { haversineDistanceKm } from '../../utils/haversine.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
@@ -449,8 +449,19 @@ export class BusinessesService {
       // Bu sayede owner kendi randevularını onaylayabilir, kendi takvimini görür.
       const owner = await tx.user.findUnique({
         where: { id: ownerId },
-        select: { firstName: true, lastName: true },
+        select: { firstName: true, lastName: true, role: true },
       });
+
+      // Mevcut musteri hesabinin uzerine isletme aciliyorsa rolu yukselt.
+      // Ayni kisi ilerde kuafor/berber acabilir; yeni hesap acmaya zorlamak
+      // randevu gecmisini ve favorilerini ikiye bolerdi.
+      if (owner && owner.role === UserRole.CUSTOMER) {
+        await tx.user.update({
+          where: { id: ownerId },
+          data: { role: UserRole.BUSINESS_OWNER },
+        });
+      }
+
       if (owner) {
         await tx.staff.create({
           data: {

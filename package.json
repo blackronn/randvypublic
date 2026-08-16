@@ -8,6 +8,7 @@
     "dev": "turbo run dev",
     "lint": "turbo run lint",
     "test": "turbo run test",
+    "maps:export": "node packages/maps-business-exporter/src/cli.mjs",
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\"",
     "db:generate": "pnpm --filter @appointly/database exec prisma generate",
     "db:migrate": "pnpm --filter @appointly/database exec prisma migrate dev",

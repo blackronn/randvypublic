@@ -8,7 +8,9 @@ export const reviewsRouter = Router();
 reviewsRouter.post(
   '/',
   authenticate,
-  requireRole('CUSTOMER'),
+  // Isletme sahibi de baska bir isletmeden randevu alip yorum yapabilir;
+  // yorum hakki randevu sahipligine bagli, role degil.
+  requireRole('CUSTOMER', 'BUSINESS_OWNER', 'STAFF'),
   createReviewValidator,
   validateRequest,
   reviewsController.create,

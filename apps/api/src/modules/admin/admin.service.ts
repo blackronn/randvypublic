@@ -42,6 +42,29 @@ function toNullableDate(date: Date | null | undefined) {
 }
 
 export class AdminService {
+  /**
+   * Isletmeye ait RESTRICT baglantili kayitlari cocuktan ebeveyne dogru siler.
+   * Diger isletme alt kayitlari Business silinince veritabani tarafinda Cascade
+   * ile temizlenir.
+   */
+  private async deleteBusinessRecords(tx: Prisma.TransactionClient, businessId: string) {
+    await tx.appointmentPackageUsage.deleteMany({
+      where: { customerPackage: { businessId } },
+    });
+    await tx.packageLedgerEntry.deleteMany({
+      where: { customerPackage: { businessId } },
+    });
+    await tx.customerPackageItem.deleteMany({
+      where: { customerPackage: { businessId } },
+    });
+    await tx.customerPackage.deleteMany({ where: { businessId } });
+
+    // Appointment -> Business, Service ve Staff baglantilari RESTRICT.
+    // AppointmentService kayitlari Appointment ile Cascade silinir.
+    await tx.appointment.deleteMany({ where: { businessId } });
+    await tx.business.delete({ where: { id: businessId } });
+  }
+
   private buildBusinessListWhere(
     query: {
       search?: string;
@@ -914,17 +937,15 @@ export class AdminService {
   }
 
   /**
-   * İşletmeyi kalıcı sil. appointments → business FK'i RESTRICT olduğu için önce
-   * randevular silinir; kalan alt kayıtlar (hizmet, personel, abonelik, görsel...)
-   * Cascade ile gider. Sahibi (User) silinmez.
+   * İşletmeyi kalıcı sil. RESTRICT bağlı paket ve randevu kayıtları önce
+   * temizlenir; kalan alt kayıtlar Cascade ile gider. Sahibi (User) silinmez.
    */
   async deleteBusiness(id: string) {
     const biz = await prisma.business.findUnique({ where: { id }, select: { id: true } });
     if (!biz) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
-    await prisma.$transaction([
-      prisma.appointment.deleteMany({ where: { businessId: id } }),
-      prisma.business.delete({ where: { id } }),
-    ]);
+    await prisma.$transaction(async (tx) => {
+      await this.deleteBusinessRecords(tx, id);
+    });
   }
 
   /**
@@ -943,9 +964,7 @@ export class AdminService {
     }
     await prisma.$transaction(async (tx) => {
       if (user.ownedBusiness) {
-        // appointments RESTRICT → önce randevular, sonra işletme (gerisi Cascade).
-        await tx.appointment.deleteMany({ where: { businessId: user.ownedBusiness.id } });
-        await tx.business.delete({ where: { id: user.ownedBusiness.id } });
+        await this.deleteBusinessRecords(tx, user.ownedBusiness.id);
       }
       await tx.user.delete({ where: { id } });
     });

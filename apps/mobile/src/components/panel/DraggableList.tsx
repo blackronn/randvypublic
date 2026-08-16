@@ -125,10 +125,15 @@ function DraggableRow({
   onDragEnd,
   children,
 }: DraggableRowProps) {
+  // Birakildiktan sonra satir hedef yuvasina otururken true kalir. onFinalize'in
+  // bu animasyonu yarida kesip satiri eski yerine atmasini engeller.
+  const settling = useSharedValue(false);
+
   let pan = Gesture.Pan()
     .onBegin(() => {
       activeIndex.value = index;
       dragY.value = 0;
+      settling.value = false;
       runOnJS(onDragStart)();
     })
     .onUpdate((event) => {
@@ -136,13 +141,28 @@ function DraggableRow({
     })
     .onEnd(() => {
       const target = clamp(index + Math.round(dragY.value / rowHeight), 0, count - 1);
-      runOnJS(onDragEnd)(index, target);
-      activeIndex.value = -1;
-      dragY.value = 0;
+      settling.value = true;
+
+      // Satiri once hedef yuvaya oturt, ancak animasyon bitince activeIndex'i
+      // birak. Aksi halde satir eski yerine geri ucar, ardindan JS tarafindaki
+      // yeni siralama gelince bir kez daha ziplardi.
+      dragY.value = withTiming(
+        (target - index) * rowHeight,
+        { duration: 140 },
+        (finished) => {
+          'worklet';
+          if (!finished) return;
+          runOnJS(onDragEnd)(index, target);
+          activeIndex.value = -1;
+          dragY.value = 0;
+          settling.value = false;
+        },
+      );
     })
     .onFinalize(() => {
       // Gesture iptal edilirse (ornegin parmak ekran disina cikarsa) durumu sifirla.
-      if (activeIndex.value === index) {
+      // Oturma animasyonu suruyorsa dokunma.
+      if (!settling.value && activeIndex.value === index) {
         activeIndex.value = -1;
         dragY.value = 0;
       }
@@ -160,7 +180,10 @@ function DraggableRow({
       return { transform: [{ translateY: dragY.value }], zIndex: 20 };
     }
     if (from < 0) {
-      return { transform: [{ translateY: withTiming(0, { duration: 160 }) }], zIndex: 0 };
+      // Surukleme bitti: veri artik yeni sirada, satirlar dogru yuvada duruyor.
+      // Burada animasyon yapmak komsu satirlarin geri kayip tekrar oturmasina
+      // yol aciyordu; ofseti animasyonsuz sifirla.
+      return { transform: [{ translateY: 0 }], zIndex: 0 };
     }
 
     const to = clamp(from + Math.round(dragY.value / rowHeight), 0, count - 1);

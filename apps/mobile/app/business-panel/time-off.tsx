@@ -84,6 +84,9 @@ export default function TimeOffScreen() {
   const [showEndPicker, setShowEndPicker] = useState(false);
   const [showStartTimePicker, setShowStartTimePicker] = useState(false);
   const [showEndTimePicker, setShowEndTimePicker] = useState(false);
+  // Herhangi bir spinner açıkken sheet kaydırması kilitlenir (iOS gesture çakışması).
+  const isAnyPickerOpen =
+    showStartPicker || showEndPicker || showStartTimePicker || showEndTimePicker;
   const [saving, setSaving] = useState(false);
 
   // Veri
@@ -328,7 +331,16 @@ export default function TimeOffScreen() {
 
       {/* ── Yeni İzin Sheet ── */}
       <AppBottomSheet ref={sheetRef} title="İzin / Tatil Ekle" snapPoints={['90%']}>
-        <BottomSheetScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: spacing[8] }}>
+        {/*
+          iOS'ta spinner picker açıkken saran kaydırma alanı parmak hareketini
+          kapıyor ve tekerlek yukarı aşağı zıplıyor. Picker açıkken kaydırmayı
+          kilitliyoruz; kapanınca geri açılıyor.
+        */}
+        <BottomSheetScrollView
+          showsVerticalScrollIndicator={false}
+          scrollEnabled={!isAnyPickerOpen}
+          contentContainerStyle={{ paddingBottom: spacing[8] }}
+        >
           <View style={{ gap: spacing[4] }}>
 
             {/* Tip seçimi */}

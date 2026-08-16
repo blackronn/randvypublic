@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { body, param, query } from 'express-validator';
 import { prisma } from '@appointly/database';
+import { CustomerNameSource } from '@prisma/client';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 import { normalizePhone, linkManualToExistingUser, phoneVariants } from '../../utils/phone.js';
@@ -107,6 +108,81 @@ customersRouter.get(
   }),
 );
 
+/**
+ * POST /api/businesses/:businessId/customers/lookup-by-phones
+ *
+ * Rehberden toplu ekleme oncesi cakisma kontrolu. Verilen numaralardan
+ * hangilerinin isletmede zaten kayitli oldugunu, mevcut ismi ve isim
+ * kaynagini dondurur; panel bunlarla "hangi isim kalsin" ekranini kurar.
+ *
+ * Istemci tarafinda karsilastirma yapilamiyor: musteri listesi sayfali
+ * geliyor ve telefon farkli formatlarda kayitli olabiliyor.
+ */
+customersRouter.post(
+  '/lookup-by-phones',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF'),
+  [
+    param('businessId').isUUID(),
+    body('phones').isArray({ min: 1, max: 200 }),
+    body('phones.*').isString(),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const businessId = req.params.businessId as string;
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+
+    const rawPhones = (req.body.phones as string[]).slice(0, 200);
+
+    // Gonderilen her numarayi kendi varyantlariyla eslestirebilmek icin
+    // varyant -> girdi numarasi haritasi kuruyoruz.
+    const variantToInput = new Map<string, string>();
+    for (const raw of rawPhones) {
+      const normalized = normalizePhone(raw) ?? raw.trim();
+      if (!normalized) continue;
+      for (const variant of phoneVariants(normalized)) {
+        if (!variantToInput.has(variant)) variantToInput.set(variant, raw);
+      }
+    }
+
+    if (variantToInput.size === 0) {
+      sendSuccess(res, { matches: [] });
+      return;
+    }
+
+    const existing = await prisma.manualCustomer.findMany({
+      where: {
+        businessId,
+        isActive: true,
+        phone: { in: [...variantToInput.keys()] },
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        phone: true,
+        nameSource: true,
+        linkedUserId: true,
+      },
+    });
+
+    const matches = existing.flatMap((customer) => {
+      const inputPhone = customer.phone ? variantToInput.get(customer.phone) : undefined;
+      if (!inputPhone) return [];
+      return [{
+        inputPhone,
+        customerId: customer.id,
+        firstName: customer.firstName,
+        lastName: customer.lastName,
+        nameSource: customer.nameSource,
+        isAppUser: !!customer.linkedUserId,
+      }];
+    });
+
+    sendSuccess(res, { matches });
+  }),
+);
+
 // POST /api/businesses/:businessId/manual-customers
 customersRouter.post(
   '/',
@@ -125,14 +201,16 @@ customersRouter.post(
     body('email').optional({ values: 'falsy' }).isEmail(),
     body('notes').optional({ values: 'falsy' }).isString().isLength({ max: 1000 }),
     body('tags').optional().isArray(),
+    // Rehberden içe aktarımda 'CONTACT' gönderilir; elle eklemede varsayılan MANUAL.
+    body('nameSource').optional().isIn(['MANUAL', 'CONTACT']),
   ],
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
-    const { firstName, lastName, phone, email, notes, tags } = req.body as {
+    const { firstName, lastName, phone, email, notes, tags, nameSource } = req.body as {
       firstName: string; lastName?: string; phone: string; email?: string;
-      notes?: string; tags?: string[];
+      notes?: string; tags?: string[]; nameSource?: 'MANUAL' | 'CONTACT';
     };
 
     // Telefon normalize: daima +90XXXXXXXXXX
@@ -182,7 +260,10 @@ customersRouter.post(
         email,
         notes,
         tags: tags ?? [],
-        nameEditedByBusiness: true,
+        // Web'den gelen isim bu kaydın üzerine yazamaz.
+        nameSource: nameSource === 'CONTACT'
+          ? CustomerNameSource.CONTACT
+          : CustomerNameSource.MANUAL,
       },
     });
 
@@ -208,6 +289,8 @@ customersRouter.patch(
     body('notes').optional({ values: 'falsy' }).isString().isLength({ max: 1000 }),
     body('tags').optional().isArray(),
     body('isBlocked').optional().isBoolean(),
+    // Rehber çakışmasında kullanıcı bir isim seçtiğinde kaydı CONTACT'a yükseltir.
+    body('nameSource').optional().isIn(['MANUAL', 'CONTACT']),
   ],
   validateRequest,
   asyncHandler(async (req, res) => {
@@ -217,6 +300,7 @@ customersRouter.patch(
     const body = req.body as {
       firstName?: string; lastName?: string; phone?: string;
       email?: string; notes?: string; tags?: string[]; isBlocked?: boolean;
+      nameSource?: 'MANUAL' | 'CONTACT';
     };
 
     if (body.isBlocked !== undefined && req.user!.role !== 'BUSINESS_OWNER') {
@@ -239,7 +323,19 @@ customersRouter.patch(
     if (body.firstName !== undefined) data.firstName = body.firstName;
     if (body.lastName !== undefined) data.lastName = body.lastName;
     if (body.firstName !== undefined || body.lastName !== undefined) {
-      data.nameEditedByBusiness = true;
+      // Elle düzeltme bilinçli bir işlem: rehberden gelen ismi de günceller,
+      // ama kaydı WEB'e düşürmez — sonraki web randevuları yine ezemez.
+      data.nameSource =
+        customer.nameSource === CustomerNameSource.CONTACT
+          ? CustomerNameSource.CONTACT
+          : CustomerNameSource.MANUAL;
+    }
+    // İstemci açıkça kaynak bildirdiyse (rehber çakışma ekranı) o kazanır:
+    // "mevcut ismi koru" seçiminde isim değişmez ama kayıt kilitlenir.
+    if (body.nameSource !== undefined) {
+      data.nameSource = body.nameSource === 'CONTACT'
+        ? CustomerNameSource.CONTACT
+        : CustomerNameSource.MANUAL;
     }
     if (body.email !== undefined) data.email = body.email;
     if (body.notes !== undefined) data.notes = body.notes;

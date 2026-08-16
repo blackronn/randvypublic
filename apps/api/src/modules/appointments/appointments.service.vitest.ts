@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CustomerNameSource } from '@prisma/client';
 import {
   GUEST_OTP_WHATSAPP_DELAY_MS,
   assertCustomerBookingAllowed,
@@ -52,12 +53,28 @@ describe('guest appointment OTP policy', () => {
 });
 
 describe('guest customer name priority', () => {
-  it('refreshes an automatically managed name from the latest verified guest booking', () => {
-    expect(shouldRefreshGuestCustomerName({ nameEditedByBusiness: false })).toBe(true);
+  it('refreshes a name that itself came from the web', () => {
+    expect(shouldRefreshGuestCustomerName({ nameSource: CustomerNameSource.WEB })).toBe(true);
   });
 
-  it('preserves a name edited by the business', () => {
-    expect(shouldRefreshGuestCustomerName({ nameEditedByBusiness: true })).toBe(false);
+  it('preserves a name the business corrected by hand', () => {
+    expect(shouldRefreshGuestCustomerName({ nameSource: CustomerNameSource.MANUAL })).toBe(false);
+  });
+
+  it('preserves a name imported from the phone book', () => {
+    expect(shouldRefreshGuestCustomerName({ nameSource: CustomerNameSource.CONTACT })).toBe(false);
+  });
+
+  // Şartnamedeki örnekler.
+  it('keeps "Ahmet Yılmaz" from the phone book when the web booking says "Mehmet"', () => {
+    // Rehberden eklenen müşteri CONTACT ile kaydedilir.
+    expect(shouldRefreshGuestCustomerName({ nameSource: CustomerNameSource.CONTACT })).toBe(false);
+  });
+
+  it('keeps the corrected "Mehmet Y." when the same web name arrives again', () => {
+    // İlk web randevusu WEB olarak açar, işletme düzeltince MANUAL'e yükselir.
+    expect(shouldRefreshGuestCustomerName({ nameSource: CustomerNameSource.WEB })).toBe(true);
+    expect(shouldRefreshGuestCustomerName({ nameSource: CustomerNameSource.MANUAL })).toBe(false);
   });
 });
 

@@ -64,7 +64,6 @@ export default function RegisterScreen() {
   const {
     control,
     handleSubmit,
-    watch,
     formState: { errors, isSubmitting },
   } = useForm<RegisterForm>({
     resolver: zodResolver(registerSchema),
@@ -79,8 +78,6 @@ export default function RegisterScreen() {
     mode: 'onChange',
   });
 
-  const password = watch('password');
-
   const onSubmit = async (data: RegisterForm) => {
     setApiError(null);
     if (!termsAccepted) {
@@ -88,19 +85,20 @@ export default function RegisterScreen() {
       return;
     }
     try {
+      const normalizedPhone = toE164(data.phone);
       await authService.register({
         firstName: data.firstName,
         lastName: data.lastName,
         email: data.email,
         password: data.password,
-        phone: toE164(data.phone),
+        phone: normalizedPhone,
         role: 'CUSTOMER',
         termsAccepted: true,
         termsVersion: CUSTOMER_TERMS_VERSION,
       });
       router.push({
         pathname: '/(auth)/verify-email',
-        params: { email: data.email },
+        params: { email: data.email, phone: normalizedPhone ?? '' },
       });
     } catch (err) {
       const { status, message } = getApiError(err);
@@ -272,7 +270,7 @@ export default function RegisterScreen() {
 
         {/* İşletme kayıt linki */}
         <Pressable
-          onPress={() => router.push('/(auth)/register-business' as any)}
+          onPress={() => router.push('/(auth)/register-business')}
           style={styles.bizCard}
         >
           <View style={styles.bizIconWrap}>

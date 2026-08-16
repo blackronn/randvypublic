@@ -6,12 +6,29 @@ const mockPrisma = vi.hoisted(() => {
     user: {
       create: vi.fn(),
       update: vi.fn(),
+      delete: vi.fn(),
     },
     business: {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      delete: vi.fn(),
+    },
+    appointmentPackageUsage: {
+      deleteMany: vi.fn(),
+    },
+    packageLedgerEntry: {
+      deleteMany: vi.fn(),
+    },
+    customerPackageItem: {
+      deleteMany: vi.fn(),
+    },
+    customerPackage: {
+      deleteMany: vi.fn(),
+    },
+    appointment: {
+      deleteMany: vi.fn(),
     },
     subscription: {
       findUnique: vi.fn(),
@@ -268,6 +285,61 @@ describe('AdminService.createBusiness owner credentials', () => {
         data: expect.objectContaining({ ownerId: 'owner-1' }),
       }),
     );
+  });
+});
+
+describe('AdminService destructive cleanup', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPrisma.transactionCommitted = false;
+  });
+
+  it('deletes package dependencies before deleting a business', async () => {
+    mockPrisma.prisma.business.findUnique.mockResolvedValue({ id: 'business-1' });
+
+    await new AdminService().deleteBusiness('business-1');
+
+    expect(mockPrisma.tx.appointmentPackageUsage.deleteMany).toHaveBeenCalledWith({
+      where: { customerPackage: { businessId: 'business-1' } },
+    });
+    expect(mockPrisma.tx.packageLedgerEntry.deleteMany).toHaveBeenCalledWith({
+      where: { customerPackage: { businessId: 'business-1' } },
+    });
+    expect(mockPrisma.tx.customerPackageItem.deleteMany).toHaveBeenCalledWith({
+      where: { customerPackage: { businessId: 'business-1' } },
+    });
+    expect(mockPrisma.tx.customerPackage.deleteMany).toHaveBeenCalledWith({
+      where: { businessId: 'business-1' },
+    });
+    expect(mockPrisma.tx.appointment.deleteMany).toHaveBeenCalledWith({
+      where: { businessId: 'business-1' },
+    });
+    expect(mockPrisma.tx.business.delete).toHaveBeenCalledWith({ where: { id: 'business-1' } });
+
+    const packageDeleteOrder = mockPrisma.tx.customerPackage.deleteMany.mock.invocationCallOrder[0];
+    const appointmentDeleteOrder = mockPrisma.tx.appointment.deleteMany.mock.invocationCallOrder[0];
+    const businessDeleteOrder = mockPrisma.tx.business.delete.mock.invocationCallOrder[0];
+    expect(packageDeleteOrder).toBeLessThan(appointmentDeleteOrder);
+    expect(appointmentDeleteOrder).toBeLessThan(businessDeleteOrder);
+    expect(mockPrisma.transactionCommitted).toBe(true);
+  });
+
+  it('uses the same package-safe cleanup when deleting a business owner', async () => {
+    mockPrisma.prisma.user.findUnique.mockResolvedValue({
+      id: 'owner-1',
+      role: 'BUSINESS_OWNER',
+      ownedBusiness: { id: 'business-1' },
+    });
+
+    await new AdminService().deleteUser('owner-1');
+
+    expect(mockPrisma.tx.customerPackage.deleteMany).toHaveBeenCalledWith({
+      where: { businessId: 'business-1' },
+    });
+    expect(mockPrisma.tx.business.delete).toHaveBeenCalledWith({ where: { id: 'business-1' } });
+    expect(mockPrisma.tx.user.delete).toHaveBeenCalledWith({ where: { id: 'owner-1' } });
+    expect(mockPrisma.tx.business.delete.mock.invocationCallOrder[0])
+      .toBeLessThan(mockPrisma.tx.user.delete.mock.invocationCallOrder[0]);
   });
 });
 

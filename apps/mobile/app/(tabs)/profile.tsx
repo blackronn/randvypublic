@@ -49,30 +49,60 @@ export default function ProfileScreen() {
   if (!isAuthenticated || !user) {
     return (
       <ScreenShell title="Hesap">
-        <Card padding="lg" style={s.guestCard}>
-          <View style={s.guestIconWrap}>
-            <Feather name="user" size={32} color={colors.primary} />
-          </View>
-          <Text style={s.guestTitle}>Randevu almak için giriş yap</Text>
-          <Text style={s.guestSub}>
-            İşletmeleri ve müsait saatleri giriş yapmadan keşfedebilirsin.
-            Randevu oluşturmak için ücretsiz hesap açman yeterli.
-          </Text>
-          <Button
-            title="Giriş Yap"
-            variant="primary"
-            fullWidth
-            onPress={() => router.push('/(auth)/login')}
-            style={{ marginTop: spacing[5] }}
-          />
-          <Button
-            title="Kayıt Ol"
-            variant="outline"
-            fullWidth
-            onPress={() => router.push('/(auth)/register')}
-            style={{ marginTop: spacing[3] }}
-          />
-        </Card>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.guestScroll}>
+          <Card padding="lg" style={s.guestCard}>
+            <View style={s.guestIconWrap}>
+              <Feather name="user" size={32} color={colors.primary} />
+            </View>
+            <Text style={s.guestTitle}>Randevu almak için giriş yap</Text>
+            <Text style={s.guestSub}>
+              İşletmeleri ve müsait saatleri giriş yapmadan keşfedebilirsin.
+              Randevu oluşturmak için ücretsiz hesap açman yeterli.
+            </Text>
+            <Button
+              title="Giriş Yap"
+              variant="primary"
+              fullWidth
+              onPress={() => router.push('/(auth)/login')}
+              style={{ marginTop: spacing[5] }}
+            />
+            <Button
+              title="Kayıt Ol"
+              variant="outline"
+              fullWidth
+              onPress={() => router.push('/(auth)/register')}
+              style={{ marginTop: spacing[3] }}
+            />
+          </Card>
+
+          <Card padding="lg" style={s.guestCard}>
+            <View style={[s.guestIconWrap, s.businessIconWrap]}>
+              <Feather name="briefcase" size={32} color={colors.primary} />
+            </View>
+            <Text style={s.guestTitle}>İşletmeni yönetmek için giriş yap</Text>
+            <Text style={s.guestSub}>
+              Randevularını, personelini, müşterilerini ve çalışma saatlerini işletme panelinden yönet.
+            </Text>
+            <Button
+              title="İşletme Olarak Giriş Yap"
+              variant="primary"
+              fullWidth
+              onPress={() => router.push({
+                pathname: '/(auth)/login',
+                params: { businessMode: '1', returnTo: '/business-panel' },
+              })}
+              style={{ marginTop: spacing[5] }}
+            />
+            <Button
+              title="İşletme Olarak Kayıt Ol"
+              variant="outline"
+              fullWidth
+              onPress={() => router.push('/(auth)/register-business')}
+              style={{ marginTop: spacing[3] }}
+            />
+          </Card>
+          <View style={{ height: spacing[8] }} />
+        </ScrollView>
       </ScreenShell>
     );
   }
@@ -121,7 +151,7 @@ export default function ProfileScreen() {
                 subtitle: isBusinessOwner
                   ? 'Randevular, müşteriler, raporlar'
                   : 'Bugünkü programın ve randevular',
-                onPress: () => router.push('/business-panel'),
+                onPress: () => router.replace('/business-panel'),
               },
             ] as MenuItem[],
           },
@@ -136,7 +166,7 @@ export default function ProfileScreen() {
                 iconColor: '#10b981',
                 label: 'İşletme Kaydı Aç',
                 subtitle: 'Apple ile 1 ay ücretsiz dene',
-                onPress: () => router.push('/register-business' as any),
+                onPress: () => router.push('/(auth)/register-business'),
               },
             ] as MenuItem[],
           },
@@ -361,6 +391,7 @@ const s = StyleSheet.create({
   },
 
   // Guest mode
+  guestScroll: { paddingBottom: spacing[6] },
   guestCard: { marginTop: spacing[4], alignItems: 'center' },
   guestIconWrap: {
     width: 72,
@@ -371,6 +402,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: spacing[4],
   },
+  businessIconWrap: { backgroundColor: colors.primary + '15' },
   guestTitle: {
     fontSize: fontSize.xl,
     fontWeight: fontWeight.bold,

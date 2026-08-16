@@ -125,7 +125,7 @@ function VerifyEmailInner() {
       </div>
       <h1 className="text-2xl font-bold mb-2">Hesabini dogrula</h1>
       <p className="text-ink-dim text-sm mb-6 leading-relaxed">
-        Doğrulama kodunu kayıt sırasında verdiğin cep telefonuna WhatsApp ile gönderdik.
+        Doğrulama kodunu<span className="font-medium text-ink"> kayıt sırasında verdiğin cep telefonuna WhatsApp ile gönderdik.</span>
         WhatsApp ile ulaştırılamazsa kodu{' '}
         {email ? <span className="font-medium text-ink">{email}</span> : 'kayıtlı e-posta adresine'}{' '}
         e-posta ile gönderiyoruz. Kodu aşağıya gir.

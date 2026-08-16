@@ -389,7 +389,12 @@ export default function BusinessCalendarScreen() {
 
   // İzinler (gün bazlı) — bu güne denk gelen izinli personeli takvimde işaretle.
   // Uç owner/admin'e açık; staff'ta 403 dönerse sessizce boş kalır (overlay gösterilmez).
-  const { data: timeOffList } = useApiQuery<Array<{ staffId: string | null; startDate: string; endDate: string }>>(
+  const { data: timeOffList } = useApiQuery<Array<{
+    staffId: string | null;
+    startDate: string;
+    endDate: string;
+    isAllDay?: boolean;
+  }>>(
     ['business-timeoff', businessId, dateStr],
     `/api/businesses/${businessId}/time-off?from=${dateStr}&to=${dateStr}`,
     { enabled: !!businessId, retry: false },
@@ -675,21 +680,58 @@ export default function BusinessCalendarScreen() {
 
   const gridWidth = Math.max(visibleStaff.length * COLUMN_W, 240);
 
-  // Seçili güne denk gelen izinler → izinli personel seti (staffId null = tüm işletme kapalı)
-  const { offStaff, businessClosed } = useMemo(() => {
+  /**
+   * Seçili güne denk gelen izinler.
+   *
+   * Tam gün izinler personeli/işletmeyi bütün gün kapatır. Saatlik izinler ise
+   * yalnızca kendi aralığını kapatmalı — eskiden isAllDay hiç bakılmadığı için
+   * 13:00–15:00 izni de bütün günü kapatıyordu.
+   */
+  const { offStaff, businessClosed, partialBlocks } = useMemo(() => {
     const set = new Set<string>();
     let closed = false;
+    const blocks: Array<{ staffId: string | null; top: number; height: number }> = [];
+
     for (const t of timeOffList ?? []) {
+      const start = new Date(t.startDate);
+      const end = new Date(t.endDate);
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) continue;
+
       const s = (t.startDate ?? '').slice(0, 10);
       const e = (t.endDate ?? '').slice(0, 10);
-      if (s && e && s <= dateStr && dateStr <= e) {
-        if (t.staffId) set.add(t.staffId);
-        else closed = true;
+      if (!s || !e || s > dateStr || dateStr > e) continue;
+
+      if (t.isAllDay === false) {
+        // Aralığı seçili günün ızgarasına kırp.
+        const startMin = s === dateStr
+          ? start.getHours() * 60 + start.getMinutes()
+          : START_HOUR * 60;
+        const endMin = e === dateStr
+          ? end.getHours() * 60 + end.getMinutes()
+          : END_HOUR * 60;
+
+        const from = Math.max(startMin, START_HOUR * 60);
+        const to = Math.min(endMin, END_HOUR * 60);
+        if (to > from) {
+          blocks.push({
+            staffId: t.staffId,
+            top: minutesToY(from - START_HOUR * 60),
+            height: (to - from) * PX_PER_MIN,
+          });
+        }
+        continue;
       }
+
+      if (t.staffId) set.add(t.staffId);
+      else closed = true;
     }
-    return { offStaff: set, businessClosed: closed };
+
+    return { offStaff: set, businessClosed: closed, partialBlocks: blocks };
   }, [timeOffList, dateStr]);
   const isStaffOff = (id: string) => businessClosed || offStaff.has(id);
+  /** Bir personel sütununa düşen saatlik izin bantları (null staffId = tüm işletme). */
+  const staffPartialBlocks = (id: string) =>
+    partialBlocks.filter((b) => b.staffId === null || b.staffId === id);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
   const openManualSheet = (prefillTime?: string) => {
@@ -1071,6 +1113,16 @@ export default function BusinessCalendarScreen() {
                             <Text style={styles.offOverlayText}>İZİNLİ</Text>
                           </View>
                         )}
+                        {/* Saatlik izinler: yalnızca kendi aralığını kapatır. */}
+                        {!off && staffPartialBlocks(s.id).map((block, blockIdx) => (
+                          <View
+                            key={`off-${s.id}-${blockIdx}`}
+                            style={[styles.partialOffBlock, { top: block.top, height: block.height }]}
+                            pointerEvents="none"
+                          >
+                            <Text style={styles.partialOffText} numberOfLines={1}>İZİNLİ</Text>
+                          </View>
+                        ))}
                         {positioned.map((pos) => (
                           <AppointmentCard
                             key={pos.appt.id}
@@ -1862,6 +1914,24 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(113,127,121,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  partialOffBlock: {
+    position: 'absolute',
+    left: 2,
+    right: 2,
+    borderRadius: radius.sm,
+    backgroundColor: 'rgba(113,127,121,0.22)',
+    borderLeftWidth: 3,
+    borderLeftColor: 'rgba(113,127,121,0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  partialOffText: {
+    fontSize: 9,
+    fontWeight: fontWeight.bold as any,
+    letterSpacing: 0.6,
+    color: colors.textSecondary,
   },
   offOverlayText: {
     color: colors.textTertiary,

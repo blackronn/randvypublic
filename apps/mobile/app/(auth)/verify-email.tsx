@@ -18,13 +18,22 @@ import { useAuth } from '@/hooks/useAuth';
 import Toast from 'react-native-toast-message';
 import { usePendingBusiness } from '@/stores/pending-business.store';
 import { getApiError } from '@/utils/api-error';
-import { colors, fontSize, spacing } from '@/constants/theme';
+import { colors, fontSize, fontWeight, spacing } from '@/constants/theme';
 
 const RESEND_COOLDOWN = 60;
 
+function formatDisplayPhone(phone?: string): string | null {
+  if (!phone) return null;
+  const digits = phone.replace(/\D/g, '');
+  const local = digits.length >= 10 ? digits.slice(-10) : digits;
+  if (local.length !== 10) return phone;
+  return `+90 ${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6, 8)} ${local.slice(8)}`;
+}
+
 export default function VerifyEmailScreen() {
-  const { email } = useLocalSearchParams<{ email: string }>();
-  const displayEmail = email ?? 'hesabiniz';
+  const { email, phone } = useLocalSearchParams<{ email: string; phone?: string }>();
+  const displayEmail = email ?? 'e-posta adresin';
+  const displayPhone = formatDisplayPhone(phone);
 
   const [otp, setOtp] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -119,10 +128,21 @@ export default function VerifyEmailScreen() {
             title="Hesabini Dogrula"
             subtitle="Hesabini aktiflestirmek icin kodu gir"
           />
-          <Text style={styles.info}>
-            Doğrulama kodunu kayıt sırasında verdiğin cep telefonuna WhatsApp ile gönderdik.
-            WhatsApp ile ulaştırılamazsa kodu <Text style={styles.emailBold}>{displayEmail}</Text> adresine e-posta ile gönderiyoruz.
-          </Text>
+          {displayPhone ? (
+            <Text style={styles.info}>
+              Doğrulama kodunu{' '}
+              <Text style={styles.contactBold}>{displayPhone}</Text>{' '}
+              numarasına WhatsApp ile gönderdik. WhatsApp ile ulaştırılamazsa kodu{' '}
+              <Text style={styles.contactBold}>{displayEmail}</Text>{' '}
+              adresine e-posta ile gönderiyoruz.
+            </Text>
+          ) : (
+            <Text style={styles.info}>
+              Doğrulama kodunu{' '}
+              <Text style={styles.contactBold}>{displayEmail}</Text>{' '}
+              adresine gönderdik.
+            </Text>
+          )}
 
           <OtpInput value={otp} onChange={setOtp} error={error ?? undefined} />
 
@@ -169,7 +189,7 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     marginBottom: spacing[6],
   },
-  emailBold: { color: colors.textPrimary, fontWeight: '600' },
+  contactBold: { color: colors.textPrimary, fontWeight: fontWeight.bold },
   verifyBtn: { marginTop: spacing[6], minHeight: 56 },
   resendWrap: { marginTop: spacing[6], gap: spacing[2] },
   resendOk: { fontSize: fontSize.sm, color: colors.success, textAlign: 'center' },
