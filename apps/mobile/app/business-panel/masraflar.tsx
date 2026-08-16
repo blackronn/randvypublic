@@ -5,7 +5,7 @@
  * Kategoriler sistem varsayilanlari + isletmeye ozel olanlardan olusur;
  * isletme ayni ekrandan kendi kategorisini olusturabilir.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -38,7 +38,7 @@ import {
   PAYMENT_METHODS,
   type PaymentMethod,
 } from '@/constants/payment';
-import { DATE_PRESETS, type DatePresetKey, presetRange } from '@/utils/date-presets';
+import { DateRangeFilter, initialRange, type DateRangeValue } from '@/components/DateRangeFilter';
 
 interface ExpenseCategory {
   id: string;
@@ -70,8 +70,7 @@ export default function MasraflarScreen() {
   const { businessId, isOwner } = useOwnedBusiness();
   const sheetRef = useRef<GorhomBottomSheet>(null);
 
-  const [preset, setPreset] = useState<DatePresetKey>('thisMonth');
-  const range = useMemo(() => presetRange(preset), [preset]);
+  const [range, setRange] = useState<DateRangeValue>(() => initialRange('thisMonth'));
 
   const [editing, setEditing] = useState<Expense | null>(null);
   const [description, setDescription] = useState('');
@@ -268,19 +267,7 @@ export default function MasraflarScreen() {
     <View style={s.container}>
       <ScreenHeader title="Masraflar" />
 
-      <View style={s.presetRow}>
-        {DATE_PRESETS.map((item) => (
-          <TouchableOpacity
-            key={item.key}
-            style={[s.preset, preset === item.key && s.presetActive]}
-            onPress={() => setPreset(item.key)}
-          >
-            <Text style={[s.presetText, preset === item.key && s.presetTextActive]}>
-              {item.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <DateRangeFilter value={range} onChange={setRange} />
 
       <View style={s.totalCard}>
         <Text style={s.totalLabel}>Toplam masraf</Text>
@@ -498,14 +485,6 @@ export default function MasraflarScreen() {
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  presetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2], paddingHorizontal: spacing[4] },
-  preset: {
-    paddingHorizontal: spacing[3], paddingVertical: 6, borderRadius: radius.full,
-    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
-  },
-  presetActive: { borderColor: colors.primary, backgroundColor: colors.primaryLight + '30' },
-  presetText: { fontSize: fontSize.xs, color: colors.textSecondary },
-  presetTextActive: { color: colors.primary, fontWeight: fontWeight.semibold as any },
   totalCard: {
     margin: spacing[4], padding: spacing[4], borderRadius: radius.lg,
     backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,

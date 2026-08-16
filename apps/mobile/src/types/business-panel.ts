@@ -130,6 +130,22 @@ export interface ReportData {
     avgRating?: number | null;
     reviewCount?: number;
   }[];
+  /**
+   * Musteri bazinda gelir. Toplam gelirle ayni temelden (tamamlanan randevular)
+   * hesaplandigi icin satirlarin toplami summary.totalRevenue'ya esittir.
+   */
+  byCustomer?: {
+    key: string;
+    name: string;
+    phone: string | null;
+    revenue: number;
+    count: number;
+    avgTicket: number;
+    pct: number;
+    lastVisitAt: string;
+    /** Tutari olusturan tek tek randevular (yeniden eskiye). */
+    items: { id: string; date: string; service: string; staff: string; amount: number }[];
+  }[];
   from: string;
   to: string;
 }

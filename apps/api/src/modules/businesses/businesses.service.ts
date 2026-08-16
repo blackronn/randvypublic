@@ -815,7 +815,8 @@ export class BusinessesService {
       include: {
         service: { select: { id: true, name: true } },
         staff: { select: { id: true, firstName: true, lastName: true, color: true } },
-        customer: { select: { id: true } },
+        customer: { select: { id: true, firstName: true, lastName: true, phone: true } },
+        manualCustomer: { select: { id: true, firstName: true, lastName: true, phone: true } },
       },
     });
 
@@ -875,6 +876,74 @@ export class BusinessesService {
         revenue: Math.round(revenue),
         count,
         pct: totalRevenue > 0 ? Math.round((revenue / totalRevenue) * 100) : 0,
+      }))
+      .sort((a, b) => b.revenue - a.revenue);
+
+    // By customer — "hangi müşteriden ne kadar" kırılımı.
+    // Ayni temelden (tamamlanan randevular) hesaplanir, dolayisiyla satirlarin
+    // toplami daima summary.totalRevenue'ya esittir.
+    // Kimlik sirasi: kayitli musteri defteri > uygulama kullanicisi > gelen misafir.
+    const customerMap = new Map<
+      string,
+      {
+        name: string;
+        phone: string | null;
+        revenue: number;
+        count: number;
+        lastVisitAt: Date;
+        // Tutarin nereden geldigi: satiri olusturan tek tek randevular.
+        items: { id: string; date: Date; service: string; staff: string; amount: number }[];
+      }
+    >();
+    for (const a of appointments) {
+      const walkIn = a.walkInName?.trim();
+      const key = a.manualCustomerId
+        ? `m:${a.manualCustomerId}`
+        : a.customerId
+          ? `u:${a.customerId}`
+          // Isimsiz gelenler tek satirda toplanir; ayni isimli misafirler birlesir.
+          : `w:${(walkIn ?? '').toLocaleLowerCase('tr-TR')}`;
+
+      const name = a.manualCustomer
+        ? `${a.manualCustomer.firstName} ${a.manualCustomer.lastName ?? ''}`.trim()
+        : a.customer
+          ? `${a.customer.firstName} ${a.customer.lastName ?? ''}`.trim()
+          : walkIn || 'İsimsiz müşteri';
+      const phone = a.manualCustomer?.phone ?? a.customer?.phone ?? null;
+      const revenue = decimalToNumber(a.totalPrice as { toNumber(): number });
+
+      const item = {
+        id: a.id,
+        date: a.startTime,
+        service: a.service.name,
+        staff: `${a.staff.firstName} ${a.staff.lastName}`.trim(),
+        amount: Math.round(revenue),
+      };
+
+      const existing = customerMap.get(key);
+      if (existing) {
+        existing.revenue += revenue;
+        existing.count += 1;
+        existing.items.push(item);
+        if (a.startTime > existing.lastVisitAt) existing.lastVisitAt = a.startTime;
+        continue;
+      }
+      customerMap.set(key, {
+        name, phone, revenue, count: 1, lastVisitAt: a.startTime, items: [item],
+      });
+    }
+    const byCustomer = Array.from(customerMap.entries())
+      .map(([key, { name, phone, revenue, count, lastVisitAt, items }]) => ({
+        key,
+        name,
+        phone,
+        revenue: Math.round(revenue),
+        count,
+        avgTicket: count > 0 ? Math.round(revenue / count) : 0,
+        pct: totalRevenue > 0 ? Math.round((revenue / totalRevenue) * 100) : 0,
+        lastVisitAt,
+        // Yeniden eskiye — son islem en ustte.
+        items: items.sort((x, y) => y.date.getTime() - x.date.getTime()),
       }))
       .sort((a, b) => b.revenue - a.revenue);
 
@@ -963,6 +1032,7 @@ export class BusinessesService {
       dailyRevenue,
       byService,
       byStaff,
+      byCustomer,
       from: getLocalDateString(from),
       to: getLocalDateString(to),
     };

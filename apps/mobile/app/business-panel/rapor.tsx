@@ -7,9 +7,9 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, startOfDay, endOfDay } from 'date-fns';
-import { tr } from 'date-fns/locale';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { LoadingSpinner, ScreenHeader } from '@/components/ui';
@@ -49,13 +49,34 @@ function useDateRange(period: Period): { from: string; to: string } {
 }
 
 // ─── Stat Card ─────────────────────────────────────────────────────────────────
-function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <View style={st.statCard}>
+/** `onPress` verilirse kart dokunulabilir olur ve detaya gidilebildigi belli edilir. */
+function StatCard({
+  label,
+  value,
+  sub,
+  onPress,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  onPress?: () => void;
+}) {
+  const body = (
+    <>
       <Text style={st.statValue}>{value}</Text>
-      <Text style={st.statLabel}>{label}</Text>
+      <View style={st.statLabelRow}>
+        <Text style={st.statLabel}>{label}</Text>
+        {onPress && <Feather name="chevron-right" size={12} color={colors.primary} />}
+      </View>
       {sub && <Text style={st.statSub}>{sub}</Text>}
-    </View>
+    </>
+  );
+
+  if (!onPress) return <View style={st.statCard}>{body}</View>;
+  return (
+    <TouchableOpacity style={st.statCard} onPress={onPress} activeOpacity={0.8}>
+      {body}
+    </TouchableOpacity>
   );
 }
 
@@ -87,24 +108,6 @@ function BarRow({
       <View style={st.barTrack}>
         <View style={[st.barFill, { width: `${Math.min(pct, 100)}%` as any, backgroundColor: barColor }]} />
       </View>
-    </View>
-  );
-}
-
-// ─── Mini Bar Chart ─────────────────────────────────────────────────────────────
-function MiniChart({ data }: { data: { date: string; revenue: number }[] }) {
-  const max = Math.max(...data.map((d) => d.revenue), 1);
-  return (
-    <View style={st.chart}>
-      {data.map((d, i) => {
-        const h = Math.max((d.revenue / max) * 80, d.revenue > 0 ? 4 : 2);
-        return (
-          <View key={i} style={st.chartBarCol}>
-            <View style={[st.chartBar, { height: h, backgroundColor: d.revenue > 0 ? colors.primary : colors.border + '40' }]} />
-            <Text style={st.chartLabel}>{format(new Date(d.date + 'T12:00:00'), 'EEE', { locale: tr }).charAt(0)}</Text>
-          </View>
-        );
-      })}
     </View>
   );
 }
@@ -160,6 +163,11 @@ export default function RaporScreen() {
             <StatCard
               label="Toplam Gelir"
               value={`₺${report.summary.totalRevenue.toLocaleString('tr-TR')}`}
+              onPress={() =>
+                router.push(
+                  `/business-panel/gelir-musteri?from=${from}&to=${to}&period=${period}` as never,
+                )
+              }
             />
             <StatCard
               label="Randevu"
@@ -167,30 +175,19 @@ export default function RaporScreen() {
               sub={`${report.summary.completedAppointments} tamamlandı`}
             />
             <StatCard
-              label="Ort. Gelir"
-              value={`₺${report.summary.avgRevenuePerAppointment.toLocaleString('tr-TR')}`}
+              label="Yeni Müşteri"
+              value={String(report.summary.newCustomers)}
             />
           </View>
 
           <View style={st.statsRow}>
             <StatCard
-              label="Yeni Müşteri"
-              value={String(report.summary.newCustomers)}
-            />
-            <StatCard
               label="İptal"
               value={String(report.summary.cancelledAppointments)}
             />
             <View style={[st.statCard, { backgroundColor: 'transparent' }]} />
+            <View style={[st.statCard, { backgroundColor: 'transparent' }]} />
           </View>
-
-          {/* ── Bar chart ── */}
-          {report.dailyRevenue.length > 0 && (
-            <View style={st.section}>
-              <Text style={st.sectionTitle}>Günlük Gelir</Text>
-              <MiniChart data={report.dailyRevenue} />
-            </View>
-          )}
 
           {/* ── By service ── */}
           {report.byService.length > 0 && (
@@ -262,9 +259,6 @@ export default function RaporScreen() {
                 ))}
               </View>
 
-              <Text style={st.metricHint}>
-                <Text style={{ fontWeight: '600' }}>Tekrar %</Text> = bu dönemde 2+ randevu alan müşterilerin oranı
-              </Text>
             </View>
           )}
 
@@ -318,6 +312,7 @@ const st = StyleSheet.create({
     gap: spacing[3],
     marginBottom: spacing[3],
   },
+  statLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   statCard: {
     flex: 1,
     backgroundColor: colors.white,
@@ -380,27 +375,6 @@ const st = StyleSheet.create({
     borderRadius: 3,
   },
 
-  chart: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    height: 100,
-    gap: 4,
-  },
-  chartBarCol: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 4,
-  },
-  chartBar: {
-    width: '100%',
-    borderRadius: 3,
-  },
-  chartLabel: {
-    fontSize: 9,
-    color: colors.textTertiary,
-  },
-
   empty: { alignItems: 'center', paddingVertical: spacing[8] },
   emptyText: { fontSize: fontSize.sm, color: colors.textTertiary },
 
@@ -455,5 +429,4 @@ const st = StyleSheet.create({
   },
   metricValue: { fontSize: fontSize.sm, fontWeight: fontWeight.bold as any, color: colors.textPrimary },
   metricLabel: { fontSize: 10, color: colors.textTertiary, marginTop: 1 },
-  metricHint: { fontSize: 10, color: colors.textTertiary, marginTop: spacing[2], fontStyle: 'italic' },
 });

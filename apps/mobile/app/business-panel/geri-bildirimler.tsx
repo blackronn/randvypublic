@@ -14,7 +14,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { StarRating } from '@/components/ui/StarRating';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
-import { DATE_PRESETS, type DatePresetKey, presetRange } from '@/utils/date-presets';
+import { DateRangeFilter, initialRange, type DateRangeValue } from '@/components/DateRangeFilter';
 
 interface Feedback {
   id: string;
@@ -31,10 +31,9 @@ const PAGE_SIZE = 20;
 
 export default function GeriBildirimlerScreen() {
   const { businessId } = useOwnedBusiness();
-  const [preset, setPreset] = useState<DatePresetKey>('last30');
+  const [range, setRange] = useState<DateRangeValue>(() => initialRange('last30'));
   const [offset, setOffset] = useState(0);
   const [items, setItems] = useState<Feedback[]>([]);
-  const range = useMemo(() => presetRange(preset), [preset]);
 
   const { data, isLoading, error, refetch, isRefetching } = useApiQuery<{
     items: Feedback[];
@@ -53,8 +52,9 @@ export default function GeriBildirimlerScreen() {
     return [...items, ...(data?.items ?? [])];
   }, [data?.items, offset, items]);
 
-  const changePreset = (key: DatePresetKey) => {
-    setPreset(key);
+  // Filtre degisince sayfalama bastan baslar; birikmis liste temizlenir.
+  const changeRange = (next: DateRangeValue) => {
+    setRange(next);
     setOffset(0);
     setItems([]);
   };
@@ -71,19 +71,7 @@ export default function GeriBildirimlerScreen() {
     <View style={s.container}>
       <ScreenHeader title="Müşteri Geri Bildirimleri" />
 
-      <View style={s.presetRow}>
-        {DATE_PRESETS.map((item) => (
-          <TouchableOpacity
-            key={item.key}
-            style={[s.preset, preset === item.key && s.presetActive]}
-            onPress={() => changePreset(item.key)}
-          >
-            <Text style={[s.presetText, preset === item.key && s.presetTextActive]}>
-              {item.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <DateRangeFilter value={range} onChange={changeRange} />
 
       {data ? (
         <View style={s.summary}>
@@ -173,14 +161,6 @@ export default function GeriBildirimlerScreen() {
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  presetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2], paddingHorizontal: spacing[4] },
-  preset: {
-    paddingHorizontal: spacing[3], paddingVertical: 6, borderRadius: radius.full,
-    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
-  },
-  presetActive: { borderColor: colors.primary, backgroundColor: colors.primaryLight + '30' },
-  presetText: { fontSize: fontSize.xs, color: colors.textSecondary },
-  presetTextActive: { color: colors.primary, fontWeight: fontWeight.semibold as any },
   summary: {
     flexDirection: 'row', alignItems: 'center', gap: spacing[3],
     margin: spacing[4], padding: spacing[4], borderRadius: radius.lg,

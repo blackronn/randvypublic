@@ -17,6 +17,7 @@ import { applyGlobalFont } from '@/constants/global-font';
 import { RandvySplashAnimation } from '@/components/brand/RandvySplashAnimation';
 import { AppUpdateGate } from '@/components/system/AppUpdateGate';
 import { StatusBarBackdrop } from '@/components/StatusBarBackdrop';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 // Plus Jakarta Sans'i tüm <Text>/<TextInput>'lere uygula (ilk render'dan önce).
 applyGlobalFont();
@@ -86,6 +87,20 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+/**
+ * Toast'u durum çubuğu şeridinin altından başlatır.
+ *
+ * Kütüphanenin varsayılan `topOffset` değeri 40; çentikli cihazlarda üst
+ * güvenli alan bundan büyük olduğu için bildirim şeridin altına giriyor ve
+ * metnin üst kısmı görünmüyordu. Güvenli alan kadar aşağı alınır.
+ *
+ * `SafeAreaProvider` içinde kalması gerektiği için ayrı bileşen.
+ */
+function AppToast() {
+  const insets = useSafeAreaInsets();
+  return <Toast topOffset={insets.top + 8} />;
+}
+
 function ThemedNavigator() {
   const { colors } = useTheme();
   return (
@@ -129,7 +144,7 @@ export default function RootLayout() {
       {/* Durum çubuğu zemini en üstte kalsın diye navigator'dan sonra render edilir. */}
       <StatusBarBackdrop />
       {showBrandSplash && <RandvySplashAnimation onFinish={() => setShowBrandSplash(false)} />}
-      <Toast />
+      <AppToast />
     </AppProviders>
   );
 }

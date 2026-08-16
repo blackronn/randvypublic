@@ -5,7 +5,7 @@
  * tutarindan degil. Boylece veresiye satista sadece tahsil edilen tutar, borc
  * tahsilati ise tahsil edildigi tarih icinde sayilir.
  */
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useApiQuery } from '@/hooks/useApi';
@@ -13,7 +13,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type PaymentMethod } from '@/constants/payment';
-import { DATE_PRESETS, type DatePresetKey, presetRange } from '@/utils/date-presets';
+import { DateRangeFilter, initialRange, type DateRangeValue } from '@/components/DateRangeFilter';
 
 type Breakdown = Record<PaymentMethod, number> & { total: number };
 
@@ -57,8 +57,7 @@ function Section({
 
 export default function KasaRaporuScreen() {
   const { businessId } = useOwnedBusiness();
-  const [preset, setPreset] = useState<DatePresetKey>('today');
-  const range = useMemo(() => presetRange(preset), [preset]);
+  const [range, setRange] = useState<DateRangeValue>(() => initialRange('today'));
 
   const { data, isLoading, error, refetch, isRefetching } = useApiQuery<CashReport>(
     ['biz-cash-report', businessId, range.from, range.to],
@@ -72,19 +71,7 @@ export default function KasaRaporuScreen() {
     <View style={s.container}>
       <ScreenHeader title="Kasa Raporu" />
 
-      <View style={s.presetRow}>
-        {DATE_PRESETS.map((item) => (
-          <TouchableOpacity
-            key={item.key}
-            style={[s.preset, preset === item.key && s.presetActive]}
-            onPress={() => setPreset(item.key)}
-          >
-            <Text style={[s.presetText, preset === item.key && s.presetTextActive]}>
-              {item.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <DateRangeFilter value={range} onChange={setRange} />
 
       <ScrollView
         contentContainerStyle={s.body}
@@ -143,14 +130,6 @@ export default function KasaRaporuScreen() {
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  presetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2], paddingHorizontal: spacing[4] },
-  preset: {
-    paddingHorizontal: spacing[3], paddingVertical: 6, borderRadius: radius.full,
-    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
-  },
-  presetActive: { borderColor: colors.primary, backgroundColor: colors.primaryLight + '30' },
-  presetText: { fontSize: fontSize.xs, color: colors.textSecondary },
-  presetTextActive: { color: colors.primary, fontWeight: fontWeight.semibold as any },
   body: { padding: spacing[4], gap: spacing[3], paddingBottom: spacing[10] },
   netCard: {
     padding: spacing[5], borderRadius: radius.lg, alignItems: 'center',

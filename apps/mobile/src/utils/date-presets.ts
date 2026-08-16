@@ -13,10 +13,19 @@ export const DATE_PRESETS: Array<{ key: DatePresetKey; label: string }> = [
   { key: 'lastMonth', label: 'Geçen ay' },
 ];
 
-function iso(date: Date): string {
+export function iso(date: Date): string {
   // Yerel gun kaymasin diye ogle vaktinden formatliyoruz.
   const local = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12);
   return local.toISOString().slice(0, 10);
+}
+
+/**
+ * "YYYY-MM-DD" -> Date. Saat ogleye sabitlenir; boylece tarih secicide ileri
+ * geri gidilirken saat dilimi kaymasi gun atlatmaz.
+ */
+export function fromIso(value: string): Date {
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year, month - 1, day, 12);
 }
 
 export function presetRange(key: DatePresetKey): { from: string; to: string } {
