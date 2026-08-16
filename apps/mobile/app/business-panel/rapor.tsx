@@ -130,6 +130,12 @@ export default function RaporScreen() {
     { enabled: !!businessId },
   );
 
+  /** Ozet kartlarindan ilgili dokum ekranina gecis; secili donem aktarilir. */
+  const openDetail = (kind: 'completed' | 'newCustomers' | 'cancelled') =>
+    router.push(
+      `/business-panel/rapor-detay?kind=${kind}&from=${from}&to=${to}&period=${period}` as never,
+    );
+
   const maxService = useMemo(() => Math.max(...(report?.byService.map((s) => s.revenue) ?? [1])), [report]);
   const maxStaff = useMemo(() => Math.max(...(report?.byStaff.map((s) => s.revenue) ?? [1])), [report]);
 
@@ -173,10 +179,12 @@ export default function RaporScreen() {
               label="Randevu"
               value={String(report.summary.totalAppointments)}
               sub={`${report.summary.completedAppointments} tamamlandı`}
+              onPress={() => openDetail('completed')}
             />
             <StatCard
               label="Yeni Müşteri"
               value={String(report.summary.newCustomers)}
+              onPress={() => openDetail('newCustomers')}
             />
           </View>
 
@@ -184,6 +192,7 @@ export default function RaporScreen() {
             <StatCard
               label="İptal"
               value={String(report.summary.cancelledAppointments)}
+              onPress={() => openDetail('cancelled')}
             />
             <View style={[st.statCard, { backgroundColor: 'transparent' }]} />
             <View style={[st.statCard, { backgroundColor: 'transparent' }]} />

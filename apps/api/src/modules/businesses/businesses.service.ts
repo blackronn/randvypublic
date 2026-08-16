@@ -820,28 +820,90 @@ export class BusinessesService {
       },
     });
 
-    const cancelled = await prisma.appointment.count({
+    // Iptaller — panelde listelenebilmesi icin sayi degil kayit cekilir.
+    const cancelledAppointments = await prisma.appointment.findMany({
       where: {
         businessId,
         ...staffFilter,
         status: { in: [AppointmentStatus.CANCELLED_BY_BUSINESS, AppointmentStatus.CANCELLED_BY_CUSTOMER] },
         startTime: { gte: from, lte: to },
       },
+      orderBy: { startTime: 'desc' },
+      include: {
+        service: { select: { name: true } },
+        staff: { select: { firstName: true, lastName: true } },
+        customer: { select: { firstName: true, lastName: true } },
+        manualCustomer: { select: { firstName: true, lastName: true } },
+      },
     });
+    const cancelled = cancelledAppointments.length;
+    const cancelledList = cancelledAppointments.map((a) => ({
+      id: a.id,
+      date: a.startTime,
+      service: a.service.name,
+      staff: `${a.staff.firstName} ${a.staff.lastName}`.trim(),
+      customer: a.manualCustomer
+        ? `${a.manualCustomer.firstName} ${a.manualCustomer.lastName ?? ''}`.trim()
+        : a.customer
+          ? `${a.customer.firstName} ${a.customer.lastName ?? ''}`.trim()
+          : a.walkInName?.trim() || 'İsimsiz müşteri',
+      amount: Math.round(decimalToNumber(a.totalPrice as { toNumber(): number })),
+      byBusiness: a.status === AppointmentStatus.CANCELLED_BY_BUSINESS,
+      reason: a.cancellationReason,
+    }));
 
-    // Unique new customers (first appointment in period)
+    // Yeni musteriler — ilk TAMAMLANMIS randevusu bu doneme dusenler.
+    // Tek groupBy ile bulunur; onceki surum musteri basina ayri sorgu atiyordu.
     const customerIds = [...new Set(appointments.map((a) => a.customerId).filter(Boolean) as string[])];
-    let newCustomers = 0;
-    for (const cid of customerIds) {
-      const firstEver = await prisma.appointment.findFirst({
-        where: { businessId, ...staffFilter, customerId: cid, status: AppointmentStatus.COMPLETED },
-        orderBy: { startTime: 'asc' },
-        select: { startTime: true },
-      });
-      if (firstEver && firstEver.startTime >= from && firstEver.startTime <= to) {
-        newCustomers++;
-      }
+    const firstEverByCustomer = customerIds.length > 0
+      ? await prisma.appointment.groupBy({
+        by: ['customerId'],
+        where: {
+          businessId,
+          ...staffFilter,
+          customerId: { in: customerIds },
+          status: AppointmentStatus.COMPLETED,
+        },
+        _min: { startTime: true },
+      })
+      : [];
+
+    // Donem ici bilgileri (ad, telefon, ciro) elde olan randevulardan toplanir.
+    const customerInfo = new Map<
+      string,
+      { name: string; phone: string | null; revenue: number; count: number }
+    >();
+    for (const a of appointments) {
+      if (!a.customerId || !a.customer) continue;
+      const entry = customerInfo.get(a.customerId) ?? {
+        name: `${a.customer.firstName} ${a.customer.lastName ?? ''}`.trim(),
+        phone: a.customer.phone ?? null,
+        revenue: 0,
+        count: 0,
+      };
+      entry.revenue += decimalToNumber(a.totalPrice as { toNumber(): number });
+      entry.count += 1;
+      customerInfo.set(a.customerId, entry);
     }
+
+    const newCustomerList = firstEverByCustomer
+      .filter((row) => {
+        const first = row._min.startTime;
+        return !!first && first >= from && first <= to;
+      })
+      .map((row) => {
+        const info = customerInfo.get(row.customerId!);
+        return {
+          id: row.customerId!,
+          name: info?.name ?? 'Müşteri',
+          phone: info?.phone ?? null,
+          firstVisitAt: row._min.startTime!,
+          revenue: Math.round(info?.revenue ?? 0),
+          count: info?.count ?? 0,
+        };
+      })
+      .sort((a, b) => b.firstVisitAt.getTime() - a.firstVisitAt.getTime());
+    const newCustomers = newCustomerList.length;
 
     const totalRevenue = appointments.reduce((s, a) => s + decimalToNumber(a.totalPrice as { toNumber(): number }), 0);
     const totalAppointments = appointments.length;
@@ -1033,6 +1095,10 @@ export class BusinessesService {
       byService,
       byStaff,
       byCustomer,
+      // Tamamlanan randevularin listesi ayrica gonderilmez; istemci
+      // byCustomer[].items'i duzlestirerek ayni listeyi elde eder.
+      cancelledList,
+      newCustomerList,
       from: getLocalDateString(from),
       to: getLocalDateString(to),
     };

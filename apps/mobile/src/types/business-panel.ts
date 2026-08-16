@@ -146,6 +146,27 @@ export interface ReportData {
     /** Tutari olusturan tek tek randevular (yeniden eskiye). */
     items: { id: string; date: string; service: string; staff: string; amount: number }[];
   }[];
+  /** Donemde iptal edilen randevular (yeniden eskiye). */
+  cancelledList?: {
+    id: string;
+    date: string;
+    service: string;
+    staff: string;
+    customer: string;
+    amount: number;
+    /** true ise isletme, false ise musteri iptal etmis. */
+    byBusiness: boolean;
+    reason: string | null;
+  }[];
+  /** Ilk tamamlanmis randevusu bu doneme dusen musteriler. */
+  newCustomerList?: {
+    id: string;
+    name: string;
+    phone: string | null;
+    firstVisitAt: string;
+    revenue: number;
+    count: number;
+  }[];
   from: string;
   to: string;
 }
