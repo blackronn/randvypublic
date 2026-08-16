@@ -30,6 +30,7 @@ export default function BusinessStaffScreen() {
   const insets = useSafeAreaInsets();
   const sheetRef = useRef<GorhomBottomSheet>(null);
   const editServicesSheetRef = useRef<GorhomBottomSheet>(null);
+  const editProfileSheetRef = useRef<GorhomBottomSheet>(null);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -39,6 +40,12 @@ export default function BusinessStaffScreen() {
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingStaff, setEditingStaff] = useState<PanelStaff | null>(null);
+  /** Kişisel bilgileri düzenlenen personel ve form alanları. */
+  const [editingProfile, setEditingProfile] = useState<PanelStaff | null>(null);
+  const [profileFirstName, setProfileFirstName] = useState('');
+  const [profileLastName, setProfileLastName] = useState('');
+  const [profileBio, setProfileBio] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
   // Yeni hesap oluşturulduğunda gösterilecek geçici şifre + email modali
   const [credentials, setCredentials] = useState<{ email: string; tempPassword: string } | null>(null);
 
@@ -205,6 +212,46 @@ export default function BusinessStaffScreen() {
     editServicesSheetRef.current?.expand();
   };
 
+  const openEditProfile = (member: PanelStaff) => {
+    setEditingProfile(member);
+    setProfileFirstName(member.firstName);
+    setProfileLastName(member.lastName);
+    setProfileBio(member.bio ?? '');
+    editProfileSheetRef.current?.expand();
+  };
+
+  /**
+   * Ad, soyad ve bio güncellenir. E-posta/telefon burada yok: onlar personelin
+   * bağlı kullanıcı hesabında tutuluyor, personel kaydında değil.
+   */
+  const handleSaveProfile = async () => {
+    if (!businessId || !editingProfile) return;
+    if (!profileFirstName.trim() || !profileLastName.trim()) {
+      Toast.show({ type: 'error', text1: 'Ad ve soyad zorunlu' });
+      return;
+    }
+    setSavingProfile(true);
+    try {
+      await api.put(`/api/businesses/${businessId}/staff/${editingProfile.id}`, {
+        firstName: profileFirstName.trim(),
+        lastName: profileLastName.trim(),
+        bio: profileBio.trim() || null,
+      });
+      Toast.show({ type: 'success', text1: 'Bilgiler güncellendi' });
+      editProfileSheetRef.current?.close();
+      setEditingProfile(null);
+      void queryClient.invalidateQueries();
+    } catch (e: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Güncellenemedi',
+        text2: e?.response?.data?.message ?? e?.response?.data?.error,
+      });
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
   const handleSaveServices = async () => {
     if (!businessId || !editingStaff) return;
     setSaving(true);
@@ -360,14 +407,24 @@ export default function BusinessStaffScreen() {
                 </View>
               )}
 
-              {/* Hizmetleri düzenle */}
-              <Button
-                title="Hizmetleri Düzenle"
-                variant="ghost"
-                size="sm"
-                onPress={() => openEditServices(item)}
-                style={{ alignSelf: 'flex-start', marginTop: spacing[2] }}
-              />
+              {/* Düzenleme aksiyonları — bilgi güncelleme yalnızca sahibe açık
+                  (uç de `assertBusinessOwnerOrAdmin` istiyor). */}
+              <View style={styles.actionRow}>
+                <Button
+                  title="Hizmetleri Düzenle"
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => openEditServices(item)}
+                />
+                {canManageMember && (
+                  <Button
+                    title="Bilgileri Düzenle"
+                    variant="ghost"
+                    size="sm"
+                    onPress={() => openEditProfile(item)}
+                  />
+                )}
+              </View>
               {canManageMember && !item.isOwner && (
                 <TouchableOpacity
                   style={styles.deleteBtn}
@@ -431,6 +488,44 @@ export default function BusinessStaffScreen() {
             style={{ marginBottom: spacing[2] }}
           />
         ))}
+      </AppBottomSheet>
+
+      {/* ── Personel Bilgileri Sheet ── */}
+      <AppBottomSheet
+        ref={editProfileSheetRef}
+        title={
+          editingProfile
+            ? `${editingProfile.firstName} ${editingProfile.lastName}`
+            : 'Bilgileri Düzenle'
+        }
+        snapPoints={['70%']}
+        dismissKeyboardOnBlankTap
+        footer={
+          <Button title="Kaydet" onPress={handleSaveProfile} loading={savingProfile} fullWidth />
+        }
+      >
+        <Input
+          label="Ad"
+          value={profileFirstName}
+          onChangeText={setProfileFirstName}
+          inputComponent={BottomSheetTextInput}
+        />
+        <Input
+          label="Soyad"
+          value={profileLastName}
+          onChangeText={setProfileLastName}
+          inputComponent={BottomSheetTextInput}
+        />
+        <Input
+          label="Bio (opsiyonel)"
+          value={profileBio}
+          onChangeText={setProfileBio}
+          multiline
+          inputComponent={BottomSheetTextInput}
+        />
+        <Text style={styles.hint}>
+          E-posta ve telefon personelin kendi hesabına ait; buradan değiştirilemez.
+        </Text>
       </AppBottomSheet>
 
       {/* ── Hizmet Düzenleme Sheet ── */}
@@ -577,6 +672,11 @@ const styles = StyleSheet.create({
   name: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary },
   meta: { fontSize: fontSize.sm, color: colors.textSecondary },
   label: { fontSize: fontSize.sm, fontWeight: fontWeight.medium as any, color: colors.textPrimary, marginVertical: spacing[2] },
+  hint: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: spacing[2], lineHeight: 17 },
+  actionRow: {
+    flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap',
+    gap: spacing[2], marginTop: spacing[2],
+  },
   subLabel: { fontSize: fontSize.sm, color: colors.textSecondary, marginBottom: spacing[3] },
   colorDot: { width: 10, height: 10, borderRadius: 5 },
 

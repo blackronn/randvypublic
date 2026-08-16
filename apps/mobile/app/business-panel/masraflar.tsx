@@ -9,7 +9,9 @@ import { useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
+  Image,
   Keyboard,
+  Modal,
   Platform,
   RefreshControl,
   StyleSheet,
@@ -22,6 +24,7 @@ import { BottomSheetScrollView, BottomSheetTextInput } from '@gorhom/bottom-shee
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import Toast from 'react-native-toast-message';
 import { format } from 'date-fns';
 import { tr } from 'date-fns/locale';
@@ -39,6 +42,7 @@ import {
   type PaymentMethod,
 } from '@/constants/payment';
 import { DateRangeFilter, initialRange, type DateRangeValue } from '@/components/DateRangeFilter';
+import { fromIso, iso } from '@/utils/date-presets';
 
 interface ExpenseCategory {
   id: string;
@@ -71,6 +75,9 @@ export default function MasraflarScreen() {
   const sheetRef = useRef<GorhomBottomSheet>(null);
 
   const [range, setRange] = useState<DateRangeValue>(() => initialRange('thisMonth'));
+  /** Tam ekran gosterilen fis/fatura gorseli. */
+  const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+  const [showDatePicker, setShowDatePicker] = useState(false);
 
   const [editing, setEditing] = useState<Expense | null>(null);
   const [description, setDescription] = useState('');
@@ -113,6 +120,7 @@ export default function MasraflarScreen() {
 
   const openCreate = () => {
     setEditing(null);
+    setShowDatePicker(false);
     setDescription('');
     setAmount('');
     setExpenseDate(new Date().toISOString().slice(0, 10));
@@ -127,6 +135,7 @@ export default function MasraflarScreen() {
 
   const openEdit = (expense: Expense) => {
     setEditing(expense);
+    setShowDatePicker(false);
     setDescription(expense.description);
     setAmount(String(expense.amount / 100));
     setExpenseDate(expense.expenseDate.slice(0, 10));
@@ -312,12 +321,20 @@ export default function MasraflarScreen() {
                 <Text style={s.cardMeta}>{item.staff.firstName} {item.staff.lastName}</Text>
               )}
               {item.isCancelled && <Text style={s.cancelledTag}>İPTAL EDİLDİ</Text>}
+
+              {/* Web'deki "Fiş / faturayı gör" bağlantısının karşılığı. Ek her
+                  zaman görsel; dokununca tam ekran önizleme açılır. */}
+              {item.receiptUrl ? (
+                <TouchableOpacity
+                  onPress={() => setReceiptPreview(resolveImageUrl(item.receiptUrl!))}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Text style={s.receiptLink}>Fiş / faturayı gör</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
             <View style={{ alignItems: 'flex-end', gap: 6 }}>
               <Text style={s.cardAmount}>{money(item.amount)}</Text>
-              {item.receiptUrl ? (
-                <Feather name="paperclip" size={14} color={colors.textTertiary} />
-              ) : null}
               {isOwner && !item.isCancelled && (
                 <TouchableOpacity onPress={() => cancelExpense(item)} hitSlop={8}>
                   <Feather name="trash-2" size={15} color={colors.error} />
@@ -335,6 +352,36 @@ export default function MasraflarScreen() {
       >
         <Feather name="plus" size={24} color={colors.white} />
       </TouchableOpacity>
+
+      {/* Fiş / fatura önizlemesi — tam ekran, boşluğa dokununca kapanır. */}
+      <Modal
+        visible={receiptPreview !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setReceiptPreview(null)}
+      >
+        <TouchableOpacity
+          style={s.previewBackdrop}
+          activeOpacity={1}
+          onPress={() => setReceiptPreview(null)}
+        >
+          <TouchableOpacity
+            style={[s.previewClose, { top: insets.top + 12 }]}
+            onPress={() => setReceiptPreview(null)}
+            hitSlop={10}
+            accessibilityLabel="Kapat"
+          >
+            <Feather name="x" size={22} color={colors.white} />
+          </TouchableOpacity>
+          {receiptPreview && (
+            <Image
+              source={{ uri: receiptPreview }}
+              style={s.previewImage}
+              resizeMode="contain"
+            />
+          )}
+        </TouchableOpacity>
+      </Modal>
 
       <AppBottomSheet
         ref={sheetRef}
@@ -363,13 +410,47 @@ export default function MasraflarScreen() {
           />
 
           <Text style={s.label}>Tarih *</Text>
-          <BottomSheetTextInput
-            style={s.input}
-            value={expenseDate}
-            onChangeText={setExpenseDate}
-            placeholder="YYYY-AA-GG"
-            placeholderTextColor={colors.textTertiary}
-          />
+          {/* Elle "YYYY-AA-GG" yazmak yerine seçici; değer API'ye yine
+              YYYY-MM-DD olarak gider. */}
+          <TouchableOpacity
+            style={s.dateBtn}
+            onPress={() => setShowDatePicker(true)}
+            activeOpacity={0.75}
+          >
+            <Feather name="calendar" size={16} color={colors.primary} />
+            <Text style={s.dateBtnText}>
+              {format(fromIso(expenseDate), 'd MMMM yyyy', { locale: tr })}
+            </Text>
+          </TouchableOpacity>
+
+          {showDatePicker && Platform.OS === 'ios' && (
+            <View style={s.pickerBox}>
+              <DateTimePicker
+                value={fromIso(expenseDate)}
+                mode="date"
+                display="spinner"
+                locale="tr-TR"
+                maximumDate={new Date()}
+                onChange={(_, picked) => { if (picked) setExpenseDate(iso(picked)); }}
+                style={{ alignSelf: 'stretch' }}
+              />
+              <TouchableOpacity style={s.pickerDone} onPress={() => setShowDatePicker(false)}>
+                <Text style={s.pickerDoneText}>Tamam</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+          {showDatePicker && Platform.OS !== 'ios' && (
+            <DateTimePicker
+              value={fromIso(expenseDate)}
+              mode="date"
+              display="default"
+              maximumDate={new Date()}
+              onChange={(_, picked) => {
+                setShowDatePicker(false);
+                if (picked) setExpenseDate(iso(picked));
+              }}
+            />
+          )}
 
           <Text style={s.label}>Ödeme şekli</Text>
           <View style={s.chipRow}>
@@ -504,9 +585,25 @@ const s = StyleSheet.create({
   cardMeta: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
   cardAmount: { fontSize: fontSize.md, fontWeight: fontWeight.bold as any, color: colors.textPrimary },
   cancelledTag: { fontSize: 10, color: colors.error, fontWeight: fontWeight.bold as any, marginTop: 4 },
+  receiptLink: {
+    fontSize: fontSize.xs, color: colors.primary,
+    fontWeight: fontWeight.semibold as any, marginTop: 6,
+    textDecorationLine: 'underline',
+  },
   empty: { alignItems: 'center', gap: spacing[2], paddingVertical: spacing[10] },
   emptyText: { fontSize: fontSize.sm, color: colors.textTertiary },
   emptyAction: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold as any },
+  previewBackdrop: {
+    flex: 1, backgroundColor: 'rgba(0,0,0,0.94)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  previewImage: { width: '100%', height: '80%' },
+  previewClose: {
+    position: 'absolute', right: 16, zIndex: 2,
+    width: 40, height: 40, borderRadius: 20,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.15)',
+  },
   fab: {
     position: 'absolute', right: spacing[4],
     width: 56, height: 56, borderRadius: 28,
@@ -527,6 +624,25 @@ const s = StyleSheet.create({
     fontSize: fontSize.sm, color: colors.textPrimary, marginBottom: spacing[1],
   },
   textarea: { minHeight: 80 },
+  dateBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[2],
+    borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
+    paddingHorizontal: spacing[3], paddingVertical: 11,
+    marginBottom: spacing[1], backgroundColor: colors.white,
+  },
+  dateBtnText: {
+    fontSize: fontSize.sm, color: colors.textPrimary,
+    fontWeight: fontWeight.semibold as any,
+  },
+  pickerBox: {
+    borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg,
+    backgroundColor: colors.surface, paddingBottom: spacing[2],
+    marginBottom: spacing[2],
+  },
+  pickerDone: { alignSelf: 'center', paddingVertical: spacing[2], paddingHorizontal: spacing[6] },
+  pickerDoneText: {
+    fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold as any,
+  },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] },
   chip: {
     paddingHorizontal: spacing[3], paddingVertical: 7, borderRadius: radius.full,

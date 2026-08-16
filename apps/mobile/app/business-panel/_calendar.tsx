@@ -13,8 +13,6 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
-import * as Linking from 'expo-linking';
-import * as WebBrowser from 'expo-web-browser';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -275,7 +273,15 @@ function AppointmentCard({
 }
 
 // ─── Main Screen ───────────────────────────────────────────────────────────────
-export default function BusinessCalendarScreen() {
+export default function BusinessCalendarScreen({
+  focusAt,
+  focusNonce,
+}: {
+  /** Odaklanilacak randevunun ISO zamani (Bugun ekranindaki "Siradaki" karti). */
+  focusAt?: string;
+  /** Ayni randevuya tekrar basildiginda da odaklansin diye her dokunusta degisir. */
+  focusNonce?: string;
+} = {}) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const { businessId, business } = useOwnedBusiness();
@@ -314,11 +320,49 @@ export default function BusinessCalendarScreen() {
     vScrollRef.current?.scrollTo({ y: Math.max(0, y - 160), animated: true });
   }, []);
 
+  /** Belirli bir saate kaydirir (randevuya odaklanmak icin). */
+  const scrollToTime = useCallback((target: Date) => {
+    const relMin = target.getHours() * 60 + target.getMinutes() - START_HOUR * 60;
+    const y = minutesToY(relMin) + STAFF_HEADER_H;
+    vScrollRef.current?.scrollTo({ y: Math.max(0, y - 160), animated: true });
+  }, []);
+
+  // Randevuya odaklanma istegi varken "simdi"ye kaydirma devreye girmemeli;
+  // ikisi ayni anda calisirsa saat cizgisi randevunun onune geciyor.
+  const focusPendingRef = useRef(false);
+
   useEffect(() => {
     if (!isToday(selectedDate)) return;
+    if (focusPendingRef.current) return;
     const t = setTimeout(scrollToNow, 500);
     return () => clearTimeout(t);
   }, [selectedDate, scrollToNow]);
+
+  /**
+   * Bugun ekranindaki "Siradaki" kartindan gelinince o randevunun gunune gecip
+   * saatine kaydirir. `focusNonce` her dokunusta degistigi icin ayni randevuya
+   * tekrar basildiginda da calisir.
+   */
+  useEffect(() => {
+    if (!focusAt) return;
+    const target = new Date(focusAt);
+    if (Number.isNaN(target.getTime())) return;
+
+    focusPendingRef.current = true;
+    setSelectedDate(target);
+    const stripTimer = setTimeout(() => scrollDayStripToDate(target, true), 80);
+    const scrollTimer = setTimeout(() => {
+      scrollToTime(target);
+      focusPendingRef.current = false;
+    }, 400);
+
+    return () => {
+      clearTimeout(stripTimer);
+      clearTimeout(scrollTimer);
+    };
+    // scrollDayStripToDate asagida tanimlaniyor; bagimliliga alinirsa dongu olur.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusAt, focusNonce, scrollToTime]);
 
   // ── Manual form state ──────────────────────────────────────────────────────
   const [manualStaffId, setManualStaffId] = useState('');

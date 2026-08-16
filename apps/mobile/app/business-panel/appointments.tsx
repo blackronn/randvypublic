@@ -4,10 +4,12 @@ import {
   Text,
   View,
   FlatList,
+  Platform,
   TouchableOpacity,
   RefreshControl,
   Alert,
 } from 'react-native';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import Toast from 'react-native-toast-message';
@@ -19,17 +21,25 @@ import { Badge, Button, Card, EmptyState, LoadingSpinner, ScreenHeader } from '@
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { AppointmentStatus, PanelAppointment } from '@/types/business-panel';
 import { formatAppointmentDate } from '@/utils/date';
+import { fromIso, iso } from '@/utils/date-presets';
+import { format } from 'date-fns';
+import { tr } from 'date-fns/locale';
 import {
   appointmentDisplayName,
   appointmentDurationMinutes,
   appointmentServiceNames,
 } from '@/utils/appointment-display';
 
-const STATUS_FILTERS: { key: AppointmentStatus | 'ALL'; label: string }[] = [
-  { key: 'ALL', label: 'Tümü' },
+/**
+ * "Tümü" kaldırıldı: sınırsız liste, çok randevusu olan işletmede yüzlerce
+ * kaydı tek seferde çekiyordu. Yerine kullanıcının kendi tarih aralığını
+ * seçtiği "Özel" geldi.
+ */
+const STATUS_FILTERS: { key: AppointmentStatus | 'CUSTOM'; label: string }[] = [
   { key: 'PENDING', label: 'Bekleyen' },
   { key: 'CONFIRMED', label: 'Onaylı' },
   { key: 'COMPLETED', label: 'Tamamlanan' },
+  { key: 'CUSTOM', label: 'Özel' },
 ];
 
 function statusVariant(status: AppointmentStatus): 'warning' | 'success' | 'error' | 'neutral' {
@@ -59,9 +69,18 @@ export default function BusinessAppointmentsScreen() {
   const { businessId, isOwner } = useOwnedBusiness();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ status?: string }>();
-  const [statusFilter, setStatusFilter] = useState<AppointmentStatus | 'ALL'>(
-    (params.status as AppointmentStatus) ?? 'ALL',
+  const [statusFilter, setStatusFilter] = useState<AppointmentStatus | 'CUSTOM'>(
+    (params.status as AppointmentStatus) ?? 'PENDING',
   );
+
+  // "Özel" için tarih aralığı — varsayılan bugünden itibaren 30 gün.
+  const [customFrom, setCustomFrom] = useState(() => iso(new Date()));
+  const [customTo, setCustomTo] = useState(() => {
+    const end = new Date();
+    end.setDate(end.getDate() + 30);
+    return iso(end);
+  });
+  const [picking, setPicking] = useState<'from' | 'to' | null>(null);
 
   // URL'den status değişirse filtreyi senkronize et
   useEffect(() => {
@@ -75,15 +94,34 @@ export default function BusinessAppointmentsScreen() {
   // "Bekleyen" sayacında görünüyor ama listede çıkmıyordu, onaylanamıyordu.
   const mineQuery = isOwner ? '' : '&mine=true';
   const queryUrl =
-    statusFilter === 'ALL'
-      ? `/api/businesses/${businessId}/appointments?limit=50${mineQuery}`
+    statusFilter === 'CUSTOM'
+      // Seçilen aralıktaki tüm durumlar; aralık sınırlı olduğu için liste büyümez.
+      ? `/api/businesses/${businessId}/appointments?dateFrom=${customFrom}&dateTo=${customTo}&limit=200${mineQuery}`
       : `/api/businesses/${businessId}/appointments?status=${statusFilter}&limit=50${mineQuery}`;
 
   const { data, isLoading, refetch, isRefetching } = useApiQuery<{ items: PanelAppointment[] }>(
-    ['business-appointments', businessId, statusFilter, isOwner ? 'all' : 'mine'],
+    [
+      'business-appointments',
+      businessId,
+      statusFilter,
+      statusFilter === 'CUSTOM' ? `${customFrom}~${customTo}` : '',
+      isOwner ? 'all' : 'mine',
+    ],
     queryUrl,
     { enabled: !!businessId },
   );
+
+  /** Tarih seçimi; ters aralık oluşmaması için karşı uç gerektiğinde çekilir. */
+  const applyDate = (which: 'from' | 'to', picked: Date) => {
+    const next = iso(picked);
+    if (which === 'from') {
+      setCustomFrom(next);
+      if (customTo < next) setCustomTo(next);
+    } else {
+      setCustomTo(next);
+      if (customFrom > next) setCustomFrom(next);
+    }
+  };
 
   const confirm = async (id: string) => {
     await api.put(`/api/appointments/${id}/confirm`);
@@ -126,7 +164,11 @@ export default function BusinessAppointmentsScreen() {
           <TouchableOpacity
             key={f.key}
             style={[styles.chip, statusFilter === f.key && styles.chipActive]}
-            onPress={() => setStatusFilter(f.key)}
+            onPress={() => {
+              setStatusFilter(f.key);
+              // Baska sekmeye gecince acik kalan tarih secici kapansin.
+              setPicking(null);
+            }}
           >
             <Text style={[styles.chipText, statusFilter === f.key && styles.chipTextActive]}>
               {f.label}
@@ -134,6 +176,54 @@ export default function BusinessAppointmentsScreen() {
           </TouchableOpacity>
         ))}
       </View>
+
+      {/* Özel aralık seçimi — yalnızca "Özel" seçiliyken görünür. */}
+      {statusFilter === 'CUSTOM' && (
+        <View style={styles.rangeRow}>
+          <TouchableOpacity style={styles.dateBtn} onPress={() => setPicking('from')}>
+            <Text style={styles.dateBtnLabel}>Başlangıç</Text>
+            <Text style={styles.dateBtnValue}>
+              {format(fromIso(customFrom), 'd MMM yyyy', { locale: tr })}
+            </Text>
+          </TouchableOpacity>
+          <Text style={styles.rangeArrow}>→</Text>
+          <TouchableOpacity style={styles.dateBtn} onPress={() => setPicking('to')}>
+            <Text style={styles.dateBtnLabel}>Bitiş</Text>
+            <Text style={styles.dateBtnValue}>
+              {format(fromIso(customTo), 'd MMM yyyy', { locale: tr })}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Secici yalnizca "Ozel" secilliyken cizilir; sekme degisirse kendiliginden kalkar. */}
+      {statusFilter === 'CUSTOM' && picking !== null && Platform.OS === 'ios' && (
+        <View style={styles.pickerBox}>
+          <DateTimePicker
+            value={fromIso(picking === 'to' ? customTo : customFrom)}
+            mode="date"
+            display="spinner"
+            locale="tr-TR"
+            onChange={(_, picked) => { if (picked) applyDate(picking, picked); }}
+            style={{ alignSelf: 'stretch' }}
+          />
+          <TouchableOpacity style={styles.pickerDone} onPress={() => setPicking(null)}>
+            <Text style={styles.pickerDoneText}>Tamam</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {statusFilter === 'CUSTOM' && picking !== null && Platform.OS !== 'ios' && (
+        <DateTimePicker
+          value={fromIso(picking === 'to' ? customTo : customFrom)}
+          mode="date"
+          display="default"
+          onChange={(_, picked) => {
+            const which = picking;
+            setPicking(null);
+            if (picked && which) applyDate(which, picked);
+          }}
+        />
+      )}
 
       <FlatList
         data={items}
@@ -184,6 +274,29 @@ export default function BusinessAppointmentsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2], padding: spacing[4], paddingBottom: 0 },
+  rangeRow: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[2],
+    paddingHorizontal: spacing[4], paddingTop: spacing[3],
+  },
+  rangeArrow: { fontSize: fontSize.sm, color: colors.textTertiary },
+  dateBtn: {
+    flex: 1, alignItems: 'center',
+    paddingHorizontal: spacing[3], paddingVertical: spacing[2],
+    borderRadius: radius.md, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  dateBtnLabel: { fontSize: 10, color: colors.textTertiary },
+  dateBtnValue: {
+    fontSize: fontSize.sm, color: colors.textPrimary,
+    fontWeight: fontWeight.semibold, marginTop: 1,
+  },
+  pickerBox: {
+    marginTop: spacing[2], marginHorizontal: spacing[4],
+    borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.surface, paddingBottom: spacing[2],
+  },
+  pickerDone: { alignSelf: 'center', paddingVertical: spacing[2], paddingHorizontal: spacing[6] },
+  pickerDoneText: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold },
   chip: {
     paddingHorizontal: spacing[3],
     paddingVertical: spacing[1],

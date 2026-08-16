@@ -343,7 +343,7 @@ export default function BugunScreen() {
   useEffect(() => {
     const compute = () => {
       const next = upcomingAppts[0];
-      if (!next) { setNextCountdown('Bitti 🎉'); return; }
+      if (!next) { setNextCountdown('Bitti'); return; }
       const mins = differenceInMinutes(new Date(next.startTime), new Date());
       if (mins <= 0) setNextCountdown('Az kaldı!');
       else if (mins < 60) setNextCountdown(`${mins} dk`);
@@ -533,10 +533,22 @@ export default function BugunScreen() {
             <Text style={stat.subhint}>+₺{expectedRevenue - todayRevenue} bekliyor</Text>
           )}
         </TouchableOpacity>
-        {/* Sıradaki — canlı geri sayım, takvime tıklat */}
+        {/* Sıradaki — canlı geri sayım, takvimde o randevuya götürür */}
         <TouchableOpacity
           style={[stat.card, { borderTopColor: '#8b5cf6' }]}
-          onPress={() => router.push({ pathname: '/business-panel', params: { tab: 'calendar' } })}
+          onPress={() => {
+            const next = upcomingAppts[0];
+            router.push({
+              pathname: '/business-panel',
+              params: {
+                tab: 'calendar',
+                // Sıradaki randevunun zamanı; takvim o güne gidip o saate kaydırır.
+                // Nonce olmadan aynı randevuya ikinci kez basıldığında parametre
+                // değişmediği için takvim tepki vermezdi.
+                ...(next ? { focusAt: next.startTime, focusNonce: String(Date.now()) } : {}),
+              },
+            });
+          }}
           activeOpacity={0.75}
         >
           <View style={stat.iconRow}>
@@ -639,9 +651,7 @@ export default function BugunScreen() {
 
         {upcomingAppts.length === 0 && passedAppts.length === 0 && (
           <View style={s.emptyDay}>
-            <Text style={s.emptyEmoji}>🎉</Text>
             <Text style={s.emptyTitle}>Bugün randevu yok</Text>
-            <Text style={s.emptyDesc}>Boş slotlarınızı doldurmak için "+" ile randevu ekleyin.</Text>
           </View>
         )}
 

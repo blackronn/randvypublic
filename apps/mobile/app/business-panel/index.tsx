@@ -45,7 +45,7 @@ export default function BusinessPanelMaster() {
   const pagerRef = useRef<PagerView>(null);
 
   // URL'den initial tab al (/business-panel?tab=calendar)
-  const params = useLocalSearchParams<{ tab?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; focusAt?: string; focusNonce?: string }>();
   const initialTabKey = params.tab as PanelTab | undefined;
   const initialIndex = initialTabKey
     ? TABS.findIndex((t) => t.key === initialTabKey)
@@ -119,7 +119,7 @@ export default function BusinessPanelMaster() {
           <TodayScreen />
         </View>
         <View key="calendar" style={styles.page} collapsable={false}>
-          <CalendarScreen />
+          <CalendarScreen focusAt={params.focusAt} focusNonce={params.focusNonce} />
         </View>
         <View key="customers" style={styles.page} collapsable={false}>
           <CustomersScreen />
