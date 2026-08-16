@@ -51,6 +51,16 @@ servicesRouter.put(
   servicesController.update,
 );
 
+// Kalici silme ayri bir rota: '/:serviceId' pasiflestirme davranisini korur,
+// boylece mevcut istemciler kazara kalici silme yapmaz.
+servicesRouter.delete(
+  '/:serviceId/permanent',
+  authenticate,
+  serviceIdParamValidator,
+  validateRequest,
+  servicesController.destroy,
+);
+
 servicesRouter.delete(
   '/:serviceId',
   authenticate,

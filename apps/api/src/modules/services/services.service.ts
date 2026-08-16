@@ -24,6 +24,30 @@ function assertValidPriceRange(price: number, maxPrice?: number | null) {
   }
 }
 
+export interface ServiceDeleteBlockers {
+  appointments: number;
+  appointmentServices: number;
+  packageTemplates: number;
+  customerPackages: number;
+}
+
+/**
+ * Kalici silmeyi engelleyen kayitlari kullaniciya anlatilabilir tek bir mesaja
+ * cevirir. Engel yoksa null doner.
+ */
+export function describeServiceDeleteBlockers(blockers: ServiceDeleteBlockers): string | null {
+  const reasons: string[] = [];
+  if (blockers.appointments + blockers.appointmentServices > 0) reasons.push('randevu geçmişi');
+  if (blockers.packageTemplates + blockers.customerPackages > 0) reasons.push('paket tanımı');
+
+  if (reasons.length === 0) return null;
+
+  return (
+    `Bu hizmet ${reasons.join(' ve ')} kayıtlarında kullanıldığı için silinemez. ` +
+    'Listede görünmemesi için pasifleştirebilirsiniz.'
+  );
+}
+
 export interface CreateServiceInput {
   name: string;
   description?: string;
@@ -232,6 +256,53 @@ export class ServicesService {
     });
 
     return serializeService(service);
+  }
+
+  /**
+   * Hizmeti kalici olarak siler.
+   *
+   * Randevu, randevu kalemi ve paket kayitlari sema tarafinda Restrict ile
+   * korunuyor; bunlardan biri varsa silme reddedilir ve isletme pasiflestirmeye
+   * yonlendirilir. Aksi halde gecmis randevularin hangi hizmete ait oldugu
+   * kaybolurdu.
+   *
+   * Personel eslesmeleri ve kampanya baglantilari Cascade, portfolyo
+   * gorselleri SetNull oldugu icin bunlar silmeyi engellemez.
+   */
+  async hardDelete(businessId: string, serviceId: string, userId: string, role: string) {
+    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+
+    const existing = await prisma.service.findFirst({
+      where: { id: serviceId, businessId },
+      select: { id: true, name: true },
+    });
+    if (!existing) {
+      throw new AppError('Hizmet bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    const [appointments, appointmentServices, packageTemplates, customerPackages] =
+      await Promise.all([
+        prisma.appointment.count({ where: { serviceId } }),
+        prisma.appointmentService.count({ where: { serviceId } }),
+        prisma.packageTemplateItem.count({ where: { serviceId } }),
+        prisma.customerPackageItem.count({ where: { serviceId } }),
+      ]);
+
+    const blockers: ServiceDeleteBlockers = {
+      appointments,
+      appointmentServices,
+      packageTemplates,
+      customerPackages,
+    };
+
+    const blockerMessage = describeServiceDeleteBlockers(blockers);
+    if (blockerMessage) {
+      throw new AppError(blockerMessage, 409, ErrorCodes.CONFLICT, { blockers });
+    }
+
+    await prisma.service.delete({ where: { id: existing.id } });
+
+    return { id: existing.id, name: existing.name };
   }
 }
 

@@ -52,6 +52,8 @@ export default function ServicesPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   // Category form state
   const [catName, setCatName] = useState('');
@@ -161,15 +163,35 @@ export default function ServicesPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
+  /** Pasifleştirme — hizmet listede kalır, müşteriye görünmez. */
+  const handleDeactivate = async (id: string) => {
     if (!business) return;
     try {
       await api.delete(`/api/businesses/${business.id}/services/${id}`);
       await qc.invalidateQueries({ queryKey: ['business-services-manage', business.id] });
-    } catch {
-      // sessiz
-    } finally {
       setDeleteId(null);
+      setDeleteError('');
+    } catch (e: any) {
+      setDeleteError(e?.response?.data?.message ?? 'İşlem başarısız.');
+    }
+  };
+
+  /**
+   * Kalıcı silme. Randevu geçmişi veya paket kaydı olan hizmetleri backend
+   * korur (409); o durumda kullanıcı pasifleştirmeye yönlendirilir.
+   */
+  const handleDelete = async (id: string) => {
+    if (!business) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await api.delete(`/api/businesses/${business.id}/services/${id}/permanent`);
+      await qc.invalidateQueries({ queryKey: ['business-services-manage', business.id] });
+      setDeleteId(null);
+    } catch (e: any) {
+      setDeleteError(e?.response?.data?.message ?? 'Hizmet silinemedi.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -414,11 +436,48 @@ export default function ServicesPage() {
       </Modal>
 
       {/* Sil Onay (Hizmet) */}
-      <Modal open={!!deleteId} onClose={() => setDeleteId(null)} title="Hizmeti Sil" size="sm">
-        <p className="text-sm text-ink-mid mb-6">Bu hizmet pasifleştirilecek. Geri alabilirsin.</p>
+      <Modal
+        open={!!deleteId}
+        onClose={() => { setDeleteId(null); setDeleteError(''); }}
+        title="Hizmeti Sil"
+        size="sm"
+      >
+        <p className="text-sm text-ink-mid mb-2">
+          Hizmeti kalıcı olarak silebilir veya listede tutup müşteriye kapatmak için
+          pasifleştirebilirsin.
+        </p>
+        <p className="text-xs text-ink-dim mb-6">
+          Randevu geçmişi veya paket kaydı olan hizmetler silinemez; bu durumda yalnızca
+          pasifleştirilebilir.
+        </p>
+        {deleteError && (
+          <p className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-danger">
+            {deleteError}
+          </p>
+        )}
         <div className="flex gap-3">
-          <Button variant="ghost" onClick={() => setDeleteId(null)} className="flex-1">İptal</Button>
-          <Button variant="danger" onClick={() => deleteId && handleDelete(deleteId)} className="flex-1">Pasifleştir</Button>
+          <Button
+            variant="ghost"
+            onClick={() => { setDeleteId(null); setDeleteError(''); }}
+            className="flex-1"
+          >
+            İptal
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => deleteId && handleDeactivate(deleteId)}
+            className="flex-1"
+          >
+            Pasifleştir
+          </Button>
+          <Button
+            variant="danger"
+            loading={deleting}
+            onClick={() => deleteId && handleDelete(deleteId)}
+            className="flex-1"
+          >
+            Sil
+          </Button>
         </div>
       </Modal>
 

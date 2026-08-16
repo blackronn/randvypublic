@@ -212,19 +212,67 @@ export default function BusinessServicesScreen() {
     }
   };
 
-  const handleDelete = (service: PanelService) => {
+  const handleDeactivate = (service: PanelService) => {
     Alert.alert('Hizmeti pasifleştir', `${service.name} pasif yapılsın mı?`, [
       { text: 'İptal', style: 'cancel' },
       {
         text: 'Pasifleştir',
         style: 'destructive',
         onPress: async () => {
-          await api.delete(`/api/businesses/${businessId}/services/${service.id}`);
-          Toast.show({ type: 'success', text1: 'Hizmet pasifleştirildi' });
-          void queryClient.invalidateQueries();
+          try {
+            await api.delete(`/api/businesses/${businessId}/services/${service.id}`);
+            Toast.show({ type: 'success', text1: 'Hizmet pasifleştirildi' });
+            void queryClient.invalidateQueries();
+          } catch (e: any) {
+            const msg = e?.response?.data?.message ?? e?.message ?? 'İşlem başarısız';
+            Toast.show({ type: 'error', text1: 'Pasifleştirilemedi', text2: msg });
+          }
         },
       },
     ]);
+  };
+
+  /**
+   * Kalıcı silme. Randevu geçmişi veya paket kaydı olan hizmetler backend'de
+   * korunuyor; o durumda kullanıcıya pasifleştirme önerilir.
+   */
+  const handleDelete = (service: PanelService) => {
+    Alert.alert(
+      'Hizmeti sil',
+      `${service.name} kalıcı olarak silinsin mi? Bu işlem geri alınamaz.`,
+      [
+        { text: 'İptal', style: 'cancel' },
+        {
+          text: 'Sil',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await api.delete(
+                `/api/businesses/${businessId}/services/${service.id}/permanent`,
+              );
+              Toast.show({ type: 'success', text1: 'Hizmet silindi' });
+              void queryClient.invalidateQueries();
+            } catch (e: any) {
+              const status = e?.response?.status;
+              const msg =
+                e?.response?.data?.message ?? e?.message ?? 'Hizmet silinemedi';
+              if (status === 409) {
+                // Silinemiyorsa dogrudan pasiflestirme teklif et.
+                Alert.alert('Hizmet silinemedi', msg, [
+                  { text: 'Vazgeç', style: 'cancel' },
+                  {
+                    text: 'Pasifleştir',
+                    onPress: () => toggleActive(service, false),
+                  },
+                ]);
+                return;
+              }
+              Toast.show({ type: 'error', text1: 'Hizmet silinemedi', text2: msg });
+            }
+          },
+        },
+      ],
+    );
   };
 
   const handleSaveCategory = async () => {
@@ -360,11 +408,7 @@ export default function BusinessServicesScreen() {
       <ScreenHeader title="Hizmetler" />
       {isOwner && !reordering && (
         <>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.headerRow}
-          >
+          <View style={styles.headerRow}>
             <Button
               title="Hizmet Ekle"
               variant="outline"
@@ -394,7 +438,7 @@ export default function BusinessServicesScreen() {
               }}
               leftIcon={<Feather name="list" size={14} color={colors.primary} />}
             />
-          </ScrollView>
+          </View>
           {(services ?? []).length > 1 && (
             <TouchableOpacity style={styles.reorderCta} onPress={startReorder}>
               <Feather name="menu" size={14} color={colors.primary} />
@@ -496,13 +540,24 @@ export default function BusinessServicesScreen() {
               )}
             </View>
             {isOwner && (
-              <Button
-                title="Pasifleştir"
-                variant="ghost"
-                size="sm"
-                onPress={() => handleDelete(item)}
-                style={{ alignSelf: 'flex-start', marginTop: spacing[2] }}
-              />
+              <View style={styles.cardActions}>
+                {item.isActive && (
+                  <Button
+                    title="Pasifleştir"
+                    variant="ghost"
+                    size="sm"
+                    onPress={() => handleDeactivate(item)}
+                  />
+                )}
+                <TouchableOpacity
+                  style={styles.deleteBtn}
+                  onPress={() => handleDelete(item)}
+                  hitSlop={8}
+                >
+                  <Feather name="trash-2" size={14} color={colors.error} />
+                  <Text style={styles.deleteBtnText}>Sil</Text>
+                </TouchableOpacity>
+              </View>
             )}
           </Card>
         )}
@@ -701,7 +756,17 @@ export default function BusinessServicesScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  headerRow: { flexDirection: 'row', padding: spacing[4], paddingBottom: spacing[2], gap: spacing[2] },
+  // Üç buton dar ekranda alt satıra sarar; yatay ScrollView kullanılmıyor
+  // çünkü ScrollView bulunduğu kolonda dikey olarak da büyüyüp altındaki
+  // "Sıralamayı düzenle" bağlantısının üstüne biniyordu.
+  headerRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    padding: spacing[4],
+    paddingBottom: spacing[2],
+    gap: spacing[2],
+  },
   list: { padding: spacing[4], paddingBottom: spacing[10] },
   sectionHeader: {
     flexDirection: 'row',
@@ -720,6 +785,18 @@ const styles = StyleSheet.create({
   },
   card: { marginBottom: spacing[2] },
   cardRow: { flexDirection: 'row', alignItems: 'center' },
+  cardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    marginTop: spacing[2],
+  },
+  deleteBtn: { flexDirection: 'row', alignItems: 'center', gap: spacing[1] },
+  deleteBtnText: {
+    fontSize: fontSize.sm,
+    color: colors.error,
+    fontWeight: fontWeight.medium as any,
+  },
   name: { fontSize: fontSize.md, fontWeight: fontWeight.semibold as any, color: colors.textPrimary },
   meta: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: 2 },
   fieldLabel: {

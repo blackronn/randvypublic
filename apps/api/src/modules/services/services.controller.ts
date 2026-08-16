@@ -48,6 +48,16 @@ export class ServicesController {
     sendSuccess(res, services, 200, 'Sıralama güncellendi');
   });
 
+  destroy = asyncHandler(async (req: Request, res: Response) => {
+    const result = await servicesService.hardDelete(
+      req.params.businessId,
+      req.params.serviceId,
+      req.user!.userId,
+      req.user!.role,
+    );
+    sendSuccess(res, result, 200, 'Hizmet silindi');
+  });
+
   remove = asyncHandler(async (req: Request, res: Response) => {
     const service = await servicesService.softDelete(
       req.params.businessId,
