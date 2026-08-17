@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { body } from 'express-validator';
 import { authenticate, validateRequest } from './auth.middleware.js';
 import { authController } from './auth.controller.js';
 import {
@@ -100,6 +101,18 @@ authRouter.post(
   changePasswordValidator,
   validateRequest,
   authController.changePassword,
+);
+
+/**
+ * Hesabi kalici olarak siler. Geri alinamaz oldugu icin sifre zorunludur;
+ * isletme sahibiyse isletmesi ve bagli kayitlari da silinir.
+ */
+authRouter.delete(
+  '/me',
+  authenticate,
+  body('password').isString().notEmpty().withMessage('Şifre gerekli'),
+  validateRequest,
+  authController.deleteOwnAccount,
 );
 
 authRouter.post(

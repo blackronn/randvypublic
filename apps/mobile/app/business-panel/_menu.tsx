@@ -1,5 +1,16 @@
 import { useState, useEffect } from 'react';
-import { Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View, Alert } from 'react-native';
+import {
+  Alert,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
@@ -131,11 +142,73 @@ export default function MenuScreen() {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const isOwner = user?.role === 'BUSINESS_OWNER';
+  const [deletePromptOpen, setDeletePromptOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const isStaff = user?.role === 'STAFF';
 
   const initials = user
     ? `${user.firstName?.[0] ?? ''}${user.lastName?.[0] ?? ''}`.toUpperCase()
     : '';
+
+  /**
+   * Kendi hesabini kalici olarak siler.
+   *
+   * Iki asamali: once ne kaybedilecegi acikca yazilir, sonra sifre istenir.
+   * Sifre sunucuda dogrulanir — oturumu ele geciren biri tek dokunusla hesabi
+   * silememeli. Isletme sahibiyse isletme ve bagli tum kayitlar da gider.
+   */
+  /**
+   * Kendi hesabini kalici olarak siler.
+   *
+   * Iki asamali: once ne kaybedilecegi acikca yazilir, sonra sifre istenir.
+   * Sifre sunucuda dogrulanir — oturumu ele geciren biri tek dokunusla hesabi
+   * silememeli. Isletme sahibiyse isletme ve bagli tum kayitlar da gider.
+   *
+   * Sifre icin `Alert.prompt` kullanilmadi: o yalnizca iOS'ta calisiyor,
+   * Android'de sessizce hicbir sey olmuyordu.
+   */
+  const handleDeleteAccount = () => {
+    const warning = isOwner
+      ? 'Hesabın ve İŞLETMEN kalıcı olarak silinecek: randevular, adisyonlar, müşteriler, masraflar ve tüm geçmiş. Bu işlem geri alınamaz.'
+      : 'Hesabın kalıcı olarak silinecek. Bu işlem geri alınamaz.';
+
+    Alert.alert('Hesabı Sil', warning, [
+      { text: 'Vazgeç', style: 'cancel' },
+      {
+        text: 'Devam Et',
+        style: 'destructive',
+        onPress: () => {
+          setDeletePassword('');
+          setDeletePromptOpen(true);
+        },
+      },
+    ]);
+  };
+
+  const confirmDeleteAccount = async () => {
+    if (!deletePassword) {
+      Toast.show({ type: 'error', text1: 'Şifre gerekli' });
+      return;
+    }
+    setDeleting(true);
+    try {
+      await api.delete('/api/auth/me', { data: { password: deletePassword } });
+      setDeletePromptOpen(false);
+      await logout();
+      qc.clear();
+      Toast.show({ type: 'success', text1: 'Hesabın silindi' });
+      router.replace('/(auth)/login');
+    } catch (e: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Hesap silinemedi',
+        text2: e?.response?.data?.message ?? 'Lütfen tekrar deneyin.',
+      });
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const handleLogout = () => {
     Alert.alert('Çıkış Yap', 'Hesabından çıkmak istiyor musun?', [
@@ -222,6 +295,13 @@ export default function MenuScreen() {
           href: '/business-panel/profile-help',
         },
         {
+          icon: 'trash-2',
+          label: 'Hesabı Sil',
+          subtitle: 'Hesabın ve tüm verilerin kalıcı olarak silinir',
+          onPress: handleDeleteAccount,
+          danger: true,
+        },
+        {
           icon: 'log-out',
           label: 'Çıkış Yap',
           onPress: handleLogout,
@@ -232,6 +312,7 @@ export default function MenuScreen() {
   ];
 
   return (
+    <>
     <ScrollView
       style={[s.container, { paddingTop: insets.top }]}
       contentContainerStyle={s.content}
@@ -285,6 +366,52 @@ export default function MenuScreen() {
 
       <View style={{ height: 80 }} />
     </ScrollView>
+
+      {/* Hesap silme onayi — sifre. Alert.prompt Android'de calismadigi icin
+          platformdan bagimsiz bir pencere kullaniliyor. */}
+      <Modal
+        visible={deletePromptOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDeletePromptOpen(false)}
+      >
+        <View style={s.modalBackdrop}>
+          <View style={s.modalCard}>
+            <Text style={s.modalTitle}>Şifreni gir</Text>
+            <Text style={s.modalText}>
+              Silme işlemini onaylamak için hesap şifreni yaz. Bu işlem geri alınamaz.
+            </Text>
+            <TextInput
+              style={s.modalInput}
+              value={deletePassword}
+              onChangeText={setDeletePassword}
+              placeholder="Şifre"
+              placeholderTextColor={colors.textTertiary}
+              secureTextEntry
+              autoCapitalize="none"
+            />
+            <View style={s.modalActions}>
+              <TouchableOpacity
+                onPress={() => setDeletePromptOpen(false)}
+                disabled={deleting}
+                hitSlop={8}
+              >
+                <Text style={s.modalCancel}>Vazgeç</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => void confirmDeleteAccount()}
+                disabled={deleting || !deletePassword}
+                hitSlop={8}
+              >
+                <Text style={[s.modalDelete, (deleting || !deletePassword) && { opacity: 0.5 }]}>
+                  {deleting ? 'Siliniyor…' : 'Hesabı Sil'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </>
   );
 }
 
@@ -307,6 +434,27 @@ const s = StyleSheet.create({
   },
 
   // Otomatik onay kompakt kart
+  modalBackdrop: {
+    flex: 1, backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center', justifyContent: 'center', padding: spacing[5],
+  },
+  modalCard: {
+    width: '100%', borderRadius: radius.lg, backgroundColor: colors.white,
+    padding: spacing[4], gap: spacing[2],
+  },
+  modalTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  modalText: { fontSize: fontSize.xs, color: colors.textSecondary, lineHeight: 18 },
+  modalInput: {
+    borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
+    paddingHorizontal: spacing[3], paddingVertical: 10,
+    fontSize: fontSize.sm, color: colors.textPrimary, marginTop: spacing[1],
+  },
+  modalActions: {
+    flexDirection: 'row', justifyContent: 'flex-end',
+    gap: spacing[5], marginTop: spacing[2],
+  },
+  modalCancel: { fontSize: fontSize.sm, color: colors.textSecondary },
+  modalDelete: { fontSize: fontSize.sm, color: colors.error, fontWeight: fontWeight.semibold },
   autoConfirmCard: {
     flexDirection: 'row',
     alignItems: 'center',

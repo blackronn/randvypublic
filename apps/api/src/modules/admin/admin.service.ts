@@ -15,6 +15,7 @@ import {
 } from '@prisma/client';
 import type { AppointmentStatus, PaymentMethod, Prisma, SupportTicketPriority } from '@prisma/client';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { deleteBusinessRecords } from '../../lib/account-deletion.js';
 import { authService } from '../auth/auth.service.js';
 import { hashPassword } from '../../utils/hash.js';
 import { generateUniqueSlug } from '../../utils/slug.js';
@@ -47,24 +48,6 @@ export class AdminService {
    * Diger isletme alt kayitlari Business silinince veritabani tarafinda Cascade
    * ile temizlenir.
    */
-  private async deleteBusinessRecords(tx: Prisma.TransactionClient, businessId: string) {
-    await tx.appointmentPackageUsage.deleteMany({
-      where: { customerPackage: { businessId } },
-    });
-    await tx.packageLedgerEntry.deleteMany({
-      where: { customerPackage: { businessId } },
-    });
-    await tx.customerPackageItem.deleteMany({
-      where: { customerPackage: { businessId } },
-    });
-    await tx.customerPackage.deleteMany({ where: { businessId } });
-
-    // Appointment -> Business, Service ve Staff baglantilari RESTRICT.
-    // AppointmentService kayitlari Appointment ile Cascade silinir.
-    await tx.appointment.deleteMany({ where: { businessId } });
-    await tx.business.delete({ where: { id: businessId } });
-  }
-
   private buildBusinessListWhere(
     query: {
       search?: string;
@@ -944,7 +927,7 @@ export class AdminService {
     const biz = await prisma.business.findUnique({ where: { id }, select: { id: true } });
     if (!biz) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
     await prisma.$transaction(async (tx) => {
-      await this.deleteBusinessRecords(tx, id);
+      await deleteBusinessRecords(tx, id);
     });
   }
 
@@ -964,7 +947,7 @@ export class AdminService {
     }
     await prisma.$transaction(async (tx) => {
       if (user.ownedBusiness) {
-        await this.deleteBusinessRecords(tx, user.ownedBusiness.id);
+        await deleteBusinessRecords(tx, user.ownedBusiness.id);
       }
       await tx.user.delete({ where: { id } });
     });

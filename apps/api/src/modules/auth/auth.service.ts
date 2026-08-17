@@ -10,6 +10,7 @@ import {
 import { sendVerificationCodeWhatsApp } from '../../utils/whatsapp.service.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { comparePassword, hashPassword } from '../../utils/hash.js';
+import { deleteBusinessRecords } from '../../lib/account-deletion.js';
 import { generateTokens, revokeRefreshToken, revokeSession, verifyRefreshToken } from '../../utils/jwt.js';
 import {
   registrationDocumentForRole,
@@ -334,6 +335,49 @@ export class AuthService {
   }
 
   /** Giriş yapmış kullanıcı: mevcut şifre + yeni şifre. Başarıda taze token döner (oturum düşmez). */
+  /**
+   * Kullanicinin KENDI hesabini silmesi.
+   *
+   * Geri alinamaz oldugu icin sifre dogrulamasi zorunlu: oturumu ele geciren
+   * biri tek istekle hesabi silememeli. Kullanici bir isletmenin sahibiyse
+   * isletme ve ona bagli tum kayitlar da ayni islemde silinir.
+   *
+   * Personel (STAFF) hesaplarinda isletme silinmez; yalnizca kisinin kendi
+   * kullanici kaydi gider, personel satiri isletmede `userId: null` kalir.
+   */
+  async deleteOwnAccount(userId: string, password: string) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        role: true,
+        passwordHash: true,
+        ownedBusiness: { select: { id: true } },
+      },
+    });
+    if (!user) {
+      throw new AppError('Kullanıcı bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+    if (user.role === 'ADMIN') {
+      throw new AppError('Admin hesabı bu yoldan silinemez', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const valid = await comparePassword(password, user.passwordHash);
+    if (!valid) {
+      throw new AppError('Şifreniz hatalı', 400, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (user.ownedBusiness) {
+        await deleteBusinessRecords(tx, user.ownedBusiness.id);
+      }
+      await tx.user.delete({ where: { id: userId } });
+    });
+
+    // Silinen hesabin oturumlari gecersiz kalmali.
+    await revokeRefreshToken(userId);
+  }
+
   async changePassword(userId: string, currentPassword: string, newPassword: string) {
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) {

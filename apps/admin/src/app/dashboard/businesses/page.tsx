@@ -41,6 +41,8 @@ function setupTone(status: BusinessRow['setup']['status']) {
 
 export default function BusinessesPage() {
   const router = useRouter();
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [subscriptionStatus, setSubscriptionStatus] = useState('');
@@ -75,10 +77,26 @@ export default function BusinessesPage() {
     void refetch();
   };
 
+  /**
+   * Silme basarisiz olunca sunucunun sebebini goster. Onceden hata yakalanmiyordu:
+   * istek patlasa bile ekranda hicbir sey degismiyor, kullanici "silinmiyor" diye
+   * gormesine ragmen nedenini ogrenemiyordu.
+   */
   const deleteBusiness = async (id: string, name: string) => {
     if (!window.confirm(`"${name}" isletmesi kalici olarak silinecek. Emin misin?`)) return;
-    await api.delete(`/api/admin/businesses/${id}`);
-    void refetch();
+    setDeleteError(null);
+    setDeletingId(id);
+    try {
+      await api.delete(`/api/admin/businesses/${id}`);
+      await refetch();
+    } catch (error) {
+      const response = (error as { response?: { data?: { message?: string; error?: string } } })?.response;
+      setDeleteError(
+        `"${name}" silinemedi: ${response?.data?.message ?? response?.data?.error ?? 'bilinmeyen hata'}`,
+      );
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   return (
@@ -92,6 +110,12 @@ export default function BusinessesPage() {
           + Yeni Isletme
         </button>
       </Header>
+
+      {deleteError && (
+        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {deleteError}
+        </div>
+      )}
 
       <div className="mb-4 flex flex-wrap gap-3">
         <input
@@ -225,10 +249,11 @@ export default function BusinessesPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteBusiness(business.id, business.name)}
+                      onClick={() => void deleteBusiness(business.id, business.name)}
+                      disabled={deletingId === business.id}
                       className="text-xs font-medium text-red-600"
                     >
-                      Sil
+                      {deletingId === business.id ? 'Siliniyor…' : 'Sil'}
                     </button>
                   </td>
                 </tr>

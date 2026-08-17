@@ -162,6 +162,13 @@ export class AuthController {
     sendSuccess(res, browserSessionResponse(req, res, tokens), 200, 'Şifre başarıyla güncellendi');
   });
 
+  /** Kullanicinin kendi hesabini silmesi. Sifre dogrulamasi service icinde. */
+  deleteOwnAccount = asyncHandler(async (req: Request, res: Response) => {
+    await authService.deleteOwnAccount(req.user!.userId, req.body.password);
+    clearAuthCookies(res);
+    sendSuccess(res, null, 200, 'Hesabınız kalıcı olarak silindi');
+  });
+
   requestEmailChange = asyncHandler(async (req: Request, res: Response) => {
     const result = await authService.requestEmailChange(
       req.user!.userId,
