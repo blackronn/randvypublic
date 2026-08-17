@@ -46,6 +46,24 @@ resourcesRouter.post(
   }),
 );
 
+// Hizmetin kayitli kaynak adaylarini oku. Arayuz secimi geri gosterebilsin diye.
+resourcesRouter.get(
+  '/service-requirements/:serviceId',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
+  [param('businessId').isUUID(), param('serviceId').isUUID()],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const result = await resourcesService.getServiceRequirements(
+      req.params.businessId as string,
+      req.params.serviceId as string,
+      req.user!.userId,
+      req.user!.role,
+    );
+    sendSuccess(res, result);
+  }),
+);
+
 // Hizmetin kaynak adaylari. Bos liste gonderilirse hizmet kaynak gerektirmez.
 // Sabit yol, '/:resourceId' rotalarindan ONCE tanimlanmali.
 resourcesRouter.put(

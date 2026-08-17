@@ -154,3 +154,45 @@ export interface Appointment {
   staff: { id: string; firstName: string; lastName: string };
   services: Array<{ id: string; name: string; price: number; durationMinutes: number }>;
 }
+
+export interface RescheduleAppointmentInput {
+  startTime: string;
+  staffId?: string;
+  /** Panelden gönderilirse çakışma ve oda/cihaz kontrolü atlanır. */
+  allowOverlap?: boolean;
+}
+
+export type ResourceType = 'ROOM' | 'EQUIPMENT' | 'OTHER';
+
+/** Oda, kabin veya ekipman — randevu sırasında tahsis edilen fiziksel kaynak. */
+export interface BusinessResource {
+  id: string;
+  businessId: string;
+  name: string;
+  type: ResourceType;
+  /** Aynı anda kaç randevu barındırabilir (iki koltuklu oda için 2). */
+  capacity: number;
+  notes?: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  /** Bu kaynağı kullanabilen hizmet sayısı. */
+  _count?: { requirements: number };
+}
+
+/** Bakım / kullanım dışı dönemi: bu aralıkta kaynak tahsis edilemez. */
+export interface ResourceBlackout {
+  id: string;
+  resourceId: string;
+  startsAt: string;
+  endsAt: string;
+  reason?: string | null;
+  createdAt?: string;
+}
+
+/** Boş `resourceIds` = hizmet kaynak GEREKTİRMEZ. */
+export interface ServiceResourceRequirement {
+  serviceId: string;
+  resourceIds: string[];
+}

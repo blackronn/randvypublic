@@ -118,8 +118,31 @@ export class ResourcesService {
     return prisma.resource.findMany({
       where: { businessId },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-      include: { _count: { select: { requirements: true } } },
+      include: {
+        _count: { select: { requirements: true } },
+        // Bakim donemleri listeyle birlikte doner; ayri uc olmadan arayuz
+        // yalnizca o oturumda eklenenleri gosterebiliyordu.
+        blackouts: {
+          where: { endsAt: { gte: new Date() } },
+          orderBy: { startsAt: 'asc' },
+        },
+      },
     });
+  }
+
+  /** Hizmetin kayitli kaynak adaylari. Arayuz secimi geri okuyabilsin diye. */
+  async getServiceRequirements(
+    businessId: string,
+    serviceId: string,
+    userId: string,
+    role: string,
+  ) {
+    await assertBusinessMember(businessId, userId, role);
+    const rows = await prisma.serviceResourceRequirement.findMany({
+      where: { serviceId, resource: { businessId } },
+      select: { resourceId: true },
+    });
+    return { serviceId, resourceIds: rows.map((row) => row.resourceId) };
   }
 
   async create(businessId: string, userId: string, role: string, data: CreateResourceInput) {

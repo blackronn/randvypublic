@@ -4,6 +4,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { RandvyLogo } from '@/components/brand/RandvyLogo';
 import {
+  Armchair,
   LayoutDashboard,
   Calendar,
   Users,
@@ -72,6 +73,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/business-panel/packages', label: 'Paketler', icon: Package },
       { href: '/business-panel/campaigns', label: 'Kampanyalar', icon: Tag },
       { href: '/business-panel/staff', label: 'Personel', icon: UserCheck },
+      { href: '/business-panel/resources', label: 'Kaynaklar', icon: Armchair },
       { href: '/business-panel/time-off', label: 'İzinler & Tatiller', icon: Umbrella },
       { href: '/business-panel/profile', label: 'İşletme Bilgileri', icon: Briefcase },
       { href: '/business-panel/gallery', label: 'Galeri', icon: ImageIcon },
