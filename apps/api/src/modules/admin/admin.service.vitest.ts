@@ -141,13 +141,20 @@ const mockPrisma = vi.hoisted(() => {
     tx,
     transactionCommitted: false,
     prisma: {
+      // Silme artik uzun transaction yerine dogrudan prisma uzerinden
+      // adim adim calisiyor; ayni model sahteleri burada da gerekli.
+      ...tx,
       businessCategory: {
         findUnique: vi.fn(),
       },
+      // `...tx` uzerine yaziyoruz; silme adimlarinin ihtiyaci olan
+      // delete/deleteMany sahteleri korunsun diye birlestiriliyor.
       user: {
+        ...tx.user,
         findUnique: vi.fn(),
       },
       business: {
+        ...tx.business,
         findUnique: vi.fn(),
       },
       $transaction: vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) => {
@@ -412,7 +419,11 @@ describe('AdminService destructive cleanup', () => {
     const businessDeleteOrder = mockPrisma.tx.business.delete.mock.invocationCallOrder[0];
     expect(packageDeleteOrder).toBeLessThan(appointmentDeleteOrder);
     expect(appointmentDeleteOrder).toBeLessThan(businessDeleteOrder);
-    expect(mockPrisma.transactionCommitted).toBe(true);
+    // Silme artik tek bir uzun transaction icinde yapilmiyor: cok kayitli
+    // isletmede islem suresi dolmus sayilip PrismaClientUnknownRequestError
+    // firlatiyordu. Onemli olan adimlarin DOGRU SIRADA calismasi (yukarida
+    // dogrulandi), tek bir transaction'a sigmasi degil.
+    expect(mockPrisma.prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('uses the same package-safe cleanup when deleting a business owner', async () => {

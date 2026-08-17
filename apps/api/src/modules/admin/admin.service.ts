@@ -927,15 +927,10 @@ export class AdminService {
     const biz = await prisma.business.findUnique({ where: { id }, select: { id: true } });
     if (!biz) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
     try {
-      await prisma.$transaction(async (tx) => {
-        await deleteBusinessRecords(tx, id);
-      }, {
-        // Cok kayitli isletmelerde silme zinciri Prisma'nin 5 sn'lik varsayilan
-        // islem suresini asip iptal ediliyordu; bos hesap silinirken sorun
-        // cikmamasinin sebebi buydu.
-        timeout: 120_000,
-        maxWait: 20_000,
-      });
+      // Uzun interaktif transaction kaldirildi: cok kayitli isletmede
+      // islem suresi dolmus sayilip PrismaClientUnknownRequestError
+      // firlatiyordu. Adimlar sirayla, kendi ifadeleri olarak calisir.
+      await deleteBusinessRecords(prisma, id);
     } catch (error) {
       // Tam hata sunucu loguna: AppError'a sarilinca yigin kayboluyor.
       console.error('[silme] islem basarisiz', error);
@@ -945,9 +940,10 @@ export class AdminService {
       // Admin ucu: sebebi tam gorunur yap. Prisma'nin bazi hatalarinda `code`
       // bulunmuyor (ornegin gecersiz sorgu), o durumda hata turu ve metni
       // olmadan sorunu bulmak imkansizdi.
+      // Mesaj oncelikli: `runSteps` hangi adimda dusuldugunu mesaja yaziyor.
       const err = error as { code?: string; name?: string; message?: string };
-      const detail = [err.code, err.name].filter(Boolean).join(' ')
-        || (err.message ?? '').split('\n').filter(Boolean).slice(-1)[0]
+      const detail = (err.message ?? '').split('\n').filter(Boolean).slice(-1)[0]
+        || [err.code, err.name].filter(Boolean).join(' ')
         || 'bilinmeyen hata';
       throw new AppError(`İşletme silinemedi: ${detail}`, 500, ErrorCodes.INTERNAL_ERROR);
     }
@@ -968,15 +964,10 @@ export class AdminService {
       throw new AppError('Admin kullanıcı silinemez', 400, ErrorCodes.BAD_REQUEST);
     }
     try {
-      await prisma.$transaction(async (tx) => {
-        await deleteUserAccount(tx, id, user.ownedBusiness?.id);
-      }, {
-        // Cok kayitli isletmelerde silme zinciri Prisma'nin 5 sn'lik varsayilan
-        // islem suresini asip iptal ediliyordu; bos hesap silinirken sorun
-        // cikmamasinin sebebi buydu.
-        timeout: 120_000,
-        maxWait: 20_000,
-      });
+      // Uzun interaktif transaction kaldirildi: cok kayitli isletmede
+      // islem suresi dolmus sayilip PrismaClientUnknownRequestError
+      // firlatiyordu. Adimlar sirayla, kendi ifadeleri olarak calisir.
+      await deleteUserAccount(prisma, id, user.ownedBusiness?.id);
     } catch (error) {
       // Tam hata sunucu loguna: AppError'a sarilinca yigin kayboluyor.
       console.error('[silme] islem basarisiz', error);
@@ -986,9 +977,10 @@ export class AdminService {
       // Admin ucu: sebebi tam gorunur yap. Prisma'nin bazi hatalarinda `code`
       // bulunmuyor (ornegin gecersiz sorgu), o durumda hata turu ve metni
       // olmadan sorunu bulmak imkansizdi.
+      // Mesaj oncelikli: `runSteps` hangi adimda dusuldugunu mesaja yaziyor.
       const err = error as { code?: string; name?: string; message?: string };
-      const detail = [err.code, err.name].filter(Boolean).join(' ')
-        || (err.message ?? '').split('\n').filter(Boolean).slice(-1)[0]
+      const detail = (err.message ?? '').split('\n').filter(Boolean).slice(-1)[0]
+        || [err.code, err.name].filter(Boolean).join(' ')
         || 'bilinmeyen hata';
       throw new AppError(`Kullanıcı silinemedi: ${detail}`, 500, ErrorCodes.INTERNAL_ERROR);
     }
