@@ -27,6 +27,12 @@ const mockPrisma = vi.hoisted(() => {
     customerPackage: {
       deleteMany: vi.fn(),
     },
+    packageTemplateItem: {
+      deleteMany: vi.fn(),
+    },
+    packageTemplate: {
+      deleteMany: vi.fn(),
+    },
     appointment: {
       deleteMany: vi.fn(),
       updateMany: vi.fn(),

@@ -24,6 +24,8 @@ function makeTx() {
       delete: vi.fn(async () => { calls.push('business.delete'); return {}; }),
     },
     customerPackage: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    packageTemplateItem: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    packageTemplate: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     customerPackageItem: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     packageLedgerEntry: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     appointmentPackageUsage: { deleteMany: vi.fn(async () => ({ count: 0 })) },
@@ -53,6 +55,19 @@ describe('account deletion', () => {
 
     expect(tx.business.delete).toHaveBeenCalledWith({ where: { id: 'biz-1' } });
     expect(calls.indexOf('business.delete')).toBeLessThan(calls.indexOf('user.delete'));
+  });
+
+  it('clears package templates before the business, so service deletion is not blocked', async () => {
+    const { tx } = makeTx();
+
+    await deleteUserAccount(tx as never, 'user-1', 'biz-1');
+
+    // package_template_items.service_id RESTRICT: sablon kalemi silinmeden
+    // hizmet silinemiyor, isletme silme "Sunucu hatasi" ile dusuyordu.
+    expect(tx.packageTemplateItem.deleteMany).toHaveBeenCalledWith({
+      where: { template: { businessId: 'biz-1' } },
+    });
+    expect(tx.packageTemplate.deleteMany).toHaveBeenCalledWith({ where: { businessId: 'biz-1' } });
   });
 
   it('skips business cleanup when the user owns none', async () => {

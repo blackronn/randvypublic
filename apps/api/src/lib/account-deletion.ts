@@ -27,6 +27,13 @@ export async function deleteBusinessRecords(
   });
   await tx.customerPackage.deleteMany({ where: { businessId } });
 
+  // Paket sablonu kalemleri hizmetlere RESTRICT ile bagli. Isletme silinince
+  // hizmetler ve sablonlar birlikte cascade siliniyor; sira garanti olmadigi
+  // icin hizmet once silinmeye calisilinca kisit patliyor ve tum islem
+  // "Sunucu hatasi" ile dusuyordu. Once sablonlari temizliyoruz.
+  await tx.packageTemplateItem.deleteMany({ where: { template: { businessId } } });
+  await tx.packageTemplate.deleteMany({ where: { businessId } });
+
   // AppointmentService kayitlari Appointment ile Cascade silinir.
   await tx.appointment.deleteMany({ where: { businessId } });
   await tx.business.delete({ where: { id: businessId } });
