@@ -65,6 +65,21 @@ export class AppointmentsController {
     sendSuccess(res, { appointment }, 200, 'Randevu iptal edildi');
   });
 
+  reschedule = asyncHandler(async (req: Request, res: Response) => {
+    const body = req.body as { startTime: string; staffId?: string; allowOverlap?: boolean };
+    const appointment = await appointmentsService.reschedule(
+      req.params.id,
+      req.user!.userId,
+      req.user!.role,
+      {
+        startTime: new Date(body.startTime),
+        staffId: body.staffId,
+        allowOverlap: body.allowOverlap,
+      },
+    );
+    sendSuccess(res, { appointment }, 200, 'Randevu ertelendi');
+  });
+
   complete = asyncHandler(async (req: Request, res: Response) => {
     const appointment = await appointmentsService.complete(
       req.params.id,

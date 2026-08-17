@@ -58,3 +58,15 @@ export const createManualAppointmentValidator = [
   body('serviceIds').optional().isArray({ min: 1, max: 5 }),
   body('serviceIds.*').optional().isUUID(),
 ];
+
+/**
+ * Erteleme. Hizmet ve fiyat degismez; yalnizca zaman ve istenirse personel.
+ * `allowOverlap` yalnizca isletme tarafinda dikkate alinir (panel kendi
+ * kisitini bilerek delebilir); musteri tarafinda yok sayilir.
+ */
+export const rescheduleAppointmentValidator = [
+  param('id').isUUID(),
+  body('startTime').isISO8601(),
+  body('staffId').optional({ values: 'null' }).isUUID(),
+  body('allowOverlap').optional().isBoolean(),
+];

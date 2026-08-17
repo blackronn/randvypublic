@@ -4,6 +4,7 @@ import { prisma } from '@appointly/database';
 import { AppointmentStatus, Prisma } from '@prisma/client';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
+import { packagesService } from '../packages/packages.service.js';
 import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
 import { getIstanbulDateRange } from '../../utils/time.js';
 import { dispatchInAppNotification } from '../../utils/notify.helpers.js';
@@ -187,6 +188,14 @@ timeOffRouter.post(
         }
 
         if (conflicts.length > 0) {
+          // Toplu iptalde paket seansi da birakilmali. Onceden yalnizca randevu
+          // durumu degistiriliyordu; rezerve edilen seans kalici olarak asili
+          // kaliyor ve musterinin paketinden dusmus gorunuyordu.
+          for (const appointment of conflicts) {
+            await packagesService.settleAppointmentInTransaction(
+              tx, appointment.id, 'RELEASE', { userId: req.user!.userId },
+            );
+          }
           await tx.appointment.updateMany({
             where: {
               id: { in: conflicts.map((appointment) => appointment.id) },
@@ -360,6 +369,12 @@ timeOffRouter.patch(
         }
 
         if (conflicts.length > 0) {
+          // Bkz. yukarisi: paket seansi birakilmadan randevu iptal edilemez.
+          for (const appointment of conflicts) {
+            await packagesService.settleAppointmentInTransaction(
+              tx, appointment.id, 'RELEASE', { userId: req.user!.userId },
+            );
+          }
           await tx.appointment.updateMany({
             where: {
               id: { in: conflicts.map((appointment) => appointment.id) },

@@ -1710,6 +1710,184 @@ export class AppointmentsService {
     return formatAppointment(updated as Appointment & Record<string, unknown>);
   }
 
+  /**
+   * RANDEVU ERTELEME
+   *
+   * Salonda gunun en sik islemi: "musteri bir saat sonraya kaydi".
+   * Onceden tek yol IPTAL + YENIDEN OLUSTUR idi ve her seferinde su dordu
+   * birden bozuluyordu:
+   *  - Anlasilan fiyat: yeniden olusturma kampanya fiyatini BUGUNDEN yeniden
+   *    hesapliyor, musteriyle konusulan tutar sessizce degisiyordu.
+   *  - Randevu kimligi: Checkout.appointmentId benzersiz; adisyon, yorum ve
+   *    bildirim baglantisi kopuyordu.
+   *  - Hatirlatma kanali: panelden yeniden olusturulan randevu isManual=true
+   *    oluyor ve 2 saat hatirlatmasi push yerine WhatsApp'a dusuyordu.
+   *  - Paket seansi: rezervasyon baska bir pakete kayabiliyordu.
+   *
+   * Erteleme bunlarin hicbirine dokunmaz: yalnizca zaman (ve istenirse
+   * personel) degisir. Fiyat snapshot'i YENIDEN HESAPLANMAZ.
+   */
+  async reschedule(
+    appointmentId: string,
+    userId: string,
+    role: string,
+    input: { startTime: Date; staffId?: string; allowOverlap?: boolean },
+  ) {
+    const appointment = await getAppointmentOrThrow(appointmentId);
+
+    if (!ACTIVE_STATUSES.includes(appointment.status)) {
+      throw new AppError(
+        'Yalnızca bekleyen veya onaylanmış randevular ertelenebilir',
+        400,
+        ErrorCodes.BAD_REQUEST,
+      );
+    }
+
+    const isCustomer = appointment.customerId === userId;
+    const isBusinessSide =
+      role === 'ADMIN' ||
+      appointment.business.ownerId === userId ||
+      appointment.staff.userId === userId;
+
+    if (!isCustomer && !isBusinessSide) {
+      throw new AppError('Bu randevuyu erteleme yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
+    }
+
+    // Musteri kendi randevusunu ertelerken iptal ile ayni zaman kisiti gecerli;
+    // aksi halde son dakika iptal yasagi erteleme uzerinden delinirdi.
+    if (isCustomer && !isBusinessSide) {
+      const hoursUntil = (appointment.startTime.getTime() - Date.now()) / (1000 * 60 * 60);
+      if (hoursUntil < CANCELLATION_MIN_HOURS) {
+        throw new AppError(
+          `Randevuya ${CANCELLATION_MIN_HOURS} saatten az kaldığı için ertelenemez`,
+          400,
+          ErrorCodes.BAD_REQUEST,
+        );
+      }
+    }
+
+    const staffId = input.staffId ?? appointment.staffId;
+    // Sure mevcut satirlardan gelir; hizmet ve fiyat DEGISMEZ.
+    const durationMinutes = Math.round(
+      (appointment.endTime.getTime() - appointment.startTime.getTime()) / 60_000,
+    );
+    const startTime = input.startTime;
+    const endTime = new Date(startTime.getTime() + durationMinutes * 60_000);
+
+    if (startTime.getTime() <= Date.now()) {
+      throw new AppError('Geçmiş bir saate erteleyemezsiniz', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    // Panel "kendi kisitini bilerek delebilir" (createManual ile ayni
+    // semantik): salonun 19:00 kapanista 19:30'a kaydirabilmesi gercek bir
+    // ihtiyac. Musteri tarafinda kacis kapisi YOK.
+    const allowOverlap = isBusinessSide && input.allowOverlap === true;
+
+    if (!isBusinessSide) {
+      const [hours, business] = await Promise.all([
+        prisma.businessHour.findFirst({
+          where: {
+            businessId: appointment.businessId,
+            dayOfWeek: getLocalDayOfWeek(startTime),
+          },
+          select: { openTime: true, closeTime: true, isClosed: true },
+        }),
+        prisma.business.findUnique({
+          where: { id: appointment.businessId },
+          select: { id: true },
+        }),
+      ]);
+      if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+      this.validateWorkingHours(startTime, endTime, hours);
+      await this.validateTimeOff(appointment.businessId, staffId, startTime, endTime);
+    }
+
+    if (input.staffId && input.staffId !== appointment.staffId) {
+      const staff = await prisma.staff.findFirst({
+        where: { id: input.staffId, businessId: appointment.businessId, isActive: true },
+        select: { id: true },
+      });
+      if (!staff) {
+        throw new AppError('Personel bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+      }
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (!allowOverlap) {
+        // `id <> appointmentId` SART: yoksa randevu kendisiyle cakisir ve
+        // her erteleme 409 doner.
+        const conflicts = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM appointments
+          WHERE staff_id = ${staffId}::uuid
+          AND id <> ${appointmentId}::uuid
+          AND status IN ('PENDING', 'CONFIRMED')
+          AND NOT (end_time <= ${startTime} OR start_time >= ${endTime})
+          FOR UPDATE
+        `;
+        if (conflicts.length > 0) {
+          throw new AppError(
+            'Seçilen personel bu saat diliminde müsait değil',
+            409,
+            ErrorCodes.CONFLICT,
+          );
+        }
+      }
+
+      // Hizmet satirlari ayni sure ve ayni fiyatla yeni saate kaydirilir.
+      const rows = await tx.appointmentService.findMany({
+        where: { appointmentId },
+        orderBy: { sortOrder: 'asc' },
+        select: { id: true, durationMinutesSnapshot: true },
+      });
+      let cursor = new Date(startTime);
+      for (const rowItem of rows) {
+        const rowStart = cursor;
+        const rowEnd = new Date(rowStart.getTime() + rowItem.durationMinutesSnapshot * 60_000);
+        cursor = rowEnd;
+        await tx.appointmentService.update({
+          where: { id: rowItem.id },
+          data: { startTime: rowStart, endTime: rowEnd, staffId },
+        });
+      }
+
+      return tx.appointment.update({
+        where: { id: appointmentId },
+        data: {
+          startTime,
+          endTime,
+          staffId,
+          // Saat degisti: hatirlatmalar yeni saate gore yeniden gonderilmeli.
+          // Sifirlanmazsa musteri hicbir hatirlatma almaz.
+          reminderSentAt: null,
+          twoHourReminderSentAt: null,
+        },
+        include: appointmentInclude,
+      });
+    }, { isolationLevel: 'Serializable' });
+
+    // Personel degistiyse paket seansi yeni personele gore yeniden baglanir.
+    if (input.staffId && input.staffId !== appointment.staffId) {
+      await packagesService.rebindAppointment(appointmentId, { userId });
+    }
+
+    syncGoogleCalendarAsync(appointmentId);
+
+    if (updated.customerId) {
+      dispatchInAppNotification({
+        userId: updated.customerId,
+        // Ayri bir NotificationType eklemedik: PostgreSQL'de enum degeri
+        // silinemiyor ve tum istemcilerin yeni turu ele almasi gerekirdi.
+        // Yonlendirme zaten data.appointmentId uzerinden yapiliyor.
+        type: 'SYSTEM',
+        title: 'Randevunuz ertelendi',
+        body: `${updated.business.name} randevunuz ${formatIstanbulDateTR(startTime, {})} saatine alındı.`,
+        data: { appointmentId, action: 'RESCHEDULED' },
+      });
+    }
+
+    return formatAppointment(updated as Appointment & Record<string, unknown>);
+  }
+
   async markNoShow(appointmentId: string, userId: string, role: string) {
     const appointment = await getAppointmentOrThrow(appointmentId);
     // İşletme sahibi tüm personelin randevusunu no-show işaretleyebilir.

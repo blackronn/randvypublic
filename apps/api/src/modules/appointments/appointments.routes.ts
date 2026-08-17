@@ -7,6 +7,7 @@ import {
   cancelAppointmentValidator,
   createAppointmentValidator,
   listMyAppointmentsValidator,
+  rescheduleAppointmentValidator,
 } from './appointments.validators.js';
 import {
   guestBookingRateLimiter,
@@ -110,6 +111,14 @@ appointmentsRouter.put(
   cancelAppointmentValidator,
   validateRequest,
   appointmentsController.cancel,
+);
+
+appointmentsRouter.put(
+  '/:id/reschedule',
+  authenticate,
+  rescheduleAppointmentValidator,
+  validateRequest,
+  appointmentsController.reschedule,
 );
 
 appointmentsRouter.put(
