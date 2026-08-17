@@ -29,6 +29,9 @@ import {
   appointmentDurationMinutes,
   appointmentServiceNames,
 } from '@/utils/appointment-display';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
 
 /**
  * "Tümü" kaldırıldı: sınırsız liste, çok randevusu olan işletmede yüzlerce
@@ -63,10 +66,13 @@ function statusLabel(status: AppointmentStatus): string {
   }
 }
 
-export default function BusinessAppointmentsScreen() {
+function BusinessAppointmentsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { businessId, isOwner } = useOwnedBusiness();
+  const { businessId } = useOwnedBusiness();
+  // Kapsami rol degil yetki belirliyor: "tum takvimi gorur" verilmis personel
+  // de isletme geneli listeyi gormeli. Sunucu ayni kurali uyguluyor.
+  const seesAllAppointments = useMyPermissions().has(PERM.APPOINTMENTS_VIEW_ALL);
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ status?: string }>();
   const [statusFilter, setStatusFilter] = useState<AppointmentStatus | 'CUSTOM'>(
@@ -92,7 +98,7 @@ export default function BusinessAppointmentsScreen() {
   // İşletme sahibi tüm randevuları görür, personel yalnızca kendisininkini.
   // Önceden herkese mine=true gönderiliyordu: başka personele atanan randevu
   // "Bekleyen" sayacında görünüyor ama listede çıkmıyordu, onaylanamıyordu.
-  const mineQuery = isOwner ? '' : '&mine=true';
+  const mineQuery = seesAllAppointments ? '' : '&mine=true';
   const queryUrl =
     statusFilter === 'CUSTOM'
       // Seçilen aralıktaki tüm durumlar; aralık sınırlı olduğu için liste büyümez.
@@ -105,7 +111,7 @@ export default function BusinessAppointmentsScreen() {
       businessId,
       statusFilter,
       statusFilter === 'CUSTOM' ? `${customFrom}~${customTo}` : '',
-      isOwner ? 'all' : 'mine',
+      seesAllAppointments ? 'all' : 'mine',
     ],
     queryUrl,
     { enabled: !!businessId },
@@ -315,4 +321,11 @@ const styles = StyleSheet.create({
   meta: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: 2 },
   price: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.primary, marginTop: spacing[2] },
   actions: { flexDirection: 'row', gap: spacing[2], marginTop: spacing[3] },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(BusinessAppointmentsScreen, {
+  any: [PERM.APPOINTMENTS_VIEW_OWN],
+  title: 'Tüm Randevular',
 });

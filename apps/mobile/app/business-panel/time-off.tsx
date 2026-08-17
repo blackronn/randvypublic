@@ -40,6 +40,9 @@ import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { PanelStaff, TimeOff } from '@/types/business-panel';
 import { getAppLocale, getDateFnsLocale } from '@/i18n';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
 
 type Scope = 'BUSINESS' | 'STAFF';
 
@@ -55,11 +58,15 @@ interface TimeOffConflictDetails {
   }>;
 }
 
-export default function TimeOffScreen() {
+function TimeOffScreen() {
   const dateLocale = getDateFnsLocale();
   const pickerLocale = getAppLocale() === 'en' ? 'en-US' : 'tr-TR';
   const queryClient = useQueryClient();
-  const { businessId, isOwner } = useOwnedBusiness();
+  const { businessId } = useOwnedBusiness();
+  // Bu ekran ISLETME GENELI izin tanimliyor ("Tum Isletme" secenegi var),
+  // o yuzden dar degil GENIS anahtar soruluyor; dar yetkiyle acilan dugme
+  // kullaniciyi 403'e goturmus olurdu.
+  const canManageTimeOff = useMyPermissions().has(PERM.TIMEOFF_MANAGE_ALL);
 
   const sheetRef = useRef<GorhomBottomSheet>(null);
 
@@ -292,7 +299,7 @@ export default function TimeOffScreen() {
             )}
             {item.reason && <Text style={s.cardReason}>{item.reason}</Text>}
           </View>
-          {isOwner && (
+          {canManageTimeOff && (
             <TouchableOpacity onPress={() => handleDelete(item)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Feather name="trash-2" size={16} color={colors.error} />
             </TouchableOpacity>
@@ -307,7 +314,7 @@ export default function TimeOffScreen() {
       <ScreenHeader
         title="İzinler & Tatiller"
         right={
-          isOwner ? (
+          canManageTimeOff ? (
             <TouchableOpacity onPress={openCreate} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Feather name="plus" size={22} color={colors.primary} />
             </TouchableOpacity>
@@ -712,4 +719,11 @@ const s = StyleSheet.create({
     fontWeight: fontWeight.semibold as any,
     color: colors.white,
   },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(TimeOffScreen, {
+  any: [PERM.TIMEOFF_VIEW],
+  title: 'İzinler & Tatiller',
 });

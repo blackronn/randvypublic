@@ -11,14 +11,21 @@ export function DatePresetFilter({
   value,
   onChange,
   className,
+  allow,
 }: {
   value: DatePresetKey;
   onChange: (key: DatePresetKey) => void;
   className?: string;
+  /**
+   * Gosterilecek kisayollar. Gecmis gunlere erisimi olmayan personel icin
+   * cagiran taraf yalnizca "Bugun"u birakir (bkz. cash_report.history).
+   */
+  allow?: DatePresetKey[];
 }) {
+  const presets = allow ? DATE_PRESETS.filter((p) => allow.includes(p.key)) : DATE_PRESETS;
   return (
     <div className={cn('flex flex-wrap gap-1.5', className)} role="group" aria-label="Tarih aralığı">
-      {DATE_PRESETS.map((preset) => {
+      {presets.map((preset) => {
         const active = value === preset.key;
         return (
           <button

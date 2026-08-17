@@ -6,6 +6,16 @@ import { authenticate, requireRole, validateRequest } from '../auth/auth.middlew
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 import { normalizePhone, linkManualToExistingUser, phoneVariants } from '../../utils/phone.js';
 import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  STAFF_PERMISSIONS,
+  assertPermission,
+  resolveViewerScope,
+} from '../../lib/staff-permissions.js';
+import {
+  canViewCustomerContact,
+  customerContactFor,
+  visibleCustomer,
+} from '../../lib/customer-visibility.js';
 
 export const customersRouter = Router({ mergeParams: true });
 
@@ -24,11 +34,17 @@ customersRouter.get(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.CUSTOMERS_VIEW);
+    const canSeeContact = canViewCustomerContact(scope);
     const search = (req.query.search as string | undefined)?.trim();
     const page  = parseInt((req.query.page  as string | undefined) ?? '1');
     const limit = parseInt((req.query.limit as string | undefined) ?? '50');
     const skip  = (page - 1) * limit;
 
+    // Telefon/e-posta uzerinden ARAMA da bir okuma yoludur: yanittan alani
+    // kaldirip aramayi acik birakirsak, personel numarayi harf harf deneyerek
+    // (contains) geri kurabilir. Yetki yoksa arama ada daraltilir.
     const where = {
       businessId,
       isActive: true,
@@ -37,8 +53,12 @@ customersRouter.get(
             OR: [
               { firstName:  { contains: search, mode: 'insensitive' as const } },
               { lastName:   { contains: search, mode: 'insensitive' as const } },
-              { phone:      { contains: search } },
-              { email:      { contains: search, mode: 'insensitive' as const } },
+              ...(canSeeContact
+                ? [
+                    { phone: { contains: search } },
+                    { email: { contains: search, mode: 'insensitive' as const } },
+                  ]
+                : []),
             ],
           }
         : {}),
@@ -96,12 +116,17 @@ customersRouter.get(
         lastAppointmentAt: sourceStat?.lastAppointmentAt ?? null,
       };
 
-      return {
-        ...c,
-        totalAppointments: merged.totalAppointments,
-        totalSpent: merged.totalSpent,
-        lastAppointmentAt: merged.lastAppointmentAt,
-      };
+      // Bagli uygulama kullanicisinin e-postasi da iletisim bilgisidir.
+      return visibleCustomer(
+        {
+          ...c,
+          linkedUser: customerContactFor(c.linkedUser, canSeeContact),
+          totalAppointments: merged.totalAppointments,
+          totalSpent: merged.totalSpent,
+          lastAppointmentAt: merged.lastAppointmentAt,
+        },
+        scope,
+      );
     });
 
     sendSuccess(res, { total, customers: enriched });
@@ -131,6 +156,11 @@ customersRouter.post(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    // Rehber aktariminin ilk adimi. Yanit, gonderilen numaralarin deftere
+    // kayitli olup olmadigini ve kayitli ismi soyler; bu yuzden ekleme yetkisi
+    // degil AKTARIM yetkisi sorulur.
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.CUSTOMERS_IMPORT);
 
     const rawPhones = (req.body.phones as string[]).slice(0, 200);
 
@@ -208,10 +238,21 @@ customersRouter.post(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.CUSTOMERS_MANAGE);
     const { firstName, lastName, phone, email, notes, tags, nameSource } = req.body as {
       firstName: string; lastName?: string; phone: string; email?: string;
       notes?: string; tags?: string[]; nameSource?: 'MANUAL' | 'CONTACT';
     };
+
+    // nameSource='CONTACT' yalnizca rehber aktarimindan gelir (panel elle
+    // eklemede gondermez); toplu aktarim ayri bir yetkidir.
+    if (nameSource === 'CONTACT') {
+      assertPermission(scope, STAFF_PERMISSIONS.CUSTOMERS_IMPORT);
+    }
+    if (notes !== undefined && notes !== null && notes !== '') {
+      assertPermission(scope, STAFF_PERMISSIONS.CUSTOMERS_NOTES_MANAGE);
+    }
 
     // Telefon normalize: daima +90XXXXXXXXXX
     const normalizedPhone = normalizePhone(phone) ?? undefined;
@@ -270,7 +311,7 @@ customersRouter.post(
     // App user varsa linkle
     if (normalizedPhone) await linkManualToExistingUser(customer.id, normalizedPhone);
 
-    sendSuccess(res, customer, 201);
+    sendSuccess(res, visibleCustomer(customer, scope), 201);
   }),
 );
 
@@ -296,6 +337,7 @@ customersRouter.patch(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
     const customerId = req.params.customerId as string;
     const body = req.body as {
       firstName?: string; lastName?: string; phone?: string;
@@ -303,18 +345,36 @@ customersRouter.patch(
       nameSource?: 'MANUAL' | 'CONTACT';
     };
 
-    if (body.isBlocked !== undefined && req.user!.role !== 'BUSINESS_OWNER') {
-      throw new AppError(
-        'Müşteri engelleme yetkisi yalnızca işletme sahibine aittir',
-        403,
-        ErrorCodes.FORBIDDEN,
-      );
+    // Engelleme artik role degil yetkiye bagli: sahip disinda da verilebiliyor.
+    if (body.isBlocked !== undefined) {
+      assertPermission(scope, STAFF_PERMISSIONS.CUSTOMERS_BLOCK);
+    }
+    // nameSource yalnizca rehber cakisma ekranindan gelir (aktarim akisi).
+    if (body.nameSource !== undefined) {
+      assertPermission(scope, STAFF_PERMISSIONS.CUSTOMERS_IMPORT);
+    }
+    // Yalnizca engelleme ya da not gonderen istekte kayit duzenleme yetkisi
+    // aranmaz; her alan kendi anahtarina bakar.
+    const editsCustomerRecord =
+      body.firstName !== undefined || body.lastName !== undefined ||
+      body.phone !== undefined || body.email !== undefined ||
+      body.tags !== undefined || body.nameSource !== undefined;
+    if (editsCustomerRecord) {
+      assertPermission(scope, STAFF_PERMISSIONS.CUSTOMERS_MANAGE);
     }
 
     const customer = await prisma.manualCustomer.findFirst({
       where: { id: customerId, businessId },
     });
     if (!customer) throw new AppError('Müşteri bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    // Not ayri bir yetki. Istemci notu AYNEN geri gonderdiginde yetki aranmaz;
+    // aksi halde notu duzenleyemeyen personel musterinin adini bile
+    // degistiremezdi. Deger degisiyorsa yazma yetkisi zorunlu: notu goremeyen
+    // birinin bos alan gondererek mevcut notu silmesi de boylece engellenir.
+    if (body.notes !== undefined && (body.notes ?? '') !== (customer.notes ?? '')) {
+      assertPermission(scope, STAFF_PERMISSIONS.CUSTOMERS_NOTES_MANAGE);
+    }
 
     // Mass-assignment koruması: SADECE izin verilen alanlar yazılır. Aksi halde
     // body'ye eklenen businessId / linkedUserId / isActive gibi alanlar başka
@@ -356,7 +416,7 @@ customersRouter.patch(
 
     if (normalizedPhone) await linkManualToExistingUser(customerId, normalizedPhone);
 
-    sendSuccess(res, updated);
+    sendSuccess(res, visibleCustomer(updated, scope));
   }),
 );
 
@@ -364,12 +424,16 @@ customersRouter.patch(
 customersRouter.delete(
   '/:customerId',
   authenticate,
-  requireRole('BUSINESS_OWNER'),
+  // Silme artik sahibe kilitli degil: customers.delete yetkisi olan personel de
+  // yapabilir. Uyelik kontrolu yerinde kaliyor, yanina yetki kontrolu eklendi.
+  requireRole('BUSINESS_OWNER', 'STAFF'),
   [param('businessId').isUUID(), param('customerId').isUUID()],
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.CUSTOMERS_DELETE);
     const customerId = req.params.customerId as string;
     const customer = await prisma.manualCustomer.findFirst({
       where: { id: customerId, businessId },
@@ -395,6 +459,8 @@ customersRouter.get(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.CUSTOMERS_VIEW);
     const customerId = req.params.customerId as string;
     const customer = await prisma.manualCustomer.findFirst({
       where: { id: customerId, businessId },
@@ -407,6 +473,16 @@ customersRouter.get(
       } } } },
     });
     if (!customer) throw new AppError('Müşteri bulunamadı', 404, ErrorCodes.NOT_FOUND);
-    sendSuccess(res, customer);
+    sendSuccess(
+      res,
+      visibleCustomer(
+        {
+          ...customer,
+          // Bagli uygulama kullanicisinin e-postasi da iletisim bilgisidir.
+          linkedUser: customerContactFor(customer.linkedUser, canViewCustomerContact(scope)),
+        },
+        scope,
+      ),
+    );
   }),
 );

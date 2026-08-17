@@ -3,7 +3,12 @@ import { body, param, query } from 'express-validator';
 import { prisma } from '@appointly/database';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
-import { assertBusinessMember, assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  assertPermission,
+  resolveViewerScope,
+  STAFF_PERMISSIONS,
+} from '../../lib/staff-permissions.js';
 import { getIstanbulDateRange } from '../../utils/time.js';
 import { productsService } from './products.service.js';
 
@@ -137,6 +142,8 @@ productsRouter.get(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.PRODUCTS_VIEW);
     const usages = await prisma.serviceProductUsage.findMany({
       where: { serviceId: req.params.serviceId as string, product: { businessId } },
       select: { productId: true, quantity: true },
@@ -160,7 +167,11 @@ productsRouter.put(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     const serviceId = req.params.serviceId as string;
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    // Sarf recetesi urun tarafinin bir alani: PRODUCTS_MANAGE aciklamasinda
+    // "fiyat ve recete duzenleyebilir" diyor.
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.PRODUCTS_MANAGE);
 
     const service = await prisma.service.findFirst({
       where: { id: serviceId, businessId },

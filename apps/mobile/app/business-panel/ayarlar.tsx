@@ -10,6 +10,8 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
 import { fontSize, fontWeight, radius, spacing, type ThemeColors } from '@/constants/theme';
 import { useTheme } from '@/providers/ThemeProvider';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
 
 const SETTINGS = [
   ['scissors', 'servicesTitle', 'servicesSubtitle', '/business-panel/services', '#0c8a5c'],
@@ -18,7 +20,7 @@ const SETTINGS = [
   ['briefcase', 'profileTitle', 'profileSubtitle', '/business-panel/profile', '#3b82f6'],
 ] as const;
 
-export default function AyarlarScreen() {
+function AyarlarScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
@@ -88,3 +90,10 @@ function createStyles(colors: ThemeColors) { return StyleSheet.create({
   card: { backgroundColor: colors.surfaceContainerLowest, borderColor: colors.border, borderWidth: 1, borderRadius: radius.lg, overflow: 'hidden' },
   title: { color: colors.textPrimary, fontSize: fontSize.md, fontWeight: fontWeight.semibold }, subtitle: { color: colors.textSecondary, fontSize: fontSize.xs, marginTop: 2 },
 }); }
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(AyarlarScreen, {
+  any: [PERM.SETTINGS_VIEW],
+  title: 'Ayarlar',
+});

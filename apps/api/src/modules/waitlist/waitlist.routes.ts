@@ -69,6 +69,7 @@ waitlistRouter.post(
 waitlistRouter.patch(
   '/:entryId/priority',
   authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [param('businessId').isUUID(), param('entryId').isUUID(), body('priority').isInt({ min: -100, max: 100 })],
   validateRequest,
   asyncHandler(async (req, res) => {

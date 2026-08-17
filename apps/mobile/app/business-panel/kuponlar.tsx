@@ -30,6 +30,9 @@ import type {
   PanelService,
   ServiceCategory,
 } from '@/types/business-panel';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
 
 // ─── Para ────────────────────────────────────────────────────────────────────
 // Sunucu para alanlarını KURUŞ tutar. Ekranda TL gösterilir, gönderirken
@@ -57,8 +60,10 @@ function discountLabel(coupon: PanelCoupon): string {
 }
 
 // ─── Ana ekran ───────────────────────────────────────────────────────────────
-export default function KuponlarScreen() {
-  const { businessId, isOwner } = useOwnedBusiness();
+function KuponlarScreen() {
+  const { businessId } = useOwnedBusiness();
+  // Kupon LISTESI `coupons.view` ile aciliyor; olusturma/duzenleme ayri anahtar.
+  const canManageCoupons = useMyPermissions().has(PERM.COUPONS_MANAGE);
   const qc = useQueryClient();
   const sheetRef = useRef<GorhomBottomSheet>(null);
   const [editing, setEditing] = useState<PanelCoupon | null>(null);
@@ -78,7 +83,7 @@ export default function KuponlarScreen() {
       <ScreenHeader
         title="Kuponlar"
         right={
-          isOwner ? (
+          canManageCoupons ? (
             <TouchableOpacity
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               onPress={() => {
@@ -112,7 +117,7 @@ export default function KuponlarScreen() {
             <EmptyState
               title="Henüz kupon yok"
               description={
-                isOwner
+                canManageCoupons
                   ? 'İndirim kodu oluştur, adisyonda kodu girerek uygula.'
                   : 'İşletme sahibi kupon tanımladığında burada görünür.'
               }
@@ -121,7 +126,7 @@ export default function KuponlarScreen() {
           renderItem={({ item }) => (
             <CouponCard
               coupon={item}
-              editable={isOwner}
+              editable={canManageCoupons}
               onEdit={() => {
                 setEditing(item);
                 sheetRef.current?.expand();
@@ -131,7 +136,7 @@ export default function KuponlarScreen() {
         />
       )}
 
-      {isOwner && (
+      {canManageCoupons && (
         <CouponFormSheet
           ref={sheetRef}
           businessId={businessId}
@@ -705,4 +710,11 @@ const s = StyleSheet.create({
   pickerBox: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, marginTop: spacing[2], overflow: 'hidden', backgroundColor: colors.surfaceContainerLowest },
   pickerDone: { alignItems: 'center', paddingVertical: spacing[3], borderTopWidth: 1, borderTopColor: colors.border },
   pickerDoneText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.primary },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(KuponlarScreen, {
+  any: [PERM.COUPONS_VIEW],
+  title: 'Kuponlar',
 });

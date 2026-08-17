@@ -19,6 +19,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERM, type PermissionKey } from '@/constants/permissions';
 import { api } from '@/services/api';
 
 interface MenuItem {
@@ -30,6 +32,16 @@ interface MenuItem {
   onPress?: () => void;
   badge?: string;
   danger?: boolean;
+  /**
+   * Bu ogeyi acan yetkiler. EN AZ BIRI yetiyor: bir ekran birden fazla is
+   * yapiyorsa (ornegin Paketler hem satis hem sablon), herhangi birine yetkisi
+   * olan ekrani gormeli.
+   *
+   * Bos birakilirsa oge herkese gorunur (kendi profili, cikis gibi).
+   */
+  perm?: PermissionKey[];
+  /** Yetkiyle acilmayan, yalnizca isletme sahibine ait ogeler (abonelik). */
+  ownerOnly?: boolean;
 }
 
 interface MenuSection {
@@ -141,6 +153,10 @@ export default function MenuScreen() {
   const { business } = useOwnedBusiness();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
+  // ROL DEGIL YETKI. "Isletme Yonetimi" bolumu eskiden role gore gizleniyordu;
+  // artik her oge kendi yetkisine bakiyor ve yetkilendirilmis personel de
+  // yalnizca acabildigi ekranlari goruyor.
+  const perm = useMyPermissions();
   const isOwner = user?.role === 'BUSINESS_OWNER';
   const [deletePromptOpen, setDeletePromptOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
@@ -235,58 +251,72 @@ export default function MenuScreen() {
     router.replace({ pathname: '/(tabs)', params: { tab: 'index' } });
   };
 
-  const sections: MenuSection[] = [
+  /**
+   * Menu iskeleti. Her oge yetkisini kendi tasiyor; asagida yetkiye gore
+   * suzuluyor ve bosalan bolum hic cizilmiyor.
+   *
+   * Kapsam ayrimi olan yerlerde DAR anahtar soruluyor (`reports.view.own`,
+   * `checkouts.view.own`); genis yetki dar olani kapsadigi icin ikinci bir
+   * kontrol yazmaya gerek yok (bkz. constants/permissions.ts IMPLIES).
+   */
+  const allSections: MenuSection[] = [
     {
       title: 'Raporlar',
       items: [
-        { icon: 'bar-chart-2', iconBg: '#6366f1', label: 'Gelir Raporu', subtitle: 'Günlük, haftalık ve aylık gelir takibi', href: '/business-panel/rapor' },
-        { icon: 'list', iconBg: '#3b82f6', label: 'Tüm Randevular', subtitle: 'Geçmiş ve gelecek randevuları gör', href: '/business-panel/appointments' },
-        { icon: 'shopping-bag', iconBg: '#10b981', label: 'Adisyon & Satışlar', subtitle: 'Satış oluştur, tahsilat al ve geçmişi gör', href: '/business-panel/checkout' },
-        { icon: 'trending-down', iconBg: '#ef4444', label: 'Masraflar', subtitle: 'Gider ekle, kategorilere ayır ve takip et', href: '/business-panel/masraflar' },
-        { icon: 'dollar-sign', iconBg: '#0ea5e9', label: 'Kasa Raporu', subtitle: 'Gelir, masraf ve net kasa özeti', href: '/business-panel/kasa-raporu' },
-        { icon: 'clock', iconBg: '#f97316', label: 'Bekleme Listesi', subtitle: 'Yer arayan müşteriler; iptal olunca otomatik teklif gider', href: '/business-panel/bekleme-listesi' },
+        { icon: 'bar-chart-2', iconBg: '#6366f1', label: 'Gelir Raporu', subtitle: 'Günlük, haftalık ve aylık gelir takibi', href: '/business-panel/rapor', perm: [PERM.REPORTS_VIEW_OWN] },
+        { icon: 'list', iconBg: '#3b82f6', label: 'Tüm Randevular', subtitle: 'Geçmiş ve gelecek randevuları gör', href: '/business-panel/appointments', perm: [PERM.APPOINTMENTS_VIEW_OWN] },
+        { icon: 'shopping-bag', iconBg: '#10b981', label: 'Adisyon & Satışlar', subtitle: 'Satış oluştur, tahsilat al ve geçmişi gör', href: '/business-panel/checkout', perm: [PERM.CHECKOUTS_VIEW_OWN, PERM.CHECKOUTS_CREATE] },
+        { icon: 'trending-down', iconBg: '#ef4444', label: 'Masraflar', subtitle: 'Gider ekle, kategorilere ayır ve takip et', href: '/business-panel/masraflar', perm: [PERM.EXPENSES_VIEW] },
+        { icon: 'dollar-sign', iconBg: '#0ea5e9', label: 'Kasa Raporu', subtitle: 'Gelir, masraf ve net kasa özeti', href: '/business-panel/kasa-raporu', perm: [PERM.CASH_REPORT_VIEW] },
+        { icon: 'clock', iconBg: '#f97316', label: 'Bekleme Listesi', subtitle: 'Yer arayan müşteriler; iptal olunca otomatik teklif gider', href: '/business-panel/bekleme-listesi', perm: [PERM.WAITLIST_VIEW] },
       ],
     },
-    ...(isOwner
-      ? [
-          {
-            title: 'İşletme Yönetimi',
-            items: [
-              { icon: 'credit-card', iconBg: '#f59e0b', label: 'Borç Takibi', subtitle: 'Borcu olan müşteriler ve tahsilat', href: '/business-panel/borc-takibi' },
-              { icon: 'zap', iconBg: '#8b5cf6', label: 'Entegrasyonlar', subtitle: 'Otomatik onay, mesaj bildirimleri ve takvim', href: '/business-panel/entegrasyonlar' },
-              { icon: 'message-square', iconBg: '#14b8a6', label: 'Müşteri Geri Bildirimleri', subtitle: 'Yorumları ve puanları incele', href: '/business-panel/geri-bildirimler' },
-              { icon: 'scissors', iconBg: '#0c8a5c', label: 'Hizmetler Kurulumu', subtitle: 'Hizmet ekle, düzenle ve kategorilere ayır', href: '/business-panel/services' },
-              { icon: 'gift', iconBg: '#8b5cf6', label: 'Paketler', subtitle: 'Seans paketleri oluştur, sat ve müşteri paketlerini yönet', href: '/business-panel/paketler' },
-              { icon: 'package', iconBg: '#d97706', label: 'Ürünler ve Stok', subtitle: 'Ürün ekle, stok hareketi gir ve kâr raporunu gör', href: '/business-panel/urunler' },
-              { icon: 'layers', iconBg: '#0891b2', label: 'Kaynaklar', subtitle: 'Oda, kabin ve cihazları tanımla, hizmetlere bağla', href: '/business-panel/kaynaklar' },
-              { icon: 'tag', iconBg: '#e11d48', label: 'Kampanyalar', subtitle: 'Süreli indirim ve hizmet kampanyaları oluştur', href: '/business-panel/campaigns' },
-              { icon: 'percent', iconBg: '#e11d48', label: 'Kuponlar', subtitle: 'İndirim kodu tanımla, adisyonda kullandır', href: '/business-panel/kuponlar' },
-              { icon: 'clock', iconBg: '#10b981', label: 'Çalışma Saatleri', subtitle: 'Açılış saatlerini ve tatil günlerini ayarla', href: '/business-panel/settings' },
-              { icon: 'users', iconBg: '#f59e0b', label: 'Personel Yönetimi', subtitle: 'Personel ekle, düzenle ve izinleri yönet', href: '/business-panel/staff' },
-              { icon: 'award', iconBg: '#6366f1', label: 'Prim', subtitle: 'Prim kurallarını belirle, hakediş ve ödemeleri takip et', href: '/business-panel/prim' },
-              { icon: 'umbrella', iconBg: '#ef4444', label: 'İzinler & Tatiller', subtitle: 'Tatil günlerini işaretle, randevu alınmasını engelle', href: '/business-panel/time-off' },
-              { icon: 'briefcase', iconBg: '#3b82f6', label: 'İşletme Bilgileri & Galeri', subtitle: 'İşletme adı, adres, iletişim ve fotoğraflar', href: '/business-panel/profile' },
-              { icon: 'grid', iconBg: '#0ea5e9', label: 'Online Randevu Sistemi', subtitle: 'QR kodun ve randevu linkin — kopyala, paylaş', href: '/business-panel/online-randevu' },
-              { icon: 'share-2', iconBg: '#ec4899', label: 'Sosyal Medya', subtitle: 'Instagram, TikTok, Facebook ve diğer hesaplar', href: '/business-panel/social-media' },
-            ] as MenuItem[],
-          },
-          {
-            title: 'Abonelik & Ödeme',
-            items: [
-              { icon: 'credit-card', iconBg: '#8b5cf6', label: 'Abonelik', subtitle: 'Plan detayları, bitiş tarihi ve ödeme geçmişi', href: '/business-panel/abonelik' },
-            ] as MenuItem[],
-          },
-        ]
-      : []),
+    {
+      title: 'İşletme Yönetimi',
+      items: [
+        { icon: 'credit-card', iconBg: '#f59e0b', label: 'Borç Takibi', subtitle: 'Borcu olan müşteriler ve tahsilat', href: '/business-panel/borc-takibi', perm: [PERM.DEBTS_VIEW] },
+        { icon: 'zap', iconBg: '#8b5cf6', label: 'Entegrasyonlar', subtitle: 'Otomatik onay, mesaj bildirimleri ve takvim', href: '/business-panel/entegrasyonlar', perm: [PERM.SETTINGS_MANAGE] },
+        { icon: 'message-square', iconBg: '#14b8a6', label: 'Müşteri Geri Bildirimleri', subtitle: 'Yorumları ve puanları incele', href: '/business-panel/geri-bildirimler', perm: [PERM.REVIEWS_VIEW] },
+        { icon: 'scissors', iconBg: '#0c8a5c', label: 'Hizmetler Kurulumu', subtitle: 'Hizmet ekle, düzenle ve kategorilere ayır', href: '/business-panel/services', perm: [PERM.SERVICES_VIEW] },
+        { icon: 'gift', iconBg: '#8b5cf6', label: 'Paketler', subtitle: 'Seans paketleri oluştur, sat ve müşteri paketlerini yönet', href: '/business-panel/paketler', perm: [PERM.PACKAGES_TEMPLATES_MANAGE, PERM.PACKAGES_SELL, PERM.PACKAGES_ADJUST] },
+        { icon: 'package', iconBg: '#d97706', label: 'Ürünler ve Stok', subtitle: 'Ürün ekle, stok hareketi gir ve kâr raporunu gör', href: '/business-panel/urunler', perm: [PERM.PRODUCTS_VIEW] },
+        { icon: 'layers', iconBg: '#0891b2', label: 'Kaynaklar', subtitle: 'Oda, kabin ve cihazları tanımla, hizmetlere bağla', href: '/business-panel/kaynaklar', perm: [PERM.RESOURCES_VIEW] },
+        { icon: 'tag', iconBg: '#e11d48', label: 'Kampanyalar', subtitle: 'Süreli indirim ve hizmet kampanyaları oluştur', href: '/business-panel/campaigns', perm: [PERM.CAMPAIGNS_MANAGE] },
+        { icon: 'percent', iconBg: '#e11d48', label: 'Kuponlar', subtitle: 'İndirim kodu tanımla, adisyonda kullandır', href: '/business-panel/kuponlar', perm: [PERM.COUPONS_VIEW] },
+        { icon: 'clock', iconBg: '#10b981', label: 'Çalışma Saatleri', subtitle: 'Açılış saatlerini ve tatil günlerini ayarla', href: '/business-panel/settings', perm: [PERM.HOURS_MANAGE] },
+        { icon: 'users', iconBg: '#f59e0b', label: 'Personel Yönetimi', subtitle: 'Personel ekle, düzenle ve izinleri yönet', href: '/business-panel/staff', perm: [PERM.STAFF_VIEW] },
+        // Buradaki giris YONETICI gorunumu (kurallar, hakedis, odeme). Yalnizca
+        // kendi primini goren personel bunu degil, asagidaki "Primim"i gorur.
+        { icon: 'award', iconBg: '#6366f1', label: 'Prim', subtitle: 'Prim kurallarını belirle, hakediş ve ödemeleri takip et', href: '/business-panel/prim', perm: [PERM.COMMISSIONS_RULES_VIEW, PERM.COMMISSIONS_VIEW_ALL, PERM.COMMISSIONS_PAYOUT] },
+        { icon: 'umbrella', iconBg: '#ef4444', label: 'İzinler & Tatiller', subtitle: 'Tatil günlerini işaretle, randevu alınmasını engelle', href: '/business-panel/time-off', perm: [PERM.TIMEOFF_VIEW] },
+        { icon: 'briefcase', iconBg: '#3b82f6', label: 'İşletme Bilgileri & Galeri', subtitle: 'İşletme adı, adres, iletişim ve fotoğraflar', href: '/business-panel/profile', perm: [PERM.SETTINGS_VIEW] },
+        { icon: 'grid', iconBg: '#0ea5e9', label: 'Online Randevu Sistemi', subtitle: 'QR kodun ve randevu linkin — kopyala, paylaş', href: '/business-panel/online-randevu', perm: [PERM.SETTINGS_VIEW] },
+        { icon: 'share-2', iconBg: '#ec4899', label: 'Sosyal Medya', subtitle: 'Instagram, TikTok, Facebook ve diğer hesaplar', href: '/business-panel/social-media', perm: [PERM.SOCIAL_MANAGE] },
+      ],
+    },
+    {
+      // Abonelik bir YETKI degil MULKIYET meselesi: parayi isletme sahibi
+      // oduyor, yetkilendirilmis personelin gorecegi bir sey yok.
+      title: 'Abonelik & Ödeme',
+      items: [
+        { icon: 'credit-card', iconBg: '#8b5cf6', label: 'Abonelik', subtitle: 'Plan detayları, bitiş tarihi ve ödeme geçmişi', href: '/business-panel/abonelik', ownerOnly: true },
+      ],
+    },
     ...(isStaff
       ? [
           {
             title: 'Personel',
             items: [
+              // Kendi profili yetkiye bagli degil; herkes kendi bilgisini gorur.
               { icon: 'user', iconBg: '#0c8a5c', label: 'Profilim', subtitle: 'Bio, hizmetler ve çalışma saatlerini düzenle', href: '/business-panel/my-profile' },
               // Personel yalnizca kendi primini gorur; sunucu ozeti kendi
               // kaydina daraltiyor, kurallar ucu ise 403 donuyor.
-              { icon: 'award', iconBg: '#6366f1', label: 'Primim', subtitle: 'Tahakkuk eden, hak edilen ve ödenen prim özetin', href: '/business-panel/prim' },
+              //
+              // Yonetici gorunumune yetkisi olan personelde bu satir cikarilir;
+              // aksi halde ayni ekran menude iki kez gorunurdu.
+              ...(perm.hasAny(PERM.COMMISSIONS_RULES_VIEW, PERM.COMMISSIONS_VIEW_ALL, PERM.COMMISSIONS_PAYOUT)
+                ? []
+                : [{ icon: 'award', iconBg: '#6366f1', label: 'Primim', subtitle: 'Tahakkuk eden, hak edilen ve ödenen prim özetin', href: '/business-panel/prim', perm: [PERM.COMMISSIONS_VIEW_OWN] }]),
             ] as MenuItem[],
           },
         ]
@@ -324,6 +354,25 @@ export default function MenuScreen() {
       ],
     },
   ];
+
+  /**
+   * Yetkiye gore suzme.
+   *
+   * Yetkiler henuz yuklenmediyse (`perm.isLoading`) yetkiye bagli ogeler
+   * cizilmez; yarim saniyelik bir liste "once gorunup sonra kaybolma"
+   * yanip sonmesinden iyi. Yetkisiz ogesi kalmayan bolum hic basilmaz.
+   */
+  const sections: MenuSection[] = allSections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => {
+        if (item.ownerOnly) return isOwner;
+        if (!item.perm) return true;
+        if (perm.isLoading) return false;
+        return perm.hasAny(...item.perm);
+      }),
+    }))
+    .filter((section) => section.items.length > 0);
 
   return (
     <>

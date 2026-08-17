@@ -12,6 +12,8 @@ import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { DatePresetFilter } from '@/components/business/DatePresetFilter';
 import { Modal } from '@/components/ui/Modal';
@@ -72,9 +74,15 @@ const emptyForm = {
 };
 
 export default function ExpensesPage() {
-  const { data: business, isOwner } = useOwnedBusiness();
+  const { data: business } = useOwnedBusiness();
+  const { can } = useMyPermissions();
   const qc = useQueryClient();
   const businessId = business?.id;
+
+  // Gorme ile yapma ayri anahtarlar: liste acilir ama ekleme/iptal yetkiye bagli.
+  const canManage = can(PERMISSIONS.EXPENSES_MANAGE);
+  const canCancel = can(PERMISSIONS.EXPENSES_CANCEL);
+  const canManageCategories = can(PERMISSIONS.EXPENSES_CATEGORIES_MANAGE);
 
   const [preset, setPreset] = useState<DatePresetKey>('thisMonth');
   const range = useMemo(() => presetRange(preset), [preset]);
@@ -149,9 +157,11 @@ export default function ExpensesPage() {
         title="Masraflar"
         subtitle="İşletme giderlerini kaydet, kasa raporuna otomatik yansısın"
         right={
-          <Button size="sm" onClick={openCreate} disabled={!businessId}>
-            <Plus size={16} /> Masraf Ekle
-          </Button>
+          canManage ? (
+            <Button size="sm" onClick={openCreate} disabled={!businessId}>
+              <Plus size={16} /> Masraf Ekle
+            </Button>
+          ) : undefined
         }
       />
 
@@ -239,15 +249,17 @@ export default function ExpensesPage() {
                   <td className="p-3 text-right font-semibold">{money(expense.amount)}</td>
                   <td className="p-3">
                     <div className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(expense)}
-                        aria-label="Masrafı düzenle"
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-primary/10 hover:text-primary"
-                      >
-                        <Pencil size={16} />
-                      </button>
-                      {isOwner && (
+                      {canManage && (
+                        <button
+                          type="button"
+                          onClick={() => openEdit(expense)}
+                          aria-label="Masrafı düzenle"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-primary/10 hover:text-primary"
+                        >
+                          <Pencil size={16} />
+                        </button>
+                      )}
+                      {canCancel && (
                         <button
                           type="button"
                           onClick={() => void cancelExpense(expense)}
@@ -273,7 +285,7 @@ export default function ExpensesPage() {
           categories={categories}
           staff={business?.staff ?? []}
           expense={editing}
-          isOwner={isOwner}
+          canManageCategories={canManageCategories}
           onClose={() => setFormOpen(false)}
           onSaved={async () => {
             setFormOpen(false);
@@ -296,7 +308,7 @@ function ExpenseFormModal({
   categories,
   staff,
   expense,
-  isOwner,
+  canManageCategories,
   onClose,
   onSaved,
 }: {
@@ -304,7 +316,7 @@ function ExpenseFormModal({
   categories: ExpenseCategory[];
   staff: Array<{ id: string; firstName: string; lastName: string }>;
   expense: Expense | null;
-  isOwner: boolean;
+  canManageCategories: boolean;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
 }) {
@@ -501,7 +513,7 @@ function ExpenseFormModal({
               </option>
             ))}
           </select>
-          {isOwner && (
+          {canManageCategories && (
             <div className="flex gap-2 mt-2">
               <input
                 value={newCategory}

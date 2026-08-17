@@ -28,6 +28,8 @@ import {
 import { tr } from 'date-fns/locale';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -189,8 +191,17 @@ function matchesFilter(a: CalendarAppointment, f: FilterState): boolean {
 
 export default function CalendarPage() {
   const router = useRouter();
-  const { data: business } = useOwnedBusiness();
+  const { data: business, staffId: myStaffId } = useOwnedBusiness();
+  const { can } = useMyPermissions();
   const qc = useQueryClient();
+
+  // Kapsam ayrimi: dar anahtar sorulur, genis anahtar takvimi/aksiyonlari acar.
+  const canCreate = can(PERMISSIONS.APPOINTMENTS_CREATE_OWN);
+  const canCreateForOthers = can(PERMISSIONS.APPOINTMENTS_CREATE_ALL);
+  const canManage = can(PERMISSIONS.APPOINTMENTS_MANAGE_OWN);
+  const canTransfer = can(PERMISSIONS.APPOINTMENTS_TRANSFER);
+  const canCheckout = can(PERMISSIONS.CHECKOUTS_CREATE);
+
   const [date, setDate] = useState(() => new Date());
   const [calView, setCalView] = useState<'day' | 'week' | 'month'>('day');
   const [modalOpen, setModalOpen] = useState(false);
@@ -396,14 +407,16 @@ export default function CalendarPage() {
     setFormError('');
   }, []);
 
-  // Personel ızgarasında boş slota tıklama → personel + saat ön-dolu manuel ekleme
+  // Personel ızgarasında boş slota tıklama → personel + saat ön-dolu manuel ekleme.
+  // Randevu ekleme yetkisi yoksa boş slot tıklaması hiçbir şey açmaz.
   const openSlot = useCallback((staffId: string, time: string) => {
+    if (!canCreate) return;
     setForm({ ...EMPTY_FORM, staffId, date: formatLocalDate(date), time });
     setCustomerSearch('');
     setShowCustomerDropdown(false);
     setFormError('');
     setModalOpen(true);
-  }, [date]);
+  }, [date, canCreate]);
 
   const set = (key: keyof ManualForm, value: string) =>
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -1135,13 +1148,15 @@ export default function CalendarPage() {
       </div>
 
       {/* FAB — Yeni Randevu */}
-      <button
-        onClick={() => openModal()}
-        className="fixed bottom-6 right-6 h-14 px-6 rounded-full bg-primary text-white font-semibold shadow-xl hover:bg-primary/90 transition-colors flex items-center gap-2 z-30"
-      >
-        <Plus size={18} />
-        <span className="hidden sm:inline">Yeni Randevu</span>
-      </button>
+      {canCreate && (
+        <button
+          onClick={() => openModal()}
+          className="fixed bottom-6 right-6 h-14 px-6 rounded-full bg-primary text-white font-semibold shadow-xl hover:bg-primary/90 transition-colors flex items-center gap-2 z-30"
+        >
+          <Plus size={18} />
+          <span className="hidden sm:inline">Yeni Randevu</span>
+        </button>
+      )}
 
       {/* Randevu Detay Modal */}
       <Modal
@@ -1238,7 +1253,7 @@ export default function CalendarPage() {
                 )}
               </div>
 
-              {!isFinal && (
+              {!isFinal && canManage && (
                 <div className="grid grid-cols-2 gap-2">
                   {a.status === 'PENDING' && (
                     <Button onClick={() => act('confirm')} loading={acting}>Onayla</Button>
@@ -1250,13 +1265,13 @@ export default function CalendarPage() {
                 </div>
               )}
 
-              {(a.status === 'PENDING' || a.status === 'CONFIRMED') && (
+              {(a.status === 'PENDING' || a.status === 'CONFIRMED') && canManage && (
                 <Button variant="outline" fullWidth onClick={() => openReschedule(a)}>
                   <Clock size={14} /> Ertele
                 </Button>
               )}
 
-              {!isCancelled && (
+              {!isCancelled && canCheckout && (
                 <Button onClick={goCheckout} fullWidth variant={a.status === 'COMPLETED' ? 'primary' : 'outline'}>
                   Ödeme Al
                 </Button>
@@ -1307,23 +1322,26 @@ export default function CalendarPage() {
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-ink-dim mb-1">
-                Personel <span className="font-normal">(değiştirmek isteğe bağlı)</span>
-              </label>
-              <select
-                value={rescheduleForm.staffId}
-                onChange={(e) => setReschedule('staffId', e.target.value)}
-                className="w-full h-11 px-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary bg-white"
-              >
-                <option value="">Personel değişmesin</option>
-                {(staffList ?? []).map((s: any) => (
-                  <option key={s.id} value={s.id}>
-                    {s.firstName} {s.lastName}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {/* Randevuyu baska personele aktarmak ayri bir anahtar. */}
+            {canTransfer && (
+              <div>
+                <label className="block text-xs font-medium text-ink-dim mb-1">
+                  Personel <span className="font-normal">(değiştirmek isteğe bağlı)</span>
+                </label>
+                <select
+                  value={rescheduleForm.staffId}
+                  onChange={(e) => setReschedule('staffId', e.target.value)}
+                  className="w-full h-11 px-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary bg-white"
+                >
+                  <option value="">Personel değişmesin</option>
+                  {(staffList ?? []).map((s: any) => (
+                    <option key={s.id} value={s.id}>
+                      {s.firstName} {s.lastName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <p className="text-xs text-ink-dim leading-5">
               Randevu aynı kayıt üzerinde yeni saate taşınır: süre, hizmetler ve ücret değişmez.
@@ -1520,7 +1538,8 @@ export default function CalendarPage() {
             <p className="mt-1 text-[11px] text-ink-dim">Hizmete göre otomatik gelir; istersen değiştir.</p>
           </div>
 
-          {/* Personel */}
+          {/* Personel — baskasinin takvimine yazmak ayri anahtar; dar yetkide
+              liste kendi kaydina daraltilir. */}
           <div>
             <label className="block text-xs font-medium text-ink-dim mb-1">Personel</label>
             <select
@@ -1531,6 +1550,7 @@ export default function CalendarPage() {
               <option value="">Personel seçin</option>
               {(staffList ?? [])
                 .filter((s: any) => s.isActive !== false)
+                .filter((s: any) => canCreateForOthers || s.id === myStaffId)
                 .map((s: any) => (
                   <option key={s.id} value={s.id}>
                     {s.firstName} {s.lastName}

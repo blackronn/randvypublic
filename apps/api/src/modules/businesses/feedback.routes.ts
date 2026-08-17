@@ -4,6 +4,11 @@ import { prisma } from '@appointly/database';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  STAFF_PERMISSIONS,
+  assertPermission,
+  resolveViewerScope,
+} from '../../lib/staff-permissions.js';
 import { getIstanbulDateRange } from '../../utils/time.js';
 
 export const feedbackRouter = Router({ mergeParams: true });
@@ -34,6 +39,10 @@ feedbackRouter.get(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    // Panelin yorum ekrani. Musteri adi kirpilmis olsa da puan ve yorum metni
+    // isletme ici bilgidir; reviews.view olmadan gorunmez.
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.REVIEWS_VIEW);
 
     const limit = req.query.limit ? Number(req.query.limit) : 20;
     const offset = req.query.offset ? Number(req.query.offset) : 0;

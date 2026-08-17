@@ -34,6 +34,9 @@ import type {
   PanelService,
   PanelStaff,
 } from '@/types/business-panel';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
 
 // ─── Para ────────────────────────────────────────────────────────────────────
 // Sunucu para alanlarını KURUŞ tutar. Ekranda TL gösterilir, gönderirken
@@ -68,21 +71,29 @@ const BASIS_AMOUNT_LABEL: Record<CommissionBasisAmount, string> = {
 type Tab = 'rules' | 'summary';
 
 // ─── Ana ekran ───────────────────────────────────────────────────────────────
-export default function PrimScreen() {
-  const { businessId, isOwner } = useOwnedBusiness();
+function PrimScreen() {
+  const { businessId } = useOwnedBusiness();
+  // Ekran `commissions.view.own` ile aciliyor. Kural sekmesi, personel
+  // filtresi ve odeme kaydi ayri anahtarlara bagli; bunlar olmadan ekran
+  // yalnizca kisinin kendi prim ozetini gosterir.
+  const perm = useMyPermissions();
+  const canViewRules = perm.has(PERM.COMMISSIONS_RULES_VIEW);
+  const canManageRules = perm.has(PERM.COMMISSIONS_RULES_MANAGE);
+  const seesAllCommissions = perm.has(PERM.COMMISSIONS_VIEW_ALL);
+  const canPayout = perm.has(PERM.COMMISSIONS_PAYOUT);
   const [selectedTab, setSelectedTab] = useState<Tab>('rules');
   const ruleSheetRef = useRef<GorhomBottomSheet>(null);
   const [editingRule, setEditingRule] = useState<PanelCommissionRule | null>(null);
 
-  // Kurallar ucu personelde 403 döner; sekmeyi hiç göstermiyoruz.
-  const tab: Tab = isOwner ? selectedTab : 'summary';
+  // Kurallar ucu yetkisiz personelde 403 doner; sekmeyi hic gostermiyoruz.
+  const tab: Tab = canViewRules ? selectedTab : 'summary';
 
   return (
     <View style={s.root}>
       <ScreenHeader
         title="Prim"
         right={
-          isOwner && tab === 'rules' ? (
+          canManageRules && tab === 'rules' ? (
             <TouchableOpacity
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               onPress={() => {
@@ -96,7 +107,7 @@ export default function PrimScreen() {
         }
       />
 
-      {isOwner && (
+      {canViewRules && (
         <View style={s.segmentRow}>
           <SegmentButton
             label="Kurallar"
@@ -120,10 +131,10 @@ export default function PrimScreen() {
           }}
         />
       ) : (
-        <SummaryTab businessId={businessId} isOwner={isOwner} />
+        <SummaryTab businessId={businessId} seesAll={seesAllCommissions} canPayout={canPayout} />
       )}
 
-      {isOwner && (
+      {canManageRules && (
         <RuleFormSheet ref={ruleSheetRef} businessId={businessId} editing={editingRule} />
       )}
     </View>
@@ -559,7 +570,17 @@ const RuleFormSheet = forwardRef<GorhomBottomSheet, RuleFormSheetProps>(
 );
 
 // ─── Özet sekmesi ────────────────────────────────────────────────────────────
-function SummaryTab({ businessId, isOwner }: { businessId: string | null; isOwner: boolean }) {
+function SummaryTab({
+  businessId,
+  seesAll,
+  canPayout,
+}: {
+  businessId: string | null;
+  /** `commissions.view.all` — personel filtresi ve tum ekip ozeti. */
+  seesAll: boolean;
+  /** `commissions.payout` — prim odemesi kaydetme. */
+  canPayout: boolean;
+}) {
   const locale = getDateFnsLocale();
   const qc = useQueryClient();
   const now = new Date();
@@ -578,13 +599,13 @@ function SummaryTab({ businessId, isOwner }: { businessId: string | null; isOwne
   const { data: staffList } = useApiQuery<PanelStaff[]>(
     ['business-staff-manage', businessId],
     `/api/businesses/${businessId}/staff/manage`,
-    { enabled: !!businessId && isOwner },
+    { enabled: !!businessId && seesAll },
   );
 
   const { data: summary, isLoading } = useApiQuery<CommissionSummary>(
     ['commission-summary', businessId, fromKey, toKey, staffFilter],
     `/api/businesses/${businessId}/commissions/summary?from=${fromKey}&to=${toKey}${
-      isOwner && staffFilter ? `&staffId=${staffFilter}` : ''
+      seesAll && staffFilter ? `&staffId=${staffFilter}` : ''
     }`,
     { enabled: !!businessId },
   );
@@ -622,7 +643,7 @@ function SummaryTab({ businessId, isOwner }: { businessId: string | null; isOwne
           onClose={() => setShowTo(false)}
         />
 
-        {isOwner && (staffList?.length ?? 0) > 0 && (
+        {seesAll && (staffList?.length ?? 0) > 0 && (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -650,7 +671,7 @@ function SummaryTab({ businessId, isOwner }: { businessId: string | null; isOwne
           </Text>
         </View>
 
-        {!isOwner && (
+        {!seesAll && (
           <Text style={s.hint}>Yalnızca kendi primini görürsün.</Text>
         )}
 
@@ -679,7 +700,7 @@ function SummaryTab({ businessId, isOwner }: { businessId: string | null; isOwne
           ))
         )}
 
-        {isOwner && (
+        {canPayout && (
           <Button
             title="Prim Ödemesi Ekle"
             variant="outline"
@@ -690,7 +711,7 @@ function SummaryTab({ businessId, isOwner }: { businessId: string | null; isOwne
         )}
       </ScrollView>
 
-      {isOwner && (
+      {canPayout && (
         <PayoutFormSheet
           ref={payoutSheetRef}
           businessId={businessId}
@@ -987,4 +1008,11 @@ const s = StyleSheet.create({
   summaryTile: { flexGrow: 1, flexBasis: '45%', padding: spacing[3], borderRadius: radius.lg, backgroundColor: colors.surfaceContainerLow, borderWidth: 1, borderColor: colors.border },
   summaryLabel: { fontSize: 11, color: colors.textTertiary },
   summaryValue: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary, marginTop: 2 },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(PrimScreen, {
+  any: [PERM.COMMISSIONS_VIEW_OWN],
+  title: 'Prim',
 });

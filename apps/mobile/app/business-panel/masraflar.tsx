@@ -43,6 +43,9 @@ import {
 } from '@/constants/payment';
 import { DateRangeFilter, initialRange, type DateRangeValue } from '@/components/DateRangeFilter';
 import { fromIso, iso } from '@/utils/date-presets';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
 
 interface ExpenseCategory {
   id: string;
@@ -68,10 +71,15 @@ function money(kurus: number): string {
   return `₺${(kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}`;
 }
 
-export default function MasraflarScreen() {
+function MasraflarScreen() {
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
-  const { businessId, isOwner } = useOwnedBusiness();
+  const { businessId } = useOwnedBusiness();
+  // Masrafi GORMEK, EKLEMEK ve IPTAL ETMEK uc ayri anahtar.
+  const perm = useMyPermissions();
+  const canManageExpense = perm.has(PERM.EXPENSES_MANAGE);
+  const canCancelExpense = perm.has(PERM.EXPENSES_CANCEL);
+  const canManageCategories = perm.has(PERM.EXPENSES_CATEGORIES_MANAGE);
   const sheetRef = useRef<GorhomBottomSheet>(null);
 
   const [range, setRange] = useState<DateRangeValue>(() => initialRange('thisMonth'));
@@ -335,7 +343,7 @@ export default function MasraflarScreen() {
             </View>
             <View style={{ alignItems: 'flex-end', gap: 6 }}>
               <Text style={s.cardAmount}>{money(item.amount)}</Text>
-              {isOwner && !item.isCancelled && (
+              {canCancelExpense && !item.isCancelled && (
                 <TouchableOpacity onPress={() => cancelExpense(item)} hitSlop={8}>
                   <Feather name="trash-2" size={15} color={colors.error} />
                 </TouchableOpacity>
@@ -345,13 +353,15 @@ export default function MasraflarScreen() {
         )}
       />
 
-      <TouchableOpacity
-        style={[s.fab, { bottom: Math.max(insets.bottom, 16) + 8 }]}
-        onPress={openCreate}
-        activeOpacity={0.85}
-      >
-        <Feather name="plus" size={24} color={colors.white} />
-      </TouchableOpacity>
+      {canManageExpense && (
+        <TouchableOpacity
+          style={[s.fab, { bottom: Math.max(insets.bottom, 16) + 8 }]}
+          onPress={openCreate}
+          activeOpacity={0.85}
+        >
+          <Feather name="plus" size={24} color={colors.white} />
+        </TouchableOpacity>
+      )}
 
       {/* Fiş / fatura önizlemesi — tam ekran, boşluğa dokununca kapanır. */}
       <Modal
@@ -482,7 +492,7 @@ export default function MasraflarScreen() {
             ))}
           </View>
 
-          {isOwner && (
+          {canManageCategories && (
             <View style={s.newCategoryRow}>
               <BottomSheetTextInput
                 style={[s.input, { flex: 1, marginBottom: 0 }]}
@@ -664,4 +674,11 @@ const s = StyleSheet.create({
   },
   receiptBtnText: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.medium as any },
   receiptRemove: { fontSize: fontSize.xs, color: colors.error, marginTop: spacing[2] },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(MasraflarScreen, {
+  any: [PERM.EXPENSES_VIEW],
+  title: 'Masraflar',
 });

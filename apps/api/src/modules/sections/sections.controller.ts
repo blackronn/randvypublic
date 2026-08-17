@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { sectionsService } from './sections.service.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
 
 export class SectionsController {
   /** Public: yalnizca aktif bolumler. */
@@ -11,6 +12,16 @@ export class SectionsController {
 
   /** Panel: gizlenmis bolumler de doner. */
   listForPanel = asyncHandler(async (req: Request, res: Response) => {
+    // Uyelik kontrolu SART: bu uc gizlenmis bolumleri de donduruyor ve yalnizca
+    // `authenticate` ile korunuyordu, yani herhangi bir oturum acmis kullanici
+    // baska bir isletmenin bolum yapisini okuyabiliyordu. Kardes uc
+    // (/services/manage) kullaniciyi servise gecirip kontrol ettiriyor;
+    // burada atlanmis.
+    await assertBusinessMember(
+      req.params.businessId,
+      req.user!.userId,
+      req.user!.role,
+    );
     const sections = await sectionsService.list(req.params.businessId, true);
     sendSuccess(res, sections);
   });

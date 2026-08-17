@@ -29,6 +29,9 @@ import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { StarRating } from '@/components/ui/StarRating';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { DateRangeFilter, initialRange, type DateRangeValue } from '@/components/DateRangeFilter';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
 
 interface Feedback {
   id: string;
@@ -43,8 +46,10 @@ interface Feedback {
 
 const PAGE_SIZE = 20;
 
-export default function GeriBildirimlerScreen() {
-  const { businessId, isOwner } = useOwnedBusiness();
+function GeriBildirimlerScreen() {
+  const { businessId } = useOwnedBusiness();
+  // Yorumu GORMEK ile yorumu YANITLAMAK ayri anahtarlar.
+  const canReply = useMyPermissions().has(PERM.REVIEWS_REPLY);
   const [range, setRange] = useState<DateRangeValue>(() => initialRange('last30'));
   const [offset, setOffset] = useState(0);
   const [items, setItems] = useState<Feedback[]>([]);
@@ -200,7 +205,7 @@ export default function GeriBildirimlerScreen() {
                   );
                 }
                 // Yanit yalnizca isletme sahibinde: API tarafi da personeli reddediyor.
-                if (!isOwner) return null;
+                if (!canReply) return null;
                 return (
                   <TouchableOpacity style={s.replyBtn} onPress={() => openReply(item)}>
                     <Feather name="corner-up-left" size={14} color={colors.primary} />
@@ -333,4 +338,11 @@ const s = StyleSheet.create({
   emptyAction: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold as any },
   more: { alignItems: 'center', paddingVertical: spacing[4] },
   moreText: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold as any },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(GeriBildirimlerScreen, {
+  any: [PERM.REVIEWS_VIEW],
+  title: 'Geri Bildirimler',
 });

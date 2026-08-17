@@ -237,6 +237,14 @@ export interface PanelStaff {
   isAvailable?: boolean;
   isOwner?: boolean;
   color?: string | null;
+  /**
+   * Personelin yetki anahtarlari.
+   *
+   * Sunucu bu alani yalnizca `staff.permissions.view` yetkisi olana ve kisinin
+   * KENDI kaydinda gonderir; yetkisi olmayan icin alan hic gelmez. Bu yuzden
+   * "bos dizi" ile "gorme yetkim yok" ayrimi undefined ile yapiliyor.
+   */
+  permissions?: string[];
   services: { id: string; name: string }[];
   workHours?: StaffWorkHour[];
 }

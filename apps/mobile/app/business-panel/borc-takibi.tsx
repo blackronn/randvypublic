@@ -36,6 +36,9 @@ import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import { Button, LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type PaymentMethod } from '@/constants/payment';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
 
 interface Debtor {
   key: string;
@@ -76,9 +79,11 @@ function money(kurus: number): string {
   return `₺${(kurus / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}`;
 }
 
-export default function BorcTakibiScreen() {
+function BorcTakibiScreen() {
   const qc = useQueryClient();
   const { businessId } = useOwnedBusiness();
+  // Borclari GORMEK `debts.view`; deftere borc yazmak ayri anahtar.
+  const canCreateDebt = useMyPermissions().has(PERM.DEBTS_CREATE);
   const sheetRef = useRef<GorhomBottomSheet>(null);
 
   const [selected, setSelected] = useState<Debtor | null>(null);
@@ -358,9 +363,11 @@ export default function BorcTakibiScreen() {
       <ScreenHeader
         title="Borç Takibi"
         right={
-          <TouchableOpacity onPress={openAddDebt} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <Feather name="plus" size={22} color={colors.primary} />
-          </TouchableOpacity>
+          canCreateDebt ? (
+            <TouchableOpacity onPress={openAddDebt} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Feather name="plus" size={22} color={colors.primary} />
+            </TouchableOpacity>
+          ) : undefined
         }
       />
 
@@ -825,4 +832,11 @@ const s = StyleSheet.create({
     fontSize: fontSize.xs, color: colors.textTertiary,
     textAlign: 'center', marginTop: spacing[2],
   },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(BorcTakibiScreen, {
+  any: [PERM.DEBTS_VIEW],
+  title: 'Borç Takibi',
 });

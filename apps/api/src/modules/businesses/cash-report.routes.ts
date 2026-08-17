@@ -8,7 +8,7 @@ import {
   resolveViewerScope,
   STAFF_PERMISSIONS,
 } from '../../lib/staff-permissions.js';
-import { getIstanbulDateRange } from '../../utils/time.js';
+import { getIstanbulDateRange, getLocalDateString } from '../../utils/time.js';
 import { buildCashReport, type CashMethod } from './cash-report-policy.js';
 
 export const cashReportRouter = Router({ mergeParams: true });
@@ -44,10 +44,20 @@ cashReportRouter.get(
     const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
     assertPermission(scope, STAFF_PERMISSIONS.CASH_REPORT_VIEW);
 
-    const now = new Date();
-    const today = now.toISOString().slice(0, 10);
+    // "Bugun" Istanbul gunudur. Onceden UTC gunu aliniyordu; gece 00:00-03:00
+    // arasinda varsayilan rapor bir onceki gune dusuyordu ve asagidaki gecmis
+    // kontrolu de o yanlis gunu esas alirdi.
+    const today = getLocalDateString(new Date());
     const fromStr = (req.query.from as string) || today;
     const toStr = (req.query.to as string) || today;
+
+    // Gecmis gunlerin kasasi ayri yetki: gunluk kasayi kapatan personelin
+    // isletmenin butun gecmisini gormesi gerekmez. Tarihler YYYY-MM-DD
+    // oldugundan metin karsilastirmasi kronolojiktir.
+    if (fromStr < today || toStr < today) {
+      assertPermission(scope, STAFF_PERMISSIONS.CASH_REPORT_HISTORY);
+    }
+
     const start = getIstanbulDateRange(fromStr).start;
     const end = getIstanbulDateRange(toStr).end;
 

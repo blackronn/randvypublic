@@ -12,6 +12,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS, type StaffPermission } from '@/lib/permissions';
+import { NoPermission } from '@/components/business/NoPermission';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { PanelErrorBox } from '@/components/business/PanelErrorBox';
 import { DatePresetFilter } from '@/components/business/DatePresetFilter';
@@ -40,11 +43,12 @@ import type {
 
 type Tab = 'products' | 'movements' | 'report' | 'recipe';
 
-const TABS: Array<{ key: Tab; label: string }> = [
-  { key: 'products', label: 'Ürünler' },
-  { key: 'movements', label: 'Hareket Defteri' },
-  { key: 'report', label: 'Ürün Raporu' },
-  { key: 'recipe', label: 'Hizmet Sarf Reçetesi' },
+// Sekmeler yetkiye bagli: kar marji ile sarf recetesi ayri anahtarlarda.
+const TABS: Array<{ key: Tab; label: string; permission: StaffPermission }> = [
+  { key: 'products', label: 'Ürünler', permission: PERMISSIONS.PRODUCTS_VIEW },
+  { key: 'movements', label: 'Hareket Defteri', permission: PERMISSIONS.PRODUCTS_VIEW },
+  { key: 'report', label: 'Ürün Raporu', permission: PERMISSIONS.PRODUCTS_REPORT },
+  { key: 'recipe', label: 'Hizmet Sarf Reçetesi', permission: PERMISSIONS.PRODUCTS_MANAGE },
 ];
 
 const MOVEMENT_LABEL: Record<StockMovementType, string> = {
@@ -85,18 +89,20 @@ function isCritical(product: BusinessProduct): boolean {
 }
 
 export default function ProductsPage() {
-  const { data: business, isOwner } = useOwnedBusiness();
+  const { data: business } = useOwnedBusiness();
+  const { can, isLoading: permsLoading } = useMyPermissions();
   const businessId = business?.id;
 
-  const [tab, setTab] = useState<Tab>('products');
+  const canView = can(PERMISSIONS.PRODUCTS_VIEW);
+  const canManage = can(PERMISSIONS.PRODUCTS_MANAGE);
+  const canStock = can(PERMISSIONS.PRODUCTS_STOCK);
+  const tabs = TABS.filter((item) => can(item.permission));
 
-  if (business && !isOwner) {
-    return (
-      <div className="p-6 sm:p-8 max-w-3xl">
-        <PanelErrorBox message="Ürün ve stok yönetimini yalnızca işletme sahibi kullanabilir." />
-      </div>
-    );
-  }
+  const [tab, setTab] = useState<Tab>('products');
+  // Secili sekme gizlenmisse ilk acik sekmeye dus.
+  const activeTab = tabs.some((item) => item.key === tab) ? tab : tabs[0]?.key;
+
+  if (!permsLoading && !canView) return <NoPermission />;
 
   return (
     <div className="p-6 sm:p-8 max-w-5xl">
@@ -106,14 +112,14 @@ export default function ProductsPage() {
       />
 
       <div className="mb-5 inline-flex flex-wrap rounded-lg border border-border-soft bg-white p-1">
-        {TABS.map((item) => (
+        {tabs.map((item) => (
           <button
             key={item.key}
             type="button"
             onClick={() => setTab(item.key)}
             className={cn(
               'px-4 h-9 rounded-md text-sm font-medium transition-colors',
-              tab === item.key ? 'bg-primary text-white' : 'text-ink-mid hover:bg-surface-low',
+              activeTab === item.key ? 'bg-primary text-white' : 'text-ink-mid hover:bg-surface-low',
             )}
           >
             {item.label}
@@ -123,22 +129,30 @@ export default function ProductsPage() {
 
       {!businessId ? (
         <Skeleton className="h-40" />
-      ) : tab === 'products' ? (
-        <ProductsTab businessId={businessId} />
-      ) : tab === 'movements' ? (
+      ) : activeTab === 'products' ? (
+        <ProductsTab businessId={businessId} canManage={canManage} canStock={canStock} />
+      ) : activeTab === 'movements' ? (
         <MovementsTab businessId={businessId} />
-      ) : tab === 'report' ? (
+      ) : activeTab === 'report' ? (
         <ReportTab businessId={businessId} />
-      ) : (
+      ) : activeTab === 'recipe' ? (
         <RecipeTab businessId={businessId} />
-      )}
+      ) : null}
     </div>
   );
 }
 
 // ─── Ürün listesi ────────────────────────────────────────────────────────────
 
-function ProductsTab({ businessId }: { businessId: string }) {
+function ProductsTab({
+  businessId,
+  canManage,
+  canStock,
+}: {
+  businessId: string;
+  canManage: boolean;
+  canStock: boolean;
+}) {
   const [onlyCritical, setOnlyCritical] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<BusinessProduct | null>(null);
@@ -177,9 +191,11 @@ function ProductsTab({ businessId }: { businessId: string }) {
             onClick={() => setOnlyCritical(true)}
           />
         </div>
-        <Button size="sm" onClick={openCreate}>
-          <Plus size={14} /> Ürün Ekle
-        </Button>
+        {canManage && (
+          <Button size="sm" onClick={openCreate}>
+            <Plus size={14} /> Ürün Ekle
+          </Button>
+        )}
       </div>
 
       {productsQuery.isLoading ? (
@@ -240,17 +256,21 @@ function ProductsTab({ businessId }: { businessId: string }) {
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
-                  <Button size="sm" variant="outline" onClick={() => setMovementTarget(product)}>
-                    Stok Hareketi
-                  </Button>
-                  <button
-                    type="button"
-                    onClick={() => openEdit(product)}
-                    aria-label="Ürünü düzenle"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-primary/10 hover:text-primary"
-                  >
-                    <Pencil size={16} />
-                  </button>
+                  {canStock && (
+                    <Button size="sm" variant="outline" onClick={() => setMovementTarget(product)}>
+                      Stok Hareketi
+                    </Button>
+                  )}
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => openEdit(product)}
+                      aria-label="Ürünü düzenle"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-primary/10 hover:text-primary"
+                    >
+                      <Pencil size={16} />
+                    </button>
+                  )}
                 </div>
               </div>
             );

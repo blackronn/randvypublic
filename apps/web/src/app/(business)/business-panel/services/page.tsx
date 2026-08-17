@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Pencil, Trash2, Tag, Check, X, GripVertical } from '@/components/icons';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -118,6 +120,11 @@ function buildCategoryGroups(
 
 export default function ServicesPage() {
   const { data: business } = useOwnedBusiness();
+  const { can } = useMyPermissions();
+  // Hizmet, kategori ve bolum ayri anahtarlar: liste herkese acilir, duzenleme degil.
+  const canManageServices = can(PERMISSIONS.SERVICES_MANAGE);
+  const canManageCategories = can(PERMISSIONS.CATEGORIES_MANAGE);
+  const canManageSections = can(PERMISSIONS.SECTIONS_MANAGE);
   const qc = useQueryClient();
 
   const [serviceModalOpen, setServiceModalOpen] = useState(false);
@@ -766,7 +773,7 @@ export default function ServicesPage() {
           </p>
         </div>
         <p className="shrink-0 font-semibold text-primary">{formatPriceRange(s.price, s.maxPrice)}</p>
-        {!selectMode && (
+        {!selectMode && canManageServices && (
           // draggable={false}: Firefox'ta butona basip birkac piksel kaydirmak
           // satir suruklemesini baslatiyor, kullanici duzenlemek isterken
           // hizmeti baska bolume tasiyordu.
@@ -800,7 +807,7 @@ export default function ServicesPage() {
           {group.title}
           {group.data.length > 0 && <span className="ml-1.5 font-normal">({group.data.length})</span>}
         </h3>
-        {group.category && (
+        {group.category && canManageCategories && (
           <div className="flex items-center gap-3">
             <button
               onClick={() => openCategoryEdit(group.category!)}
@@ -834,19 +841,23 @@ export default function ServicesPage() {
   /** Bölüm başlığındaki eylemler; "Genel"in düzenleme/silme hakkı yoktur. */
   const renderSectionActions = (view: SectionView) => (
     <div className="flex flex-wrap items-center gap-3">
-      <button
-        onClick={() => openCreate(view.section?.id ?? null)}
-        className="flex items-center gap-1 text-xs text-ink-dim hover:text-primary"
-      >
-        <Plus size={12} /> Hizmet ekle
-      </button>
-      <button
-        onClick={() => openCategoryCreate(view.section?.id ?? null)}
-        className="flex items-center gap-1 text-xs text-ink-dim hover:text-primary"
-      >
-        <Tag size={12} /> Kategori ekle
-      </button>
-      {view.section && (
+      {canManageServices && (
+        <button
+          onClick={() => openCreate(view.section?.id ?? null)}
+          className="flex items-center gap-1 text-xs text-ink-dim hover:text-primary"
+        >
+          <Plus size={12} /> Hizmet ekle
+        </button>
+      )}
+      {canManageCategories && (
+        <button
+          onClick={() => openCategoryCreate(view.section?.id ?? null)}
+          className="flex items-center gap-1 text-xs text-ink-dim hover:text-primary"
+        >
+          <Tag size={12} /> Kategori ekle
+        </button>
+      )}
+      {view.section && canManageSections && (
         <>
           {view.section.isActive === false && (
             <button
@@ -901,14 +912,20 @@ export default function ServicesPage() {
         title="Hizmetler"
         subtitle="Bölüm seç, içinde çalış; hizmetleri sürükleyerek taşı"
         right={
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={() => openCategoryCreate()}>
-              <Tag size={14} /> Kategori Ekle
-            </Button>
-            <Button size="sm" onClick={() => openCreate()}>
-              <Plus size={14} /> Hizmet Ekle
-            </Button>
-          </div>
+          canManageServices || canManageCategories ? (
+            <div className="flex gap-2">
+              {canManageCategories && (
+                <Button size="sm" variant="outline" onClick={() => openCategoryCreate()}>
+                  <Tag size={14} /> Kategori Ekle
+                </Button>
+              )}
+              {canManageServices && (
+                <Button size="sm" onClick={() => openCreate()}>
+                  <Plus size={14} /> Hizmet Ekle
+                </Button>
+              )}
+            </div>
+          ) : undefined
         }
       />
 
@@ -938,6 +955,7 @@ export default function ServicesPage() {
       ) : !hasSections ? (
         // Hiç bölüm yokken serit yerine tek bir davet: iki tıklık kurulum.
         <div className="space-y-6">
+          {canManageSections && (
           <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-border-soft bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-sm font-semibold">Bölüm ekle</p>
@@ -949,6 +967,7 @@ export default function ServicesPage() {
               <Plus size={14} /> Bölüm ekle
             </Button>
           </div>
+          )}
           {isEmpty ? emptyCard : sectionViews[0] ? renderViewBody(sectionViews[0]) : null}
         </div>
       ) : (
@@ -961,7 +980,11 @@ export default function ServicesPage() {
               dragging={dragIds.length > 0}
               moveMode={selectMode && selectedIds.length > 0}
               onSelect={handleRailSelect}
-              onAdd={() => { setPresetError(''); setPresetOpen(true); }}
+              onAdd={
+                canManageSections
+                  ? () => { setPresetError(''); setPresetOpen(true); }
+                  : undefined
+              }
               onHoverTarget={setDropKey}
               onDropServices={handleDropOnSection}
             />
@@ -982,7 +1005,7 @@ export default function ServicesPage() {
                     Vazgeç
                   </button>
                 </div>
-              ) : (
+              ) : canManageServices ? (
                 <button
                   onClick={() => setSelectMode(true)}
                   disabled={visibleServiceIds.length === 0}
@@ -990,6 +1013,8 @@ export default function ServicesPage() {
                 >
                   <Check size={12} /> Seç
                 </button>
+              ) : (
+                <span />
               )}
               {activeView && renderSectionActions(activeView)}
             </div>

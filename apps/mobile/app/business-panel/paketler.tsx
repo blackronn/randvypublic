@@ -38,6 +38,9 @@ import type {
   PanelService,
   PanelStaff,
 } from '@/types/business-panel';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 // Paket para alanları kuruş (bkz. docs/customer-packages-api.md) — hizmet
@@ -94,8 +97,13 @@ function apiErrorMessage(e: any, fallback: string): string {
 }
 
 // ─── Ana ekran ───────────────────────────────────────────────────────────────
-export default function PaketlerScreen() {
+function PaketlerScreen() {
   const { businessId } = useOwnedBusiness();
+  // Sablon TANIMLAMAK ile paket SATMAK ayri anahtarlar; ust bardaki artiya
+  // hangi sekmedeysek o yetki karar veriyor.
+  const perm = useMyPermissions();
+  const canManageTemplates = perm.has(PERM.PACKAGES_TEMPLATES_MANAGE);
+  const canSellPackages = perm.has(PERM.PACKAGES_SELL);
   const qc = useQueryClient();
   const [tab, setTab] = useState<'templates' | 'sold'>('templates');
   const [statusFilter, setStatusFilter] = useState<CustomerPackageStatus | null>(null);
@@ -139,19 +147,21 @@ export default function PaketlerScreen() {
       <ScreenHeader
         title="Paketler"
         right={
-          <TouchableOpacity
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            onPress={() => {
-              if (tab === 'templates') {
-                setEditingTemplate(null);
-                templateSheetRef.current?.expand();
-              } else {
-                sellSheetRef.current?.expand();
-              }
-            }}
-          >
-            <Feather name="plus" size={22} color={colors.primary} />
-          </TouchableOpacity>
+          (tab === 'templates' ? canManageTemplates : canSellPackages) ? (
+            <TouchableOpacity
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              onPress={() => {
+                if (tab === 'templates') {
+                  setEditingTemplate(null);
+                  templateSheetRef.current?.expand();
+                } else {
+                  sellSheetRef.current?.expand();
+                }
+              }}
+            >
+              <Feather name="plus" size={22} color={colors.primary} />
+            </TouchableOpacity>
+          ) : undefined
         }
       />
 
@@ -1161,4 +1171,11 @@ const m = StyleSheet.create({
 
   actionOption: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], padding: spacing[3], borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border },
   actionOptionText: { fontSize: fontSize.sm, fontWeight: fontWeight.medium as any, color: colors.textPrimary },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(PaketlerScreen, {
+  any: [PERM.PACKAGES_TEMPLATES_MANAGE, PERM.PACKAGES_SELL, PERM.PACKAGES_ADJUST],
+  title: 'Paketler',
 });

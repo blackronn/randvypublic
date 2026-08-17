@@ -6,6 +6,14 @@ import { authenticate, requireRole, validateRequest } from '../auth/auth.middlew
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 import { assertBusinessMember, isBusinessCustomer } from '../../lib/business-access.js';
 import {
+  assertPermission,
+  hasPermission,
+  resolveViewerScope,
+  STAFF_PERMISSIONS,
+  type ViewerScope,
+} from '../../lib/staff-permissions.js';
+import { canViewCustomerContact, customerContactFor } from '../../lib/customer-visibility.js';
+import {
   allocateOrderDiscount,
   calculateSaleTotals,
   lineTotal,
@@ -19,8 +27,7 @@ import { revertCheckoutSideEffects } from './checkout-side-effects.js';
 import { applyCheckoutStock } from '../products/stock.service.js';
 import { applyCouponInTransaction } from '../coupons/coupons.service.js';
 import { accrueCommissionsInTransaction } from '../commissions/commissions.service.js';
-import { resolveCheckoutStaffScope } from './checkout-scope.js';
-import { calculateCheckoutTotal, canManageCheckout } from './checkout-policy.js';
+import { calculateCheckoutTotal } from './checkout-policy.js';
 import { packagesService } from '../packages/packages.service.js';
 
 export const checkoutRouter = Router({ mergeParams: true });
@@ -30,22 +37,18 @@ export const checkoutRouter = Router({ mergeParams: true });
 // arayuzde secilebiliyor ama sunucu 422 ile reddediyordu.
 const PAYMENT_METHODS = Object.values(CheckoutPaymentMethod);
 
-async function assertCanManageCheckout(input: {
-  businessId: string;
-  userId: string;
-  role: 'BUSINESS_OWNER' | 'STAFF';
-  checkoutStaffId: string | null;
-}) {
-  const ownStaff = input.role === 'STAFF'
-    ? await prisma.staff.findFirst({
-        where: { businessId: input.businessId, userId: input.userId, isActive: true },
-        select: { id: true },
-      })
-    : null;
-
-  if (!canManageCheckout(input.role, ownStaff?.id, input.checkoutStaffId)) {
-    throw new AppError('Bu checkout kaydı üzerinde yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
-  }
+/**
+ * TEK BIR ADISYON KAYDININ KAPSAMI.
+ *
+ * "Tum adisyonlar" yetkisi olmayan personel yalnizca KENDI kestigi adisyona
+ * dokunabilir. Bu yalnizca kapsam kontrolu; yapilacak isin yetkisi (goruntule,
+ * duzenle, iptal et) cagri yerinde ayrica sorulur — goremedigi bir kaydi
+ * duzenleyemesin diye ikisi birlikte calisir.
+ */
+function assertCheckoutInScope(scope: ViewerScope, checkoutStaffId: string | null): void {
+  if (hasPermission(scope, STAFF_PERMISSIONS.CHECKOUTS_VIEW_ALL)) return;
+  if (scope.staffId && checkoutStaffId === scope.staffId) return;
+  throw new AppError('Bu checkout kaydı üzerinde yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
 }
 
 // GET /api/businesses/:businessId/checkouts
@@ -67,6 +70,8 @@ checkoutRouter.get(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const viewer = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(viewer, STAFF_PERMISSIONS.CHECKOUTS_VIEW_OWN);
     const q = req.query as Record<string, string | undefined>;
     const from = q.from;
     const to   = q.to;
@@ -80,25 +85,26 @@ checkoutRouter.get(
     const skip  = (page - 1) * limit;
 
     // ── Kişisel görünüm ──────────────────────────────────────────────────────
-    // - STAFF: her zaman sadece kendi checkout'larını görür (staffId param'ı override edilir)
-    // - OWNER + mine=true: kendi staff profili
-    if (req.user!.role === 'STAFF' || (req.user!.role === 'BUSINESS_OWNER' && mine)) {
-      const ownStaff = await prisma.staff.findFirst({
-        where: { businessId, userId: req.user!.userId, isActive: true },
+    // Daraltma artik ROLE degil YETKIYE bagli. "Tum adisyonlar" yetkisi
+    // olmayan herkes yalnizca kendi kestigi adisyonlari gorur; istekle gelen
+    // staffId yok sayilir. Yetkili kullanici mine=1 ile kendi gorunumune kendi
+    // istegiyle gecebilir.
+    const canSeeAllCheckouts = hasPermission(viewer, STAFF_PERMISSIONS.CHECKOUTS_VIEW_ALL);
+    if (!canSeeAllCheckouts && !viewer.staffId) {
+      // Yetkisi kendi kaydiyla sinirli ama personel kaydi yok: gosterilecek
+      // bir sey de yok.
+      sendSuccess(res, {
+        total: 0,
+        checkouts: [],
+        summary: {
+          totalRevenue: 0, totalTips: 0, totalSubtotal: 0, totalDiscount: 0,
+          totalCollected: 0, totalDue: 0, count: 0,
+        },
       });
-      const scope = resolveCheckoutStaffScope(req.user!.role, mine, ownStaff?.id);
-      if (scope.empty) {
-        sendSuccess(res, {
-          total: 0,
-          checkouts: [],
-          summary: {
-            totalRevenue: 0, totalTips: 0, totalSubtotal: 0, totalDiscount: 0,
-            totalCollected: 0, totalDue: 0, count: 0,
-          },
-        });
-        return;
-      }
-      staffId = scope.staffId;
+      return;
+    }
+    if (!canSeeAllCheckouts || mine) {
+      if (viewer.staffId) staffId = viewer.staffId;
     }
 
     const where = {
@@ -145,8 +151,12 @@ checkoutRouter.get(
 
     // Her satira tahsil edilen / kalan tutar eklenir; panel "veresiye" satislari
     // ayrica sorgu yapmadan gosterebilsin diye.
+    // Musteri telefonu ayri bir yetki: customers.contact.view yoksa anahtar
+    // yanita HIC konmaz (bkz. lib/customer-visibility.ts).
+    const canSeeContact = canViewCustomerContact(viewer);
     const checkouts = rows.map((row) => ({
       ...row,
+      manualCustomer: customerContactFor(row.manualCustomer, canSeeContact),
       paidAmount: sumPayments(row.payments),
       dueAmount: remainingDue(row.total, row.payments),
       paymentStatus: resolvePaymentStatus(row.total, row.payments),
@@ -181,6 +191,8 @@ checkoutRouter.get(
   asyncHandler(async (req, res) => {
     const businessId  = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const viewer = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(viewer, STAFF_PERMISSIONS.CHECKOUTS_VIEW_OWN);
     const checkoutId  = req.params.checkoutId as string;
     const checkout = await prisma.checkout.findFirst({
       where: { id: checkoutId, businessId },
@@ -194,14 +206,13 @@ checkoutRouter.get(
       },
     });
     if (!checkout) throw new AppError('Adisyon bulunamadı', 404, ErrorCodes.NOT_FOUND);
-    await assertCanManageCheckout({
-      businessId,
-      userId: req.user!.userId,
-      role: req.user!.role as 'BUSINESS_OWNER' | 'STAFF',
-      checkoutStaffId: checkout.staffId,
-    });
+    assertCheckoutInScope(viewer, checkout.staffId);
+    // Adisyon detayi da bir musteri karti: telefon ve e-posta ayri yetkiye bagli.
+    const canSeeContact = canViewCustomerContact(viewer);
     sendSuccess(res, {
       ...checkout,
+      customer: customerContactFor(checkout.customer, canSeeContact),
+      manualCustomer: customerContactFor(checkout.manualCustomer, canSeeContact),
       paidAmount: sumPayments(checkout.payments),
       dueAmount: remainingDue(checkout.total, checkout.payments),
       paymentStatus: resolvePaymentStatus(checkout.total, checkout.payments),
@@ -252,6 +263,8 @@ checkoutRouter.post(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const viewer = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(viewer, STAFF_PERMISSIONS.CHECKOUTS_CREATE);
     const raw = req.body as {
       appointmentId?: string; staffId?: string; customerId?: string; manualCustomerId?: string;
       subtotal: number; discount?: number; tipAmount?: number; tipStaffId?: string;
@@ -273,15 +286,21 @@ checkoutRouter.post(
     const notes            = raw.notes;
     const serviceName      = raw.serviceName;
 
-    if (req.user!.role === 'STAFF' || !staffId) {
-      const ownStaff = await prisma.staff.findFirst({
-        where: { businessId, userId: req.user!.userId, isActive: true },
-        select: { id: true },
-      });
-      if (req.user!.role === 'STAFF' && !ownStaff) {
-        throw new AppError('Aktif personel profiliniz bulunamadı', 403, ErrorCodes.FORBIDDEN);
-      }
+    // ADISYONUN YAZILACAGI PERSONEL
+    // Bos birakilirsa kayit kendi uzerine acilir. Govdede BASKA bir personel
+    // varsa ayri yetki aranir: ciro, bahsis ve prim o kisiye islenir. Onceden
+    // STAFF'in gonderdigi staffId sessizce kendi kaydiyla degistiriliyordu.
+    const ownStaff = await prisma.staff.findFirst({
+      where: { businessId, userId: req.user!.userId, isActive: true },
+      select: { id: true },
+    });
+    if (req.user!.role === 'STAFF' && !ownStaff) {
+      throw new AppError('Aktif personel profiliniz bulunamadı', 403, ErrorCodes.FORBIDDEN);
+    }
+    if (!staffId) {
       if (ownStaff) staffId = ownStaff.id;
+    } else if (staffId !== ownStaff?.id) {
+      assertPermission(viewer, STAFF_PERMISSIONS.CHECKOUTS_CREATE_FOR_OTHERS);
     }
 
     // Kalem verildiyse toplam SUNUCUDA yeniden hesaplanir; istemciden gelen
@@ -292,6 +311,11 @@ checkoutRouter.post(
     const hasItems = rawItems.length > 0;
 
     const couponCode = (req.body as { couponCode?: string }).couponCode?.trim() || undefined;
+    // Kupon yetkisi YALNIZCA kasiyerin elle girdigi kod icin aranir. Randevuda
+    // musterinin kendi girdigi kod (asagida devralinan appt.couponCode)
+    // personelin bir eylemi degildir; onu yetkiye baglamak musterinin hakkini
+    // kasiyerin yetkisine bagimli kilardi.
+    if (couponCode) assertPermission(viewer, STAFF_PERMISSIONS.CHECKOUTS_COUPON);
     if (couponCode && !hasItems) {
       // Kupon kisitlari (hizmet/kategori) kalem dokumu olmadan degerlendirilemez.
       throw new AppError(
@@ -324,6 +348,18 @@ checkoutRouter.post(
     const paidRaw = (req.body as { paidAmount?: number }).paidAmount;
     // Belirtilmezse eski davranis: tamami tahsil edilmis.
     const paidAmount = Math.min(paidRaw === undefined ? total : Math.max(0, paidRaw), total);
+
+    // ADISYON KESMEDEN BORC YAZMA
+    // Ayri bir uc yok: borc takibi ekrani "deftere borc yaz" icin kalemsiz,
+    // randevusuz ve tahsilatsiz bir adisyon gonderiyor. Bu sekil kendi
+    // yetkisiyle korunur; gercek bir satisin eksik tahsilatla kapatilmasi ise
+    // veresiye yetkisine girer (asagida, kupon indirimi cozuldukten sonra).
+    // Ikisi ayni istekte birlikte SORULMAZ: borc kaydi zaten tanimi geregi
+    // tahsilatsizdir, iki yetki birden istemek onu erisilmez kilardi.
+    const isDebtRecord = !hasItems && !appointmentId && total > 0 && paidAmount === 0;
+    if (isDebtRecord) {
+      assertPermission(viewer, STAFF_PERMISSIONS.DEBTS_CREATE);
+    }
 
     // Referans bütünlüğü: body'den gelen tüm id'ler bu işletmeye ait olmalı.
     // Aksi halde owner, rastgele bir customerId (User) referanslayıp tekil checkout
@@ -382,6 +418,11 @@ checkoutRouter.post(
             .filter((id): id is string => Boolean(id)),
         ),
       ];
+      // Urun satmak ayri bir yetki: hizmet kesebilen herkes urun de
+      // satabilmemeli (stok duser ve kar marji etkilenir).
+      if (productIds.length > 0) {
+        assertPermission(viewer, STAFF_PERMISSIONS.PRODUCTS_SELL);
+      }
       const productById = new Map<string, { purchasePrice: number; vatRate: number }>();
       if (productIds.length > 0) {
         const products = await tx.product.findMany({
@@ -447,6 +488,15 @@ checkoutRouter.post(
       // cozuldugu icin disarida hesaplanan paidAmount kupon oncesi toplama
       // gore sinirlanmisti; kupon indirdiginde kasa fazla gorunurdu.
       const finalPaidAmount = Math.min(paidAmount, finalTotal);
+
+      // VERESIYE — kesin tutar ancak kupon indirimi cozuldukten sonra bellidir.
+      // Kontrol transaction disinda yapilsaydi, musterinin randevuda girdigi
+      // kupon toplami tahsil edilen tutara indirdigi halde adisyon "eksik
+      // tahsilat" sayilir ve veresiye yetkisi olmayan personel bosuna
+      // reddedilirdi. Hata transaction'i geri alir; yan etki kalmaz.
+      if (!isDebtRecord && finalPaidAmount < finalTotal) {
+        assertPermission(viewer, STAFF_PERMISSIONS.CHECKOUTS_CREDIT);
+      }
 
       const created = await tx.checkout.create({
         data: {
@@ -548,6 +598,10 @@ checkoutRouter.post(
     const businessId = req.params.businessId as string;
     const checkoutId = req.params.checkoutId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    // Kapanmis bir adisyona sonradan para girmek borc tahsilatidir; borc
+    // takibi ekranindaki tahsilatla ayni yetkiye tabi.
+    const viewer = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(viewer, STAFF_PERMISSIONS.DEBTS_COLLECT);
 
     const checkout = await prisma.checkout.findFirst({
       where: { id: checkoutId, businessId },
@@ -621,6 +675,8 @@ checkoutRouter.patch(
     const businessId = req.params.businessId as string;
     const checkoutId = req.params.checkoutId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const viewer = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(viewer, STAFF_PERMISSIONS.CHECKOUTS_EDIT_CLOSED);
 
     const existing = await prisma.checkout.findFirst({
       where: { id: checkoutId, businessId },
@@ -634,12 +690,7 @@ checkoutRouter.patch(
     });
     if (!existing) throw new AppError('Checkout bulunamadı', 404, ErrorCodes.NOT_FOUND);
 
-    await assertCanManageCheckout({
-      businessId,
-      userId: req.user!.userId,
-      role: req.user!.role as 'BUSINESS_OWNER' | 'STAFF',
-      checkoutStaffId: existing.staffId,
-    });
+    assertCheckoutInScope(viewer, existing.staffId);
 
     const raw = req.body as {
       subtotal?: number;
@@ -736,6 +787,8 @@ checkoutRouter.delete(
     const businessId = req.params.businessId as string;
     const checkoutId = req.params.checkoutId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const viewer = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(viewer, STAFF_PERMISSIONS.CHECKOUTS_CANCEL);
 
     const existing = await prisma.checkout.findFirst({
       where: { id: checkoutId, businessId },
@@ -743,12 +796,7 @@ checkoutRouter.delete(
     });
     if (!existing) throw new AppError('Checkout bulunamadı', 404, ErrorCodes.NOT_FOUND);
 
-    await assertCanManageCheckout({
-      businessId,
-      userId: req.user!.userId,
-      role: req.user!.role as 'BUSINESS_OWNER' | 'STAFF',
-      checkoutStaffId: existing.staffId,
-    });
+    assertCheckoutInScope(viewer, existing.staffId);
 
     // Hard delete degil iptal: gecmis kasa raporlarinin yeniden
     // hesaplanabilir kalmasi ve denetim izinin korunmasi icin satir durur.

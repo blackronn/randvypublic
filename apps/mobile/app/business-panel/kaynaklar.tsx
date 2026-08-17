@@ -30,6 +30,9 @@ import type {
   ResourceType,
   ServiceResourceRequirements,
 } from '@/types/business-panel';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
 
 const TYPE_META: Record<ResourceType, { label: string; color: string; icon: keyof typeof Feather.glyphMap }> = {
   ROOM: { label: 'Oda/Kabin', color: colors.primary, icon: 'home' },
@@ -40,8 +43,10 @@ const TYPE_META: Record<ResourceType, { label: string; color: string; icon: keyo
 const TYPE_ORDER: ResourceType[] = ['ROOM', 'EQUIPMENT', 'OTHER'];
 
 // ─── Ana ekran ───────────────────────────────────────────────────────────────
-export default function KaynaklarScreen() {
+function KaynaklarScreen() {
   const { businessId } = useOwnedBusiness();
+  // Kaynaklari GORMEK `resources.view`; eklemek/duzenlemek ayri anahtar.
+  const canManageResources = useMyPermissions().has(PERM.RESOURCES_MANAGE);
   const qc = useQueryClient();
 
   const formSheetRef = useRef<GorhomBottomSheet>(null);
@@ -85,15 +90,17 @@ export default function KaynaklarScreen() {
       <ScreenHeader
         title="Kaynaklar"
         right={
-          <TouchableOpacity
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            onPress={() => {
-              setEditing(null);
-              formSheetRef.current?.expand();
-            }}
-          >
-            <Feather name="plus" size={22} color={colors.primary} />
-          </TouchableOpacity>
+          canManageResources ? (
+            <TouchableOpacity
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              onPress={() => {
+                setEditing(null);
+                formSheetRef.current?.expand();
+              }}
+            >
+              <Feather name="plus" size={22} color={colors.primary} />
+            </TouchableOpacity>
+          ) : undefined
         }
       />
 
@@ -789,4 +796,11 @@ const s = StyleSheet.create({
 
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], paddingVertical: spacing[3], borderBottomWidth: 1, borderBottomColor: colors.border + '55' },
   checkLabel: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: fontWeight.medium },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(KaynaklarScreen, {
+  any: [PERM.RESOURCES_VIEW],
+  title: 'Kaynaklar',
 });

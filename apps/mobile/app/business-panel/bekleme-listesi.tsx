@@ -32,6 +32,9 @@ import type {
   WaitlistEntry,
   WaitlistStatus,
 } from '@/types/business-panel';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
 
 const STATUS_META: Record<WaitlistStatus, { label: string; color: string }> = {
   WAITING: { label: 'Bekliyor', color: colors.warning },
@@ -68,8 +71,10 @@ function timeWindowLabel(entry: WaitlistEntry): string {
 }
 
 // ─── Ana ekran ───────────────────────────────────────────────────────────────
-export default function BeklemeListesiScreen() {
+function BeklemeListesiScreen() {
   const { businessId } = useOwnedBusiness();
+  // Listeyi GORMEK `waitlist.view`; kayit acmak ayri anahtar.
+  const canManageWaitlist = useMyPermissions().has(PERM.WAITLIST_MANAGE);
   const qc = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<WaitlistStatus | null>(null);
   const [priorityEntry, setPriorityEntry] = useState<WaitlistEntry | null>(null);
@@ -115,12 +120,14 @@ export default function BeklemeListesiScreen() {
       <ScreenHeader
         title="Bekleme Listesi"
         right={
-          <TouchableOpacity
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            onPress={() => formSheetRef.current?.expand()}
-          >
-            <Feather name="plus" size={22} color={colors.primary} />
-          </TouchableOpacity>
+          canManageWaitlist ? (
+            <TouchableOpacity
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              onPress={() => formSheetRef.current?.expand()}
+            >
+              <Feather name="plus" size={22} color={colors.primary} />
+            </TouchableOpacity>
+          ) : undefined
         }
       />
 
@@ -764,4 +771,11 @@ const s = StyleSheet.create({
   modalTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
   stepperRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[3] },
   stepBtn: { width: 44, height: 44, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceContainerLowest },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(BeklemeListesiScreen, {
+  any: [PERM.WAITLIST_VIEW],
+  title: 'Bekleme Listesi',
 });

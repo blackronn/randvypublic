@@ -120,6 +120,14 @@ export interface BusinessStaff {
   isAvailable?: boolean;
   color?: string | null;
   services?: { id: string; name: string }[];
+  /**
+   * Personelin yetki anahtarlari (sadece /staff/manage).
+   *
+   * ALAN HIC GELMEYEBILIR: bakan kisinin `staff.permissions.view` yetkisi
+   * yoksa sunucu baskasinin listesini gondermez. Kendi kaydinda her zaman
+   * dolu gelir. `undefined` "yetkisi yok" degil "goremiyorsun" demektir.
+   */
+  permissions?: string[];
 }
 
 export interface BusinessReview {

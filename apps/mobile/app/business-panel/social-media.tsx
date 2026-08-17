@@ -18,6 +18,8 @@ import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
 
 type Platform_ = 'INSTAGRAM' | 'TIKTOK' | 'FACEBOOK' | 'TWITTER' | 'YOUTUBE' | 'WEBSITE';
 
@@ -32,7 +34,7 @@ const PLATFORMS: { key: Platform_; label: string; icon: keyof typeof Feather.gly
   { key: 'WEBSITE',   label: 'Website',   icon: 'globe',     color: '#0c8a5c', placeholder: 'https://sirketiniz.com' },
 ];
 
-export default function SocialMediaScreen() {
+function SocialMediaScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
@@ -178,4 +180,11 @@ const s = StyleSheet.create({
     }),
   },
   saveBtnText: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.white },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(SocialMediaScreen, {
+  any: [PERM.SOCIAL_MANAGE],
+  title: 'Sosyal Medya',
 });

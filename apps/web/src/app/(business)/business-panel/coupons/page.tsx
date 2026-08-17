@@ -13,6 +13,9 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
+import { NoPermission } from '@/components/business/NoPermission';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { PanelErrorBox } from '@/components/business/PanelErrorBox';
 import { Badge } from '@/components/ui/Badge';
@@ -77,9 +80,13 @@ function scopeLabel(coupon: BusinessCoupon): string {
 }
 
 export default function CouponsPage() {
-  const { data: business, isOwner } = useOwnedBusiness();
+  const { data: business } = useOwnedBusiness();
+  const { can, isLoading: permsLoading } = useMyPermissions();
   const qc = useQueryClient();
   const businessId = business?.id;
+
+  const canView = can(PERMISSIONS.COUPONS_VIEW);
+  const canManage = can(PERMISSIONS.COUPONS_MANAGE);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<BusinessCoupon | null>(null);
@@ -91,18 +98,12 @@ export default function CouponsPage() {
     queryKey: ['business-coupons', businessId],
     queryFn: () =>
       api.get<{ data: BusinessCoupon[] }>(`/api/businesses/${businessId}/coupons`).then(unwrap),
-    enabled: !!businessId,
+    enabled: !!businessId && canView,
   });
 
   const coupons = couponsQuery.data ?? [];
 
-  if (business && !isOwner) {
-    return (
-      <div className="p-6 sm:p-8 max-w-3xl">
-        <PanelErrorBox message="Kupon yönetimini yalnızca işletme sahibi kullanabilir." />
-      </div>
-    );
-  }
+  if (!permsLoading && !canView) return <NoPermission />;
 
   const openCreate = () => {
     setEditing(null);
@@ -159,9 +160,11 @@ export default function CouponsPage() {
         title="Kuponlar"
         subtitle="İndirim kodlarını tanımla, kullanım limitlerini belirle"
         right={
-          <Button size="sm" onClick={openCreate} disabled={!businessId}>
-            <Plus size={14} /> Kupon Ekle
-          </Button>
+          canManage ? (
+            <Button size="sm" onClick={openCreate} disabled={!businessId}>
+              <Plus size={14} /> Kupon Ekle
+            </Button>
+          ) : undefined
         }
       />
 
@@ -221,22 +224,26 @@ export default function CouponsPage() {
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => openEdit(coupon)}
-                  aria-label="Kuponu düzenle"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-primary/10 hover:text-primary"
-                >
-                  <Pencil size={16} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openRemove(coupon)}
-                  aria-label="Kuponu sil"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-red-50 hover:text-danger"
-                >
-                  <Trash2 size={16} />
-                </button>
+                {canManage && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openEdit(coupon)}
+                      aria-label="Kuponu düzenle"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-primary/10 hover:text-primary"
+                    >
+                      <Pencil size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openRemove(coupon)}
+                      aria-label="Kuponu sil"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-red-50 hover:text-danger"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           ))}

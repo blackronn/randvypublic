@@ -12,13 +12,16 @@
  * Gizli ekranlar (staff, services, settings, ...) Stack içinde ayrı route
  * olarak kalır; menu'den `router.push('/business-panel/staff')` ile açılır.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import PagerView from 'react-native-pager-view';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fontSize, fontWeight } from '@/constants/theme';
+import { LoadingSpinner } from '@/components/ui';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERM, type PermissionKey } from '@/constants/permissions';
 
 import TodayScreen from './_today';
 import CalendarScreen from './_calendar';
@@ -31,18 +34,35 @@ interface TabDef {
   key: PanelTab;
   label: string;
   icon: keyof typeof Feather.glyphMap;
+  /** En az biri gerekli; bos ise sekme herkese acik. */
+  perm?: PermissionKey[];
 }
 
-const TABS: TabDef[] = [
-  { key: 'index', label: 'Bugün', icon: 'sun' },
-  { key: 'calendar', label: 'Takvim', icon: 'calendar' },
-  { key: 'musteriler', label: 'Müşteriler', icon: 'users' },
+/**
+ * Sekmeler de yetkiye bagli.
+ *
+ * Randevu gorme yetkisi olmayan birine bos bir takvim gostermek yerine sekmeyi
+ * hic acmiyoruz. Menu her zaman durur — yoksa kullanicinin cikis yapacagi yer
+ * kalmazdi.
+ */
+const ALL_TABS: TabDef[] = [
+  { key: 'index', label: 'Bugün', icon: 'sun', perm: [PERM.APPOINTMENTS_VIEW_OWN] },
+  { key: 'calendar', label: 'Takvim', icon: 'calendar', perm: [PERM.APPOINTMENTS_VIEW_OWN] },
+  { key: 'musteriler', label: 'Müşteriler', icon: 'users', perm: [PERM.CUSTOMERS_VIEW] },
   { key: 'menu', label: 'Menü', icon: 'menu' },
 ];
 
 export default function BusinessPanelMaster() {
   const insets = useSafeAreaInsets();
   const pagerRef = useRef<PagerView>(null);
+  const perm = useMyPermissions();
+
+  // Yetkiler cozulene kadar sekme listesi kesinlesmez; eksik bir listeyle
+  // PagerView'i mount edip sonra degistirmek sayfa indekslerini kaydiriyor.
+  const TABS = useMemo(
+    () => ALL_TABS.filter((t) => !t.perm || perm.hasAny(...t.perm)),
+    [perm],
+  );
 
   // URL'den initial tab al (/business-panel?tab=calendar)
   const params = useLocalSearchParams<{ tab?: string; focusAt?: string; focusNonce?: string }>();
@@ -91,16 +111,23 @@ export default function BusinessPanelMaster() {
     }, [currentIndex]),
   );
 
-  // URL tab parametresi değiştiyse pager'ı senkron tut
+  // URL tab parametresi değiştiyse pager'ı senkron tut.
+  //
+  // `perm.isLoading` de dinleniyor: baslangic indeksi ilk render'da hesaplaniyor
+  // ama sekme listesi o an henuz kesinlesmemis oluyor. Yetkiler gelince
+  // /business-panel?tab=calendar ile acilan ekran dogru sekmeye kaymazdi.
   useEffect(() => {
+    if (perm.isLoading) return;
     if (initialTabKey && initialIndex >= 0 && initialIndex !== currentIndex) {
       pagerRef.current?.setPage(initialIndex);
       setCurrentIndex(initialIndex);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialTabKey]);
+  }, [initialTabKey, perm.isLoading]);
 
   const bottomPad = Math.max(insets.bottom, 8);
+
+  if (perm.isLoading) return <LoadingSpinner fullScreen message="Yükleniyor..." />;
 
   return (
     <View style={styles.container}>
@@ -115,18 +142,16 @@ export default function BusinessPanelMaster() {
         }}
         offscreenPageLimit={1}
       >
-        <View key="today" style={styles.page} collapsable={false}>
-          <TodayScreen />
-        </View>
-        <View key="calendar" style={styles.page} collapsable={false}>
-          <CalendarScreen focusAt={params.focusAt} focusNonce={params.focusNonce} />
-        </View>
-        <View key="customers" style={styles.page} collapsable={false}>
-          <CustomersScreen />
-        </View>
-        <View key="menu" style={styles.page} collapsable={false}>
-          <MenuScreen />
-        </View>
+        {TABS.map((t) => (
+          <View key={t.key} style={styles.page} collapsable={false}>
+            {t.key === 'index' && <TodayScreen />}
+            {t.key === 'calendar' && (
+              <CalendarScreen focusAt={params.focusAt} focusNonce={params.focusNonce} />
+            )}
+            {t.key === 'musteriler' && <CustomersScreen />}
+            {t.key === 'menu' && <MenuScreen />}
+          </View>
+        ))}
       </PagerView>
 
       {/* Custom bottom tab bar */}

@@ -3,6 +3,11 @@ import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { prisma } from '@appointly/database';
 import { businessesService } from './businesses.service.js';
 import { buildReportCsv, reportFileName } from './report-export.js';
+import {
+  STAFF_PERMISSIONS,
+  assertPermission,
+  resolveViewerScope,
+} from '../../lib/staff-permissions.js';
 
 export class BusinessesController {
   list = asyncHandler(async (req: Request, res: Response) => {
@@ -111,6 +116,12 @@ export class BusinessesController {
   /** Gelir raporunu Excel'de acilabilen CSV olarak indirir. */
   exportReports = asyncHandler(async (req: Request, res: Response) => {
     const businessId = req.params.id;
+    // Disa aktarim ayri bir yetki: raporu ekranda gorebilen herkes onu dosya
+    // olarak disariya cikarabilmemeli. getReports zaten REPORTS_VIEW_OWN
+    // ariyor ve kapsami daraltiyor; burada yalnizca indirme hakki sorulur.
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.REPORTS_EXPORT);
+
     const report = await businessesService.getReports(
       businessId,
       req.user!.userId,

@@ -23,6 +23,8 @@ import { tr } from 'date-fns/locale';
 import { useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERM } from '@/constants/permissions';
 import { LoadingSpinner } from '@/components/ui';
 import { api } from '@/services/api';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
@@ -72,7 +74,12 @@ function apiErrorMessage(error: unknown, fallback: string): string {
 
 export default function MusterilerScreen() {
   const insets = useSafeAreaInsets();
-  const { businessId, isOwner } = useOwnedBusiness();
+  const { businessId } = useOwnedBusiness();
+  // Musteri defterindeki her aksiyon ayri bir yetki: ekleme, rehberden aktarim
+  // ve engelleme ayni kisiye acik olmak zorunda degil.
+  const perm = useMyPermissions();
+  const canAdd = perm.has(PERM.CUSTOMERS_MANAGE);
+  const canImport = perm.has(PERM.CUSTOMERS_IMPORT);
   const qc = useQueryClient();
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -109,21 +116,25 @@ export default function MusterilerScreen() {
           <Text style={s.title}>Müşteriler</Text>
           {customers.length > 0 && <Text style={s.count}>{customers.length} kişi</Text>}
         </View>
-        <TouchableOpacity
-          style={s.contactsBtn}
-          activeOpacity={0.8}
-          onPress={() => { setOpenWithContacts(true); setModalOpen(true); }}
-        >
-          <Feather name="book-open" size={18} color={colors.primary} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={s.addBtn}
-          activeOpacity={0.8}
-          onPress={() => { setOpenWithContacts(false); setModalOpen(true); }}
-        >
-          <Feather name="plus" size={18} color={colors.white} />
-          <Text style={s.addBtnText}>Yeni</Text>
-        </TouchableOpacity>
+        {canImport && (
+          <TouchableOpacity
+            style={s.contactsBtn}
+            activeOpacity={0.8}
+            onPress={() => { setOpenWithContacts(true); setModalOpen(true); }}
+          >
+            <Feather name="book-open" size={18} color={colors.primary} />
+          </TouchableOpacity>
+        )}
+        {canAdd && (
+          <TouchableOpacity
+            style={s.addBtn}
+            activeOpacity={0.8}
+            onPress={() => { setOpenWithContacts(false); setModalOpen(true); }}
+          >
+            <Feather name="plus" size={18} color={colors.white} />
+            <Text style={s.addBtnText}>Yeni</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* ── Arama ── */}
@@ -171,7 +182,7 @@ export default function MusterilerScreen() {
             <Text style={s.emptyText}>
               {query ? 'Eşleşen müşteri bulunamadı' : 'Henüz müşteri yok'}
             </Text>
-            {!query && (
+            {!query && canAdd && (
               <TouchableOpacity
                 style={s.emptyCta}
                 activeOpacity={0.8}
@@ -237,7 +248,8 @@ export default function MusterilerScreen() {
       <CustomerDetailModal
         customer={selected}
         businessId={businessId}
-        isOwner={isOwner}
+        canBlock={perm.has(PERM.CUSTOMERS_BLOCK)}
+        canManageNotes={perm.has(PERM.CUSTOMERS_NOTES_MANAGE)}
         onClose={() => setSelected(null)}
         onUpdated={(updated) => {
           setSelected(updated);
@@ -982,13 +994,17 @@ function Field({
 function CustomerDetailModal({
   customer,
   businessId,
-  isOwner,
+  canBlock,
+  canManageNotes,
   onClose,
   onUpdated,
 }: {
   customer: Customer | null;
   businessId: string | null;
-  isOwner: boolean;
+  /** `customers.block` — engelleme dugmesi bu yetkiyle cikar. */
+  canBlock: boolean;
+  /** `customers.notes.manage` — not alani yetkisizde salt okunur olur. */
+  canManageNotes: boolean;
   onClose: () => void;
   onUpdated: (customer: Customer) => void;
 }) {
@@ -1244,26 +1260,31 @@ function CustomerDetailModal({
             <TextInput
               value={note}
               onChangeText={setNote}
-              placeholder="Bu müşteriye özel not ekle..."
+              editable={canManageNotes}
+              placeholder={
+                canManageNotes ? 'Bu müşteriye özel not ekle...' : 'Not yazma yetkiniz yok'
+              }
               placeholderTextColor={colors.textTertiary}
               multiline
               maxLength={1000}
               style={d.noteInput}
               textAlignVertical="top"
             />
-            <View style={d.noteFooter}>
-              <Text style={d.noteCount}>{note.length}/1000</Text>
-              <TouchableOpacity
-                style={[d.noteSave, savingNote && { opacity: 0.55 }]}
-                onPress={() => void saveNote()}
-                disabled={savingNote || note.trim() === (customer.notes ?? '').trim()}
-              >
-                <Text style={d.noteSaveText}>{savingNote ? 'Kaydediliyor...' : 'Notu Kaydet'}</Text>
-              </TouchableOpacity>
-            </View>
+            {canManageNotes && (
+              <View style={d.noteFooter}>
+                <Text style={d.noteCount}>{note.length}/1000</Text>
+                <TouchableOpacity
+                  style={[d.noteSave, savingNote && { opacity: 0.55 }]}
+                  onPress={() => void saveNote()}
+                  disabled={savingNote || note.trim() === (customer.notes ?? '').trim()}
+                >
+                  <Text style={d.noteSaveText}>{savingNote ? 'Kaydediliyor...' : 'Notu Kaydet'}</Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
 
-          {isOwner ? (
+          {canBlock ? (
             <TouchableOpacity
               style={[d.blockButton, customer.isBlocked && d.unblockButton, updatingBlock && { opacity: 0.55 }]}
               activeOpacity={0.75}

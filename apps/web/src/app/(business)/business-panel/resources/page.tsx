@@ -9,6 +9,9 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
+import { NoPermission } from '@/components/business/NoPermission';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { PanelErrorBox } from '@/components/business/PanelErrorBox';
 import { Badge } from '@/components/ui/Badge';
@@ -63,9 +66,13 @@ function formatBlackoutRange(blackout: ResourceBlackout): string {
 }
 
 export default function ResourcesPage() {
-  const { data: business, isOwner } = useOwnedBusiness();
+  const { data: business } = useOwnedBusiness();
+  const { can, isLoading: permsLoading } = useMyPermissions();
   const qc = useQueryClient();
   const businessId = business?.id;
+
+  const canView = can(PERMISSIONS.RESOURCES_VIEW);
+  const canManage = can(PERMISSIONS.RESOURCES_MANAGE);
 
   // Kaynak formu
   const [formOpen, setFormOpen] = useState(false);
@@ -105,14 +112,14 @@ export default function ResourcesPage() {
       api
         .get<{ data: BusinessResource[] }>(`/api/businesses/${businessId}/resources`)
         .then(unwrap),
-    enabled: !!businessId && isOwner,
+    enabled: !!businessId && canView,
   });
 
   const servicesQuery = useQuery({
     queryKey: ['business-resource-services', businessId],
     queryFn: () =>
       api.get<{ data: BusinessService[] }>(`/api/businesses/${businessId}/services`).then(unwrap),
-    enabled: !!businessId && isOwner,
+    enabled: !!businessId && canView,
   });
 
   const resources = useMemo(() => resourcesQuery.data ?? [], [resourcesQuery.data]);
@@ -331,13 +338,7 @@ export default function ResourcesPage() {
     }
   };
 
-  if (business && !isOwner) {
-    return (
-      <div className="p-6 sm:p-8 max-w-3xl">
-        <PanelErrorBox message="Kaynak yönetimini yalnızca işletme sahibi kullanabilir." />
-      </div>
-    );
-  }
+  if (!permsLoading && !canView) return <NoPermission />;
 
   const blackoutList = blackoutTarget ? sessionBlackouts[blackoutTarget.id] ?? [] : [];
 
@@ -347,9 +348,11 @@ export default function ResourcesPage() {
         title="Kaynaklar"
         subtitle="Oda, kabin ve ekipmanları tanımla; hizmetlere bağla"
         right={
-          <Button size="sm" onClick={openCreate}>
-            <Plus size={14} /> Kaynak Ekle
-          </Button>
+          canManage ? (
+            <Button size="sm" onClick={openCreate}>
+              <Plus size={14} /> Kaynak Ekle
+            </Button>
+          ) : undefined
         }
       />
 
@@ -405,6 +408,8 @@ export default function ResourcesPage() {
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
+                {canManage && (
+                <>
                 <button
                   type="button"
                   onClick={() => openBlackouts(resource)}
@@ -437,13 +442,16 @@ export default function ResourcesPage() {
                 >
                   <Trash2 size={16} />
                 </button>
+                </>
+                )}
               </div>
             </div>
           ))}
         </div>
       )}
 
-      {/* Hizmet - kaynak eşlemesi */}
+      {/* Hizmet - kaynak eşlemesi — kaynak yönetimi yetkisine bağlı. */}
+      {canManage && (
       <div className="bg-white rounded-xl border border-border-soft p-5 mt-8">
         <h2 className="font-semibold">Hizmet - Kaynak Eşlemesi</h2>
         <p className="text-sm text-ink-dim mt-1 leading-6">
@@ -547,6 +555,7 @@ export default function ResourcesPage() {
           )}
         </div>
       </div>
+      )}
 
       {/* Kaynak formu */}
       <Modal

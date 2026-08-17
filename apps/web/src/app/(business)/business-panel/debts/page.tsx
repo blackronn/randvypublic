@@ -11,6 +11,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { PanelHeader } from '@/components/business/PanelHeader';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { PanelErrorBox } from '@/components/business/PanelErrorBox';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
@@ -157,7 +159,10 @@ function DebtorDetailModal({
   onClose: () => void;
 }) {
   const qc = useQueryClient();
-  const { isOwner } = useOwnedBusiness();
+  const { can } = useMyPermissions();
+  // Tahsilat almak ile alinmis tahsilati geri almak ayri anahtarlar.
+  const canCollect = can(PERMISSIONS.DEBTS_COLLECT);
+  const canCancelPayment = can(PERMISSIONS.DEBTS_PAYMENT_CANCEL);
   const params = debtorParams(debtor);
 
   const { data, isLoading, isError, refetch } = useQuery({
@@ -291,7 +296,8 @@ function DebtorDetailModal({
             </div>
           </div>
 
-          {/* Tahsilat formu */}
+          {/* Tahsilat formu — yalnızca tahsilat yetkisi olana açılır. */}
+          {canCollect && (
           <div className="border border-border-soft rounded-lg p-4 space-y-3">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-dim">
               Tahsilat Al
@@ -361,6 +367,7 @@ function DebtorDetailModal({
               bugünün tarihiyle girer.
             </p>
           </div>
+          )}
 
           {/* Adisyon geçmişi */}
           <div>
@@ -409,7 +416,7 @@ function DebtorDetailModal({
                             <span className="text-success font-medium">
                               +{money(payment.amount)}
                             </span>
-                            {isOwner && (
+                            {canCancelPayment && (
                               <button
                                 type="button"
                                 onClick={() => void cancelPayment(payment.id, payment.amount)}

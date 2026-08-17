@@ -33,6 +33,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERM } from '@/constants/permissions';
 import { useAuthStore } from '@/stores/auth.store';
 import { api } from '@/services/api';
 import { Badge, Button, LoadingSpinner } from '@/components/ui';
@@ -290,6 +292,9 @@ export default function BusinessCalendarScreen({
   const router = useRouter();
   const { businessId, business } = useOwnedBusiness();
   const currentUserId = useAuthStore((s) => s.user?.id);
+  // Randevu ACMA ayri bir yetki: takvimi gorebilen herkes randevu yazamaz.
+  const perm = useMyPermissions();
+  const canCreateAppointment = perm.has(PERM.APPOINTMENTS_CREATE_OWN);
   const insets = useSafeAreaInsets();
 
   const manualSheetRef = useRef<GorhomBottomSheet>(null);
@@ -1188,17 +1193,19 @@ export default function BusinessCalendarScreen({
         </ScrollView>
       )}
 
-      {/* ── Extended FAB: "Yeni Randevu" ── */}
-      <TouchableOpacity
-        style={styles.fab}
-        onPress={() => openManualSheet()}
-        activeOpacity={0.85}
-        accessibilityRole="button"
-        accessibilityLabel="Yeni randevu ekle"
-      >
-        <Feather name="plus" size={20} color={colors.white} />
-        <Text style={styles.fabLabel}>Yeni Randevu</Text>
-      </TouchableOpacity>
+      {/* ── Extended FAB: "Yeni Randevu" (yetkiye bagli) ── */}
+      {canCreateAppointment && (
+        <TouchableOpacity
+          style={styles.fab}
+          onPress={() => openManualSheet()}
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel="Yeni randevu ekle"
+        >
+          <Feather name="plus" size={20} color={colors.white} />
+          <Text style={styles.fabLabel}>Yeni Randevu</Text>
+        </TouchableOpacity>
+      )}
 
       {/* ── Manual Appointment Sheet ── */}
       <AppBottomSheet

@@ -9,14 +9,36 @@ import {
 import { prisma } from '@appointly/database';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  assertPermission,
+  resolveViewerScope,
+  type StaffPermission,
+  STAFF_PERMISSIONS,
+} from '../../lib/staff-permissions.js';
 import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { packagesService, type PackageActor } from './packages.service.js';
 
 export const packagesRouter = Router({ mergeParams: true });
 
-async function authorize(req: { params: Record<string, string>; user?: { userId: string; role: string } }) {
+/**
+ * Uyelik + (varsa) yetki kontrolu, ardindan islemi defterde imzalayacak
+ * aktoru cozer.
+ *
+ * `permission` verilmezse yalnizca uyelik aranir. Katalogda PACKAGES_VIEW
+ * DIYE BIR ANAHTAR YOK: paket sablonu listesini hem satis yapan hem de
+ * sablonu duzenleyen personel goruyor, ikisinden birini sormak digerinin
+ * ekranini bosaltirdi. Okuma uclari bu yuzden uyelik seviyesinde kaldi.
+ */
+async function authorize(
+  req: { params: Record<string, string>; user?: { userId: string; role: string } },
+  permission?: StaffPermission,
+) {
   const businessId = req.params.businessId;
   await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+  if (permission) {
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, permission);
+  }
   const staff = await prisma.staff.findFirst({
     where: { businessId, userId: req.user!.userId, isActive: true },
     select: { id: true },
@@ -55,7 +77,7 @@ packagesRouter.post(
   '/templates', authenticate, requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [param('businessId').isUUID(), ...templateBody], validateRequest,
   asyncHandler(async (req, res) => {
-    const { businessId } = await authorize(req);
+    const { businessId } = await authorize(req, STAFF_PERMISSIONS.PACKAGES_TEMPLATES_MANAGE);
     sendSuccess(res, await packagesService.createTemplate(businessId, req.body), 201);
   }),
 );
@@ -79,7 +101,7 @@ packagesRouter.patch(
     body('selectedStaffIds.*').isUUID(),
   ], validateRequest,
   asyncHandler(async (req, res) => {
-    const { businessId } = await authorize(req);
+    const { businessId } = await authorize(req, STAFF_PERMISSIONS.PACKAGES_TEMPLATES_MANAGE);
     sendSuccess(res, await packagesService.updateTemplate(businessId, req.params.templateId, req.body));
   }),
 );
@@ -88,7 +110,7 @@ packagesRouter.delete(
   '/templates/:templateId', authenticate, requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [param('businessId').isUUID(), param('templateId').isUUID()], validateRequest,
   asyncHandler(async (req, res) => {
-    const { businessId } = await authorize(req);
+    const { businessId } = await authorize(req, STAFF_PERMISSIONS.PACKAGES_TEMPLATES_MANAGE);
     sendSuccess(res, await packagesService.deleteTemplate(businessId, req.params.templateId));
   }),
 );
@@ -110,7 +132,7 @@ packagesRouter.post(
     body('notes').optional({ nullable: true }).isString().isLength({ max: 1000 }),
   ], validateRequest,
   asyncHandler(async (req, res) => {
-    const { businessId, actor } = await authorize(req);
+    const { businessId, actor } = await authorize(req, STAFF_PERMISSIONS.PACKAGES_SELL);
     sendSuccess(res, await packagesService.sell(businessId, req.body, actor), 201);
   }),
 );
@@ -145,7 +167,7 @@ packagesRouter.post(
     body('direction').isIn(['DEBIT', 'CREDIT']), body('reason').trim().isLength({ min: 1, max: 500 }),
   ], validateRequest,
   asyncHandler(async (req, res) => {
-    const { businessId, actor } = await authorize(req);
+    const { businessId, actor } = await authorize(req, STAFF_PERMISSIONS.PACKAGES_ADJUST);
     sendSuccess(res, await packagesService.manualAdjust(
       businessId, req.params.customerPackageId, req.body, actor,
     ));
@@ -162,7 +184,7 @@ packagesRouter.post(
     body('extensionDays').optional().isInt({ min: 1, max: 3650 }),
   ], validateRequest,
   asyncHandler(async (req, res) => {
-    const { businessId, actor } = await authorize(req);
+    const { businessId, actor } = await authorize(req, STAFF_PERMISSIONS.PACKAGES_ADJUST);
     sendSuccess(res, await packagesService.lifecycleAction(
       businessId, req.params.customerPackageId, req.body, actor,
     ));
@@ -177,7 +199,7 @@ packagesRouter.put(
     body('customerPackageId').isUUID(), body('itemId').isUUID(),
   ], validateRequest,
   asyncHandler(async (req, res) => {
-    const { businessId, actor } = await authorize(req);
+    const { businessId, actor } = await authorize(req, STAFF_PERMISSIONS.PACKAGES_SELL);
     sendSuccess(res, await packagesService.bindAppointmentServiceUsage(
       businessId, req.params.appointmentServiceId, req.body, actor,
     ));
@@ -189,7 +211,7 @@ packagesRouter.delete(
   authenticate, requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [param('businessId').isUUID(), param('appointmentServiceId').isUUID()], validateRequest,
   asyncHandler(async (req, res) => {
-    const { businessId, actor } = await authorize(req);
+    const { businessId, actor } = await authorize(req, STAFF_PERMISSIONS.PACKAGES_SELL);
     sendSuccess(res, await packagesService.releaseAppointmentServiceUsage(
       businessId, req.params.appointmentServiceId, actor,
     ));

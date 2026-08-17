@@ -4,6 +4,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
@@ -140,7 +142,14 @@ export default function CheckoutPage() {
 function CheckoutList() {
   const router = useRouter();
   const { data: business } = useOwnedBusiness();
+  const { can } = useMyPermissions();
   const qc = useQueryClient();
+
+  // Adisyon kesmek, kapanmis adisyonu duzeltmek ve iptal etmek ayri anahtarlar.
+  const canCreate = can(PERMISSIONS.CHECKOUTS_CREATE);
+  const canEditClosed = can(PERMISSIONS.CHECKOUTS_EDIT_CLOSED);
+  const canCancel = can(PERMISSIONS.CHECKOUTS_CANCEL);
+
   const [period, setPeriod] = useState<Period>('today');
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -189,9 +198,11 @@ function CheckoutList() {
         title="Adisyon & Satışlar"
         subtitle="Satış oluştur, tahsilat al ve geçmişi gör"
         right={
-          <Button size="sm" onClick={() => router.push('/business-panel/checkout?mode=new')}>
-            Yeni Ödeme
-          </Button>
+          canCreate ? (
+            <Button size="sm" onClick={() => router.push('/business-panel/checkout?mode=new')}>
+              Yeni Ödeme
+            </Button>
+          ) : undefined
         }
       />
 
@@ -292,23 +303,27 @@ function CheckoutList() {
                   </td>
                   <td className="p-3">
                     <div className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        onClick={() => router.push(`/business-panel/checkout?mode=new&edit=${c.id}`)}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-primary/10 hover:text-primary"
-                        aria-label="Adisyonu düzenle"
-                      >
-                        <Pencil size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(c)}
-                        disabled={deletingId === c.id}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-red-50 hover:text-danger disabled:opacity-50"
-                        aria-label="Adisyonu iptal et"
-                      >
-                        <Trash2 size={16} />
-                      </button>
+                      {canEditClosed && (
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/business-panel/checkout?mode=new&edit=${c.id}`)}
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-primary/10 hover:text-primary"
+                          aria-label="Adisyonu düzenle"
+                        >
+                          <Pencil size={16} />
+                        </button>
+                      )}
+                      {canCancel && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDelete(c)}
+                          disabled={deletingId === c.id}
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-red-50 hover:text-danger disabled:opacity-50"
+                          aria-label="Adisyonu iptal et"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -339,7 +354,11 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
   const sp = useSearchParams();
   const router = useRouter();
   const { data: business } = useOwnedBusiness();
+  const { can } = useMyPermissions();
   const qc = useQueryClient();
+
+  // Kupon uygulamak adisyon kesmekten ayri bir anahtar.
+  const canUseCoupon = can(PERMISSIONS.CHECKOUTS_COUPON);
 
   const appointmentId = sp.get('appointmentId') || undefined;
   const staffId = sp.get('staffId') || undefined;
@@ -713,8 +732,8 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
           </div>
         </div>
 
-        {/* Kupon — yalnızca yeni adisyonda ve kalem dökümü varken */}
-        {!checkoutId && (
+        {/* Kupon — yalnızca yeni adisyonda, kalem dökümü varken ve yetkiliyken */}
+        {!checkoutId && canUseCoupon && (
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2">
               Kupon Kodu (isteğe bağlı)

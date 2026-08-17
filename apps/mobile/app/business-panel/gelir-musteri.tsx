@@ -30,6 +30,8 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { ReportData } from '@/types/business-panel';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
 
 const PERIOD_LABEL: Record<string, string> = {
   today: 'Bugün',
@@ -41,7 +43,7 @@ function money(value: number): string {
   return `₺${value.toLocaleString('tr-TR')}`;
 }
 
-export default function GelirMusteriScreen() {
+function GelirMusteriScreen() {
   const { businessId } = useOwnedBusiness();
   const params = useLocalSearchParams<{ from?: string; to?: string; period?: string }>();
   const from = params.from ?? '';
@@ -264,4 +266,11 @@ const s = StyleSheet.create({
 
   empty: { alignItems: 'center', paddingVertical: spacing[8], gap: spacing[2] },
   emptyText: { fontSize: fontSize.sm, color: colors.textSecondary },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(GelirMusteriScreen, {
+  any: [PERM.REPORTS_VIEW_OWN],
+  title: 'Müşteriye Göre Gelir',
 });

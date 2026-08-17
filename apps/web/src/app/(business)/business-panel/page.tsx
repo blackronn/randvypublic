@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, DollarSign, Users, TrendingUp, Check, X, Zap } from '@/components/icons';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { formatPrice } from '@/lib/utils';
 import { formatIstanbulDate, formatIstanbulTime, formatLocalDate } from '@/lib/local-date';
@@ -18,16 +20,22 @@ interface Stats {
 
 export default function TodayPage() {
   const { data: business, summary, staffId } = useOwnedBusiness();
+  const { can } = useMyPermissions();
   const queryClient = useQueryClient();
   const [autoConfirm, setAutoConfirm] = useState(false);
   const [autoSaving, setAutoSaving] = useState(false);
   const [actionError, setActionError] = useState('');
 
+  // Bugün ekranı herkese açık; içindeki bölümler tek tek yetkiye bağlı.
+  const canSeeStats = can(PERMISSIONS.REPORTS_VIEW_OWN);
+  const canSeeAppointments = can(PERMISSIONS.APPOINTMENTS_VIEW_OWN);
+  const canManageAppointments = can(PERMISSIONS.APPOINTMENTS_MANAGE_OWN);
+
   // mine=true → owner/staff sadece kendi randevu istatistiklerini görür.
   const { data: stats, isLoading } = useQuery({
     queryKey: ['business-stats', business?.id, 'mine'],
     queryFn: () => api.get<{ data: Stats }>(`/api/businesses/${business!.id}/stats?mine=true`).then(unwrap),
-    enabled: !!business,
+    enabled: !!business && canSeeStats,
   });
 
   const { data: staffProfiles } = useQuery({
@@ -88,6 +96,7 @@ export default function TodayPage() {
         </div>
       )}
 
+      {canSeeStats && (
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <StatCard
           icon={<Calendar size={18} />}
@@ -114,6 +123,7 @@ export default function TodayPage() {
           color="info"
         />
       </div>
+      )}
 
       <div className={`mb-6 flex items-center gap-4 rounded-xl border p-4 ${autoConfirm ? 'border-emerald-200 bg-emerald-50' : 'border-border-soft bg-white'}`}>
         <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${autoConfirm ? 'bg-emerald-600 text-white' : 'bg-primary-100 text-primary'}`}><Zap size={18} /></div>
@@ -127,20 +137,28 @@ export default function TodayPage() {
       </div>
       {actionError && <p className="mb-4 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700">{actionError}</p>}
 
-      <div className="mb-6 bg-white rounded-xl border border-border-soft p-6">
-        <h2 className="font-semibold mb-4">Onay Bekleyenler</h2>
-        <PendingAppointments businessId={business?.id} onError={setActionError} />
-      </div>
+      {canSeeAppointments && (
+        <>
+          <div className="mb-6 bg-white rounded-xl border border-border-soft p-6">
+            <h2 className="font-semibold mb-4">Onay Bekleyenler</h2>
+            <PendingAppointments
+              businessId={business?.id}
+              canAct={canManageAppointments}
+              onError={setActionError}
+            />
+          </div>
 
-      <div className="bg-white rounded-xl border border-border-soft p-6">
-        <h2 className="font-semibold mb-4">Yaklaşan Randevular</h2>
-        <UpcomingAppointments businessId={business?.id} />
-      </div>
+          <div className="bg-white rounded-xl border border-border-soft p-6">
+            <h2 className="font-semibold mb-4">Yaklaşan Randevular</h2>
+            <UpcomingAppointments businessId={business?.id} />
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-function PendingAppointments({ businessId, onError }: { businessId?: string; onError: (message: string) => void }) {
+function PendingAppointments({ businessId, canAct, onError }: { businessId?: string; canAct: boolean; onError: (message: string) => void }) {
   const queryClient = useQueryClient();
   const [processingId, setProcessingId] = useState<string | null>(null);
   const { data, isLoading } = useQuery({
@@ -174,8 +192,12 @@ function PendingAppointments({ businessId, onError }: { businessId?: string; onE
     <div key={appointment.id} className="flex flex-wrap items-center gap-3 py-3">
       <div className="w-14 shrink-0 font-semibold text-primary">{formatIstanbulTime(appointment.startTime)}</div>
       <div className="min-w-0 flex-1"><p className="text-sm font-medium">{appointment.customer?.firstName ?? appointment.walkInName ?? 'Müşteri'} {appointment.customer?.lastName ?? ''}</p><p className="text-xs text-ink-dim">{appointmentServiceNames(appointment, ' + ')} · {appointment.staff?.firstName}</p></div>
-      <button title="Onayla" disabled={processingId === appointment.id} onClick={() => void act(appointment.id, 'confirm')} className="grid h-9 w-9 place-items-center rounded-lg bg-emerald-100 text-emerald-700 disabled:opacity-50"><Check size={17} /></button>
-      <button title="Reddet" disabled={processingId === appointment.id} onClick={() => void act(appointment.id, 'cancel')} className="grid h-9 w-9 place-items-center rounded-lg bg-rose-100 text-rose-700 disabled:opacity-50"><X size={17} /></button>
+      {canAct && (
+        <>
+          <button title="Onayla" disabled={processingId === appointment.id} onClick={() => void act(appointment.id, 'confirm')} className="grid h-9 w-9 place-items-center rounded-lg bg-emerald-100 text-emerald-700 disabled:opacity-50"><Check size={17} /></button>
+          <button title="Reddet" disabled={processingId === appointment.id} onClick={() => void act(appointment.id, 'cancel')} className="grid h-9 w-9 place-items-center rounded-lg bg-rose-100 text-rose-700 disabled:opacity-50"><X size={17} /></button>
+        </>
+      )}
     </div>
   ))}</div>;
 }

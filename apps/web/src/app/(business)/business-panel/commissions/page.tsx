@@ -17,6 +17,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { PanelErrorBox } from '@/components/business/PanelErrorBox';
 import { DatePresetFilter } from '@/components/business/DatePresetFilter';
@@ -91,28 +93,33 @@ function staffName(staff: { firstName: string; lastName?: string | null } | null
 }
 
 export default function CommissionsPage() {
-  const { data: business, isOwner } = useOwnedBusiness();
+  const { data: business } = useOwnedBusiness();
+  const { can } = useMyPermissions();
   const businessId = business?.id;
 
-  // Personelde kural sekmesi hiç yok: uç 403 döner.
+  // Kural sekmesi ayri anahtar; yetkisi olmayanda hiç çizilmez, uç zaten 403 döner.
+  const canViewRules = can(PERMISSIONS.COMMISSIONS_RULES_VIEW);
+  const canViewAll = can(PERMISSIONS.COMMISSIONS_VIEW_ALL);
+  const canPayout = can(PERMISSIONS.COMMISSIONS_PAYOUT);
+
   const [tab, setTab] = useState<Tab>('summary');
 
   useEffect(() => {
-    if (isOwner) setTab('rules');
-  }, [isOwner]);
+    if (canViewRules) setTab('rules');
+  }, [canViewRules]);
 
   return (
     <div className="p-6 sm:p-8 max-w-5xl">
       <PanelHeader
         title="Prim"
         subtitle={
-          isOwner
+          canViewRules
             ? 'Prim kurallarını tanımla, hak edişleri ve ödemeleri izle'
-            : 'Kendi prim hak edişini ve ödemelerini gör'
+            : 'Prim hak edişini ve ödemelerini gör'
         }
       />
 
-      {isOwner && (
+      {canViewRules && (
         <div className="mb-5 inline-flex flex-wrap rounded-lg border border-border-soft bg-white p-1">
           {([
             { key: 'rules' as Tab, label: 'Kurallar' },
@@ -135,10 +142,10 @@ export default function CommissionsPage() {
 
       {!businessId ? (
         <Skeleton className="h-40" />
-      ) : isOwner && tab === 'rules' ? (
-        <RulesTab businessId={businessId} />
+      ) : canViewRules && tab === 'rules' ? (
+        <RulesTab businessId={businessId} canManageRules={can(PERMISSIONS.COMMISSIONS_RULES_MANAGE)} />
       ) : (
-        <SummaryTab businessId={businessId} isOwner={isOwner} />
+        <SummaryTab businessId={businessId} canViewAll={canViewAll} canPayout={canPayout} />
       )}
     </div>
   );
@@ -146,7 +153,13 @@ export default function CommissionsPage() {
 
 // ─── Kurallar ────────────────────────────────────────────────────────────────
 
-function RulesTab({ businessId }: { businessId: string }) {
+function RulesTab({
+  businessId,
+  canManageRules,
+}: {
+  businessId: string;
+  canManageRules: boolean;
+}) {
   const qc = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<StaffCommissionRule | null>(null);
@@ -184,15 +197,17 @@ function RulesTab({ businessId }: { businessId: string }) {
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
-        <Button
-          size="sm"
-          onClick={() => {
-            setEditing(null);
-            setFormOpen(true);
-          }}
-        >
-          <Plus size={14} /> Kural Ekle
-        </Button>
+        {canManageRules && (
+          <Button
+            size="sm"
+            onClick={() => {
+              setEditing(null);
+              setFormOpen(true);
+            }}
+          >
+            <Plus size={14} /> Kural Ekle
+          </Button>
+        )}
       </div>
 
       <div className="rounded-lg bg-surface-low p-3 text-xs leading-5 text-ink-mid">
@@ -268,26 +283,30 @@ function RulesTab({ businessId }: { businessId: string }) {
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditing(rule);
-                    setFormOpen(true);
-                  }}
-                  aria-label="Kuralı düzenle"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-primary/10 hover:text-primary"
-                >
-                  <Pencil size={16} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void remove(rule)}
-                  disabled={removingId === rule.id}
-                  aria-label="Kuralı sil"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-red-50 hover:text-danger disabled:opacity-50"
-                >
-                  <Trash2 size={16} />
-                </button>
+                {canManageRules && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditing(rule);
+                        setFormOpen(true);
+                      }}
+                      aria-label="Kuralı düzenle"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-primary/10 hover:text-primary"
+                    >
+                      <Pencil size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void remove(rule)}
+                      disabled={removingId === rule.id}
+                      aria-label="Kuralı sil"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-red-50 hover:text-danger disabled:opacity-50"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           ))}
@@ -645,20 +664,28 @@ function RuleFormModal({
 
 // ─── Özet ────────────────────────────────────────────────────────────────────
 
-function SummaryTab({ businessId, isOwner }: { businessId: string; isOwner: boolean }) {
+function SummaryTab({
+  businessId,
+  canViewAll,
+  canPayout,
+}: {
+  businessId: string;
+  canViewAll: boolean;
+  canPayout: boolean;
+}) {
   const [preset, setPreset] = useState<DatePresetKey>('thisMonth');
   const [staffId, setStaffId] = useState('');
   const [payoutTarget, setPayoutTarget] = useState<CommissionSummaryRow | null>(null);
 
   const range = useMemo(() => presetRange(preset), [preset]);
 
-  // Personel listesi yalnızca işletme sahibine gerekir: personel zaten yalnızca
-  // kendini görüyor ve prim ödemesi girişini yapamıyor.
+  // Personel listesi yalnızca tüm primleri görene veya prim ödeyene gerekir;
+  // kendi primini gören personel zaten tek satır görüyor.
   const staffQuery = useQuery({
     queryKey: ['business-commission-staff', businessId],
     queryFn: () =>
       api.get<{ data: BusinessStaff[] }>(`/api/businesses/${businessId}/staff/manage`).then(unwrap),
-    enabled: isOwner,
+    enabled: canViewAll || canPayout,
   });
 
   const summaryQuery = useQuery({
@@ -687,7 +714,7 @@ function SummaryTab({ businessId, isOwner }: { businessId: string; isOwner: bool
     <div className="space-y-4">
       <DatePresetFilter value={preset} onChange={setPreset} />
 
-      {isOwner ? (
+      {canViewAll ? (
         <div className="max-w-sm">
           <label className="block text-sm font-medium text-ink-mid mb-1.5">Personel filtresi</label>
           <select
@@ -738,7 +765,7 @@ function SummaryTab({ businessId, isOwner }: { businessId: string; isOwner: bool
                 <th className="text-right p-3">Hak Edilen</th>
                 <th className="text-right p-3">Ödenen</th>
                 <th className="text-right p-3">Bakiye</th>
-                {isOwner && <th className="text-right p-3">İşlem</th>}
+                {canPayout && <th className="text-right p-3">İşlem</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-border-soft">
@@ -756,7 +783,7 @@ function SummaryTab({ businessId, isOwner }: { businessId: string; isOwner: bool
                   >
                     {money(row.balance)}
                   </td>
-                  {isOwner && (
+                  {canPayout && (
                     <td className="p-3 text-right">
                       <Button size="sm" variant="outline" onClick={() => setPayoutTarget(row)}>
                         Prim Öde
@@ -773,14 +800,14 @@ function SummaryTab({ businessId, isOwner }: { businessId: string; isOwner: bool
                 <td className="p-3 text-right">{money(totals.earned)}</td>
                 <td className="p-3 text-right">{money(totals.paid)}</td>
                 <td className="p-3 text-right">{money(totals.balance)}</td>
-                {isOwner && <td className="p-3" />}
+                {canPayout && <td className="p-3" />}
               </tr>
             </tfoot>
           </table>
         </div>
       )}
 
-      {isOwner && (
+      {canPayout && (
         <div className="flex justify-end">
           <Button
             size="sm"
@@ -793,7 +820,7 @@ function SummaryTab({ businessId, isOwner }: { businessId: string; isOwner: bool
         </div>
       )}
 
-      {isOwner && payoutTarget && (
+      {canPayout && payoutTarget && (
         <PayoutModal
           businessId={businessId}
           staffList={staffQuery.data ?? []}

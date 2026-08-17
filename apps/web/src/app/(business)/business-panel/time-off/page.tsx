@@ -5,6 +5,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Umbrella, Trash2 } from '@/components/icons';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -46,8 +48,14 @@ const EMPTY: TimeOffForm = { startDate: today, endDate: today, staffId: '', reas
 
 export default function TimeOffPage() {
   const router = useRouter();
-  const { data: business } = useOwnedBusiness();
+  const { data: business, staffId: myStaffId } = useOwnedBusiness();
+  const { can } = useMyPermissions();
   const qc = useQueryClient();
+
+  // Kendine izin yazmak ile isletme geneline izin yazmak ayri anahtarlar.
+  const canManageOwn = can(PERMISSIONS.TIMEOFF_MANAGE_OWN);
+  const canManageAll = can(PERMISSIONS.TIMEOFF_MANAGE_ALL);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<TimeOffForm>(EMPTY);
   const [submitting, setSubmitting] = useState(false);
@@ -92,7 +100,8 @@ export default function TimeOffPage() {
       await api.post(`/api/businesses/${business.id}/time-off`, {
         startDate: form.startDate,
         endDate: form.endDate,
-        staffId: form.staffId || undefined,
+        // Genis yetki yoksa izin kendi kaydina yazilir; sunucu da bunu zorluyor.
+        staffId: canManageAll ? form.staffId || undefined : myStaffId ?? undefined,
         reason: form.reason.trim() || undefined,
         cancelConflictingAppointments,
       });
@@ -136,9 +145,11 @@ export default function TimeOffPage() {
         title="İzinler ve Tatiller"
         subtitle="Tatil günlerini işaretle, randevu alınmasını engelle"
         right={
-          <Button size="sm" onClick={openModal}>
-            <Plus size={14} /> İzin Ekle
-          </Button>
+          canManageOwn ? (
+            <Button size="sm" onClick={openModal}>
+              <Plus size={14} /> İzin Ekle
+            </Button>
+          ) : undefined
         }
       />
 
@@ -165,12 +176,15 @@ export default function TimeOffPage() {
                 )}
                 {t.reason && <p className="text-xs text-ink-dim mt-0.5">{t.reason}</p>}
               </div>
-              <button
-                onClick={() => setDeleteId(t.id)}
-                className="p-2 rounded-lg hover:bg-red-50 text-ink-dim hover:text-danger shrink-0"
-              >
-                <Trash2 size={14} />
-              </button>
+              {/* Baskasinin ya da isletme geneli iznini kaldirmak genis yetki ister. */}
+              {(canManageAll || (canManageOwn && t.staffId === myStaffId)) && (
+                <button
+                  onClick={() => setDeleteId(t.id)}
+                  className="p-2 rounded-lg hover:bg-red-50 text-ink-dim hover:text-danger shrink-0"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -245,23 +259,30 @@ export default function TimeOffPage() {
                 onChange={(e) => set('endDate', e.target.value)}
               />
             </div>
-            <div>
-              <label className="block text-sm font-medium text-ink-mid mb-1.5">
-                Personel <span className="font-normal text-ink-dim">(isteğe bağlı, boş bırakırsan tüm işletme)</span>
-              </label>
-              <select
-                value={form.staffId}
-                onChange={(e) => set('staffId', e.target.value)}
-                className="w-full h-11 px-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary bg-white"
-              >
-                <option value="">Tüm işletme</option>
-                {(staffList ?? []).map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.firstName} {s.lastName}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {canManageAll ? (
+              <div>
+                <label className="block text-sm font-medium text-ink-mid mb-1.5">
+                  Personel <span className="font-normal text-ink-dim">(isteğe bağlı, boş bırakırsan tüm işletme)</span>
+                </label>
+                <select
+                  value={form.staffId}
+                  onChange={(e) => set('staffId', e.target.value)}
+                  className="w-full h-11 px-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary bg-white"
+                >
+                  <option value="">Tüm işletme</option>
+                  {(staffList ?? []).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.firstName} {s.lastName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              // Dar yetki: izin yalnızca kendi takvimine yazılır, seçim sunulmaz.
+              <p className="rounded-lg bg-surface-low px-3 py-2 text-xs text-ink-dim">
+                İzin kendi takviminize eklenecek.
+              </p>
+            )}
             <Input
               label="Neden (isteğe bağlı)"
               value={form.reason}

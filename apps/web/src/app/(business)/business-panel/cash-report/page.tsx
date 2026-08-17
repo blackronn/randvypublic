@@ -13,7 +13,10 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { PanelHeader } from '@/components/business/PanelHeader';
+import { NoPermission } from '@/components/business/NoPermission';
 import { DatePresetFilter } from '@/components/business/DatePresetFilter';
 import { PanelErrorBox } from '@/components/business/PanelErrorBox';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -38,8 +41,12 @@ interface CashReport {
 }
 
 export default function CashReportPage() {
-  const { data: business, isOwner } = useOwnedBusiness();
+  const { data: business } = useOwnedBusiness();
+  const { can, isLoading: permsLoading } = useMyPermissions();
   const businessId = business?.id;
+  const canView = can(PERMISSIONS.CASH_REPORT_VIEW);
+  // Gecmis gunler ayri anahtar: bugunku kasayi goren herkes dun'u gormez.
+  const canSeeHistory = can(PERMISSIONS.CASH_REPORT_HISTORY);
   const [preset, setPreset] = useState<DatePresetKey>('today');
   const range = useMemo(() => presetRange(preset), [preset]);
 
@@ -51,17 +58,10 @@ export default function CashReportPage() {
           params: { from: range.from, to: range.to },
         })
         .then(unwrap),
-    enabled: !!businessId && isOwner,
+    enabled: !!businessId && canView,
   });
 
-  if (!isOwner) {
-    return (
-      <div className="p-6 sm:p-8 max-w-3xl">
-        <PanelHeader title="Kasa Raporu" />
-        <PanelErrorBox message="Kasa raporunu yalnızca işletme sahibi görüntüleyebilir." />
-      </div>
-    );
-  }
+  if (!permsLoading && !canView) return <NoPermission />;
 
   const net = data?.summary.net ?? 0;
 
@@ -72,7 +72,12 @@ export default function CashReportPage() {
         subtitle="Ödeme yöntemine göre gelir, masraf ve net kasa"
       />
 
-      <DatePresetFilter value={preset} onChange={setPreset} className="mb-5" />
+      <DatePresetFilter
+        value={preset}
+        onChange={setPreset}
+        className="mb-5"
+        allow={canSeeHistory ? undefined : ['today']}
+      />
 
       {isLoading ? (
         <div className="space-y-4">

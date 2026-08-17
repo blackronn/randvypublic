@@ -1,6 +1,12 @@
 import { prisma } from '@appointly/database';
 import type { Prisma, ResourceType } from '@prisma/client';
-import { assertBusinessOwnerOrAdmin, assertBusinessMember } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  STAFF_PERMISSIONS,
+  assertPermission,
+  resolveViewerScope,
+  type StaffPermission,
+} from '../../lib/staff-permissions.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { allocateResource } from './resource-policy.js';
 
@@ -112,9 +118,26 @@ export async function allocateResourcesInTransaction(
   });
 }
 
+/**
+ * Once uyelik (bu isletmede misin), sonra yetki (bu isi yapabilir misin).
+ *
+ * Kaynak uclarinin hepsi ayni ikiliyi kullaniyor; tek yerde tutulunca yeni bir
+ * uc eklendiginde ikisinden biri unutulmuyor.
+ */
+async function assertResourceAccess(
+  businessId: string,
+  userId: string,
+  role: string,
+  permission: StaffPermission,
+): Promise<void> {
+  await assertBusinessMember(businessId, userId, role);
+  const scope = await resolveViewerScope(businessId, userId, role);
+  assertPermission(scope, permission);
+}
+
 export class ResourcesService {
   async list(businessId: string, userId: string, role: string) {
-    await assertBusinessMember(businessId, userId, role);
+    await assertResourceAccess(businessId, userId, role, STAFF_PERMISSIONS.RESOURCES_VIEW);
     return prisma.resource.findMany({
       where: { businessId },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -137,7 +160,7 @@ export class ResourcesService {
     userId: string,
     role: string,
   ) {
-    await assertBusinessMember(businessId, userId, role);
+    await assertResourceAccess(businessId, userId, role, STAFF_PERMISSIONS.RESOURCES_VIEW);
     const rows = await prisma.serviceResourceRequirement.findMany({
       where: { serviceId, resource: { businessId } },
       select: { resourceId: true },
@@ -146,7 +169,7 @@ export class ResourcesService {
   }
 
   async create(businessId: string, userId: string, role: string, data: CreateResourceInput) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertResourceAccess(businessId, userId, role, STAFF_PERMISSIONS.RESOURCES_MANAGE);
     const last = await prisma.resource.findFirst({
       where: { businessId },
       orderBy: { sortOrder: 'desc' },
@@ -178,7 +201,7 @@ export class ResourcesService {
     role: string,
     data: UpdateResourceInput,
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertResourceAccess(businessId, userId, role, STAFF_PERMISSIONS.RESOURCES_MANAGE);
     const existing = await prisma.resource.findFirst({
       where: { id: resourceId, businessId },
       select: { id: true },
@@ -210,7 +233,7 @@ export class ResourcesService {
    * odada verildigi kaybolmamali. Gizlemek icin isActive kullanilir.
    */
   async remove(businessId: string, resourceId: string, userId: string, role: string) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertResourceAccess(businessId, userId, role, STAFF_PERMISSIONS.RESOURCES_MANAGE);
     const existing = await prisma.resource.findFirst({
       where: { id: resourceId, businessId },
       select: { id: true },
@@ -236,7 +259,7 @@ export class ResourcesService {
     role: string,
     resourceIds: string[],
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertResourceAccess(businessId, userId, role, STAFF_PERMISSIONS.RESOURCES_MANAGE);
 
     const service = await prisma.service.findFirst({
       where: { id: serviceId, businessId },
@@ -273,7 +296,7 @@ export class ResourcesService {
     role: string,
     data: { startsAt: Date; endsAt: Date; reason?: string | null },
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertResourceAccess(businessId, userId, role, STAFF_PERMISSIONS.RESOURCES_MANAGE);
     const resource = await prisma.resource.findFirst({
       where: { id: resourceId, businessId },
       select: { id: true },
@@ -294,7 +317,7 @@ export class ResourcesService {
   }
 
   async removeBlackout(businessId: string, blackoutId: string, userId: string, role: string) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertResourceAccess(businessId, userId, role, STAFF_PERMISSIONS.RESOURCES_MANAGE);
     const blackout = await prisma.resourceBlackout.findFirst({
       where: { id: blackoutId, resource: { businessId } },
       select: { id: true },

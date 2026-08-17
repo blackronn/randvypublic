@@ -41,7 +41,8 @@ interface Props {
   /** Secim modunda cipe dokunmak "buraya tasi" demektir. */
   moveMode: boolean;
   onSelect: (key: string) => void;
-  onAdd: () => void;
+  /** Bolum ekleme yetkisi yoksa gecilmez; serit yalnizca filtre olarak kalir. */
+  onAdd?: () => void;
   onHoverTarget: (key: string | null) => void;
   onDropServices: (key: string) => void;
 }
@@ -145,6 +146,7 @@ export function SectionRail({
           );
         })}
 
+        {onAdd && (
         <button
           type="button"
           onClick={onAdd}
@@ -157,6 +159,7 @@ export function SectionRail({
         >
           <Plus size={14} /> Bölüm ekle
         </button>
+        )}
       </div>
 
       {dragging && (

@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from '@/components/icons';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { resolveImageUrl } from '@/lib/resolve-url';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { Button } from '@/components/ui/Button';
@@ -14,7 +16,11 @@ interface PortfolioImage { id: string; url: string; caption?: string | null }
 
 export default function GalleryPage() {
   const { data: business } = useOwnedBusiness();
+  const { can } = useMyPermissions();
   const qc = useQueryClient();
+  // Salon galerisi ile yapilan isler portfolyosu ayri anahtarlar.
+  const canManageGallery = can(PERMISSIONS.GALLERY_MANAGE);
+  const canManagePortfolio = can(PERMISSIONS.PORTFOLIO_MANAGE);
   const fileRef = useRef<HTMLInputElement>(null);
   const portfolioFileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -127,9 +133,11 @@ export default function GalleryPage() {
         title="Galeri"
         subtitle="İşletme fotoğraflarını düzenle"
         right={
-          <Button size="sm" loading={uploading} onClick={() => fileRef.current?.click()}>
-            <Plus size={14} /> Fotoğraf Yükle
-          </Button>
+          canManageGallery ? (
+            <Button size="sm" loading={uploading} onClick={() => fileRef.current?.click()}>
+              <Plus size={14} /> Fotoğraf Yükle
+            </Button>
+          ) : undefined
         }
       />
 
@@ -166,22 +174,30 @@ export default function GalleryPage() {
             <div key={img.id} className="relative group aspect-square rounded-lg overflow-hidden">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={resolveImageUrl(img.url)} alt="" className="w-full h-full object-cover" />
-              <button
-                onClick={() => onDelete(img.id)}
-                aria-label="Fotoğrafı sil"
-                className="absolute top-2 right-2 p-1.5 bg-white/95 rounded-md opacity-0 group-hover:opacity-100 transition-opacity hover:bg-white"
-              >
-                <Trash2 size={14} className="text-danger" />
-              </button>
+              {canManageGallery && (
+                <button
+                  onClick={() => onDelete(img.id)}
+                  aria-label="Fotoğrafı sil"
+                  className="absolute top-2 right-2 p-1.5 bg-white/95 rounded-md opacity-0 group-hover:opacity-100 transition-opacity hover:bg-white"
+                >
+                  <Trash2 size={14} className="text-danger" />
+                </button>
+              )}
             </div>
           ))}
           {(data ?? []).length === 0 && (
-            <button
-              onClick={() => fileRef.current?.click()}
-              className="col-span-full p-12 text-center text-ink-dim bg-white rounded-xl border border-dashed border-border-soft hover:border-primary/40 transition-colors"
-            >
-              Henüz fotoğraf yok. <span className="text-primary font-medium">Fotoğraf yüklemek için tıkla.</span>
-            </button>
+            canManageGallery ? (
+              <button
+                onClick={() => fileRef.current?.click()}
+                className="col-span-full p-12 text-center text-ink-dim bg-white rounded-xl border border-dashed border-border-soft hover:border-primary/40 transition-colors"
+              >
+                Henüz fotoğraf yok. <span className="text-primary font-medium">Fotoğraf yüklemek için tıkla.</span>
+              </button>
+            ) : (
+              <p className="col-span-full p-12 text-center text-ink-dim bg-white rounded-xl border border-dashed border-border-soft">
+                Henüz fotoğraf yok.
+              </p>
+            )
           )}
         </div>
       )}
@@ -194,15 +210,17 @@ export default function GalleryPage() {
               İşletme fotoğraflarından ayrı, yapılan işleri sergilemek için en fazla 10 fotoğraf yükle.
             </p>
           </div>
-          <Button
-            size="sm"
-            variant="outline"
-            loading={uploadingPortfolio}
-            disabled={(portfolio?.length ?? 0) >= 10}
-            onClick={() => portfolioFileRef.current?.click()}
-          >
-            <Plus size={14} /> Portfolyo Ekle ({portfolio?.length ?? 0}/10)
-          </Button>
+          {canManagePortfolio && (
+            <Button
+              size="sm"
+              variant="outline"
+              loading={uploadingPortfolio}
+              disabled={(portfolio?.length ?? 0) >= 10}
+              onClick={() => portfolioFileRef.current?.click()}
+            >
+              <Plus size={14} /> Portfolyo Ekle ({portfolio?.length ?? 0}/10)
+            </Button>
+          )}
         </div>
 
         {portfolioLoading ? (
@@ -215,22 +233,30 @@ export default function GalleryPage() {
               <div key={img.id} className="relative group aspect-square rounded-lg overflow-hidden">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={resolveImageUrl(img.url)} alt="" className="w-full h-full object-cover" />
-                <button
-                  onClick={() => onPortfolioDelete(img.id)}
-                  aria-label="Portfolyo fotoğrafını sil"
-                  className="absolute top-2 right-2 p-1.5 bg-white/95 rounded-md opacity-0 group-hover:opacity-100 transition-opacity hover:bg-white"
-                >
-                  <Trash2 size={14} className="text-danger" />
-                </button>
+                {canManagePortfolio && (
+                  <button
+                    onClick={() => onPortfolioDelete(img.id)}
+                    aria-label="Portfolyo fotoğrafını sil"
+                    className="absolute top-2 right-2 p-1.5 bg-white/95 rounded-md opacity-0 group-hover:opacity-100 transition-opacity hover:bg-white"
+                  >
+                    <Trash2 size={14} className="text-danger" />
+                  </button>
+                )}
               </div>
             ))}
             {(portfolio ?? []).length === 0 && (
-              <button
-                onClick={() => portfolioFileRef.current?.click()}
-                className="col-span-full p-10 text-center text-ink-dim bg-white rounded-xl border border-dashed border-border-soft hover:border-primary/40 transition-colors"
-              >
-                Henüz portfolyo yok. <span className="text-primary font-medium">İlk işi yüklemek için tıkla.</span>
-              </button>
+              canManagePortfolio ? (
+                <button
+                  onClick={() => portfolioFileRef.current?.click()}
+                  className="col-span-full p-10 text-center text-ink-dim bg-white rounded-xl border border-dashed border-border-soft hover:border-primary/40 transition-colors"
+                >
+                  Henüz portfolyo yok. <span className="text-primary font-medium">İlk işi yüklemek için tıkla.</span>
+                </button>
+              ) : (
+                <p className="col-span-full p-10 text-center text-ink-dim bg-white rounded-xl border border-dashed border-border-soft">
+                  Henüz portfolyo yok.
+                </p>
+              )
             )}
           </div>
         )}

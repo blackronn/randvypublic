@@ -2,6 +2,12 @@ import { Router } from 'express';
 import { body, param } from 'express-validator';
 import { prisma } from '@appointly/database';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  STAFF_PERMISSIONS,
+  assertPermission,
+  resolveViewerScope,
+} from '../../lib/staff-permissions.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 
 export const socialLinksRouter = Router({ mergeParams: true });
@@ -50,7 +56,8 @@ socialLinksRouter.get(
 socialLinksRouter.put(
   '/',
   authenticate,
-  requireRole('BUSINESS_OWNER'),
+  // Artik yalnizca sahip degil; yetkisi olan personel de duzenleyebilir.
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [
     param('businessId').isUUID(),
     body('links').isArray({ max: ALLOWED_PLATFORMS.length }),
@@ -62,13 +69,10 @@ socialLinksRouter.put(
     const { businessId } = req.params;
     const { links } = req.body as { links: { platform: string; url: string }[] };
 
-    // Verify ownership
-    const business = await prisma.business.findUnique({
-      where: { id: businessId },
-      select: { ownerId: true },
-    });
-    if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
-    if (business.ownerId !== req.user!.userId) throw new AppError('Yetkisiz', 403, ErrorCodes.FORBIDDEN);
+    // Once uyelik, sonra yetki.
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.SOCIAL_MANAGE);
 
     // Delete all existing, then create new ones
     await prisma.$transaction([

@@ -1,5 +1,10 @@
 import { body, param } from 'express-validator';
 import { isAllowedStoredImageUrl } from '../../utils/url-validation.js';
+import { ALL_PERMISSIONS } from '../../lib/staff-permissions.js';
+
+// Katalog buyudukce ust sinir da buyusun. Sabit bir sayi (eski deger 30)
+// katalog 79 anahtara cikinca "tumunu isaretle" istegini 422 ile reddediyordu.
+const MAX_PERMISSIONS = ALL_PERMISSIONS.length;
 
 export const businessIdParamValidator = [
   param('businessId').isUUID().withMessage('Geçerli bir işletme ID girin'),
@@ -21,7 +26,7 @@ export const createStaffValidator = [
   body('serviceIds').isArray({ min: 1 }).withMessage('En az bir hizmet seçilmelidir'),
   // Bos birakilirsa personel tum bolumlerde calisir.
   body('sectionId').optional({ values: 'null' }).isUUID(),
-  body('permissions').optional().isArray({ max: 30 }),
+  body('permissions').optional().isArray({ max: MAX_PERMISSIONS }),
   body('permissions.*').isString().isLength({ max: 50 }),
   body('serviceIds.*').isUUID(),
 ];
@@ -36,7 +41,7 @@ export const updateStaffValidator = [
   body('color').optional({ values: 'null' }).isString().isLength({ max: 20 }),
   body('serviceIds').optional().isArray({ min: 1 }),
   body('sectionId').optional({ values: 'null' }).isUUID(),
-  body('permissions').optional().isArray({ max: 30 }),
+  body('permissions').optional().isArray({ max: MAX_PERMISSIONS }),
   body('permissions.*').isString().isLength({ max: 50 }),
   body('serviceIds.*').optional().isUUID(),
   body('isActive').optional().isBoolean(),

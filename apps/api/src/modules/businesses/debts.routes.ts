@@ -4,7 +4,13 @@ import { prisma } from '@appointly/database';
 import { CheckoutPaymentMethod } from '@prisma/client';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
-import { assertBusinessMember, assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  assertPermission,
+  resolveViewerScope,
+  STAFF_PERMISSIONS,
+} from '../../lib/staff-permissions.js';
+import { canViewCustomerContact, customerContactFor } from '../../lib/customer-visibility.js';
 import { remainingDue, sumPayments } from './sales-policy.js';
 import { revertCheckoutSideEffects } from './checkout-side-effects.js';
 
@@ -43,6 +49,8 @@ debtsRouter.get(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const viewer = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(viewer, STAFF_PERMISSIONS.DEBTS_VIEW);
 
     const checkouts = await prisma.checkout.findMany({
       where: { businessId, isCancelled: false },
@@ -60,13 +68,18 @@ debtsRouter.get(
       orderBy: { checkedOutAt: 'desc' },
     });
 
+    // Borc listesi bir musteri listesidir: telefon customers.contact.view'e
+    // baglidir. Yetki yoksa "phone" anahtari hic konmaz — null yazsaydik arayuz
+    // bunu "numarasi yok" diye gosterirdi.
+    const canSeeContact = canViewCustomerContact(viewer);
+
     // Musteri bazinda topla. Kaydi olmayan misafirler adisyon bazinda ayri satir.
     const groups = new Map<string, {
       key: string;
       manualCustomerId: string | null;
       customerId: string | null;
       name: string;
-      phone: string | null;
+      phone?: string | null;
       debt: number;
       lastActivityAt: Date;
       checkoutCount: number;
@@ -97,7 +110,9 @@ debtsRouter.get(
         manualCustomerId: checkout.manualCustomerId,
         customerId: checkout.customerId,
         name: displayName(checkout),
-        phone: checkout.manualCustomer?.phone ?? checkout.customer?.phone ?? null,
+        ...(canSeeContact
+          ? { phone: checkout.manualCustomer?.phone ?? checkout.customer?.phone ?? null }
+          : {}),
         debt: due,
         lastActivityAt: checkout.checkedOutAt,
         checkoutCount: 1,
@@ -134,6 +149,8 @@ debtsRouter.get(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const viewer = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(viewer, STAFF_PERMISSIONS.DEBTS_VIEW);
 
     const where = customerWhere(
       req.query.manualCustomerId as string,
@@ -153,8 +170,12 @@ debtsRouter.get(
       },
     });
 
+    const canSeeContact = canViewCustomerContact(viewer);
     const rows = checkouts.map((checkout) => ({
       ...checkout,
+      // Borc dokumu de musteri telefonunu tasiyordu; ayni kural burada da gecerli.
+      manualCustomer: customerContactFor(checkout.manualCustomer, canSeeContact),
+      customer: customerContactFor(checkout.customer, canSeeContact),
       paidAmount: sumPayments(checkout.payments),
       dueAmount: remainingDue(checkout.total, checkout.payments),
     }));
@@ -191,6 +212,8 @@ debtsRouter.post(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const viewer = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(viewer, STAFF_PERMISSIONS.DEBTS_COLLECT);
 
     const b = req.body as {
       amount: number; method: CheckoutPaymentMethod; note?: string;
@@ -258,17 +281,20 @@ debtsRouter.post(
 /**
  * DELETE /payments/:paymentId — tahsilat iptali.
  * Satir silinmez; kasa raporunun gecmise donuk tutarli kalmasi icin isCancelled
- * isaretlenir. Yalnizca isletme sahibi yapabilir.
+ * isaretlenir. Once yalnizca isletme sahibindeydi; artik yetkisi verilen
+ * personel de yapabilir.
  */
 debtsRouter.delete(
   '/payments/:paymentId',
   authenticate,
-  requireRole('BUSINESS_OWNER'),
+  requireRole('BUSINESS_OWNER', 'STAFF'),
   [param('businessId').isUUID(), param('paymentId').isUUID()],
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const viewer = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(viewer, STAFF_PERMISSIONS.DEBTS_PAYMENT_CANCEL);
 
     const existing = await prisma.checkoutPayment.findFirst({
       where: { id: req.params.paymentId, businessId },

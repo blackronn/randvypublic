@@ -3,6 +3,8 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { formatPrice, cn } from '@/lib/utils';
@@ -62,6 +64,9 @@ function dateRange(p: Period): { from: string; to: string } {
 
 export default function ReportsPage() {
   const { data: business } = useOwnedBusiness();
+  const { can } = useMyPermissions();
+  // Raporu gormek ile disa aktarmak ayri anahtarlar.
+  const canExport = can(PERMISSIONS.REPORTS_EXPORT);
   const [period, setPeriod] = useState<Period>('month');
   const [downloading, setDownloading] = useState(false);
   const range = useMemo(() => dateRange(period), [period]);
@@ -127,13 +132,15 @@ export default function ReportsPage() {
         ))}
       </div>
 
-        <button
-          onClick={() => void downloadCsv()}
-          disabled={!business || downloading}
-          className="h-9 px-4 rounded-md border border-border-soft text-sm font-medium text-ink-mid hover:text-ink disabled:opacity-50"
-        >
-          {downloading ? 'Hazırlanıyor…' : 'Excel olarak indir'}
-        </button>
+        {canExport && (
+          <button
+            onClick={() => void downloadCsv()}
+            disabled={!business || downloading}
+            className="h-9 px-4 rounded-md border border-border-soft text-sm font-medium text-ink-mid hover:text-ink disabled:opacity-50"
+          >
+            {downloading ? 'Hazırlanıyor…' : 'Excel olarak indir'}
+          </button>
+        )}
       </div>
 
       {isLoading ? (

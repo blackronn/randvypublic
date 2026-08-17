@@ -1,6 +1,12 @@
 import { prisma } from '@appointly/database';
 import type { Prisma } from '@prisma/client';
-import { assertBusinessMember, assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  assertPermission,
+  resolveViewerScope,
+  type StaffPermission,
+  STAFF_PERMISSIONS,
+} from '../../lib/staff-permissions.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import {
   normalizeCouponCode,
@@ -213,9 +219,27 @@ export async function revertCouponInTransaction(
   });
 }
 
+/**
+ * Kupon gorme ve kupon tanimlama AYRI anahtarlar: kasadaki personel hangi
+ * kuponun gecerli oldugunu gorebilmeli ama indirim orani belirleyememeli.
+ *
+ * Adisyonda kupon UYGULAMA yetkisi (CHECKOUTS_COUPON) burada degil, adisyon
+ * ucunda sorulur.
+ */
+async function assertCouponPermission(
+  businessId: string,
+  userId: string,
+  role: string,
+  permission: StaffPermission,
+) {
+  await assertBusinessMember(businessId, userId, role);
+  const scope = await resolveViewerScope(businessId, userId, role);
+  assertPermission(scope, permission);
+}
+
 export class CouponsService {
   async list(businessId: string, userId: string, role: string) {
-    await assertBusinessMember(businessId, userId, role);
+    await assertCouponPermission(businessId, userId, role, STAFF_PERMISSIONS.COUPONS_VIEW);
     const coupons = await prisma.coupon.findMany({
       where: { businessId },
       orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }],
@@ -225,7 +249,7 @@ export class CouponsService {
   }
 
   async create(businessId: string, userId: string, role: string, data: CouponInput) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertCouponPermission(businessId, userId, role, STAFF_PERMISSIONS.COUPONS_MANAGE);
     this.assertRules(data);
 
     try {
@@ -262,7 +286,7 @@ export class CouponsService {
     role: string,
     data: Partial<CouponInput>,
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertCouponPermission(businessId, userId, role, STAFF_PERMISSIONS.COUPONS_MANAGE);
     const existing = await prisma.coupon.findFirst({
       where: { id: couponId, businessId },
       select: { id: true },
@@ -303,7 +327,7 @@ export class CouponsService {
    * bagli ve gecmis adisyonun neden indirimli oldugu izlenebilir kalmali.
    */
   async remove(businessId: string, couponId: string, userId: string, role: string) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertCouponPermission(businessId, userId, role, STAFF_PERMISSIONS.COUPONS_MANAGE);
     const existing = await prisma.coupon.findFirst({
       where: { id: couponId, businessId },
       select: { id: true, _count: { select: { redemptions: true } } },

@@ -20,6 +20,8 @@ import { api, type ApiSuccessResponse } from '@/services/api';
 import { Feather } from '@expo/vector-icons';
 import { Button, LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
 
 const DAYS = [
   { key: 0, label: 'Pazartesi' },
@@ -116,7 +118,7 @@ function WorkHourRow({
   );
 }
 
-export default function BusinessSettingsScreen() {
+function BusinessSettingsScreen() {
   const queryClient = useQueryClient();
   const { businessId, isOwner } = useOwnedBusiness();
   const role = useAuthStore((s) => s.user?.role);
@@ -562,4 +564,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: spacing[2],
   },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(BusinessSettingsScreen, {
+  any: [PERM.HOURS_MANAGE],
+  title: 'Çalışma Saatleri',
 });

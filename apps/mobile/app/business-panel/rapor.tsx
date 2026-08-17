@@ -15,6 +15,8 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { ReportData } from '@/types/business-panel';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
 
 type Period = 'today' | 'week' | 'month';
 
@@ -113,7 +115,7 @@ function BarRow({
 }
 
 // ─── Main Screen ───────────────────────────────────────────────────────────────
-export default function RaporScreen() {
+function RaporScreen() {
   const { businessId } = useOwnedBusiness();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ period?: string }>();
@@ -438,4 +440,11 @@ const st = StyleSheet.create({
   },
   metricValue: { fontSize: fontSize.sm, fontWeight: fontWeight.bold as any, color: colors.textPrimary },
   metricLabel: { fontSize: 10, color: colors.textTertiary, marginTop: 1 },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(RaporScreen, {
+  any: [PERM.REPORTS_VIEW_OWN],
+  title: 'Gelir Raporu',
 });

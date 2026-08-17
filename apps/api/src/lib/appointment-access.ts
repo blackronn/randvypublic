@@ -1,6 +1,13 @@
 import { prisma } from '@appointly/database';
 import type { Appointment } from '@prisma/client';
 import { AppError, ErrorCodes } from '../utils/errors.js';
+import {
+  STAFF_PERMISSIONS,
+  assertPermission,
+  resolveViewerScope,
+  type StaffPermission,
+  type ViewerScope,
+} from './staff-permissions.js';
 
 export async function getAppointmentOrThrow(appointmentId: string): Promise<
   Appointment & {
@@ -25,107 +32,115 @@ export async function getAppointmentOrThrow(appointmentId: string): Promise<
   return appointment;
 }
 
-export async function assertCanViewAppointment(
-  appointment: {
-    customerId: string | null;
-    business: { ownerId: string };
-    staff: { userId: string | null };
-  },
-  userId: string,
-  role: string,
-): Promise<void> {
-  if (role === 'ADMIN') return;
-  if (appointment.customerId === userId) return;
-  if (appointment.business.ownerId === userId) return;
-  if (appointment.staff.userId === userId) return;
+/**
+ * Isletme tarafinda olabilecek roller. Musteri bu listede yok; onun icin
+ * kapsam sorgusu hic calistirilmaz.
+ */
+const BUSINESS_SIDE_ROLES = new Set(['ADMIN', 'BUSINESS_OWNER', 'STAFF']);
 
-  throw new AppError('Bu randevuyu görüntüleme yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
-}
-
-export async function assertBusinessOwnerForAppointment(
+/**
+ * Cagiranin bu isletmedeki kapsami; isletmeyle bagi yoksa null.
+ *
+ * HATA ATMAZ. Randevu uclarinin bir kismi ayni anda MUSTERI yolunu da tasiyor
+ * (musteri kendi randevusunu gorur ve iptal eder). Orada 403 firlatmak o yolu
+ * bozardi; cagiran once musteri mi diye bakar, sonra buna dusar.
+ */
+export async function resolveBusinessScopeOrNull(
   businessId: string,
   userId: string,
   role: string,
-): Promise<void> {
-  const business = await prisma.business.findUnique({
-    where: { id: businessId },
-    select: { ownerId: true },
-  });
-
-  if (!business) {
-    throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
-  }
-
-  if (role !== 'ADMIN' && business.ownerId !== userId) {
-    throw new AppError('Bu işlem için işletme sahibi olmalısınız', 403, ErrorCodes.FORBIDDEN);
+): Promise<ViewerScope | null> {
+  if (!BUSINESS_SIDE_ROLES.has(role)) return null;
+  try {
+    return await resolveViewerScope(businessId, userId, role);
+  } catch (error) {
+    // Baska bir isletmenin personeli / sahibi: bu isletmede kapsami yok.
+    if (error instanceof AppError && error.statusCode === 403) return null;
+    throw error;
   }
 }
 
 /**
- * İşletme sahibi, atanan personel veya admin olabilir.
- * confirm / complete işlemleri için kullanılır.
+ * Randevu cagirana mi atanmis, baskasina mi?
+ *
+ * Kapsam ayrimi TEK YERDE secilir: cagri yerinde iki ayri kontrol yazilmaz,
+ * dogru anahtar burada belirlenir ve `hasPermission` kapsamayi (genis yetki
+ * dar yetkiyi kapsar) kendisi cozer.
  */
-export async function assertBusinessMemberOrAssignedStaff(
+function scopedKey(
+  scope: ViewerScope,
+  appointmentStaffId: string,
+  own: StaffPermission,
+  all: StaffPermission,
+): StaffPermission {
+  return scope.staffId !== null && scope.staffId === appointmentStaffId ? own : all;
+}
+
+/** Randevuyu gorme anahtari: kendi randevusu mu, baskasininki mi. */
+export function appointmentViewKey(
+  scope: ViewerScope,
+  appointmentStaffId: string,
+): StaffPermission {
+  return scopedKey(
+    scope,
+    appointmentStaffId,
+    STAFF_PERMISSIONS.APPOINTMENTS_VIEW_OWN,
+    STAFF_PERMISSIONS.APPOINTMENTS_VIEW_ALL,
+  );
+}
+
+/** Randevu uzerinde islem anahtari: onayla, tamamla, gelmedi, iptal, ertele. */
+export function appointmentManageKey(
+  scope: ViewerScope,
+  appointmentStaffId: string,
+): StaffPermission {
+  return scopedKey(
+    scope,
+    appointmentStaffId,
+    STAFF_PERMISSIONS.APPOINTMENTS_MANAGE_OWN,
+    STAFF_PERMISSIONS.APPOINTMENTS_MANAGE_ALL,
+  );
+}
+
+/**
+ * Randevu detayini gorebilir mi?
+ *
+ * MUSTERI YOLU KORUNUR: randevunun sahibi musteri yetki listesine hic
+ * bakilmadan gecer. Isletme tarafinda ise randevu kendisine atanmissa
+ * `appointments.view.own`, baskasina atanmissa `appointments.view.all` gerekir.
+ */
+export async function assertCanViewAppointment(
   appointment: {
     businessId: string;
-    staff: { userId: string | null };
+    staffId: string;
+    customerId: string | null;
   },
   userId: string,
   role: string,
 ): Promise<void> {
-  if (role === 'ADMIN') return;
+  if (appointment.customerId === userId) return;
 
-  const business = await prisma.business.findUnique({
-    where: { id: appointment.businessId },
-    select: { ownerId: true },
-  });
-
-  if (!business) {
-    throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+  const scope = await resolveBusinessScopeOrNull(appointment.businessId, userId, role);
+  if (!scope) {
+    throw new AppError('Bu randevuyu görüntüleme yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
   }
-
-  // İşletme sahibi
-  if (business.ownerId === userId) return;
-
-  // Atanan personel — staff.userId bağlıysa
-  if (appointment.staff.userId === userId) return;
-
-  // STAFF rolündeyse işletmedeki herhangi bir personel bağlantısını kontrol et
-  if (role === 'STAFF') {
-    const staffProfile = await prisma.staff.findFirst({
-      where: { businessId: appointment.businessId, userId, isActive: true },
-    });
-    if (staffProfile) return;
-  }
-
-  throw new AppError('Bu işlem için yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
+  assertPermission(scope, appointmentViewKey(scope, appointment.staffId));
 }
 
 /**
- * İşletme sahibi, atanan personel veya admin.
+ * Randevu uzerinde islem yetkisi (onayla, tamamla, gelmedi, ertele).
  *
- * İşletme sahibi, randevu başka bir personele atanmış olsa da işlem yapabilir.
- * `assertBusinessMemberOrAssignedStaff` ile farkı: işletmedeki HERHANGİ bir
- * personel değil, yalnızca randevunun atandığı personel yetkilidir.
- *
- * İşletme sahipliği çağıranın verdiği `business.ownerId` üzerinden okunur;
- * bu kayıt zaten `getAppointmentOrThrow` ile geldiği için ek sorgu yapılmaz.
+ * Once uyelik, sonra yetki: `resolveViewerScope` bu isletmeyle bagi olmayani
+ * zaten reddeder, ardindan kapsam anahtari sorulur. Cozulen kapsami dondurur
+ * ki cagiran ayni istekte ikinci kez sorgu atmasin (aktarma, cakisma gibi ek
+ * yetkiler ayni kapsam uzerinden sorulur).
  */
-export async function assertOwnerOrAssignedStaff(
-  appointment: {
-    business: { ownerId: string };
-    staff: { userId: string | null };
-  },
+export async function assertCanManageAppointment(
+  appointment: { businessId: string; staffId: string },
   userId: string,
   role: string,
-): Promise<void> {
-  if (role === 'ADMIN') return;
-  if (appointment.business.ownerId === userId) return;
-  if (appointment.staff.userId === userId) return;
-
-  throw new AppError(
-    'Bu randevu üzerinde işlem yapma yetkiniz yok',
-    403,
-    ErrorCodes.FORBIDDEN,
-  );
+): Promise<ViewerScope> {
+  const scope = await resolveViewerScope(appointment.businessId, userId, role);
+  assertPermission(scope, appointmentManageKey(scope, appointment.staffId));
+  return scope;
 }

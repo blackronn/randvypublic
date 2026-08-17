@@ -1,6 +1,12 @@
 import { prisma } from '@appointly/database';
 import { AppointmentStatus, UserRole } from '@prisma/client';
-import { assertBusinessMember, assertBusinessOwnerOrAdmin, getBusinessOrThrow } from '../../lib/business-access.js';
+import { assertBusinessMember, getBusinessOrThrow } from '../../lib/business-access.js';
+import {
+  STAFF_PERMISSIONS,
+  assertPermission,
+  hasPermission,
+  resolveViewerScope,
+} from '../../lib/staff-permissions.js';
 import { haversineDistanceKm } from '../../utils/haversine.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { generateUniqueSlug, isUuid } from '../../utils/slug.js';
@@ -504,7 +510,11 @@ export class BusinessesService {
       whatsappReminderEnabled?: boolean;
     },
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    // Isletme bilgisi ve WhatsApp bildirim tercihleri tek ayar ekrani; ayni
+    // anahtarla acilir. Abonelik ve hesap islemleri bu ucta degil.
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.SETTINGS_MANAGE);
 
     const changesWhatsAppPreferences =
       data.whatsappConfirmationEnabled !== undefined
@@ -550,6 +560,10 @@ export class BusinessesService {
 
   async getHours(businessId: string, userId: string, role: string) {
     await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    // Panelde isletme bilgisi ekraninin bir parcasi (herkese acik sayfa ayri
+    // uctan beslenir), o yuzden gorme anahtari settings.view.
+    assertPermission(scope, STAFF_PERMISSIONS.SETTINGS_VIEW);
     return prisma.businessHour.findMany({
       where: { businessId },
       orderBy: { dayOfWeek: 'asc' },
@@ -562,7 +576,9 @@ export class BusinessesService {
     role: string,
     hours: BusinessHourInput[],
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.HOURS_MANAGE);
 
     const days = new Set(hours.map((h) => h.dayOfWeek));
     if (days.size !== 7) {
@@ -789,17 +805,16 @@ export class BusinessesService {
     toStr?: string,
   ) {
     await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.REPORTS_VIEW_OWN);
 
-    // GİZLİLİK: STAFF yalnızca KENDİ cirosunu görür; owner/admin tüm işletmeyi görür.
-    // (Aksi halde personel, byStaff kırılımından tüm çalışanların gelirini görebiliyordu.)
+    // GIZLILIK: reports.view.all olmayan yalnizca KENDI cirosunu gorur.
+    // Onceden kural ROLE bakiyordu; o haliyle reports.view.all verilen personel
+    // yine yalnizca kendini goruyordu, yani anahtar sessizce etkisizdi.
     let staffFilter: { staffId?: string } = {};
-    if (role === 'STAFF') {
-      const ownStaff = await prisma.staff.findFirst({
-        where: { businessId, userId, isActive: true },
-        select: { id: true },
-      });
-      // Personel profili yoksa hiçbir randevuyla eşleşmeyen id → boş rapor.
-      staffFilter = { staffId: ownStaff?.id ?? '00000000-0000-0000-0000-000000000000' };
+    if (!hasPermission(scope, STAFF_PERMISSIONS.REPORTS_VIEW_ALL)) {
+      // Personel profili yoksa hicbir randevuyla eslesmeyen id -> bos rapor.
+      staffFilter = { staffId: scope.staffId ?? '00000000-0000-0000-0000-000000000000' };
     }
 
     const now = new Date();
@@ -1146,6 +1161,8 @@ export class BusinessesService {
     options?: { mine?: boolean },
   ) {
     await assertBusinessMember(businessId, userId, role);
+    const statsScope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(statsScope, STAFF_PERMISSIONS.REPORTS_VIEW_OWN);
 
     const now = new Date();
     const { start: todayStart, end: todayEnd } = getIstanbulDateRange(getLocalDateString(now));

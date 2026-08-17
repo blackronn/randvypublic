@@ -9,7 +9,7 @@ export const businessImagesRouter = Router({ mergeParams: true });
 // GET /api/businesses/:businessId/images — herkese açık
 businessImagesRouter.get('/', param('businessId').isUUID(), validateRequest, businessImagesController.list);
 
-// POST /api/businesses/:businessId/images — owner only
+// POST /api/businesses/:businessId/images — gallery.manage yetkisi gerekir
 businessImagesRouter.post(
   '/',
   authenticate,

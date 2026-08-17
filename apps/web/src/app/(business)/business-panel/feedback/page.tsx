@@ -12,6 +12,8 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { DatePresetFilter } from '@/components/business/DatePresetFilter';
 import { PanelErrorBox } from '@/components/business/PanelErrorBox';
@@ -20,7 +22,6 @@ import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
-import { useAuthStore } from '@/stores/auth.store';
 import { DATE_PRESETS, type DatePresetKey, formatDay, presetRange } from '@/lib/panel-finance';
 
 interface Feedback {
@@ -51,10 +52,11 @@ function isNew(createdAt: string): boolean {
 
 export default function FeedbackPage() {
   const { data: business } = useOwnedBusiness();
+  const { can } = useMyPermissions();
   const businessId = business?.id;
 
-  // Yanit yalnizca isletme sahibinde: API tarafi da personeli reddediyor.
-  const isOwner = useAuthStore((state) => state.user?.role) === 'BUSINESS_OWNER';
+  // Yanit ayri bir anahtar: yorumlari goren herkes yanit yazamaz.
+  const canReply = can(PERMISSIONS.REVIEWS_REPLY);
 
   const [preset, setPreset] = useState<DatePresetKey>('last30');
   const [page, setPage] = useState(0);
@@ -186,7 +188,7 @@ export default function FeedbackPage() {
                     </p>
                     <p className="text-sm mt-1">{item.ownerReply}</p>
                   </div>
-                ) : isOwner ? (
+                ) : canReply ? (
                   <div className="mt-3">
                     <Button size="sm" variant="outline" onClick={() => openReply(item)}>
                       Yanıtla

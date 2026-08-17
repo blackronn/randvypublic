@@ -9,10 +9,12 @@ export const commissionsRouter = Router({ mergeParams: true });
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
-// Kurallar yalnizca isletme sahibinde: prim oranlari personelden gizli.
+// Prim oranlari varsayilan olarak personelden gizli; gorme ve yonetme ayri
+// yetkiler olarak isletme sahibi tarafindan verilebilir.
 commissionsRouter.get(
   '/rules',
   authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [param('businessId').isUUID()],
   validateRequest,
   asyncHandler(async (req, res) => {
@@ -26,6 +28,7 @@ commissionsRouter.get(
 commissionsRouter.post(
   '/rules',
   authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [
     param('businessId').isUUID(),
     body('staffId').optional({ values: 'null' }).isUUID(),
@@ -48,6 +51,7 @@ commissionsRouter.post(
 commissionsRouter.patch(
   '/rules/:ruleId',
   authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [
     param('businessId').isUUID(),
     param('ruleId').isUUID(),
@@ -70,6 +74,7 @@ commissionsRouter.patch(
 commissionsRouter.delete(
   '/rules/:ruleId',
   authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [param('businessId').isUUID(), param('ruleId').isUUID()],
   validateRequest,
   asyncHandler(async (req, res) => {
@@ -112,6 +117,7 @@ commissionsRouter.get(
 commissionsRouter.post(
   '/payouts',
   authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [
     param('businessId').isUUID(),
     body('staffId').isUUID(),

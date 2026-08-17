@@ -9,7 +9,7 @@ import {
   resolveViewerScope,
   STAFF_PERMISSIONS,
 } from '../../lib/staff-permissions.js';
-import { assertBusinessMember, assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
 import { getIstanbulDateRange } from '../../utils/time.js';
 
 export const expensesRouter = Router({ mergeParams: true });
@@ -64,16 +64,21 @@ expensesRouter.get(
   }),
 );
 
-/** POST /categories — isletmeye ozel kategori. Yalnizca sahibi ekleyebilir. */
+/**
+ * POST /categories — isletmeye ozel kategori.
+ * Once yalnizca sahibindeydi; artik yetkisi verilen personel de ekleyebilir.
+ */
 expensesRouter.post(
   '/categories',
   authenticate,
-  requireRole('BUSINESS_OWNER'),
+  requireRole('BUSINESS_OWNER', 'STAFF'),
   [param('businessId').isUUID(), body('name').isString().trim().isLength({ min: 2, max: 60 })],
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.EXPENSES_CATEGORIES_MANAGE);
     const name = (req.body.name as string).trim();
 
     // Ayni isim sistem varsayilanlarinda varsa yeni kayit acmaya gerek yok.
@@ -112,8 +117,13 @@ expensesRouter.get(
     const businessId = req.params.businessId as string;
     // Masraf listesi her personele acikti. Prim odemeleri de masraf olarak
     // yazildigi icin personel is arkadasinin kazancini buradan okuyabiliyordu.
+    //
+    // GORME ile EKLEME ayri anahtar: burasi EXPENSES_MANAGE ariyordu, yani
+    // masraf girebilen herkes listeyi de goruyordu. Liste artik dogru anahtara
+    // (EXPENSES_VIEW) bagli.
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
     const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
-    assertPermission(scope, STAFF_PERMISSIONS.EXPENSES_MANAGE);
+    assertPermission(scope, STAFF_PERMISSIONS.EXPENSES_VIEW);
 
     const range = resolveRange(req.query.from as string, req.query.to as string);
     const includeCancelled = req.query.includeCancelled === 'true';
@@ -177,6 +187,8 @@ expensesRouter.post(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.EXPENSES_MANAGE);
 
     const b = req.body as Record<string, string | number | undefined>;
     const categoryId = (b.categoryId as string) || undefined;
@@ -227,6 +239,8 @@ expensesRouter.patch(
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
     await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.EXPENSES_MANAGE);
 
     const existing = await prisma.expense.findFirst({
       where: { id: req.params.expenseId, businessId },
@@ -271,17 +285,20 @@ expensesRouter.patch(
  * DELETE — iptal (soft delete).
  * Kayit silinmiyor: gecmis kasa raporlarinin yeniden hesaplanabilir kalmasi ve
  * denetim izinin korunmasi icin yalnizca isCancelled isaretleniyor.
- * Iptal yetkisi yalnizca isletme sahibinde.
+ * Once yalnizca isletme sahibindeydi; artik yetkisi verilen personel de
+ * iptal edebilir.
  */
 expensesRouter.delete(
   '/:expenseId',
   authenticate,
-  requireRole('BUSINESS_OWNER'),
+  requireRole('BUSINESS_OWNER', 'STAFF'),
   [param('businessId').isUUID(), param('expenseId').isUUID()],
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.EXPENSES_CANCEL);
 
     const existing = await prisma.expense.findFirst({
       where: { id: req.params.expenseId, businessId },

@@ -2,6 +2,8 @@
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { api } from '@/lib/api';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { Input } from '@/components/ui/Input';
@@ -18,6 +20,9 @@ interface Form {
 
 export default function BusinessProfilePage() {
   const { data: business } = useOwnedBusiness();
+  const { can } = useMyPermissions();
+  // Bilgileri gormek ile degistirmek ayri anahtarlar.
+  const canEdit = can(PERMISSIONS.SETTINGS_MANAGE);
   const { register, handleSubmit, reset, formState: { isSubmitting } } = useForm<Form>();
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -57,25 +62,28 @@ export default function BusinessProfilePage() {
       )}
 
       <form onSubmit={handleSubmit(onSubmit)} className="bg-white rounded-xl border border-border-soft p-6 space-y-4">
-        <Input label="İşletme Adı" {...register('name')} />
+        <Input label="İşletme Adı" disabled={!canEdit} {...register('name')} />
         <div>
           <label className="text-sm font-medium text-ink-mid mb-1.5 block">Açıklama</label>
           <textarea
             rows={4}
+            disabled={!canEdit}
             {...register('description')}
             className="w-full p-3 rounded-lg border border-border-soft text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
           />
         </div>
         <div className="grid sm:grid-cols-2 gap-3">
-          <Input label="Telefon" {...register('phone')} />
-          <Input label="E-posta" type="email" {...register('email')} />
+          <Input label="Telefon" disabled={!canEdit} {...register('phone')} />
+          <Input label="E-posta" type="email" disabled={!canEdit} {...register('email')} />
         </div>
-        <Input label="Web Site" {...register('website')} />
+        <Input label="Web Site" disabled={!canEdit} {...register('website')} />
         {saveError && <p className="text-sm text-danger bg-red-50 px-3 py-2 rounded-lg">{saveError}</p>}
         {saved && <p className="text-sm text-success bg-emerald-50 px-3 py-2 rounded-lg">Değişiklikler kaydedildi.</p>}
-        <div className="flex justify-end">
-          <Button type="submit" loading={isSubmitting}>Kaydet</Button>
-        </div>
+        {canEdit && (
+          <div className="flex justify-end">
+            <Button type="submit" loading={isSubmitting}>Kaydet</Button>
+          </div>
+        )}
       </form>
     </div>
   );

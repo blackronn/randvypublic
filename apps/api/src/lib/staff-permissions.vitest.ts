@@ -1,18 +1,25 @@
+import { readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ALL_PERMISSIONS,
+  DEFAULT_STAFF_PERMISSIONS,
   PERMISSION_LABELS,
   STAFF_PERMISSIONS,
+  assertCanGrant,
   hasPermission,
   isValidPermission,
+  type StaffPermission,
   type ViewerScope,
 } from './staff-permissions.js';
 
 /**
- * Yetki sisteminin iki degismezi:
+ * Yetki sisteminin degismezleri:
  *  1. Isletme sahibinin yetkisi KISITLANAMAZ.
- *  2. Izin verilmedikce personelin gorusu genislemez — bos dizi bugunku
- *     davranistir ve mevcut hicbir personelin erisimi degismez.
+ *  2. Genis yetki dar yetkiyi KAPSAR (.all -> .own).
+ *  3. Kimse kendisinde olmayan bir yetkiyi dagitamaz.
+ *  4. Mevcut personel yeni sistemde HICBIR SEY KAYBETMEZ (backfill).
  */
 function scope(over: Partial<ViewerScope> = {}): ViewerScope {
   return { isOwner: false, staffId: 'staff-1', permissions: [], ...over };
@@ -37,7 +44,75 @@ describe('hasPermission', () => {
     const staff = scope({ permissions: [STAFF_PERMISSIONS.CASH_REPORT_VIEW] });
     expect(hasPermission(staff, STAFF_PERMISSIONS.CASH_REPORT_VIEW)).toBe(true);
     expect(hasPermission(staff, STAFF_PERMISSIONS.EXPENSES_MANAGE)).toBe(false);
-    expect(hasPermission(staff, STAFF_PERMISSIONS.COMMISSIONS_ALL)).toBe(false);
+    expect(hasPermission(staff, STAFF_PERMISSIONS.COMMISSIONS_VIEW_ALL)).toBe(false);
+  });
+});
+
+describe('genis yetki dar yetkiyi kapsar', () => {
+  const ciftler: Array<[StaffPermission, StaffPermission]> = [
+    [STAFF_PERMISSIONS.APPOINTMENTS_VIEW_ALL, STAFF_PERMISSIONS.APPOINTMENTS_VIEW_OWN],
+    [STAFF_PERMISSIONS.APPOINTMENTS_CREATE_ALL, STAFF_PERMISSIONS.APPOINTMENTS_CREATE_OWN],
+    [STAFF_PERMISSIONS.APPOINTMENTS_MANAGE_ALL, STAFF_PERMISSIONS.APPOINTMENTS_MANAGE_OWN],
+    [STAFF_PERMISSIONS.TIMEOFF_MANAGE_ALL, STAFF_PERMISSIONS.TIMEOFF_MANAGE_OWN],
+    [STAFF_PERMISSIONS.CHECKOUTS_VIEW_ALL, STAFF_PERMISSIONS.CHECKOUTS_VIEW_OWN],
+    [STAFF_PERMISSIONS.REPORTS_VIEW_ALL, STAFF_PERMISSIONS.REPORTS_VIEW_OWN],
+    [STAFF_PERMISSIONS.COMMISSIONS_VIEW_ALL, STAFF_PERMISSIONS.COMMISSIONS_VIEW_OWN],
+  ];
+
+  it.each(ciftler)('%s yetkisi %s yetkisini kapsar', (genis, dar) => {
+    // Kapsama olmasaydi "tum randevulari gorur" diyen personel kendi
+    // randevusunu goremezdi; her cagri yerinde iki kontrol gerekirdi.
+    expect(hasPermission(scope({ permissions: [genis] }), dar)).toBe(true);
+  });
+
+  it('dar yetki genisi KAPSAMAZ', () => {
+    for (const [genis, dar] of ciftler) {
+      expect(hasPermission(scope({ permissions: [dar] }), genis)).toBe(false);
+    }
+  });
+});
+
+describe('assertCanGrant — yetki yukselme deligi', () => {
+  it('lets the owner grant anything', () => {
+    expect(() =>
+      assertCanGrant(scope({ isOwner: true }), 'staff-2', [], [...ALL_PERMISSIONS]),
+    ).not.toThrow();
+  });
+
+  it('refuses to grant a permission the granter does not hold', () => {
+    const granter = scope({ permissions: [STAFF_PERMISSIONS.STAFF_PERMISSIONS_MANAGE] });
+    expect(() =>
+      assertCanGrant(granter, 'staff-2', [], [STAFF_PERMISSIONS.CASH_REPORT_VIEW]),
+    ).toThrow(/Kendinizde olmayan/);
+  });
+
+  it('allows granting a permission the granter does hold', () => {
+    const granter = scope({
+      permissions: [
+        STAFF_PERMISSIONS.STAFF_PERMISSIONS_MANAGE,
+        STAFF_PERMISSIONS.CUSTOMERS_VIEW,
+      ],
+    });
+    expect(() =>
+      assertCanGrant(granter, 'staff-2', [], [STAFF_PERMISSIONS.CUSTOMERS_VIEW]),
+    ).not.toThrow();
+  });
+
+  it('refuses self-editing', () => {
+    // Kendi yetkisini duzenleyebilseydi bu yetkiyi alan herkes sahip olurdu.
+    const granter = scope({
+      staffId: 'staff-9',
+      permissions: [STAFF_PERMISSIONS.STAFF_PERMISSIONS_MANAGE],
+    });
+    expect(() => assertCanGrant(granter, 'staff-9', [], [])).toThrow(/Kendi yetkilerinizi/);
+  });
+
+  it('allows REMOVING a permission the granter does not hold', () => {
+    // Daraltmak tehlikeli degil; yalnizca genisletmek kontrol ister.
+    const granter = scope({ permissions: [STAFF_PERMISSIONS.STAFF_PERMISSIONS_MANAGE] });
+    expect(() =>
+      assertCanGrant(granter, 'staff-2', [STAFF_PERMISSIONS.CASH_REPORT_VIEW], []),
+    ).not.toThrow();
   });
 });
 
@@ -49,23 +124,111 @@ describe('isValidPermission', () => {
   });
 
   it('rejects anything outside the catalogue', () => {
-    // Gecersiz anahtarlar veritabaninda birikmemeli.
     expect(isValidPermission('admin.everything')).toBe(false);
     expect(isValidPermission('')).toBe(false);
+    // Faz 8'de var olan ama artik bolunmus eski anahtarlar da gecersiz.
+    expect(isValidPermission('appointments.all')).toBe(false);
+    expect(isValidPermission('checkouts.all')).toBe(false);
   });
 });
 
 describe('permission catalogue', () => {
-  it('has a Turkish label and description for every permission', () => {
-    // Arayuz bu katalogdan besleniyor; etiketsiz bir izin ekranda bos gorunur.
+  it('has a Turkish label, description and group for every permission', () => {
     for (const permission of ALL_PERMISSIONS) {
       const entry = PERMISSION_LABELS[permission];
       expect(entry?.label?.length ?? 0).toBeGreaterThan(0);
       expect(entry?.description?.length ?? 0).toBeGreaterThan(0);
+      expect(entry?.group?.length ?? 0).toBeGreaterThan(0);
     }
   });
 
   it('has no duplicate keys', () => {
     expect(new Set(ALL_PERMISSIONS).size).toBe(ALL_PERMISSIONS.length);
+  });
+
+  it('keeps the default set inside the catalogue', () => {
+    for (const permission of DEFAULT_STAFF_PERMISSIONS) {
+      expect(isValidPermission(permission)).toBe(true);
+    }
+  });
+
+  it('gives a new staff member no money or settings power by default', () => {
+    // Yeni personel kasa, prim orani, hizmet fiyati ve ayar yetkisiyle
+    // baslamamali; bunlar isletme sahibinin bilincli kararidir.
+    const yasakli = [
+      STAFF_PERMISSIONS.CASH_REPORT_VIEW,
+      STAFF_PERMISSIONS.COMMISSIONS_RULES_VIEW,
+      STAFF_PERMISSIONS.COMMISSIONS_VIEW_ALL,
+      STAFF_PERMISSIONS.SERVICES_MANAGE,
+      STAFF_PERMISSIONS.SETTINGS_MANAGE,
+      STAFF_PERMISSIONS.STAFF_PERMISSIONS_MANAGE,
+      STAFF_PERMISSIONS.EXPENSES_VIEW,
+      STAFF_PERMISSIONS.PRODUCTS_REPORT,
+    ];
+    for (const permission of yasakli) {
+      expect(DEFAULT_STAFF_PERMISSIONS).not.toContain(permission);
+    }
+  });
+});
+
+/**
+ * BACKFILL — mevcut personel hicbir sey kaybetmemeli.
+ *
+ * Migration'i metin olarak okuyup katalogla karsilastiriyoruz. Veritabani
+ * gerektirmez ve migration ile katalogun birbirinden kaymasini yakalar:
+ * gecersiz bir anahtar yazilirsa `isValidPermission` filtresi onu sessizce
+ * duserdi ve personel o yetkiyi hic almamis olurdu.
+ */
+function readBackfill(): string {
+  const relative = join(
+    'packages', 'database', 'prisma', 'migrations',
+    '20260821000000_backfill_staff_permissions', 'migration.sql',
+  );
+  let dir = process.cwd();
+  for (;;) {
+    const candidate = join(dir, relative);
+    if (existsSync(candidate)) return readFileSync(candidate, 'utf8');
+    const parent = dirname(dir);
+    if (parent === dir) throw new Error('backfill migration bulunamadi');
+    dir = parent;
+  }
+}
+
+describe('backfill migration', () => {
+  const sql = readBackfill();
+  const granted = [...sql.matchAll(/^\s*'([a-z_.]+)',?$/gm)].map((m) => m[1]!);
+
+  it('only grants keys that exist in the catalogue', () => {
+    const gecersiz = granted.filter((key) => !isValidPermission(key));
+    expect(gecersiz).toEqual([]);
+  });
+
+  it('grants a meaningful set', () => {
+    expect(granted.length).toBeGreaterThan(25);
+  });
+
+  it('does NOT widen access to money screens', () => {
+    // Bu anahtarlar bugun izne bagli ve hicbir personelde yok; doldurmak
+    // mevcut davranisi GENISLETIRDI.
+    for (const key of ['cash_report.view', 'cash_report.history', 'expenses.view', 'commissions.view.all']) {
+      expect(granted).not.toContain(key);
+    }
+  });
+
+  it('does NOT widen access to owner-only screens', () => {
+    for (const key of [
+      'appointments.view.all', 'appointments.manage.all', 'checkouts.view.all',
+      'reports.view.all', 'services.manage', 'sections.manage', 'coupons.manage',
+      'staff.manage', 'staff.permissions.manage', 'settings.manage', 'hours.manage',
+      'commissions.rules.view', 'commissions.rules.manage', 'commissions.payout',
+      'customers.block', 'customers.delete', 'products.manage', 'products.stock',
+    ]) {
+      expect(granted).not.toContain(key);
+    }
+  });
+
+  it('only fills rows that are still empty', () => {
+    // Ikinci kez calisirsa sahibin daraltmalarini geri acmasin.
+    expect(sql).toMatch(/WHERE "permissions" = ARRAY\[\]::TEXT\[\]/);
   });
 });

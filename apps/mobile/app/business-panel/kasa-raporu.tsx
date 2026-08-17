@@ -14,6 +14,8 @@ import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type PaymentMethod } from '@/constants/payment';
 import { DateRangeFilter, initialRange, type DateRangeValue } from '@/components/DateRangeFilter';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
 
 type Breakdown = Record<PaymentMethod, number> & { total: number };
 
@@ -55,7 +57,7 @@ function Section({
   );
 }
 
-export default function KasaRaporuScreen() {
+function KasaRaporuScreen() {
   const { businessId } = useOwnedBusiness();
   const [range, setRange] = useState<DateRangeValue>(() => initialRange('today'));
 
@@ -156,4 +158,11 @@ const s = StyleSheet.create({
   empty: { alignItems: 'center', gap: spacing[2], paddingVertical: spacing[10] },
   emptyText: { fontSize: fontSize.sm, color: colors.textTertiary },
   emptyAction: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold as any },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(KasaRaporuScreen, {
+  any: [PERM.CASH_REPORT_VIEW],
+  title: 'Kasa Raporu',
 });

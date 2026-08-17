@@ -1,5 +1,10 @@
 import { prisma } from '@appointly/database';
-import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  assertPermission,
+  resolveViewerScope,
+  STAFF_PERMISSIONS,
+} from '../../lib/staff-permissions.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { SECTION_PRESETS, type SectionPreset } from './section-presets.js';
 
@@ -35,6 +40,16 @@ export interface UpdateSectionInput {
   isActive?: boolean;
 }
 
+/**
+ * Bolum yonetimi tek anahtara bagli: SECTIONS_MANAGE. Kapsam ayrimi yok,
+ * bolum kisiye ozel bir kayit degil.
+ */
+async function assertCanManageSections(businessId: string, userId: string, role: string) {
+  await assertBusinessMember(businessId, userId, role);
+  const scope = await resolveViewerScope(businessId, userId, role);
+  assertPermission(scope, STAFF_PERMISSIONS.SECTIONS_MANAGE);
+}
+
 export class SectionsService {
   /** Public: musterinin gordugu bolum listesi de bunu kullanir. */
   async list(businessId: string, includeInactive = false) {
@@ -48,7 +63,7 @@ export class SectionsService {
   }
 
   async create(businessId: string, userId: string, role: string, data: CreateSectionInput) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertCanManageSections(businessId, userId, role);
 
     const count = await prisma.section.count({ where: { businessId } });
     if (count >= MAX_SECTIONS_PER_BUSINESS) {
@@ -95,7 +110,7 @@ export class SectionsService {
    * istenen bolumlerin hepsi vardir, istenen de buydu.
    */
   async createFromPresets(businessId: string, userId: string, role: string, names: string[]) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertCanManageSections(businessId, userId, role);
 
     const wanted = names
       .map((n) => SECTION_PRESETS.find((p) => p.name === n))
@@ -143,8 +158,15 @@ export class SectionsService {
     role: string,
     data: UpdateSectionInput,
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertCanManageSections(businessId, userId, role);
+    return this.applyUpdate(businessId, sectionId, data);
+  }
 
+  /**
+   * Yetki kontrolsuz guncelleme govdesi. `hide` de bunu cagirir; aksi halde
+   * ayni istekte kapsam iki kez cozulurdu.
+   */
+  private async applyUpdate(businessId: string, sectionId: string, data: UpdateSectionInput) {
     const existing = await prisma.section.findFirst({
       where: { id: sectionId, businessId },
       select: { id: true },
@@ -172,7 +194,7 @@ export class SectionsService {
 
   /** Surukle-birak siralama. Hizmetlerdeki reorder ile ayni desen. */
   async reorder(businessId: string, userId: string, role: string, sectionIds: string[]) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertCanManageSections(businessId, userId, role);
 
     const owned = await prisma.section.findMany({
       where: { id: { in: sectionIds }, businessId },
@@ -195,7 +217,8 @@ export class SectionsService {
    * DEGISMEZ. Isletme fikrini degistirirse tek tikla geri acar.
    */
   async hide(businessId: string, sectionId: string, userId: string, role: string) {
-    return this.update(businessId, sectionId, userId, role, { isActive: false });
+    await assertCanManageSections(businessId, userId, role);
+    return this.applyUpdate(businessId, sectionId, { isActive: false });
   }
 
   /**
@@ -206,7 +229,7 @@ export class SectionsService {
    * Veritabani hatasini beklemek yerine sebebi Turkce anlatiyoruz.
    */
   async remove(businessId: string, sectionId: string, userId: string, role: string) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertCanManageSections(businessId, userId, role);
 
     const existing = await prisma.section.findFirst({
       where: { id: sectionId, businessId },

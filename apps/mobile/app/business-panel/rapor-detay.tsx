@@ -24,6 +24,8 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { ReportData } from '@/types/business-panel';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
 
 type DetailKind = 'completed' | 'newCustomers' | 'cancelled';
 
@@ -58,7 +60,7 @@ interface DetailRow {
   badge?: string;
 }
 
-export default function RaporDetayScreen() {
+function RaporDetayScreen() {
   const { businessId } = useOwnedBusiness();
   const params = useLocalSearchParams<{
     kind?: string;
@@ -260,4 +262,11 @@ const s = StyleSheet.create({
 
   empty: { alignItems: 'center', paddingVertical: spacing[8], gap: spacing[2] },
   emptyText: { fontSize: fontSize.sm, color: colors.textSecondary, textAlign: 'center' },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(RaporDetayScreen, {
+  any: [PERM.REPORTS_VIEW_OWN],
+  title: 'Rapor Detayı',
 });

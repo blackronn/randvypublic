@@ -1,8 +1,34 @@
 import { prisma } from '@appointly/database';
 import type { StockMovementType } from '@prisma/client';
-import { assertBusinessMember, assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  assertPermission,
+  resolveViewerScope,
+  type StaffPermission,
+  STAFF_PERMISSIONS,
+  type ViewerScope,
+} from '../../lib/staff-permissions.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { recordStockMovement } from './stock.service.js';
+
+/**
+ * Urun modulunde gorme, yonetme, stok hareketi ve kar raporu AYRI anahtarlar.
+ * Kasadaki personel urunu gorur (PRODUCTS_VIEW) ama alis fiyatini ve kar
+ * marjini gormez (PRODUCTS_REPORT), stok sayimi giremez (PRODUCTS_STOCK).
+ */
+async function assertProductPermission(
+  businessId: string,
+  userId: string,
+  role: string,
+  permission: StaffPermission,
+): Promise<ViewerScope> {
+  await assertBusinessMember(businessId, userId, role);
+  const scope = await resolveViewerScope(businessId, userId, role);
+  assertPermission(scope, permission);
+  // Kapsam geri veriliyor: ayni istekte ikinci bir anahtar sorulacaksa
+  // (ornek: acilis stogu) yeniden cozmeye gerek kalmasin.
+  return scope;
+}
 
 export interface CreateProductInput {
   name: string;
@@ -24,7 +50,7 @@ export interface UpdateProductInput extends Omit<CreateProductInput, 'openingSto
 
 export class ProductsService {
   async list(businessId: string, userId: string, role: string, onlyCritical = false) {
-    await assertBusinessMember(businessId, userId, role);
+    await assertProductPermission(businessId, userId, role, STAFF_PERMISSIONS.PRODUCTS_VIEW);
     const products = await prisma.product.findMany({
       where: { businessId },
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
@@ -37,7 +63,14 @@ export class ProductsService {
   }
 
   async create(businessId: string, userId: string, role: string, data: CreateProductInput) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    const scope = await assertProductPermission(
+      businessId, userId, role, STAFF_PERMISSIONS.PRODUCTS_MANAGE,
+    );
+    // Acilis stogu bir stok hareketidir; urun tanimlama yetkisi tek basina
+    // depoya miktar yazmaya yetmez.
+    if (data.openingStock) {
+      assertPermission(scope, STAFF_PERMISSIONS.PRODUCTS_STOCK);
+    }
 
     if (data.supplierId) {
       const supplier = await prisma.supplier.findFirst({
@@ -95,7 +128,7 @@ export class ProductsService {
     role: string,
     data: UpdateProductInput,
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertProductPermission(businessId, userId, role, STAFF_PERMISSIONS.PRODUCTS_MANAGE);
     const existing = await prisma.product.findFirst({
       where: { id: productId, businessId },
       select: { id: true },
@@ -137,7 +170,7 @@ export class ProductsService {
     role: string,
     data: { type: StockMovementType; quantity: number; unitCost?: number | null; reason?: string | null },
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertProductPermission(businessId, userId, role, STAFF_PERMISSIONS.PRODUCTS_STOCK);
     const product = await prisma.product.findFirst({
       where: { id: productId, businessId },
       select: { id: true },
@@ -189,7 +222,7 @@ export class ProductsService {
    * dogrudan gelir. Barkodun "aklinda tutulmasi" budur.
    */
   async findByBarcode(businessId: string, userId: string, role: string, barcode: string) {
-    await assertBusinessMember(businessId, userId, role);
+    await assertProductPermission(businessId, userId, role, STAFF_PERMISSIONS.PRODUCTS_VIEW);
     const code = barcode.trim();
     if (!code) return null;
     return prisma.product.findFirst({
@@ -204,7 +237,8 @@ export class ProductsService {
     role: string,
     filters: { productId?: string; limit?: number },
   ) {
-    await assertBusinessMember(businessId, userId, role);
+    // Stok gecmisi de PRODUCTS_VIEW altinda (bkz. anahtarin aciklamasi).
+    await assertProductPermission(businessId, userId, role, STAFF_PERMISSIONS.PRODUCTS_VIEW);
     return prisma.stockMovement.findMany({
       where: { businessId, ...(filters.productId ? { productId: filters.productId } : {}) },
       orderBy: { createdAt: 'desc' },
@@ -220,7 +254,7 @@ export class ProductsService {
    * alis fiyatindan DEGIL. Aksi halde fiyat degisince gecmis kar kayardi.
    */
   async report(businessId: string, userId: string, role: string, from: Date, to: Date) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertProductPermission(businessId, userId, role, STAFF_PERMISSIONS.PRODUCTS_REPORT);
 
     const items = await prisma.checkoutItem.findMany({
       where: {

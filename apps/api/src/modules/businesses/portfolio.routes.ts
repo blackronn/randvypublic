@@ -1,7 +1,12 @@
 import { Router } from 'express';
 import { body, param } from 'express-validator';
 import { prisma } from '@appointly/database';
-import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  STAFF_PERMISSIONS,
+  assertPermission,
+  resolveViewerScope,
+} from '../../lib/staff-permissions.js';
 import { authenticate, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 import { isAllowedStoredImageUrl } from '../../utils/url-validation.js';
@@ -48,7 +53,9 @@ portfolioRouter.post(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId;
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.PORTFOLIO_MANAGE);
 
     const count = await prisma.businessPortfolioImage.count({ where: { businessId } });
     if (count >= MAX_PORTFOLIO_IMAGES) {
@@ -101,7 +108,9 @@ portfolioRouter.patch(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId;
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.PORTFOLIO_MANAGE);
 
     const existing = await prisma.businessPortfolioImage.findFirst({
       where: { id: req.params.imageId, businessId },
@@ -127,7 +136,9 @@ portfolioRouter.delete(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId;
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.PORTFOLIO_MANAGE);
 
     const deleted = await prisma.businessPortfolioImage.deleteMany({
       where: { id: req.params.imageId, businessId },

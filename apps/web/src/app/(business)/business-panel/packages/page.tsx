@@ -10,6 +10,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Package, Plus, Search, Trash2 } from '@/components/icons';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { PanelErrorBox } from '@/components/business/PanelErrorBox';
 import { Button } from '@/components/ui/Button';
@@ -227,7 +229,14 @@ function todayInput(): string {
 
 export default function PackagesPage() {
   const { data: business } = useOwnedBusiness();
+  const { can } = useMyPermissions();
   const businessId = business?.id;
+
+  // Sablon tanimlamak, paket satmak ve satilmis pakete mudahale etmek ayri
+  // anahtarlar: satisi yapan personel seans silmeye yetkili olmayabilir.
+  const canManageTemplates = can(PERMISSIONS.PACKAGES_TEMPLATES_MANAGE);
+  const canSell = can(PERMISSIONS.PACKAGES_SELL);
+  const canAdjust = can(PERMISSIONS.PACKAGES_ADJUST);
 
   const [tab, setTab] = useState<'templates' | 'sold'>('templates');
   const [statusFilter, setStatusFilter] = useState<PackageStatus | null>(null);
@@ -280,14 +289,20 @@ export default function PackagesPage() {
         title="Paketler"
         subtitle="Seans paketleri oluştur, sat ve müşteri paketlerini yönet"
         right={
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={openCreate}>
-              <Plus size={14} /> Şablon Ekle
-            </Button>
-            <Button size="sm" onClick={() => setSellOpen(true)}>
-              <Plus size={14} /> Paket Sat
-            </Button>
-          </div>
+          canManageTemplates || canSell ? (
+            <div className="flex gap-2">
+              {canManageTemplates && (
+                <Button size="sm" variant="outline" onClick={openCreate}>
+                  <Plus size={14} /> Şablon Ekle
+                </Button>
+              )}
+              {canSell && (
+                <Button size="sm" onClick={() => setSellOpen(true)}>
+                  <Plus size={14} /> Paket Sat
+                </Button>
+              )}
+            </div>
+          ) : undefined
         }
       />
 
@@ -330,7 +345,11 @@ export default function PackagesPage() {
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             {templates.map((template) => (
-              <TemplateCard key={template.id} template={template} onEdit={() => openEdit(template)} />
+              <TemplateCard
+                key={template.id}
+                template={template}
+                onEdit={canManageTemplates ? () => openEdit(template) : undefined}
+              />
             ))}
           </div>
         )
@@ -400,6 +419,7 @@ export default function PackagesPage() {
         <PackageDetailModal
           businessId={businessId}
           packageId={detailId}
+          canAdjust={canAdjust}
           onClose={() => setDetailId(null)}
         />
       )}
@@ -426,7 +446,14 @@ function FilterChip({ label, active, onClick }: { label: string; active: boolean
 
 // ─── Kartlar ─────────────────────────────────────────────────────────────────
 
-function TemplateCard({ template, onEdit }: { template: PackageTemplate; onEdit: () => void }) {
+function TemplateCard({
+  template,
+  onEdit,
+}: {
+  template: PackageTemplate;
+  /** Sablon duzenleme yetkisi yoksa kart tiklanmaz. */
+  onEdit?: () => void;
+}) {
   const totalSessions = template.items.reduce((sum, item) => sum + item.sessionCount, 0);
   const flags = [
     template.isOnlinePurchasable ? 'Online satılabilir' : null,
@@ -440,7 +467,8 @@ function TemplateCard({ template, onEdit }: { template: PackageTemplate; onEdit:
     <button
       type="button"
       onClick={onEdit}
-      className="rounded-xl border border-border-soft bg-white p-5 text-left hover:border-primary transition-colors"
+      disabled={!onEdit}
+      className="rounded-xl border border-border-soft bg-white p-5 text-left transition-colors enabled:hover:border-primary disabled:cursor-default"
     >
       <div className="flex items-start justify-between gap-3">
         <h2 className="font-semibold text-ink min-w-0 truncate">{template.name}</h2>
@@ -1161,10 +1189,12 @@ function SellPackageModal({
 // ─── Müşteri paketi detayı ───────────────────────────────────────────────────
 
 function PackageDetailModal({
-  businessId, packageId, onClose,
+  businessId, packageId, canAdjust, onClose,
 }: {
   businessId: string;
   packageId: string;
+  /** Seans duzeltmesi, dondurma, uzatma ve iade tek anahtara bagli. */
+  canAdjust: boolean;
   onClose: () => void;
 }) {
   const qc = useQueryClient();
@@ -1320,18 +1350,20 @@ function PackageDetailModal({
                         {' '}/ {item.totalSessions} toplam
                       </p>
                     </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setError('');
-                        setAdjustDirection('DEBIT');
-                        setAdjustReason('');
-                        setAdjustItemId(adjustItemId === item.id ? null : item.id);
-                      }}
-                    >
-                      Düzelt
-                    </Button>
+                    {canAdjust && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setError('');
+                          setAdjustDirection('DEBIT');
+                          setAdjustReason('');
+                          setAdjustItemId(adjustItemId === item.id ? null : item.id);
+                        }}
+                      >
+                        Düzelt
+                      </Button>
+                    )}
                   </div>
 
                   {adjustItemId === item.id && (
@@ -1370,6 +1402,7 @@ function PackageDetailModal({
           </div>
 
           {/* Aksiyonlar */}
+          {canAdjust && (
           <div>
             <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2">Aksiyonlar</h4>
             <div className="flex flex-wrap gap-2">
@@ -1422,6 +1455,7 @@ function PackageDetailModal({
               </div>
             )}
           </div>
+          )}
 
           {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-danger">{error}</p>}
 

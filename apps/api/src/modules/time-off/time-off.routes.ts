@@ -5,7 +5,14 @@ import { AppointmentStatus, Prisma } from '@prisma/client';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 import { packagesService } from '../packages/packages.service.js';
-import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  STAFF_PERMISSIONS,
+  assertPermission,
+  resolveViewerScope,
+  type StaffPermission,
+  type ViewerScope,
+} from '../../lib/staff-permissions.js';
 import { getIstanbulDateRange } from '../../utils/time.js';
 import { dispatchInAppNotification } from '../../utils/notify.helpers.js';
 import { deliverAppointmentCancellation } from '../../utils/appointment-cancellation.js';
@@ -51,6 +58,18 @@ interface TimeOffBody {
   cancelConflictingAppointments?: boolean;
 }
 
+/**
+ * Izin kimin uzerine yaziliyor?
+ *
+ * staffId null ise izin ISLETME GENELI: butun takvimi kapatir ve cakisan tum
+ * randevulari toplu iptal edebilir, o yuzden dar yetki yetmez.
+ */
+function timeOffManageKey(scope: ViewerScope, staffId: string | null): StaffPermission {
+  return staffId !== null && staffId === scope.staffId
+    ? STAFF_PERMISSIONS.TIMEOFF_MANAGE_OWN
+    : STAFF_PERMISSIONS.TIMEOFF_MANAGE_ALL;
+}
+
 function parseTimeOffBody(value: TimeOffBody) {
   const isAllDay = value.isAllDay ?? true;
   // Saatlik izin cok gunluyse her gun icin ayri aralik doner.
@@ -79,8 +98,13 @@ timeOffRouter.get(
     const { businessId } = req.params as { businessId: string };
     const { from, to, staffId } = req.query as { from?: string; to?: string; staffId?: string };
 
-    // Yetki: izin bilgisi gizlilik içerir (kim ne zaman müsait değil) — sadece sahibi/admin.
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    // Izin bilgisi gizlilik icerir (kim ne zaman musait degil), bu yuzden ayri
+    // bir yetkiye bagli. ONCEDEN SAHIP DISINDA HERKESE 403 DONUYORDU: takvim
+    // ekrani bu ucu kosulsuz cagirdigi icin personelin takviminde izinler hic
+    // gorunmuyor, dolu gunlere randevu yaziliyordu.
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.TIMEOFF_VIEW);
 
     const where: any = { businessId };
     if (staffId) where.staffId = staffId;
@@ -108,7 +132,7 @@ timeOffRouter.get(
 timeOffRouter.post(
   '/',
   authenticate,
-  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [
     param('businessId').isUUID(),
     ...timeOffBodyValidation,
@@ -121,7 +145,9 @@ timeOffRouter.post(
       staffId, isAllDay, reason, cancelConflictingAppointments, ranges,
     } = input;
 
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, timeOffManageKey(scope, staffId ?? null));
 
     // Personel doğrulama
     if (staffId) {
@@ -287,7 +313,7 @@ timeOffRouter.post(
 timeOffRouter.patch(
   '/:id',
   authenticate,
-  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [param('businessId').isUUID(), param('id').isUUID(), ...timeOffBodyValidation],
   validateRequest,
   asyncHandler(async (req, res) => {
@@ -305,16 +331,23 @@ timeOffRouter.patch(
       );
     }
 
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
 
     const [existing, staff] = await Promise.all([
-      prisma.timeOff.findFirst({ where: { id, businessId }, select: { id: true } }),
+      prisma.timeOff.findFirst({ where: { id, businessId }, select: { id: true, staffId: true } }),
       staffId
         ? prisma.staff.findFirst({ where: { id: staffId, businessId }, select: { id: true } })
         : Promise.resolve(null),
     ]);
     if (!existing) throw new AppError('İzin bulunamadı', 404, ErrorCodes.NOT_FOUND);
     if (staffId && !staff) throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    // HEM MEVCUT HEM YENI sahip icin yetki gerekir. Yalnizca yenisine bakilsa,
+    // dar yetkili personel isletme genelindeki bir izni alip kendi uzerine
+    // tasiyarak etkisiz hale getirebilirdi.
+    assertPermission(scope, timeOffManageKey(scope, existing.staffId));
+    assertPermission(scope, timeOffManageKey(scope, staffId ?? null));
 
     const cancellationReason = timeOffCancellationReason(reason);
     const result = await prisma.$transaction(
@@ -414,15 +447,23 @@ timeOffRouter.patch(
 timeOffRouter.delete(
   '/:id',
   authenticate,
-  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [param('businessId').isUUID(), param('id').isUUID()],
   validateRequest,
   asyncHandler(async (req, res) => {
     const { businessId, id } = req.params as { businessId: string; id: string };
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
 
-    const existing = await prisma.timeOff.findFirst({ where: { id, businessId } });
+    const existing = await prisma.timeOff.findFirst({
+      where: { id, businessId },
+      select: { id: true, staffId: true },
+    });
     if (!existing) throw new AppError('İzin bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    // Kimin izni siliniyor: kendi izni dar, baskasininki ya da isletme
+    // geneli genis yetki ister.
+    assertPermission(scope, timeOffManageKey(scope, existing.staffId));
 
     await prisma.timeOff.delete({ where: { id } });
     sendSuccess(res, { id }, 200, 'İzin silindi');

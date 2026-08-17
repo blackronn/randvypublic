@@ -34,6 +34,9 @@ import type {
   ServiceProductUsage,
   StockMovementType,
 } from '@/types/business-panel';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
 
 // ─── Para ────────────────────────────────────────────────────────────────────
 // Sunucu ürün tutarlarını KURUŞ tutar. Ekranda TL gösterilir, gönderirken
@@ -91,8 +94,10 @@ function useAllProducts(businessId: string | null) {
 }
 
 // ─── Ana ekran ───────────────────────────────────────────────────────────────
-export default function UrunlerScreen() {
+function UrunlerScreen() {
   const { businessId } = useOwnedBusiness();
+  // Urun LISTESI `products.view` ile aciliyor; urun eklemek ayri anahtar.
+  const canManageProducts = useMyPermissions().has(PERM.PRODUCTS_MANAGE);
   const qc = useQueryClient();
   const [tab, setTab] = useState<Tab>('products');
   const [onlyCritical, setOnlyCritical] = useState(false);
@@ -134,15 +139,17 @@ export default function UrunlerScreen() {
       <ScreenHeader
         title="Ürünler ve Stok"
         right={
-          <TouchableOpacity
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            onPress={() => {
-              setEditingProduct(null);
-              productSheetRef.current?.expand();
-            }}
-          >
-            <Feather name="plus" size={22} color={colors.primary} />
-          </TouchableOpacity>
+          canManageProducts ? (
+            <TouchableOpacity
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              onPress={() => {
+                setEditingProduct(null);
+                productSheetRef.current?.expand();
+              }}
+            >
+              <Feather name="plus" size={22} color={colors.primary} />
+            </TouchableOpacity>
+          ) : undefined
         }
       />
 
@@ -1090,4 +1097,11 @@ const s = StyleSheet.create({
   usageLabelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2] },
   usageName: { fontSize: fontSize.sm, color: colors.textPrimary, flex: 1 },
   qtyInput: { width: 56, height: 36, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, textAlign: 'center', fontSize: fontSize.sm, color: colors.textPrimary },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(UrunlerScreen, {
+  any: [PERM.PRODUCTS_VIEW],
+  title: 'Ürünler ve Stok',
 });

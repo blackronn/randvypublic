@@ -8,12 +8,21 @@ import {
 import { createHmac, randomInt, timingSafeEqual } from 'crypto';
 import jwt from 'jsonwebtoken';
 import {
-  assertOwnerOrAssignedStaff,
+  appointmentManageKey,
+  assertCanManageAppointment,
   assertCanViewAppointment,
   getAppointmentOrThrow,
+  resolveBusinessScopeOrNull,
 } from '../../lib/appointment-access.js';
 import { assertBusinessMember, isBusinessCustomer } from '../../lib/business-access.js';
+import {
+  STAFF_PERMISSIONS,
+  assertPermission,
+  hasPermission,
+  resolveViewerScope,
+} from '../../lib/staff-permissions.js';
 import { normalizeCouponCode } from '../coupons/coupon-policy.js';
+import { canViewCustomerContact, stripCustomerContact } from '../../lib/customer-visibility.js';
 import { deliverAppointmentConfirmation } from '../../utils/appointment-confirmation.js';
 import { deliverAppointmentCancellation } from '../../utils/appointment-cancellation.js';
 import {
@@ -50,6 +59,14 @@ const ACTIVE_STATUSES: AppointmentStatus[] = [
 ];
 
 const CANCELLATION_MIN_HOURS = 2;
+
+/**
+ * Gecmis tarihe randevu yazmak ayri bir yetki, AMA kapidan gelen musteriyi
+ * yazarken saat kacinilmaz olarak birkac dakika geride kalir: panel takvimdeki
+ * dilimin baslangicini gonderiyor, personel de o dilim basladiktan sonra
+ * kaydediyor. Bu pencere icindeki kayit "gecmise yazma" degil, gunluk is.
+ */
+const BACKDATE_GRACE_MINUTES = 15;
 export const GUEST_OTP_WHATSAPP_DELAY_MS = 5_000;
 const GUEST_PHONE_VERIFICATION_TTL_DAYS = 30;
 const GUEST_TOKEN_AUDIENCE = 'randvy-guest-booking';
@@ -155,7 +172,15 @@ export function resolveBusinessAppointmentImage(business: AppointmentBusinessIma
   return business.avatarUrl ?? business.coverUrl ?? business.images?.find((image) => !!image.url)?.url ?? null;
 }
 
-export function formatAppointment(appointment: Appointment & Record<string, unknown>) {
+/**
+ * @param hideCustomerContact  customers.contact.view yetkisi olmayan ISLETME
+ *   tarafi cagiran icin true. Musteri kendi randevusuna bakarken DAIMA false:
+ *   kendi telefonunu gizlemek anlamsiz olurdu.
+ */
+export function formatAppointment(
+  appointment: Appointment & Record<string, unknown>,
+  hideCustomerContact = false,
+) {
   const service = appointment.service as {
     id: string;
     name: string;
@@ -251,8 +276,14 @@ export function formatAppointment(appointment: Appointment & Record<string, unkn
         coverUrl: businessImageUrl,
       }
       : undefined,
-    customer: appointment.customer,
-    manualCustomer: appointment.manualCustomer,
+    // Telefon randevu detayindan da sizabiliyordu: musteri defterinde
+    // kisitlanan personel ayni numarayi buradan okuyordu.
+    customer: hideCustomerContact
+      ? stripCustomerContact(appointment.customer as { phone?: unknown; email?: unknown } | null)
+      : appointment.customer,
+    manualCustomer: hideCustomerContact
+      ? stripCustomerContact(appointment.manualCustomer as { phone?: unknown; email?: unknown } | null)
+      : appointment.manualCustomer,
     review: appointment.review,
   };
 }
@@ -1212,28 +1243,40 @@ export class AppointmentsService {
   ) {
     // Yetki: çağıran, bu işletmenin sahibi / bağlı personeli / admin olmalı.
     // (Aksi halde herhangi bir BUSINESS_OWNER başka işletmenin takvimine randevu enjekte edebilirdi.)
+    // Once uyelik, sonra yetki. Kapsam bir kez cozulur ve asagida tekrar kullanilir.
     await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
 
-    // Business owner can assign to any staff; staff can only assign to themselves
+    // Randevu kime yaziliyor? Kendine yazmak dar yetki; baskasinin takvimine
+    // yazmak genis yetki ister. Genis yetkisi olmayan cagirana istegi
+    // reddedilir, sessizce kendi kaydina cevrilmez: personel baskasini
+    // sectigini sanip kendi takvimini doldurmamali.
+    assertPermission(scope, STAFF_PERMISSIONS.APPOINTMENTS_CREATE_OWN);
     let staffId = data.staffId;
-
-    if (role === 'STAFF') {
-      const staffProfile = await prisma.staff.findFirst({
-        where: { businessId, userId, isActive: true },
-      });
-      if (!staffProfile) {
+    if (!hasPermission(scope, STAFF_PERMISSIONS.APPOINTMENTS_CREATE_ALL)) {
+      if (!scope.staffId) {
         throw new AppError('Personel profili bulunamadı', 403, ErrorCodes.FORBIDDEN);
       }
-      // Staff can only create for themselves
-      if (staffProfile.id !== data.staffId) {
+      if (scope.staffId !== data.staffId) {
         throw new AppError('Sadece kendiniz için randevu ekleyebilirsiniz', 403, ErrorCodes.FORBIDDEN);
       }
-      staffId = staffProfile.id;
+      staffId = scope.staffId;
+    }
+
+    // Dolu saate zorlamak ayri bir yetki: cakisma kontrolunun yani sira
+    // oda/ekipman tahsisi de atlanir (bkz. allocateResourcesInTransaction).
+    if (data.allowOverlap) {
+      assertPermission(scope, STAFF_PERMISSIONS.APPOINTMENTS_OVERLAP);
     }
 
     const startTime = new Date(data.startTime);
     if (Number.isNaN(startTime.getTime())) {
       throw new AppError('Geçersiz başlangıç zamanı', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    // Gecmis tarihe kayit ciroyu ve gunluk raporu degistirir; ayri yetki.
+    if (startTime.getTime() < Date.now() - BACKDATE_GRACE_MINUTES * 60_000) {
+      assertPermission(scope, STAFF_PERMISSIONS.APPOINTMENTS_BACKDATE);
     }
 
     // customerId geldiyse, bu kullanıcı gerçekten bu işletmenin müşterisi olmalı.
@@ -1545,14 +1588,23 @@ export class AppointmentsService {
       where: { id: appointmentId },
       include: appointmentInclude,
     });
-    return formatAppointment(full as Appointment & Record<string, unknown>);
+
+    // Musteri kendi randevusuna bakiyorsa kirpma yok — kendi telefonu.
+    // Isletme tarafinda customers.contact.view aranir.
+    let gizle = false;
+    if (appointment.customerId !== userId) {
+      const scope = await resolveViewerScope(appointment.businessId, userId, role);
+      gizle = !canViewCustomerContact(scope);
+    }
+    return formatAppointment(full as Appointment & Record<string, unknown>, gizle);
   }
 
   async confirm(appointmentId: string, userId: string, role: string) {
     const appointment = await getAppointmentOrThrow(appointmentId);
     // İşletme sahibi tüm personelin randevularını onaylayabilir; personel ise
-    // yalnızca kendisine atananları.
-    await assertOwnerOrAssignedStaff(appointment, userId, role);
+    // yetkisi kadar: kendi randevusu icin manage.own, baskasininki icin
+    // manage.all.
+    await assertCanManageAppointment(appointment, userId, role);
 
     if (appointment.status !== AppointmentStatus.PENDING) {
       throw new AppError('Yalnızca bekleyen randevular onaylanabilir', 400, ErrorCodes.BAD_REQUEST);
@@ -1609,13 +1661,16 @@ export class AppointmentsService {
     }
 
     const isCustomer = appointment.customerId === userId;
-    const isAdmin = role === 'ADMIN';
 
-    // İşletme tarafı: işletme sahibi tüm randevuları, personel ise yalnızca
-    // kendisine atananları iptal edebilir.
-    const isAssignedStaff = appointment.staff.userId === userId;
-    const isOwner = appointment.business.ownerId === userId;
-    const isBusinessSide = isAdmin || isOwner || isAssignedStaff;
+    // İşletme tarafı: işletme sahibi tüm randevuları, personel ise yetkisi
+    // kadar iptal edebilir (kendi randevusu manage.own, baskasininki
+    // manage.all).
+    //
+    // Burada assert DEGIL sorgu kullaniyoruz: musteri de kendi randevusunu
+    // iptal edebiliyor, isletme tarafinda olmamak tek basina hata degil.
+    const scope = await resolveBusinessScopeOrNull(appointment.businessId, userId, role);
+    const isBusinessSide = scope !== null
+      && hasPermission(scope, appointmentManageKey(scope, appointment.staffId));
 
     if (!isCustomer && !isBusinessSide) {
       throw new AppError(
@@ -1714,8 +1769,8 @@ export class AppointmentsService {
   async complete(appointmentId: string, userId: string, role: string) {
     const appointment = await getAppointmentOrThrow(appointmentId);
     // İşletme sahibi tüm personelin randevusunu tamamlayabilir; personel ise
-    // yalnızca kendisine atananları.
-    await assertOwnerOrAssignedStaff(appointment, userId, role);
+    // yetkisi kadar.
+    await assertCanManageAppointment(appointment, userId, role);
 
     if (appointment.status !== AppointmentStatus.CONFIRMED) {
       throw new AppError('Yalnızca onaylanmış randevular tamamlanabilir', 400, ErrorCodes.BAD_REQUEST);
@@ -1797,18 +1852,15 @@ export class AppointmentsService {
     // Musteri kendi randevusunu erteleyemez; iptal edip yeniden alir. Yetki
     // sunucuda kapatiliyor, yalnizca arayuzden secenegi kaldirmak yetmezdi:
     // eski bir uygulama surumu ya da dogrudan istek ucu hala calisirdi.
-    const isBusinessSide =
-      role === 'ADMIN' ||
-      appointment.business.ownerId === userId ||
-      appointment.staff.userId === userId;
-
-    if (!isBusinessSide) {
+    const scope = await resolveBusinessScopeOrNull(appointment.businessId, userId, role);
+    if (!scope) {
       throw new AppError(
         'Randevu erteleme yalnızca işletme tarafından yapılabilir',
         403,
         ErrorCodes.FORBIDDEN,
       );
     }
+    assertPermission(scope, appointmentManageKey(scope, appointment.staffId));
 
     const staffId = input.staffId ?? appointment.staffId;
     // Sure mevcut satirlardan gelir; hizmet ve fiyat DEGISMEZ.
@@ -1826,9 +1878,16 @@ export class AppointmentsService {
     // semantik): salonun 19:00 kapanista 19:30'a kaydirabilmesi gercek bir
     // ihtiyac.
     const allowOverlap = input.allowOverlap === true;
-
+    if (allowOverlap) {
+      // Cakisma zorlamasi oda/ekipman tahsisini de atlar; ayri yetki.
+      assertPermission(scope, STAFF_PERMISSIONS.APPOINTMENTS_OVERLAP);
+    }
 
     if (input.staffId && input.staffId !== appointment.staffId) {
+      // Randevuyu baska bir personele aktarmak ayri bir yetki: erteleme
+      // yetkisi olan herkes ciroyu bir baskasinin uzerine tasiyamamali.
+      assertPermission(scope, STAFF_PERMISSIONS.APPOINTMENTS_TRANSFER);
+
       const staff = await prisma.staff.findFirst({
         where: { id: input.staffId, businessId: appointment.businessId, isActive: true },
         select: { id: true },
@@ -1941,8 +2000,9 @@ export class AppointmentsService {
 
   async markNoShow(appointmentId: string, userId: string, role: string) {
     const appointment = await getAppointmentOrThrow(appointmentId);
-    // İşletme sahibi tüm personelin randevusunu no-show işaretleyebilir.
-    await assertOwnerOrAssignedStaff(appointment, userId, role);
+    // İşletme sahibi tüm personelin randevusunu no-show işaretleyebilir;
+    // personel ise yetkisi kadar.
+    await assertCanManageAppointment(appointment, userId, role);
 
     if (appointment.status !== AppointmentStatus.CONFIRMED) {
       throw new AppError('Yalnızca onaylanmış randevular için no-show işaretlenebilir', 400, ErrorCodes.BAD_REQUEST);
@@ -1982,41 +2042,48 @@ export class AppointmentsService {
       limit?: number;
       /**
        * true ise SADECE giriş yapan kullanıcıya atanmış randevular döner.
-       * - STAFF: zaten kendi randevularıyla sınırlı (mine yok-saysın aynı sonuç)
-       * - OWNER: kendi staff profili varsa onun randevuları; yoksa boş liste
+       * Yetkisi tüm takvimi kapsayan kullanıcı için de daraltır; personel
+       * kaydı yoksa boş liste döner.
        * Today/Bugün ekranı ve onay queue için kullanılır (kişisel görünüm).
        */
       mine?: boolean;
     },
   ) {
+    // Once uyelik, sonra yetki.
     await assertBusinessMember(businessId, userId, role);
-
-    // STAFF her zaman sadece kendi randevularını görür
-    let effectiveStaffId = query.staffId;
-    if (role === 'STAFF') {
-      const staffProfile = await prisma.staff.findFirst({
-        where: { businessId, userId, isActive: true },
-      });
-      if (!staffProfile) return { items: [], total: 0, page: 1, limit: 50, hasNext: false };
-      effectiveStaffId = staffProfile.id;
-    }
-
-    // OWNER + mine=true → sadece owner'ın kendi staff profilinin randevuları
-    if (role === 'BUSINESS_OWNER' && query.mine) {
-      const ownerStaff = await prisma.staff.findFirst({
-        where: { businessId, userId, isActive: true },
-      });
-      if (!ownerStaff) {
-        // Owner staff değil → kişisel queue boş
-        // (Gerçek işletmelerde owner kayıtta otomatik staff yapılır; bu durum oluşmaz.)
-        return { items: [], total: 0, page: 1, limit: query.limit ?? 200, hasNext: false };
-      }
-      effectiveStaffId = ownerStaff.id;
-    }
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.APPOINTMENTS_VIEW_OWN);
 
     const page = query.page ?? 1;
     const limit = query.limit ?? 200;
     const skip = (page - 1) * limit;
+
+    // Sorgu cagiranin kendi kaydina daralacak ama personel kaydi yok:
+    // gosterilecek randevu da yok. (Gercek isletmelerde sahip kayitta otomatik
+    // personel yapilir; bu durum olusmaz.)
+    const bosSonuc = {
+      items: [],
+      total: 0,
+      page,
+      limit,
+      hasNext: false,
+      date: query.date ?? null,
+    };
+
+    // Tum takvimi gorme yetkisi yoksa sorgu kendi kaydina daralir; istenen
+    // staffId yok sayilir.
+    let effectiveStaffId = query.staffId;
+    if (!hasPermission(scope, STAFF_PERMISSIONS.APPOINTMENTS_VIEW_ALL)) {
+      if (!scope.staffId) return bosSonuc;
+      effectiveStaffId = scope.staffId;
+    }
+
+    // mine=true → kisisel gorunum (Bugun ekrani, onay kuyrugu). Yetkisi genis
+    // olsa da yalnizca cagiranin kendi randevulari.
+    if (query.mine) {
+      if (!scope.staffId) return bosSonuc;
+      effectiveStaffId = scope.staffId;
+    }
 
     const where: Prisma.AppointmentWhereInput = {
       businessId,
@@ -2051,7 +2118,11 @@ export class AppointmentsService {
     ]);
 
     return {
-      items: items.map((a) => formatAppointment(a as Appointment & Record<string, unknown>)),
+      // Telefon takvim listesinden de sizabiliyordu; kapsam yukarida
+      // zaten cozuldu (scope).
+      items: items.map((a) =>
+        formatAppointment(a as Appointment & Record<string, unknown>, !canViewCustomerContact(scope)),
+      ),
       total,
       page,
       limit,

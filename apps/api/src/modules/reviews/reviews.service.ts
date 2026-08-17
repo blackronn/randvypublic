@@ -1,6 +1,11 @@
 import { prisma } from '@appointly/database';
 import { AppointmentStatus, Prisma } from '@prisma/client';
-import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  STAFF_PERMISSIONS,
+  assertPermission,
+  resolveViewerScope,
+} from '../../lib/staff-permissions.js';
 import { dispatchInAppNotification } from '../../utils/notify.helpers.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 
@@ -239,7 +244,12 @@ export class ReviewsService {
       throw new AppError('Değerlendirme bulunamadı', 404, ErrorCodes.NOT_FOUND);
     }
 
-    await assertBusinessOwnerOrAdmin(review.businessId, userId, role);
+    // Yanit yazmak artik sahibe kilitli degil: uyelik dogrulanir, sonra
+    // reviews.reply yetkisi sorulur. Yanit isletme adina gorunur, bu yuzden
+    // varsayilan personel yetkilerinde YOK; sahip acikca vermelidir.
+    await assertBusinessMember(review.businessId, userId, role);
+    const scope = await resolveViewerScope(review.businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.REVIEWS_REPLY);
 
     if (review.ownerReply) {
       throw new AppError('Bu değerlendirmeye zaten cevap verilmiş', 409, ErrorCodes.CONFLICT);

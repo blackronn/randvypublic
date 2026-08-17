@@ -40,6 +40,8 @@ import {
   setAutoSyncEnabled,
   type WritableCalendar,
 } from '@/utils/google-calendar';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
 
 interface CalendarStatus {
   connected: boolean;
@@ -81,9 +83,9 @@ function Row({
   ) : content;
 }
 
-export default function EntegrasyonlarScreen() {
+function EntegrasyonlarScreen() {
   const qc = useQueryClient();
-  const { businessId, staffId, staffProfile, business, isOwner, isLoading } = useOwnedBusiness();
+  const { businessId, staffId, staffProfile, business, isLoading } = useOwnedBusiness();
 
   const [autoConfirm, setAutoConfirm] = useState(false);
   const [whatsappConfirmation, setWhatsappConfirmation] = useState(false);
@@ -278,7 +280,12 @@ export default function EntegrasyonlarScreen() {
   };
 
   // WhatsApp yalnızca onaylı ve aboneliği geçerli işletmelerde kullanılabilir.
-  const whatsappAvailable = isOwner && business?.isApproved === true;
+  //
+  // Yetki kontrolu burada TEKRARLANMIYOR: ekranin kendisi zaten
+  // `settings.manage` ile aciliyor (bkz. dosya sonundaki withPermission).
+  // Ek bir `isOwner` sarti, yetkilendirilmis personelden ayari sebepsiz
+  // gizlerdi.
+  const whatsappAvailable = business?.isApproved === true;
 
   if (isLoading) return <LoadingSpinner fullScreen />;
 
@@ -483,4 +490,11 @@ const s = StyleSheet.create({
   },
   modalRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], paddingVertical: spacing[3] },
   modalDot: { width: 10, height: 10, borderRadius: 5 },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(EntegrasyonlarScreen, {
+  any: [PERM.SETTINGS_MANAGE],
+  title: 'Entegrasyonlar',
 });

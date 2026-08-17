@@ -15,6 +15,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { useAuthStore } from '@/stores/auth.store';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { Button } from '@/components/ui/Button';
@@ -99,7 +101,8 @@ function Row({
 
 export default function IntegrationsPage() {
   const qc = useQueryClient();
-  const { summary, isOwner, isLoading } = useOwnedBusiness();
+  const { summary, isLoading } = useOwnedBusiness();
+  const { can } = useMyPermissions();
   const userId = useAuthStore((s) => s.user?.id);
   const businessId = summary?.id;
 
@@ -232,8 +235,8 @@ export default function IntegrationsPage() {
     }
   };
 
-  // WhatsApp yalnızca onaylı işletmelerde ve yalnızca işletme sahibi için açılır.
-  const whatsappAvailable = isOwner && summary?.isApproved === true;
+  // WhatsApp yalnızca onaylı işletmelerde ve ayar yetkisi olanda açılır.
+  const whatsappAvailable = can(PERMISSIONS.SETTINGS_MANAGE) && summary?.isApproved === true;
   const calendar = calendarQuery.data;
   const busy = saving !== null;
 

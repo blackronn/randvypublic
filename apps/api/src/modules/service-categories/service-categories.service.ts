@@ -1,5 +1,10 @@
 import { prisma } from '@appointly/database';
-import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  assertPermission,
+  resolveViewerScope,
+  STAFF_PERMISSIONS,
+} from '../../lib/staff-permissions.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 
 export interface CreateCategoryInput {
@@ -30,6 +35,13 @@ async function assertSectionBelongsToBusiness(businessId: string, sectionId?: st
   if (!section) throw new AppError('Bölüm bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
 }
 
+/** Kategori yazma uclarinin tamami tek anahtara bagli: CATEGORIES_MANAGE. */
+async function assertCanManageCategories(businessId: string, userId: string, role: string) {
+  await assertBusinessMember(businessId, userId, role);
+  const scope = await resolveViewerScope(businessId, userId, role);
+  assertPermission(scope, STAFF_PERMISSIONS.CATEGORIES_MANAGE);
+}
+
 export class ServiceCategoriesService {
   async list(businessId: string) {
     return prisma.serviceCategory.findMany({
@@ -42,7 +54,7 @@ export class ServiceCategoriesService {
   }
 
   async create(businessId: string, userId: string, role: string, data: CreateCategoryInput) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertCanManageCategories(businessId, userId, role);
 
     // Auto-increment sortOrder
     const last = await prisma.serviceCategory.findFirst({
@@ -72,7 +84,7 @@ export class ServiceCategoriesService {
     role: string,
     data: UpdateCategoryInput,
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertCanManageCategories(businessId, userId, role);
 
     const existing = await prisma.serviceCategory.findFirst({
       where: { id: categoryId, businessId },
@@ -110,7 +122,7 @@ export class ServiceCategoriesService {
   }
 
   async remove(businessId: string, categoryId: string, userId: string, role: string) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertCanManageCategories(businessId, userId, role);
 
     const existing = await prisma.serviceCategory.findFirst({
       where: { id: categoryId, businessId },

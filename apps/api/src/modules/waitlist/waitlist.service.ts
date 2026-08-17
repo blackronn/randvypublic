@@ -1,10 +1,12 @@
 import { prisma } from '@appointly/database';
 import { CustomerNameSource, type Prisma } from '@prisma/client';
+import { assertBusinessMember, isBusinessCustomer } from '../../lib/business-access.js';
 import {
-  assertBusinessMember,
-  assertBusinessOwnerOrAdmin,
-  isBusinessCustomer,
-} from '../../lib/business-access.js';
+  STAFF_PERMISSIONS,
+  assertPermission,
+  resolveViewerScope,
+} from '../../lib/staff-permissions.js';
+import { canViewCustomerContact, stripCustomerContact } from '../../lib/customer-visibility.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { getLocalMinutesFromDate } from '../../utils/time.js';
 import { dispatchInAppNotification } from '../../utils/notify.helpers.js';
@@ -144,8 +146,13 @@ export async function expireStaleOffers(): Promise<{ expired: number }> {
 
 export class WaitlistService {
   async list(businessId: string, userId: string, role: string, status?: string) {
+    // Once uyelik, sonra yetki. Kapsam bir kez cozulur: asagida telefon
+    // gizleme kararinda da ayni kapsam kullaniliyor.
     await assertBusinessMember(businessId, userId, role);
-    return prisma.waitlistEntry.findMany({
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.WAITLIST_VIEW);
+
+    const entries = await prisma.waitlistEntry.findMany({
       where: { businessId, ...(status ? { status: status as never } : {}) },
       orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
       include: {
@@ -156,6 +163,17 @@ export class WaitlistService {
         offers: { orderBy: { createdAt: 'desc' }, take: 1 },
       },
     });
+
+    // BEKLEME LISTESI EN GENIS TELEFON SIZINTISIYDI: her personel, siradaki
+    // TUM musterilerin numarasini tek istekte okuyabiliyordu. Yetki yoksa
+    // numara yanittan cikarilir; misafir kaydinda numara entry'nin kendi
+    // alanindadir (guestPhone), o da ayni kurala tabidir.
+    if (canViewCustomerContact(scope)) return entries;
+    return entries.map(({ guestPhone: _guestPhone, ...entry }) => ({
+      ...entry,
+      customer: stripCustomerContact(entry.customer),
+      manualCustomer: stripCustomerContact(entry.manualCustomer),
+    }));
   }
 
   async create(
@@ -165,6 +183,15 @@ export class WaitlistService {
     data: CreateWaitlistEntryInput,
   ) {
     await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.WAITLIST_MANAGE);
+
+    // Kaydi dogrudan sirada one almak ayri bir yetki. Aksi halde sira
+    // degistirme yetkisi olmayan personel kaydi -100 oncelikle acip ayni
+    // sonuca ulasirdi.
+    if (data.priority !== undefined && data.priority !== 0) {
+      assertPermission(scope, STAFF_PERMISSIONS.WAITLIST_PRIORITY);
+    }
 
     const service = await prisma.service.findFirst({
       where: { id: data.serviceId, businessId, isActive: true },
@@ -301,6 +328,9 @@ export class WaitlistService {
 
   async cancel(businessId: string, entryId: string, userId: string, role: string) {
     await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.WAITLIST_MANAGE);
+
     const entry = await prisma.waitlistEntry.findFirst({
       where: { id: entryId, businessId },
       select: { id: true },
@@ -323,7 +353,12 @@ export class WaitlistService {
     role: string,
     priority: number,
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    // Once yalnizca isletme sahibindeydi; artik yetkisi olan personel de
+    // sirayi degistirebilir.
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.WAITLIST_PRIORITY);
+
     const entry = await prisma.waitlistEntry.findFirst({
       where: { id: entryId, businessId },
       select: { id: true },

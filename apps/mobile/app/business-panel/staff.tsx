@@ -3,14 +3,17 @@ import type GorhomBottomSheet from '@gorhom/bottom-sheet';
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { Modal, Platform, Share, StyleSheet, Text, View, FlatList, Switch, RefreshControl, TouchableOpacity, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERM } from '@/constants/permissions';
 import { useAuthStore } from '@/stores/auth.store';
 import { api } from '@/services/api';
-import { Avatar, Button, Card, EmptyState, Input, LoadingSpinner, ScreenHeader } from '@/components/ui';
+import { Avatar, Button, Card, EmptyState, Input, LoadingSpinner, PermissionDenied, ScreenHeader } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import { pickAndUploadStaffAvatar, deleteStaffAvatar } from '@/utils/avatar-upload';
 import { setClipboardString } from '@/utils/safe-clipboard';
@@ -25,7 +28,14 @@ const COLOR_PALETTE = [
 
 export default function BusinessStaffScreen() {
   const queryClient = useQueryClient();
-  const { businessId, isOwner } = useOwnedBusiness();
+  const { businessId } = useOwnedBusiness();
+  const router = useRouter();
+  // Rol degil YETKI karar veriyor: sahibin disinda da personel yonetebilen
+  // biri olabilir. Sahibe `useMyPermissions` zaten her seye true doner.
+  const perm = useMyPermissions();
+  const canManageStaff = perm.has(PERM.STAFF_MANAGE);
+  const canEditAnyServices = perm.has(PERM.STAFF_SERVICES_MANAGE);
+  const canViewPermissions = perm.has(PERM.STAFF_PERMISSIONS_VIEW);
   const currentUser = useAuthStore((s) => s.user);
   const insets = useSafeAreaInsets();
   const sheetRef = useRef<GorhomBottomSheet>(null);
@@ -313,13 +323,20 @@ export default function BusinessStaffScreen() {
     );
   };
 
-  if (isLoading) return <LoadingSpinner fullScreen />;
+  // Ekibi gormek ayri bir yetki. Yetkisi olmayan personel bu ekrana derin
+  // baglantiyla gelse bile sunucu yalnizca kendi kaydini donuyor; kapiyi
+  // burada da tutup sebebini yaziyoruz.
+  if (!perm.isLoading && !perm.has(PERM.STAFF_VIEW)) {
+    return <PermissionDenied title="Personel" />;
+  }
+
+  if (isLoading || perm.isLoading) return <LoadingSpinner fullScreen />;
 
   return (
     <View style={styles.container}>
       <ScreenHeader
         title="Personel"
-        right={isOwner ? (
+        right={canManageStaff ? (
           <TouchableOpacity onPress={openCreate} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Feather name="plus" size={22} color={colors.primary} />
           </TouchableOpacity>
@@ -345,18 +362,22 @@ export default function BusinessStaffScreen() {
         ) : null}
         ListEmptyComponent={<EmptyState title="Personel yok" description="Ekibinizi oluşturun." />}
         renderItem={({ item }) => {
-          const canManageMember = !!isOwner;
-          const canEditServices = !!isOwner || item.userId === currentUser?.id;
+          const isMe = !!item.userId && item.userId === currentUser?.id;
+          const canManageMember = canManageStaff;
+          // Kendi hizmet listesini herkes duzenler; baskasininki ayri yetki.
+          const canEditServices = canEditAnyServices || isMe;
+          // Sahibin yetkisi kisitlanamaz; o satirda dugme hic cikmaz.
+          const canOpenPermissions = canViewPermissions && !item.isOwner;
           return (
             <Card padding="md" style={styles.card}>
               <View style={styles.row}>
                 <TouchableOpacity
                   activeOpacity={0.7}
-                  onPress={() => isOwner && handleAvatarPress(item)}
-                  disabled={!isOwner}
+                  onPress={() => (canManageStaff || isMe) && handleAvatarPress(item)}
+                  disabled={!canManageStaff && !isMe}
                 >
                   <Avatar firstName={item.firstName} lastName={item.lastName} source={item.avatarUrl} size="md" />
-                  {isOwner && (
+                  {(canManageStaff || isMe) && (
                     <View style={styles.cameraBadge}>
                       <Feather name="camera" size={10} color={colors.white} />
                     </View>
@@ -390,8 +411,8 @@ export default function BusinessStaffScreen() {
                 )}
               </View>
 
-              {/* Renk paleti (sadece owner) */}
-              {isOwner && (
+              {/* Renk paleti — personel kaydini duzenleyebilenlere acik. */}
+              {canManageMember && (
                 <View style={styles.colorRow}>
                   {COLOR_PALETTE.map((c) => (
                     <TouchableOpacity
@@ -407,21 +428,35 @@ export default function BusinessStaffScreen() {
                 </View>
               )}
 
-              {/* Düzenleme aksiyonları — bilgi güncelleme yalnızca sahibe açık
-                  (uç de `assertBusinessOwnerOrAdmin` istiyor). */}
+              {/* Duzenleme aksiyonlari — her biri kendi yetkisine bagli. */}
               <View style={styles.actionRow}>
-                <Button
-                  title="Hizmetleri Düzenle"
-                  variant="ghost"
-                  size="sm"
-                  onPress={() => openEditServices(item)}
-                />
+                {canEditServices && (
+                  <Button
+                    title="Hizmetleri Düzenle"
+                    variant="ghost"
+                    size="sm"
+                    onPress={() => openEditServices(item)}
+                  />
+                )}
                 {canManageMember && (
                   <Button
                     title="Bilgileri Düzenle"
                     variant="ghost"
                     size="sm"
                     onPress={() => openEditProfile(item)}
+                  />
+                )}
+                {canOpenPermissions && (
+                  <Button
+                    title="Yetkiler"
+                    variant="ghost"
+                    size="sm"
+                    onPress={() =>
+                      router.push({
+                        pathname: '/business-panel/staff-yetkiler',
+                        params: { staffId: item.id },
+                      } as any)
+                    }
                   />
                 )}
               </View>

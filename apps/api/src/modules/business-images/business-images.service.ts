@@ -1,8 +1,20 @@
 import { prisma } from '@appointly/database';
-import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  STAFF_PERMISSIONS,
+  assertPermission,
+  resolveViewerScope,
+} from '../../lib/staff-permissions.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 
 const MAX_IMAGES = 6;
+
+/** Salon galerisi tek anahtarla yonetilir: ekleme, silme, siralama. */
+async function assertCanManageGallery(businessId: string, userId: string, role: string) {
+  await assertBusinessMember(businessId, userId, role);
+  const scope = await resolveViewerScope(businessId, userId, role);
+  assertPermission(scope, STAFF_PERMISSIONS.GALLERY_MANAGE);
+}
 
 export class BusinessImagesService {
   async list(businessId: string) {
@@ -13,7 +25,7 @@ export class BusinessImagesService {
   }
 
   async add(businessId: string, userId: string, role: string, url: string) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertCanManageGallery(businessId, userId, role);
 
     const count = await prisma.businessImage.count({ where: { businessId } });
     if (count >= MAX_IMAGES) {
@@ -26,7 +38,7 @@ export class BusinessImagesService {
   }
 
   async remove(businessId: string, imageId: string, userId: string, role: string) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertCanManageGallery(businessId, userId, role);
 
     const image = await prisma.businessImage.findFirst({
       where: { id: imageId, businessId },
@@ -38,7 +50,7 @@ export class BusinessImagesService {
   }
 
   async reorder(businessId: string, userId: string, role: string, ids: string[]) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertCanManageGallery(businessId, userId, role);
 
     await prisma.$transaction(
       ids.map((id, index) =>

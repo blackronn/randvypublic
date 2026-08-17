@@ -1,8 +1,16 @@
 import { prisma } from '@appointly/database';
 import { AppointmentStatus, type Prisma } from '@prisma/client';
-import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember, assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
-import { isValidPermission } from '../../lib/staff-permissions.js';
+import {
+  DEFAULT_STAFF_PERMISSIONS,
+  STAFF_PERMISSIONS,
+  assertCanGrant,
+  assertPermission,
+  hasPermission,
+  isValidPermission,
+  resolveViewerScope,
+} from '../../lib/staff-permissions.js';
 import { hashPassword } from '../../utils/hash.js';
 import { normalizePhone } from '../../utils/phone.js';
 import { randomInt } from 'node:crypto';
@@ -121,43 +129,16 @@ export class StaffService {
   }
 
   async listAll(businessId: string, userId: string, role: string) {
-    // STAFF can only see themselves
-    if (role === 'STAFF') {
-      const me = await prisma.staff.findFirst({
-        where: { businessId, userId, isActive: true },
-        include: {
-          staffServices: {
-            include: {
-              service: {
-                select: { id: true, name: true, durationMinutes: true, price: true, maxPrice: true, currency: true, isActive: true },
-              },
-            },
-          },
-          workHours: { orderBy: { dayOfWeek: 'asc' } },
-        },
-      });
-      if (!me) return [];
-      return [{
-        id: me.id,
-        userId: me.userId,
-        firstName: me.firstName,
-        lastName: me.lastName,
-        avatarUrl: me.avatarUrl,
-        bio: me.bio,
-        color: me.color,
-        isActive: me.isActive,
-        isAvailable: me.isAvailable,
-        autoConfirmAppointments: me.autoConfirmAppointments,
-        workHours: me.workHours,
-        services: me.staffServices.map((ss) => ({
-          ...ss.service!,
-          price: decimalToNumber(ss.service!.price),
-          maxPrice: ss.service!.maxPrice == null ? null : decimalToNumber(ss.service!.maxPrice),
-        })),
-      }];
-    }
+    // Once uyelik, sonra yetki.
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
 
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    // Ekibin tamamini gormek staff.view ister. Yetkisi olmayan personel yine
+    // KENDI kaydini gorur: kendi profil ekrani (calisma saati, otomatik onay,
+    // fotograf) yetkiye bagli degildir ve arayuz bu uctan kendini bulur.
+    const tumEkibiGorur = hasPermission(scope, STAFF_PERMISSIONS.STAFF_VIEW);
+    // Baskasinin yetki listesi ayri bir anahtar; yoksa alan yanittan cikar.
+    const yetkileriGorur = hasPermission(scope, STAFF_PERMISSIONS.STAFF_PERMISSIONS_VIEW);
 
     // Owner kim? Owner'a ait staff kaydı varsa en üste alacağız.
     const business = await prisma.business.findUnique({
@@ -166,7 +147,13 @@ export class StaffService {
     });
 
     const staff = await prisma.staff.findMany({
-      where: { businessId, isActive: true },
+      where: {
+        businessId,
+        isActive: true,
+        // Genis yetki yoksa sorgu kendi kaydina daralir. staffId null ise
+        // (kaydi olmayan admin) bos dize hicbir satirla eslesmez.
+        ...(tumEkibiGorur ? {} : { id: scope.staffId ?? '' }),
+      },
       include: {
         staffServices: {
           include: {
@@ -200,6 +187,19 @@ export class StaffService {
       isAvailable: member.isAvailable,
       autoConfirmAppointments: member.autoConfirmAppointments,
       isOwner: !!business && member.userId === business.ownerId,
+      // Yetki ekrani icin. Isletme sahibinin yetkisi kisitlanamadigi icin
+      // onun listesi anlamsizdir; arayuz isOwner'a bakip ekrani hic acmaz.
+      //
+      // Gecersiz anahtarlar (katalogdan cikarilmis eski kayitlar) elenir; aksi
+      // halde arayuz tanimadigi bir anahtari cizmeye calisir.
+      //
+      // staff.permissions.view yoksa alan hic gonderilmez. Kendi listesi
+      // istisnadir: kisi neye yetkili oldugunu her zaman gorur, arayuz ekranlari
+      // buna gore gizler.
+      permissions:
+        yetkileriGorur || member.id === scope.staffId
+          ? (member.permissions ?? []).filter(isValidPermission)
+          : undefined,
       workHours: member.workHours,
       services: member.staffServices.map((ss) => ({
         ...ss.service!,
@@ -240,7 +240,20 @@ export class StaffService {
   }
 
   async create(businessId: string, userId: string, role: string, data: CreateStaffInput) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.STAFF_MANAGE);
+
+    // Yetki dagitmak ayri bir anahtar. Ayrica yeni kayit gecici sifresiyle
+    // birlikte donuyor; govdeye yetki yazabilen kisi kendinde olmayan bir
+    // yetkiyle hesap acip o hesaba girebilirdi. assertCanGrant bunu keser:
+    // hedef henuz yaratilmadigi icin id yerine bos dize gecilir (kimsenin
+    // staffId'si bos dize olamaz, "kendi kaydi" dali tetiklenmez).
+    if (data.permissions !== undefined) {
+      assertPermission(scope, STAFF_PERMISSIONS.STAFF_PERMISSIONS_MANAGE);
+      assertCanGrant(scope, '', [], data.permissions.filter(isValidPermission));
+    }
+
     await this.validateServiceIds(businessId, data.serviceIds);
     await this.validateSectionId(businessId, data.sectionId);
 
@@ -296,9 +309,16 @@ export class StaffService {
           avatarUrl: data.avatarUrl,
           color,
           ...(data.sectionId !== undefined && { sectionId: data.sectionId }),
-          ...(data.permissions !== undefined && {
-            permissions: data.permissions.filter(isValidPermission),
-          }),
+          // VARSAYILAN SET SART. Prisma alani `@default([])`; istemci
+          // gondermezse personel BOS yetkiyle acilir ve yeni modelde bos dizi
+          // "hicbir sey yapamaz" demektir — ise baslayan kuafor kendi
+          // takvimini bile goremezdi. Backfill migration'i yalnizca GECMISI
+          // dolduruyor (`WHERE permissions = ARRAY[]::TEXT[]`), bundan sonra
+          // eklenen kayitlari degil.
+          permissions:
+            data.permissions !== undefined
+              ? data.permissions.filter(isValidPermission)
+              : [...DEFAULT_STAFF_PERMISSIONS],
         },
       });
 
@@ -362,7 +382,11 @@ export class StaffService {
     role: string,
     data: UpdateStaffInput,
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    // Personel kaydinin tamami (ad, bolum, hizmet, aktiflik) tek yetkiye bagli;
+    // kaydi tumden pasife alabilen kisi icindeki alanlari da duzenleyebilir.
+    assertPermission(scope, STAFF_PERMISSIONS.STAFF_MANAGE);
 
     const existing = await prisma.staff.findFirst({
       where: { id: staffId, businessId },
@@ -375,6 +399,22 @@ export class StaffService {
       await this.validateServiceIds(businessId, data.serviceIds);
     }
     await this.validateSectionId(businessId, data.sectionId);
+
+    // YETKI YUKSELME DELIGI. Yetki dagitabilen bir personel, kendisinde
+    // OLMAYAN bir yetkiyi baskasina veremez ve kendi yetkisini duzenleyemez;
+    // aksi halde bu yetkiyi bir kez alan kisi kendini sahip seviyesine
+    // cikarabilirdi. Isletme sahibi bu kisitlarin disindadir.
+    //
+    // staff.manage yetki dagitmaya yetmez: yetki ekrani ayri anahtarla acilir.
+    if (data.permissions !== undefined) {
+      assertPermission(scope, STAFF_PERMISSIONS.STAFF_PERMISSIONS_MANAGE);
+      assertCanGrant(
+        scope,
+        staffId,
+        existing.permissions ?? [],
+        data.permissions.filter(isValidPermission),
+      );
+    }
 
     return prisma.$transaction(async (tx) => {
       await tx.staff.update({
@@ -408,7 +448,9 @@ export class StaffService {
   }
 
   async softDelete(businessId: string, staffId: string, userId: string, role: string) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.STAFF_MANAGE);
 
     const existing = await prisma.staff.findFirst({
       where: { id: staffId, businessId },
@@ -465,14 +507,12 @@ export class StaffService {
   }
 
   async getStaffHours(businessId: string, staffId: string, userId: string, role: string) {
-    // STAFF can only get their own hours
-    if (role === 'STAFF') {
-      const me = await prisma.staff.findFirst({ where: { businessId, userId, isActive: true } });
-      if (!me || me.id !== staffId) {
-        throw new AppError('Yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
-      }
-    } else {
-      await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    // Kendi saatini herkes gorur. Baskasininki ekip listesiyle ayni kapida:
+    // staff.view olan zaten personel listesinde workHours'u goruyor.
+    if (staffId !== scope.staffId) {
+      assertPermission(scope, STAFF_PERMISSIONS.STAFF_VIEW);
     }
     // staffId bu işletmeye bağlı olmalı — aksi halde owner, rakip işletmenin
     // (public listeden bilinen) staffId'siyle başka tenant'ın çalışma saatlerini okuyabilirdi.
@@ -493,14 +533,12 @@ export class StaffService {
     role: string,
     hours: StaffHourInput[],
   ) {
-    // STAFF can only update their own hours
-    if (role === 'STAFF') {
-      const me = await prisma.staff.findFirst({ where: { businessId, userId, isActive: true } });
-      if (!me || me.id !== staffId) {
-        throw new AppError('Yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
-      }
-    } else {
-      await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    // Kendi calisma saatini degistirmek yetki gerektirmez; personel kendi
+    // ayarina her zaman hakimdir. Baskasininki yonetim isidir.
+    if (staffId !== scope.staffId) {
+      assertPermission(scope, STAFF_PERMISSIONS.STAFF_HOURS_MANAGE);
     }
 
     const existing = await prisma.staff.findFirst({ where: { id: staffId, businessId } });
@@ -523,7 +561,11 @@ export class StaffService {
   }
 
   /**
-   * Staff can update their own services; owner can update any staff's services.
+   * Bir personelin verdigi hizmetler.
+   *
+   * KENDI KAYDI ISTISNA DEGIL: hangi hizmetin satildigi isletmenin karari,
+   * kisisel bir ayar degil. Personel kendi listesini de ancak
+   * staff.services.manage yetkisiyle degistirebilir.
    */
   async updateServices(
     businessId: string,
@@ -532,14 +574,9 @@ export class StaffService {
     role: string,
     serviceIds: string[],
   ) {
-    if (role === 'STAFF') {
-      const me = await prisma.staff.findFirst({ where: { businessId, userId, isActive: true } });
-      if (!me || me.id !== staffId) {
-        throw new AppError('Sadece kendi hizmetlerinizi güncelleyebilirsiniz', 403, ErrorCodes.FORBIDDEN);
-      }
-    } else {
-      await assertBusinessOwnerOrAdmin(businessId, userId, role);
-    }
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.STAFF_SERVICES_MANAGE);
 
     const existing = await prisma.staff.findFirst({ where: { id: staffId, businessId } });
     if (!existing) throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
@@ -558,8 +595,8 @@ export class StaffService {
   }
 
   /**
-   * Staff can update own avatar; owner can update any staff's avatar.
-   * Pass `avatarUrl = null` to remove.
+   * Personel fotografi. Kendi fotografini herkes degistirir; baskasininki
+   * personel yonetimidir. `avatarUrl = null` fotografi siler.
    */
   async updateAvatar(
     businessId: string,
@@ -568,13 +605,10 @@ export class StaffService {
     role: string,
     avatarUrl: string | null,
   ) {
-    if (role === 'STAFF') {
-      const me = await prisma.staff.findFirst({ where: { businessId, userId, isActive: true } });
-      if (!me || me.id !== staffId) {
-        throw new AppError('Sadece kendi fotoğrafınızı güncelleyebilirsiniz', 403, ErrorCodes.FORBIDDEN);
-      }
-    } else {
-      await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    if (staffId !== scope.staffId) {
+      assertPermission(scope, STAFF_PERMISSIONS.STAFF_MANAGE);
     }
 
     const existing = await prisma.staff.findFirst({ where: { id: staffId, businessId } });
@@ -596,14 +630,11 @@ export class StaffService {
   }
 
   async toggleAvailability(businessId: string, staffId: string, userId: string, role: string) {
-    // STAFF can toggle own; owner can toggle any
-    if (role === 'STAFF') {
-      const me = await prisma.staff.findFirst({ where: { businessId, userId, isActive: true } });
-      if (!me || me.id !== staffId) {
-        throw new AppError('Yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
-      }
-    } else {
-      await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    // "Musait degilim" kendi gununu kapatmaktir; baskasini kapatmak yonetimdir.
+    if (staffId !== scope.staffId) {
+      assertPermission(scope, STAFF_PERMISSIONS.STAFF_MANAGE);
     }
 
     const current = await prisma.staff.findFirstOrThrow({ where: { id: staffId, businessId } });
@@ -616,6 +647,9 @@ export class StaffService {
   /**
    * Personel bazlı otomatik randevu onayı ayarı.
    * Owner ve STAFF sadece KENDİ ayarını; admin herhangi bir personelinkini değiştirebilir.
+   *
+   * YETKI ARANMAZ: kendi randevusunu elle mi onaylayacagi kisinin kendi
+   * calisma tarzidir, isletme yetkisi degil.
    */
   async setAutoConfirm(
     businessId: string,

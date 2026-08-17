@@ -25,6 +25,9 @@ import { useApiQuery } from '@/hooks/useApi';
 import { api } from '@/services/api';
 import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
 import type { BusinessImage } from '@/types/business-panel';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
 
 const COVER_HEIGHT = 200;
 
@@ -93,13 +96,19 @@ const cp = StyleSheet.create({
 });
 
 // ─── Ana ekran ────────────────────────────────────────────────────────────────
-export default function BusinessProfileScreen() {
+function BusinessProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const { business, businessId, isOwner } = useOwnedBusiness();
+  // Ekrani `settings.view` aciyor; icindeki her duzenleme kendi yetkisine
+  // bagli. Abonelik kartinin sahiplikle ilgisi var, yetkiyle degil.
+  const perm = useMyPermissions();
+  const canEditSettings = perm.has(PERM.SETTINGS_MANAGE);
+  const canManageGallery = perm.has(PERM.GALLERY_MANAGE);
+  const canManagePortfolio = perm.has(PERM.PORTFOLIO_MANAGE);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadingPortfolio, setUploadingPortfolio] = useState(false);
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
@@ -335,7 +344,7 @@ export default function BusinessProfileScreen() {
             >
               <Feather name="eye" size={14} color={colors.textPrimary} />
             </TouchableOpacity>
-            {isOwner && (
+            {canEditSettings && (
               <TouchableOpacity style={s.coverBtn} onPress={handleShare}>
                 <Feather name="grid" size={14} color={colors.textPrimary} />
                 <Text style={s.coverBtnText}>QR &amp; Paylaş</Text>
@@ -375,7 +384,7 @@ export default function BusinessProfileScreen() {
         </View>
 
         {/* ── Tamamlama kartı ── */}
-        {isOwner && (
+        {canEditSettings && (
           <CompletionCard
             completed={completedCount}
             total={steps.length}
@@ -384,21 +393,21 @@ export default function BusinessProfileScreen() {
         )}
 
         {/* ── Galeri ── */}
-        {(isOwner || (galleryImages && galleryImages.length > 0)) && (
+        {(canManageGallery || (galleryImages && galleryImages.length > 0)) && (
           <View style={s.gallerySection}>
             <Text style={s.sectionTitle}>İşletme Fotoğrafları</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.galleryScroll}>
               {(galleryImages ?? []).map((img) => (
                 <View key={img.id} style={s.galleryItem}>
                   <Image source={{ uri: resolveImageUrl(img.url) }} style={s.galleryImg} resizeMode="cover" />
-                  {isOwner && (
+                  {canManageGallery && (
                     <TouchableOpacity style={s.galleryDelete} onPress={() => handleDeletePhoto(img.id)}>
                       <Feather name="x" size={11} color={colors.white} />
                     </TouchableOpacity>
                   )}
                 </View>
               ))}
-              {isOwner && (galleryImages ?? []).length < 6 && (
+              {canManageGallery && (galleryImages ?? []).length < 6 && (
                 <TouchableOpacity style={s.galleryAdd} onPress={handleAddPhoto} disabled={uploadingImage}>
                   <Feather name={uploadingImage ? 'loader' : 'plus'} size={22} color={colors.textTertiary} />
                   <Text style={s.galleryAddCount}>{(galleryImages ?? []).length}/6</Text>
@@ -409,7 +418,7 @@ export default function BusinessProfileScreen() {
         )}
 
         {/* ── Portfolyo ── */}
-        {isOwner && (
+        {(canManagePortfolio || (portfolioImages && portfolioImages.length > 0)) && (
           <View style={s.gallerySection}>
             <View style={s.sectionHeaderRow}>
               <View style={{ flex: 1 }}>
@@ -422,12 +431,14 @@ export default function BusinessProfileScreen() {
               {(portfolioImages ?? []).map((img) => (
                 <View key={img.id} style={s.portfolioItem}>
                   <Image source={{ uri: resolveImageUrl(img.url) }} style={s.galleryImg} resizeMode="cover" />
-                  <TouchableOpacity style={s.galleryDelete} onPress={() => handleDeletePortfolioPhoto(img.id)}>
-                    <Feather name="x" size={11} color={colors.white} />
-                  </TouchableOpacity>
+                  {canManagePortfolio && (
+                    <TouchableOpacity style={s.galleryDelete} onPress={() => handleDeletePortfolioPhoto(img.id)}>
+                      <Feather name="x" size={11} color={colors.white} />
+                    </TouchableOpacity>
+                  )}
                 </View>
               ))}
-              {(portfolioImages ?? []).length < 10 && (
+              {canManagePortfolio && (portfolioImages ?? []).length < 10 && (
                 <TouchableOpacity style={s.galleryAdd} onPress={handleAddPortfolioPhoto} disabled={uploadingPortfolio}>
                   <Feather name={uploadingPortfolio ? 'loader' : 'plus'} size={22} color={colors.textTertiary} />
                   <Text style={s.galleryAddCount}>{(portfolioImages ?? []).length}/10</Text>
@@ -443,7 +454,7 @@ export default function BusinessProfileScreen() {
           API alanlarindan (whatsappConfirmationEnabled / whatsappReminderEnabled)
           okundugu icin kayitli tercihler korunuyor.
         */}
-        {isOwner && (
+        {canEditSettings && (
           <TouchableOpacity
             style={s.integrationsLink}
             onPress={() => router.push('/business-panel/entegrasyonlar' as any)}
@@ -501,7 +512,7 @@ export default function BusinessProfileScreen() {
       </ScrollView>
 
       {/* ── Floating Settings Button ── */}
-      {isOwner && (
+      {canEditSettings && (
         <TouchableOpacity
           style={[s.fab, { bottom: 24 + (0) }]}
           activeOpacity={0.85}
@@ -766,4 +777,11 @@ const s = StyleSheet.create({
     }),
   },
   fabText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.white },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(BusinessProfileScreen, {
+  any: [PERM.SETTINGS_VIEW],
+  title: 'İşletme Bilgileri',
 });

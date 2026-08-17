@@ -1,6 +1,11 @@
 import { prisma } from '@appointly/database';
 import { AppointmentStatus } from '@prisma/client';
-import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  assertPermission,
+  resolveViewerScope,
+  STAFF_PERMISSIONS,
+} from '../../lib/staff-permissions.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 
 function decimalToNumber(value: { toNumber(): number } | number): number {
@@ -148,8 +153,15 @@ export class ServicesService {
     return services.map(serializeService);
   }
 
-  async listAll(businessId: string, userId: string, role: string) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+  /**
+   * Yetki kontrolsuz panel listesi.
+   *
+   * Yazma uclari isi bitince guncel listeyi dondurur; bunun icin listAll'i
+   * cagirsalardi ayni istekte ikinci kez kapsam cozulur, ustelik yalnizca
+   * SERVICES_MANAGE yetkisi olan (SERVICES_VIEW olmayan) personel kendi
+   * yaptigi degisikligin sonucunu goremezdi.
+   */
+  private async fetchAll(businessId: string) {
     const services = await prisma.service.findMany({
       where: { businessId },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -158,8 +170,17 @@ export class ServicesService {
     return services.map(serializeService);
   }
 
+  async listAll(businessId: string, userId: string, role: string) {
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.SERVICES_VIEW);
+    return this.fetchAll(businessId);
+  }
+
   async create(businessId: string, userId: string, role: string, data: CreateServiceInput) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.SERVICES_MANAGE);
     assertValidPriceRange(data.price, data.maxPrice);
 
     const service = await prisma.$transaction(async (tx) => {
@@ -222,7 +243,9 @@ export class ServicesService {
     role: string,
     data: UpdateServiceInput,
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.SERVICES_MANAGE);
 
     const existing = await prisma.service.findFirst({
       where: { id: serviceId, businessId },
@@ -270,7 +293,9 @@ export class ServicesService {
    * olmayanlar bu araligin arkasina kaydirilir.
    */
   async reorder(businessId: string, userId: string, role: string, orderedIds: string[]) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.SERVICES_MANAGE);
 
     const unique = [...new Set(orderedIds)];
     if (unique.length !== orderedIds.length) {
@@ -296,11 +321,13 @@ export class ServicesService {
       }),
     ]);
 
-    return this.listAll(businessId, userId, role);
+    return this.fetchAll(businessId);
   }
 
   async softDelete(businessId: string, serviceId: string, userId: string, role: string) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.SERVICES_MANAGE);
 
     const existing = await prisma.service.findFirst({
       where: { id: serviceId, businessId },
@@ -354,7 +381,9 @@ export class ServicesService {
    * gorselleri SetNull oldugu icin bunlar silmeyi engellemez.
    */
   async hardDelete(businessId: string, serviceId: string, userId: string, role: string) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.SERVICES_MANAGE);
 
     const existing = await prisma.service.findFirst({
       where: { id: serviceId, businessId },
@@ -407,7 +436,9 @@ export class ServicesService {
     serviceIds: string[],
     sectionId: string | null,
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.SERVICES_MANAGE);
 
     const unique = [...new Set(serviceIds)];
 
@@ -432,7 +463,7 @@ export class ServicesService {
       data: { sectionId },
     });
 
-    return this.listAll(businessId, userId, role);
+    return this.fetchAll(businessId);
   }
 }
 

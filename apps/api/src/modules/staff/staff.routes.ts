@@ -101,7 +101,7 @@ staffRouter.patch(
   staffController.updateServices,
 );
 
-// Avatar upload — staff kendi fotoğrafını yükleyebilir, owner herhangi birinin
+// Avatar upload — herkes kendi fotoğrafını, başkasınınki staff.manage ister
 staffRouter.post(
   '/:staffId/avatar',
   authenticate,

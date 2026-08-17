@@ -1,10 +1,13 @@
 'use client';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Pencil, Trash2 } from '@/components/icons';
+import { Plus, Pencil, Trash2, ShieldCheck } from '@/components/icons';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { PanelHeader } from '@/components/business/PanelHeader';
+import { StaffPermissionsModal } from '@/components/business/StaffPermissionsModal';
 import { Button } from '@/components/ui/Button';
 import { Avatar } from '@/components/ui/Avatar';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -25,8 +28,13 @@ interface StaffForm {
 const EMPTY: StaffForm = { firstName: '', lastName: '', bio: '', email: '', phone: '', serviceIds: [] };
 
 export default function StaffPage() {
-  const { data: business } = useOwnedBusiness();
+  const { data: business, staffId: myStaffId } = useOwnedBusiness();
+  const { can, isOwner } = useMyPermissions();
   const qc = useQueryClient();
+  const canManage = can(PERMISSIONS.STAFF_MANAGE);
+  const canViewPermissions = can(PERMISSIONS.STAFF_PERMISSIONS_VIEW);
+  const canManagePermissions = can(PERMISSIONS.STAFF_PERMISSIONS_MANAGE);
+  const [permStaffId, setPermStaffId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<BusinessStaff | null>(null);
   const [form, setForm] = useState<StaffForm>(EMPTY);
@@ -137,6 +145,9 @@ export default function StaffPage() {
     }
   };
 
+  // Liste yenilendiğinde açık modal güncel kaydı görsün diye id üzerinden çözülür.
+  const permStaff = (data ?? []).find((s) => s.id === permStaffId) ?? null;
+
   const handleDelete = async (id: string) => {
     if (!business) return;
     setDeleting(true);
@@ -166,9 +177,11 @@ export default function StaffPage() {
         title="Personel"
         subtitle="Personel ekle, düzenle ve izinleri yönet"
         right={
-          <Button size="sm" onClick={openCreate}>
-            <Plus size={14} /> Personel Ekle
-          </Button>
+          canManage ? (
+            <Button size="sm" onClick={openCreate}>
+              <Plus size={14} /> Personel Ekle
+            </Button>
+          ) : undefined
         }
       />
 
@@ -196,23 +209,49 @@ export default function StaffPage() {
               <Avatar src={s.avatarUrl} name={`${s.firstName} ${s.lastName}`} size={72} className="mx-auto" />
               <p className="font-semibold mt-3">{s.firstName} {s.lastName}</p>
               {s.bio && <p className="text-xs text-ink-dim mt-1 line-clamp-2">{s.bio}</p>}
-              <div className="flex gap-2 mt-3">
-                <Button variant="outline" size="sm" className="flex-1" onClick={() => openEdit(s)}>
-                  <Pencil size={12} /> Düzenle
-                </Button>
-                {/* Owner kendi staff kaydını silemez — UI'da da gizle */}
-                {!s.isOwner && (
-                  <button
-                    onClick={() => {
-                      setDeleteError('');
-                      setDeleteId(s.id);
-                    }}
-                    className="p-2 rounded-lg border border-border-soft hover:bg-red-50 hover:border-red-200 text-ink-dim hover:text-danger"
-                    title="Sil"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+              <div className="mt-3 space-y-2">
+                {canManage && (
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm" className="flex-1" onClick={() => openEdit(s)}>
+                      <Pencil size={12} /> Düzenle
+                    </Button>
+                    {/* Owner kendi staff kaydını silemez — UI'da da gizle */}
+                    {!s.isOwner && (
+                      <button
+                        onClick={() => {
+                          setDeleteError('');
+                          setDeleteId(s.id);
+                        }}
+                        className="p-2 rounded-lg border border-border-soft hover:bg-red-50 hover:border-red-200 text-ink-dim hover:text-danger"
+                        title="Sil"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
                 )}
+
+                {/* İşletme sahibinin yetkisi kısıtlanamaz — ekran hiç açılmaz. */}
+                {s.isOwner ? (
+                  <p className="rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] leading-snug text-amber-800">
+                    İşletme sahibi tüm yetkilere sahiptir
+                  </p>
+                ) : canViewPermissions || s.id === myStaffId ? (
+                  // Kendi listesini herkes görür: sunucu kendi kaydında
+                  // `permissions` alanını her zaman gönderiyor.
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="w-full"
+                    onClick={() => setPermStaffId(s.id)}
+                  >
+                    <ShieldCheck size={13} />
+                    Yetkiler
+                    {Array.isArray(s.permissions) && (
+                      <span className="text-xs text-ink-dim">({s.permissions.length})</span>
+                    )}
+                  </Button>
+                ) : null}
               </div>
             </div>
           ))}
@@ -222,6 +261,19 @@ export default function StaffPage() {
             </div>
           )}
         </div>
+      )}
+
+      {/* Yetki Ekranı — sahip için hiç açılmaz (kartta buton yok). */}
+      {permStaff && business && (
+        <StaffPermissionsModal
+          businessId={business.id}
+          staff={permStaff}
+          allStaff={data ?? []}
+          // Sunucu kendi yetkisini düzenlemeyi reddediyor (yetki yükselme
+          // deliği); sahip bu kısıtın dışında. Ekranı da aynı kurala uydur.
+          readOnly={!canManagePermissions || (!isOwner && permStaff.id === myStaffId)}
+          onClose={() => setPermStaffId(null)}
+        />
       )}
 
       {/* Create / Edit Modal */}

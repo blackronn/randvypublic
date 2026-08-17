@@ -35,6 +35,9 @@ import { useAuthStore } from '@/stores/auth.store';
 import { Avatar } from '@/components/ui/Avatar';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS, type StaffPermission } from '@/lib/permissions';
+import { NoPermission } from '@/components/business/NoPermission';
 
 type NavItem = {
   href: string;
@@ -43,54 +46,190 @@ type NavItem = {
   exact?: boolean;
   /** Yalnızca işletme sahibine gösterilir (uç da aynı rolü zorunlu kılar). */
   ownerOnly?: boolean;
+  /**
+   * Sekmeyi açan yetki. Kapsam ayrımı olan yerlerde DAR anahtar yazılır;
+   * hasPermission geniş yetkiyi zaten kapsıyor (`.view.all` olan `.view.own`
+   * kapısından da geçer).
+   */
+  permission?: StaffPermission;
 };
 type NavGroup = { title: string; ownerOnly?: boolean; items: NavItem[] };
 
+/**
+ * MENÜ VE ROTA KORUMASI TEK KAYNAKTAN.
+ *
+ * Aynı tablo hem sekmeleri çiziyor hem de adres çubuğundan girilen sayfayı
+ * karşılıyor; iki ayrı liste tutulsaydı biri güncellenip diğeri unutulurdu ve
+ * gizlenmiş bir sekmeye doğrudan gidilebilirdi.
+ *
+ * GİZLEME KORUMA DEĞİLDİR — sunucu her uçta yetkiyi ayrıca doğruluyor.
+ */
 const NAV_GROUPS: NavGroup[] = [
   {
     title: 'Genel',
     items: [
+      // Bugün ekranı yetkisiz de açılır; içindeki bölümler tek tek gizlenir.
       { href: '/business-panel', label: 'Bugün', icon: LayoutDashboard, exact: true },
-      { href: '/business-panel/calendar', label: 'Takvim', icon: Calendar },
-      { href: '/business-panel/customers', label: 'Müşteriler', icon: Users },
-      { href: '/business-panel/checkout', label: 'Adisyon & Satışlar', icon: ShoppingBag },
-      { href: '/business-panel/debts', label: 'Borç Takibi', icon: AlertTriangle },
-      { href: '/business-panel/feedback', label: 'Müşteri Geri Bildirimleri', icon: Star },
+      {
+        href: '/business-panel/calendar',
+        label: 'Takvim',
+        icon: Calendar,
+        permission: PERMISSIONS.APPOINTMENTS_VIEW_OWN,
+      },
+      {
+        href: '/business-panel/customers',
+        label: 'Müşteriler',
+        icon: Users,
+        permission: PERMISSIONS.CUSTOMERS_VIEW,
+      },
+      {
+        href: '/business-panel/checkout',
+        label: 'Adisyon & Satışlar',
+        icon: ShoppingBag,
+        permission: PERMISSIONS.CHECKOUTS_VIEW_OWN,
+      },
+      {
+        href: '/business-panel/debts',
+        label: 'Borç Takibi',
+        icon: AlertTriangle,
+        permission: PERMISSIONS.DEBTS_VIEW,
+      },
+      {
+        href: '/business-panel/feedback',
+        label: 'Müşteri Geri Bildirimleri',
+        icon: Star,
+        permission: PERMISSIONS.REVIEWS_VIEW,
+      },
     ],
   },
   {
     title: 'Raporlar',
     items: [
-      { href: '/business-panel/reports', label: 'Gelir Raporu', icon: BarChart3 },
-      { href: '/business-panel/appointments', label: 'Tüm Randevular', icon: Calendar },
-      { href: '/business-panel/expenses', label: 'Masraflar', icon: DollarSign },
+      {
+        href: '/business-panel/reports',
+        label: 'Gelir Raporu',
+        icon: BarChart3,
+        permission: PERMISSIONS.REPORTS_VIEW_OWN,
+      },
+      {
+        href: '/business-panel/appointments',
+        label: 'Tüm Randevular',
+        icon: Calendar,
+        permission: PERMISSIONS.APPOINTMENTS_VIEW_OWN,
+      },
+      {
+        href: '/business-panel/expenses',
+        label: 'Masraflar',
+        icon: DollarSign,
+        permission: PERMISSIONS.EXPENSES_VIEW,
+      },
       // Personel de görür ama sunucu yalnızca kendi primini döner.
-      { href: '/business-panel/commissions', label: 'Prim', icon: UserCheck },
-      { href: '/business-panel/cash-report', label: 'Kasa Raporu', icon: TrendingUp, ownerOnly: true },
+      {
+        href: '/business-panel/commissions',
+        label: 'Prim',
+        icon: UserCheck,
+        permission: PERMISSIONS.COMMISSIONS_VIEW_OWN,
+      },
+      {
+        href: '/business-panel/cash-report',
+        label: 'Kasa Raporu',
+        icon: TrendingUp,
+        permission: PERMISSIONS.CASH_REPORT_VIEW,
+      },
     ],
   },
   {
     title: 'İşletme Yönetimi',
-    ownerOnly: true,
     items: [
-      { href: '/business-panel/services', label: 'Hizmetler', icon: Scissors },
-      { href: '/business-panel/packages', label: 'Paketler', icon: Package },
-      { href: '/business-panel/products', label: 'Ürünler & Stok', icon: ShoppingBag },
-      { href: '/business-panel/campaigns', label: 'Kampanyalar', icon: Tag },
-      { href: '/business-panel/coupons', label: 'Kuponlar', icon: Sparkles },
-      { href: '/business-panel/staff', label: 'Personel', icon: UserCheck },
-      { href: '/business-panel/resources', label: 'Kaynaklar', icon: Armchair },
-      { href: '/business-panel/waitlist', label: 'Bekleme Listesi', icon: Clock },
-      { href: '/business-panel/time-off', label: 'İzinler & Tatiller', icon: Umbrella },
-      { href: '/business-panel/profile', label: 'İşletme Bilgileri', icon: Briefcase },
-      { href: '/business-panel/gallery', label: 'Galeri', icon: ImageIcon },
-      { href: '/business-panel/social-media', label: 'Sosyal Medya', icon: Share2 },
-      { href: '/business-panel/settings', label: 'Çalışma Saatleri', icon: Settings },
-      { href: '/business-panel/integrations', label: 'Entegrasyonlar', icon: Zap },
+      {
+        href: '/business-panel/services',
+        label: 'Hizmetler',
+        icon: Scissors,
+        permission: PERMISSIONS.SERVICES_VIEW,
+      },
+      {
+        href: '/business-panel/packages',
+        label: 'Paketler',
+        icon: Package,
+        permission: PERMISSIONS.PACKAGES_SELL,
+      },
+      {
+        href: '/business-panel/products',
+        label: 'Ürünler & Stok',
+        icon: ShoppingBag,
+        permission: PERMISSIONS.PRODUCTS_VIEW,
+      },
+      {
+        href: '/business-panel/campaigns',
+        label: 'Kampanyalar',
+        icon: Tag,
+        permission: PERMISSIONS.CAMPAIGNS_MANAGE,
+      },
+      {
+        href: '/business-panel/coupons',
+        label: 'Kuponlar',
+        icon: Sparkles,
+        permission: PERMISSIONS.COUPONS_VIEW,
+      },
+      {
+        href: '/business-panel/staff',
+        label: 'Personel',
+        icon: UserCheck,
+        permission: PERMISSIONS.STAFF_VIEW,
+      },
+      {
+        href: '/business-panel/resources',
+        label: 'Kaynaklar',
+        icon: Armchair,
+        permission: PERMISSIONS.RESOURCES_VIEW,
+      },
+      {
+        href: '/business-panel/waitlist',
+        label: 'Bekleme Listesi',
+        icon: Clock,
+        permission: PERMISSIONS.WAITLIST_VIEW,
+      },
+      {
+        href: '/business-panel/time-off',
+        label: 'İzinler & Tatiller',
+        icon: Umbrella,
+        permission: PERMISSIONS.TIMEOFF_VIEW,
+      },
+      {
+        href: '/business-panel/profile',
+        label: 'İşletme Bilgileri',
+        icon: Briefcase,
+        permission: PERMISSIONS.SETTINGS_VIEW,
+      },
+      {
+        href: '/business-panel/gallery',
+        label: 'Galeri',
+        icon: ImageIcon,
+        permission: PERMISSIONS.GALLERY_MANAGE,
+      },
+      {
+        href: '/business-panel/social-media',
+        label: 'Sosyal Medya',
+        icon: Share2,
+        permission: PERMISSIONS.SOCIAL_MANAGE,
+      },
+      {
+        href: '/business-panel/settings',
+        label: 'Çalışma Saatleri',
+        icon: Settings,
+        permission: PERMISSIONS.HOURS_MANAGE,
+      },
+      {
+        href: '/business-panel/integrations',
+        label: 'Entegrasyonlar',
+        icon: Zap,
+        permission: PERMISSIONS.SETTINGS_MANAGE,
+      },
     ],
   },
   {
     title: 'Abonelik',
+    // Faturalandırma yetkiyle açılmaz; işletmenin sahibine bağlı kalır.
     ownerOnly: true,
     items: [
       { href: '/business-panel/subscription', label: 'Abonelik', icon: CreditCard },
@@ -98,10 +237,27 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+/** Rota bir sekmeyle eşleşiyorsa o sekmenin kuralı geçerli olur. */
+function matchNavItem(pathname: string): { item: NavItem; group: NavGroup } | null {
+  let best: { item: NavItem; group: NavGroup } | null = null;
+  for (const group of NAV_GROUPS) {
+    for (const item of group.items) {
+      const eslesti = item.exact
+        ? pathname === item.href
+        : pathname === item.href || pathname.startsWith(`${item.href}/`);
+      if (!eslesti) continue;
+      // En uzun eşleşme kazanır: /business-panel her yola önek olduğu için.
+      if (!best || item.href.length > best.item.href.length) best = { item, group };
+    }
+  }
+  return best;
+}
+
 export default function BusinessLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const { user, isHydrated, isSessionValidated, logout } = useAuthStore();
+  const { can, isLoading: permsLoading } = useMyPermissions();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {
@@ -127,6 +283,21 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
 
   const isOwner = user.role === 'BUSINESS_OWNER';
 
+  const visible = (n: NavItem) => {
+    if (n.ownerOnly && !isOwner) return false;
+    if (n.permission && !can(n.permission)) return false;
+    return true;
+  };
+
+  // Adres çubuğundan doğrudan girilen sayfa: sekme gizliyse içerik de gizlenir.
+  // Yetkiler yüklenene kadar hüküm verilmez, aksi halde her açılışta bir an
+  // "yetkiniz yok" yanıp sönerdi.
+  const matched = matchNavItem(pathname);
+  const blocked =
+    !permsLoading &&
+    !!matched &&
+    ((matched.group.ownerOnly && !isOwner) || !visible(matched.item));
+
   // Sidebar içeriği — hem masaüstü aside hem mobil drawer kullanır.
   // onNavigate: mobilde bir sekmeye tıklayınca drawer'ı kapatır.
   const sidebarBody = (onNavigate?: () => void) => (
@@ -142,14 +313,16 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
       <div className="flex-1 overflow-y-auto p-3 space-y-5">
         {NAV_GROUPS.map((group) => {
           if (group.ownerOnly && !isOwner) return null;
+          const items = group.items.filter(visible);
+          // Tamamı gizlenmiş grubun başlığı tek başına kalmasın.
+          if (items.length === 0) return null;
           return (
             <div key={group.title}>
               <p className="px-3 mb-2 text-[11px] font-semibold text-ink-dim uppercase tracking-wide">
                 {group.title}
               </p>
               <nav className="space-y-0.5">
-                {group.items.map((n) => {
-                  if (n.ownerOnly && !isOwner) return null;
+                {items.map((n) => {
                   const active = n.exact ? pathname === n.href : pathname.startsWith(n.href);
                   return (
                     <Link
@@ -235,7 +408,7 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
           </Link>
         </header>
 
-        <main className="flex-1 min-w-0">{children}</main>
+        <main className="flex-1 min-w-0">{blocked ? <NoPermission /> : children}</main>
       </div>
     </div>
   );

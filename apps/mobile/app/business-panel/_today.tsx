@@ -39,6 +39,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERM } from '@/constants/permissions';
 import { api } from '@/services/api';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { LoadingSpinner } from '@/components/ui';
@@ -261,19 +263,23 @@ export default function BugunScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
-  const { businessId, business, isOwner, refetch: rBusiness } = useOwnedBusiness();
+  const { businessId, business, refetch: rBusiness } = useOwnedBusiness();
+  // Kapsami ROL degil YETKI belirliyor: "tum takvimi gorur" yetkisi verilmis
+  // bir personel de isletme geneli ozeti gormeli. Sunucu ayni kurali zaten
+  // uyguluyor; burada yalnizca dogru sorguyu atiyoruz.
+  const perm = useMyPermissions();
+  const seesAllAppointments = perm.has(PERM.APPOINTMENTS_VIEW_ALL);
+  const canViewReports = perm.has(PERM.REPORTS_VIEW_OWN);
   const [refreshing, setRefreshing] = useState(false);
   const [pendingActionIds, setPendingActionIds] = useState<Set<string>>(new Set());
   const today = format(new Date(), 'yyyy-MM-dd');
 
   // ── Veriler ────────────────────────────────────────────────────────────────
-  // İşletme sahibi tüm işletmenin özetini görür. STAFF rolü backend tarafından
-  // zaten yalnızca kendi randevularıyla sınırlandırılır.
-  const dashboardScope = isOwner ? 'business' : 'mine';
-  const mineQuery = isOwner ? '' : '&mine=true';
+  const dashboardScope = seesAllAppointments ? 'business' : 'mine';
+  const mineQuery = seesAllAppointments ? '' : '&mine=true';
   const { data: stats, isLoading: statsLoading, refetch: rStats } = useApiQuery<DashboardStats>(
     ['biz-stats', businessId, dashboardScope],
-    `/api/businesses/${businessId}/stats${isOwner ? '' : '?mine=true'}`,
+    `/api/businesses/${businessId}/stats${seesAllAppointments ? '' : '?mine=true'}`,
     { enabled: !!businessId },
   );
 
@@ -288,8 +294,8 @@ export default function BugunScreen() {
     // işletme sahibine TÜM bekleyenleri sayıyor. Liste her zaman mine=true
     // gönderdiği için başka personele atanan randevu sayılıyor ama
     // listelenmiyordu — sayaç 1 yazıp ekran boş kalıyordu.
-    ['biz-pending', businessId, isOwner ? 'all' : 'mine'],
-    `/api/businesses/${businessId}/appointments?status=PENDING&limit=10${isOwner ? '' : '&mine=true'}`,
+    ['biz-pending', businessId, seesAllAppointments ? 'all' : 'mine'],
+    `/api/businesses/${businessId}/appointments?status=PENDING&limit=10${mineQuery}`,
     { enabled: !!businessId },
   );
 
@@ -511,9 +517,16 @@ export default function BugunScreen() {
           onPress={() => router.push('/business-panel/appointments?status=PENDING')}
         />
         {/* Kazanılan — sadece COMPLETED; altta "+ ₺X bekliyor" varsa gösterilir */}
+        {/* Rapor yetkisi yoksa kart bilgi olarak kalir ama hicbir yere gitmez —
+            aksi halde dokunan kisi "yetkiniz yok" ekranina carpiyordu. */}
         <TouchableOpacity
           style={[stat.card, { borderTopColor: '#10b981' }]}
-          onPress={() => router.push({ pathname: '/business-panel/rapor', params: { period: 'today' } })}
+          onPress={
+            canViewReports
+              ? () => router.push({ pathname: '/business-panel/rapor', params: { period: 'today' } })
+              : undefined
+          }
+          disabled={!canViewReports}
           activeOpacity={0.75}
         >
           <View style={stat.iconRow}>

@@ -23,6 +23,8 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
 import type { PanelService } from '@/types/business-panel';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
 
 type Campaign = {
   id: string;
@@ -40,7 +42,7 @@ type Campaign = {
 const today = () => format(new Date(), 'yyyy-MM-dd');
 const nextWeek = () => format(addDays(new Date(), 7), 'yyyy-MM-dd');
 
-export default function CampaignsScreen() {
+function CampaignsScreen() {
   const { businessId } = useOwnedBusiness();
   const qc = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
@@ -244,4 +246,11 @@ const s = StyleSheet.create({
   dateRow: { flexDirection: 'row', gap: spacing[3] },
   saveBtn: { marginTop: spacing[5], backgroundColor: colors.primary, borderRadius: radius.md, alignItems: 'center', paddingVertical: 14 },
   saveText: { color: colors.white, fontSize: fontSize.sm, fontWeight: fontWeight.bold },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(CampaignsScreen, {
+  any: [PERM.CAMPAIGNS_MANAGE],
+  title: 'Kampanyalar',
 });

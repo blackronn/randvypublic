@@ -25,6 +25,8 @@ import { LoadingSpinner } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { getApiError } from '@/utils/api-error';
 import type { PaymentMethod } from '@/constants/payment';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 type FilterPeriod = 'today' | 'week' | 'month' | 'all';
@@ -138,7 +140,7 @@ function apiErrorMessage(error: unknown, fallback: string): string {
 // ───────────────────────────────────────────────────────────────────────────────
 // MAIN SCREEN
 // ───────────────────────────────────────────────────────────────────────────────
-export default function CheckoutScreen() {
+function CheckoutScreen() {
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const { businessId, business } = useOwnedBusiness();
@@ -1626,4 +1628,11 @@ const r = StyleSheet.create({
     paddingVertical: 16, marginTop: spacing[5], marginHorizontal: spacing[2],
   },
   doneBtnText: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.white },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(CheckoutScreen, {
+  any: [PERM.CHECKOUTS_VIEW_OWN, PERM.CHECKOUTS_CREATE],
+  title: 'Adisyon & Satışlar',
 });

@@ -3,6 +3,8 @@ import { useState, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -56,7 +58,10 @@ function customerName(a: Appointment): string {
 
 export default function AllAppointmentsPage() {
   const { data: business } = useOwnedBusiness();
+  const { can } = useMyPermissions();
   const qc = useQueryClient();
+  // Randevu gormek ile durumunu degistirmek ayri anahtarlar.
+  const canManage = can(PERMISSIONS.APPOINTMENTS_MANAGE_OWN);
   const [filter, setFilter] = useState<Filter>('ALL');
 
   // mine=true → owner/staff sadece kendi randevularını liste olarak görür.
@@ -180,13 +185,13 @@ export default function AllAppointmentsPage() {
                       <div className="text-right shrink-0">
                         <p className="font-semibold">{formatPrice(a.totalPrice)}</p>
                         <div className="flex gap-1 mt-2 justify-end">
-                          {a.status === 'PENDING' && (
+                          {canManage && a.status === 'PENDING' && (
                             <>
                               <Button size="sm" onClick={() => act(a.id, 'confirm')}>Onayla</Button>
                               <Button size="sm" variant="outline" onClick={() => act(a.id, 'cancel')}>İptal</Button>
                             </>
                           )}
-                          {a.status === 'CONFIRMED' && (
+                          {canManage && a.status === 'CONFIRMED' && (
                             <>
                               <Button size="sm" onClick={() => act(a.id, 'complete')}>Tamamla</Button>
                               <Button size="sm" variant="outline" onClick={() => act(a.id, 'cancel')}>İptal</Button>

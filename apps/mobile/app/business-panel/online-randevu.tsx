@@ -13,8 +13,10 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { QRSharePanel } from '@/components/business/QRSharePanel';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
 
-export default function OnlineRandevuScreen() {
+function OnlineRandevuScreen() {
   const { business, isLoading } = useOwnedBusiness();
 
   if (isLoading) return <LoadingSpinner fullScreen />;
@@ -67,4 +69,11 @@ const s = StyleSheet.create({
     flex: 1, fontSize: fontSize.xs, color: '#92400e',
     lineHeight: 17, fontWeight: fontWeight.medium,
   },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(OnlineRandevuScreen, {
+  any: [PERM.SETTINGS_VIEW],
+  title: 'Online Randevu',
 });

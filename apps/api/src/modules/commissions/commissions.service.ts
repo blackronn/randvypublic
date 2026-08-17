@@ -1,7 +1,8 @@
 import { prisma } from '@appointly/database';
 import type { Prisma } from '@prisma/client';
-import { assertBusinessOwnerOrAdmin, assertBusinessMember } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
 import {
+  assertPermission,
   hasPermission,
   resolveViewerScope,
   STAFF_PERMISSIONS,
@@ -141,8 +142,16 @@ export async function revertCommissionsInTransaction(
 }
 
 export class CommissionsService {
+  /**
+   * KURALLAR — prim oranlari.
+   *
+   * Once yalnizca isletme sahibindeydi; artik gorme ve yonetme ayri yetkiler
+   * olarak dagitilabiliyor. Yetkisi olmayan personel oranlari goremez.
+   */
   async listRules(businessId: string, userId: string, role: string) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.COMMISSIONS_RULES_VIEW);
     return prisma.staffCommissionRule.findMany({
       where: { businessId },
       orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }],
@@ -165,7 +174,9 @@ export class CommissionsService {
       rateValue: number; thresholdAmount?: number | null;
     },
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.COMMISSIONS_RULES_MANAGE);
 
     if (data.staffId) {
       const staff = await prisma.staff.findFirst({
@@ -200,7 +211,9 @@ export class CommissionsService {
     businessId: string, ruleId: string, userId: string, role: string,
     data: Record<string, unknown>,
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.COMMISSIONS_RULES_MANAGE);
     const existing = await prisma.staffCommissionRule.findFirst({
       where: { id: ruleId, businessId }, select: { id: true },
     });
@@ -209,7 +222,9 @@ export class CommissionsService {
   }
 
   async removeRule(businessId: string, ruleId: string, userId: string, role: string) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.COMMISSIONS_RULES_MANAGE);
     const existing = await prisma.staffCommissionRule.findFirst({
       where: { id: ruleId, businessId }, select: { id: true },
     });
@@ -233,8 +248,9 @@ export class CommissionsService {
     // izni verilmisse baskasininkini de gorebilir. Isletme sahibi her zaman
     // herkesi gorur.
     const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.COMMISSIONS_VIEW_OWN);
     let staffFilter = requestedStaffId;
-    if (!hasPermission(scope, STAFF_PERMISSIONS.COMMISSIONS_ALL)) {
+    if (!hasPermission(scope, STAFF_PERMISSIONS.COMMISSIONS_VIEW_ALL)) {
       if (!scope.staffId) {
         throw new AppError('Personel kaydınız bulunamadı', 403, ErrorCodes.FORBIDDEN);
       }
@@ -315,15 +331,17 @@ export class CommissionsService {
   /**
    * Prim odemesi. Kasaya gider olarak da yazilir.
    *
-   * Gider aciklamasina personel adi YAZILMAZ: `GET /expenses` ucunu her
-   * personel gorebiliyor (expenses.routes.ts), dolayisiyla ad yazilirsa
+   * Gider aciklamasina personel adi YAZILMAZ: masraf listesi ayri bir yetkiyle
+   * (expenses.view) personele acilabiliyor; ad yazilsaydi o yetkiyi alan
    * personel is arkadasinin kazancini masraf listesinden okurdu.
    */
   async payout(
     businessId: string, userId: string, role: string,
     data: { staffId: string; amount: number; periodFrom: Date; periodTo: Date; note?: string | null },
   ) {
-    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.COMMISSIONS_PAYOUT);
 
     const staff = await prisma.staff.findFirst({
       where: { id: data.staffId, businessId }, select: { id: true },

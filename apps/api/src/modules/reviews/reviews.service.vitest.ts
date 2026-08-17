@@ -36,7 +36,8 @@ const mockPrisma = vi.hoisted(() => {
 
 vi.mock('@appointly/database', () => ({ prisma: mockPrisma.prisma }));
 vi.mock('@prisma/client', () => ({ AppointmentStatus: {}, Prisma: {} }));
-vi.mock('../../lib/business-access.js', () => ({ assertBusinessOwnerOrAdmin: vi.fn() }));
+// Yanit ucu artik uyelik + reviews.reply yetkisi ile korunuyor.
+vi.mock('../../lib/business-access.js', () => ({ assertBusinessMember: vi.fn() }));
 vi.mock('../../utils/notify.helpers.js', () => ({
   dispatchInAppNotification: vi.fn(),
 }));

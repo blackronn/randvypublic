@@ -3,10 +3,36 @@ import { body, param } from 'express-validator';
 import { CampaignDiscountType } from '@prisma/client';
 import { prisma } from '@appointly/database';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
-import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
+import {
+  assertPermission,
+  resolveViewerScope,
+  STAFF_PERMISSIONS,
+} from '../../lib/staff-permissions.js';
 import { AppError, ErrorCodes, asyncHandler, sendSuccess } from '../../utils/errors.js';
 
 export const campaignsRouter = Router({ mergeParams: true });
+
+/**
+ * Kampanya modulunde tek anahtar var: CAMPAIGNS_MANAGE. Liste ucu de buna
+ * bagli; panel listesi kampanyayi yonetenin ekrani, musterinin gordugu
+ * indirim fiyati bu uctan degil randevu akisindan hesaplanir
+ * (bkz. campaign-pricing.ts).
+ *
+ * Onceden uc BUSINESS_OWNER/ADMIN ile kapaliydi; yetki verilen personele
+ * acilabilmesi icin rol suzgecine STAFF eklendi ve sahiplik kontrolu
+ * uyelik + yetki ikilisiyle degistirildi.
+ */
+async function assertCanManageCampaigns(req: {
+  params: Record<string, string>;
+  user?: { userId: string; role: string };
+}): Promise<string> {
+  const businessId = req.params.businessId as string;
+  await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+  const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+  assertPermission(scope, STAFF_PERMISSIONS.CAMPAIGNS_MANAGE);
+  return businessId;
+}
 
 const campaignBodyValidators = [
   body('name').trim().notEmpty().isLength({ max: 100 }),
@@ -55,12 +81,11 @@ async function validateCampaignInput(businessId: string, bodyValue: any) {
 campaignsRouter.get(
   '/',
   authenticate,
-  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [param('businessId').isUUID()],
   validateRequest,
   asyncHandler(async (req, res) => {
-    const businessId = req.params.businessId as string;
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    const businessId = await assertCanManageCampaigns(req);
     const campaigns = await prisma.campaign.findMany({
       where: { businessId },
       include: { services: { include: { service: { select: { id: true, name: true } } } } },
@@ -73,12 +98,11 @@ campaignsRouter.get(
 campaignsRouter.post(
   '/',
   authenticate,
-  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [param('businessId').isUUID(), ...campaignBodyValidators],
   validateRequest,
   asyncHandler(async (req, res) => {
-    const businessId = req.params.businessId as string;
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    const businessId = await assertCanManageCampaigns(req);
     const parsed = await validateCampaignInput(businessId, req.body);
     const campaign = await prisma.campaign.create({
       data: {
@@ -103,12 +127,11 @@ campaignsRouter.post(
 campaignsRouter.put(
   '/:campaignId',
   authenticate,
-  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [param('businessId').isUUID(), param('campaignId').isUUID(), ...campaignBodyValidators],
   validateRequest,
   asyncHandler(async (req, res) => {
-    const businessId = req.params.businessId as string;
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    const businessId = await assertCanManageCampaigns(req);
     const existing = await prisma.campaign.findFirst({ where: { id: req.params.campaignId, businessId } });
     if (!existing) throw new AppError('Kampanya bulunamadı', 404, ErrorCodes.NOT_FOUND);
     const parsed = await validateCampaignInput(businessId, req.body);
@@ -139,12 +162,11 @@ campaignsRouter.put(
 campaignsRouter.delete(
   '/:campaignId',
   authenticate,
-  requireRole('BUSINESS_OWNER', 'ADMIN'),
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [param('businessId').isUUID(), param('campaignId').isUUID()],
   validateRequest,
   asyncHandler(async (req, res) => {
-    const businessId = req.params.businessId as string;
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    const businessId = await assertCanManageCampaigns(req);
     const result = await prisma.campaign.updateMany({
       where: { id: req.params.campaignId, businessId },
       data: { isActive: false },

@@ -47,6 +47,9 @@ import type {
   ServiceCategory,
   ServicePresetGroup,
 } from '@/types/business-panel';
+import { withPermission } from '@/components/PermissionGate';
+import { PERM } from '@/constants/permissions';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
 
 /** Sıralama modundaki satır yüksekliği (satır arası boşluk dâhil). */
 const REORDER_ROW_HEIGHT = 72;
@@ -89,9 +92,15 @@ interface ServiceListSection {
   header?: SectionHeaderInfo;
 }
 
-export default function BusinessServicesScreen() {
+function BusinessServicesScreen() {
   const queryClient = useQueryClient();
-  const { businessId, isOwner } = useOwnedBusiness();
+  const { businessId } = useOwnedBusiness();
+  // Liste `services.view` ile aciliyor. Duzenleme yuzeyleri uc ayri
+  // anahtara bagli: hizmet, bolum ve kategori.
+  const perm = useMyPermissions();
+  const canManageServices = perm.has(PERM.SERVICES_MANAGE);
+  const canManageSections = perm.has(PERM.SECTIONS_MANAGE);
+  const canManageCategories = perm.has(PERM.CATEGORIES_MANAGE);
   const sheetRef = useRef<GorhomBottomSheet>(null);
   const catSheetRef = useRef<GorhomBottomSheet>(null);
   const presetSheetRef = useRef<GorhomBottomSheet>(null);
@@ -822,7 +831,7 @@ export default function BusinessServicesScreen() {
         const data = inSection.filter((s) => s.categoryId === c.id);
         // Boş kategori başlığı yalnızca kendi bölümünde gösterilir; aksi hâlde
         // her bölümde bütün kategoriler boş boş tekrarlanırdı.
-        const showEmpty = isOwner && sectionOf(c.sectionId) === sectionId;
+        const showEmpty = canManageServices && sectionOf(c.sectionId) === sectionId;
         if (data.length > 0 || showEmpty) {
           result.push({
             key: `cat:${sectionKey}:${c.id}`,
@@ -850,7 +859,7 @@ export default function BusinessServicesScreen() {
     });
 
     return result;
-  }, [services, categories, allSections, isOwner, knownSectionIds, normalizeSectionId]);
+  }, [services, categories, allSections, canManageServices, knownSectionIds, normalizeSectionId]);
 
   /**
    * Ekrana basılan liste. Bölüm yoksa kategori gruplarının kendisidir.
@@ -989,7 +998,7 @@ export default function BusinessServicesScreen() {
   const catSectionName = findSectionName(catSectionId);
 
   const dragging = drag.payload != null;
-  const canDrag = isOwner && hasSections && !reordering && !selectMode;
+  const canDrag = canManageServices && hasSections && !reordering && !selectMode;
 
   if (isLoading) return <LoadingSpinner fullScreen />;
 
@@ -1010,13 +1019,13 @@ export default function BusinessServicesScreen() {
           chips={sectionChips}
           activeKey={activeKey}
           onSelect={handleChipPress}
-          onAdd={isOwner ? openSectionPresets : undefined}
+          onAdd={canManageSections ? openSectionPresets : undefined}
           drag={drag}
           moveMode={selectMode && selectedIds.length > 0}
         />
       )}
 
-      {isOwner && !reordering && !hasSections && (
+      {canManageSections && !reordering && !hasSections && (
         <TouchableOpacity style={styles.sectionInvite} onPress={openSectionPresets} activeOpacity={0.8}>
           <View style={styles.sectionInviteIcon}>
             <Feather name="layers" size={18} color={colors.primary} />
@@ -1032,7 +1041,7 @@ export default function BusinessServicesScreen() {
         </TouchableOpacity>
       )}
 
-      {isOwner && !reordering && !selectMode && (
+      {canManageServices && !reordering && !selectMode && (
         <>
           <View style={styles.headerRow}>
             <Button
@@ -1191,7 +1200,7 @@ export default function BusinessServicesScreen() {
                     </Text>
                   </View>
                   {!header.isActive && <Badge label="Gizli" variant="neutral" />}
-                  {isOwner && !selectMode && (
+                  {canManageServices && !selectMode && (
                     <TouchableOpacity
                       style={styles.bolumOpen}
                       onPress={() => setActiveSectionKey(header.key)}
@@ -1203,7 +1212,7 @@ export default function BusinessServicesScreen() {
                   )}
                 </View>
 
-                {isOwner && !selectMode && (
+                {canManageServices && !selectMode && (
                   <View style={styles.bolumActions}>
                     <TouchableOpacity
                       style={styles.bolumAction}
@@ -1213,14 +1222,16 @@ export default function BusinessServicesScreen() {
                       <Feather name="plus" size={13} color={colors.primary} />
                       <Text style={styles.bolumActionText}>Hizmet</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.bolumAction}
-                      onPress={() => openCategoryCreate(header.sectionId)}
-                      hitSlop={6}
-                    >
-                      <Feather name="tag" size={13} color={colors.primary} />
-                      <Text style={styles.bolumActionText}>Kategori</Text>
-                    </TouchableOpacity>
+                    {canManageCategories && (
+                      <TouchableOpacity
+                        style={styles.bolumAction}
+                        onPress={() => openCategoryCreate(header.sectionId)}
+                        hitSlop={6}
+                      >
+                        <Feather name="tag" size={13} color={colors.primary} />
+                        <Text style={styles.bolumActionText}>Kategori</Text>
+                      </TouchableOpacity>
+                    )}
                   </View>
                 )}
               </View>
@@ -1230,7 +1241,7 @@ export default function BusinessServicesScreen() {
           return (
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionHeaderText}>{section.title}</Text>
-              {isOwner && !selectMode && section.catId && (
+              {canManageCategories && !selectMode && section.catId && (
                 <TouchableOpacity onPress={() => handleDeleteCategory({ id: section.catId!, name: section.title, sortOrder: 0 })}>
                   <Feather name="trash-2" size={14} color={colors.textTertiary} />
                 </TouchableOpacity>
@@ -1259,7 +1270,7 @@ export default function BusinessServicesScreen() {
                       : ''}
                   </Text>
                 </View>
-                {isOwner && !selectMode && (
+                {canManageServices && !selectMode && (
                   <>
                     <Switch
                       value={item.isActive}
@@ -1273,7 +1284,7 @@ export default function BusinessServicesScreen() {
                   </>
                 )}
               </View>
-              {isOwner && !selectMode && (
+              {canManageServices && !selectMode && (
                 <View style={styles.cardActions}>
                   {item.isActive && (
                     <Button
@@ -2091,4 +2102,11 @@ const styles = StyleSheet.create({
   },
   presetName: { fontSize: fontSize.md, color: colors.textPrimary },
   presetMeta: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
+});
+
+// Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
+// (erken donus ekranin kendi hook'larindan once gelmeli).
+export default withPermission(BusinessServicesScreen, {
+  any: [PERM.SERVICES_VIEW],
+  title: 'Hizmetler',
 });

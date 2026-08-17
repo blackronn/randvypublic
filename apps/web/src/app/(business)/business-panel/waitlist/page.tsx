@@ -10,6 +10,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { PERMISSIONS } from '@/lib/permissions';
+import { NoPermission } from '@/components/business/NoPermission';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { PanelErrorBox } from '@/components/business/PanelErrorBox';
 import { Badge } from '@/components/ui/Badge';
@@ -108,9 +111,14 @@ function addDays(date: string, days: number): string {
 }
 
 export default function WaitlistPage() {
-  const { data: business, isOwner } = useOwnedBusiness();
+  const { data: business } = useOwnedBusiness();
+  const { can, isLoading: permsLoading } = useMyPermissions();
   const qc = useQueryClient();
   const businessId = business?.id;
+
+  const canView = can(PERMISSIONS.WAITLIST_VIEW);
+  const canManage = can(PERMISSIONS.WAITLIST_MANAGE);
+  const canReorder = can(PERMISSIONS.WAITLIST_PRIORITY);
 
   const [statusFilter, setStatusFilter] = useState<WaitlistStatus | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -128,7 +136,7 @@ export default function WaitlistPage() {
           params: { status: statusFilter ?? undefined },
         })
         .then(unwrap),
-    enabled: !!businessId && isOwner,
+    enabled: !!businessId && canView,
   });
 
   const entries = entriesQuery.data ?? [];
@@ -167,13 +175,7 @@ export default function WaitlistPage() {
     }
   };
 
-  if (business && !isOwner) {
-    return (
-      <div className="p-6 sm:p-8 max-w-3xl">
-        <PanelErrorBox message="Bekleme listesini yalnızca işletme sahibi kullanabilir." />
-      </div>
-    );
-  }
+  if (!permsLoading && !canView) return <NoPermission />;
 
   return (
     <div className="p-6 sm:p-8 max-w-4xl">
@@ -181,9 +183,11 @@ export default function WaitlistPage() {
         title="Bekleme Listesi"
         subtitle="Yer bulamayan müşterileri sıraya al; boşalan slot otomatik teklif edilsin"
         right={
-          <Button size="sm" onClick={() => setFormOpen(true)}>
-            <Plus size={14} /> Kayıt Ekle
-          </Button>
+          canManage ? (
+            <Button size="sm" onClick={() => setFormOpen(true)}>
+              <Plus size={14} /> Kayıt Ekle
+            </Button>
+          ) : undefined
         }
       />
 
@@ -230,7 +234,7 @@ export default function WaitlistPage() {
           <p className="text-sm text-ink-dim">
             {statusFilter ? 'Bu duruma uyan kayıt yok.' : 'Bekleme listesinde kayıt yok.'}
           </p>
-          {!statusFilter && (
+          {!statusFilter && canManage && (
             <Button size="sm" variant="outline" className="mt-4" onClick={() => setFormOpen(true)}>
               İlk kaydı ekle
             </Button>
@@ -274,35 +278,41 @@ export default function WaitlistPage() {
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    loading={priorityBusyId === entry.id}
-                    disabled={entry.priority <= PRIORITY_MIN}
-                    onClick={() => void changePriority(entry, -1)}
-                  >
-                    Öne al
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    loading={priorityBusyId === entry.id}
-                    disabled={entry.priority >= PRIORITY_MAX}
-                    onClick={() => void changePriority(entry, 1)}
-                  >
-                    Geri al
-                  </Button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRemoveError('');
-                      setRemoveTarget(entry);
-                    }}
-                    aria-label="Kaydı kaldır"
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-red-50 hover:text-danger"
-                  >
-                    <Trash2 size={16} />
-                  </button>
+                  {canReorder && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        loading={priorityBusyId === entry.id}
+                        disabled={entry.priority <= PRIORITY_MIN}
+                        onClick={() => void changePriority(entry, -1)}
+                      >
+                        Öne al
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        loading={priorityBusyId === entry.id}
+                        disabled={entry.priority >= PRIORITY_MAX}
+                        onClick={() => void changePriority(entry, 1)}
+                      >
+                        Geri al
+                      </Button>
+                    </>
+                  )}
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRemoveError('');
+                        setRemoveTarget(entry);
+                      }}
+                      aria-label="Kaydı kaldır"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-dim hover:bg-red-50 hover:text-danger"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
                 </div>
               </div>
             );
