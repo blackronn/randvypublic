@@ -1,9 +1,16 @@
 import { Router } from 'express';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { reviewsController } from './reviews.controller.js';
-import { createReviewValidator, replyReviewValidator } from './reviews.validators.js';
+import {
+  createReviewValidator,
+  deleteReviewValidator,
+  replyReviewValidator,
+} from './reviews.validators.js';
 
 export const reviewsRouter = Router();
+
+// Sabit yol, '/:id' rotalarindan ONCE tanimlanir.
+reviewsRouter.get('/my', authenticate, reviewsController.listMine);
 
 reviewsRouter.post(
   '/',
@@ -14,6 +21,14 @@ reviewsRouter.post(
   createReviewValidator,
   validateRequest,
   reviewsController.create,
+);
+
+reviewsRouter.delete(
+  '/:id',
+  authenticate,
+  deleteReviewValidator,
+  validateRequest,
+  reviewsController.remove,
 );
 
 reviewsRouter.put(

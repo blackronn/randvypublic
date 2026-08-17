@@ -13,6 +13,7 @@ import {
   CreditCard,
   BarChart3,
   Image as ImageIcon,
+  Package,
   ShoppingBag,
   Umbrella,
   Share2,
@@ -68,6 +69,7 @@ const NAV_GROUPS: NavGroup[] = [
     ownerOnly: true,
     items: [
       { href: '/business-panel/services', label: 'Hizmetler', icon: Scissors },
+      { href: '/business-panel/packages', label: 'Paketler', icon: Package },
       { href: '/business-panel/campaigns', label: 'Kampanyalar', icon: Tag },
       { href: '/business-panel/staff', label: 'Personel', icon: UserCheck },
       { href: '/business-panel/time-off', label: 'İzinler & Tatiller', icon: Umbrella },

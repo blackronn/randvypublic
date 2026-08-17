@@ -167,6 +167,68 @@ export class ReviewsService {
     };
   }
 
+  /**
+   * Kullanicinin kendi yazdigi degerlendirmeler. Mobil "Yorumlarim" ekrani bunu
+   * duz dizi olarak bekliyor (apps/mobile/app/profile-yorumlar.tsx).
+   */
+  async listMine(customerId: string) {
+    return prisma.review.findMany({
+      where: { customerId },
+      select: {
+        id: true,
+        rating: true,
+        comment: true,
+        ownerReply: true,
+        ownerRepliedAt: true,
+        createdAt: true,
+        business: { select: { id: true, name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /**
+   * Kullanici kendi degerlendirmesini siler.
+   *
+   * Silme, isletmenin ortalama puanini ve yorum sayisini DEGISTIRIR; bu yuzden
+   * create ile ayni sekilde tek transaction icinde yeniden hesaplanir. Aksi halde
+   * silinen yorum isletme kartindaki ortalamada yasamaya devam ederdi.
+   */
+  async remove(reviewId: string, customerId: string) {
+    const review = await prisma.review.findUnique({
+      where: { id: reviewId },
+      select: { id: true, customerId: true, businessId: true },
+    });
+
+    if (!review) {
+      throw new AppError('Değerlendirme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    // Yalnizca yorumu yazan kisi silebilir. Isletme sahibi baskasinin yorumunu
+    // silemez; gizleme yetkisi (isVisible) yalnizca Randvy admininde.
+    if (review.customerId !== customerId) {
+      throw new AppError('Bu değerlendirmeyi silemezsiniz', 403, ErrorCodes.FORBIDDEN);
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.review.delete({ where: { id: reviewId } });
+
+      const aggregate = await tx.review.aggregate({
+        where: { businessId: review.businessId, isVisible: true },
+        _avg: { rating: true },
+        _count: { id: true },
+      });
+
+      await tx.business.update({
+        where: { id: review.businessId },
+        data: {
+          avgRating: aggregate._avg.rating ?? 0,
+          reviewCount: aggregate._count.id,
+        },
+      });
+    });
+  }
+
   async reply(reviewId: string, userId: string, role: string, reply: string) {
     const review = await prisma.review.findUnique({
       where: { id: reviewId },

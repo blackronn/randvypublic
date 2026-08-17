@@ -17,6 +17,17 @@ export class ReviewsController {
     sendSuccess(res, result);
   });
 
+  listMine = asyncHandler(async (req: Request, res: Response) => {
+    const reviews = await reviewsService.listMine(req.user!.userId);
+    // Duz dizi: mobil ekran useApiQuery<MyReview[]> ile bunu bekliyor.
+    sendSuccess(res, reviews);
+  });
+
+  remove = asyncHandler(async (req: Request, res: Response) => {
+    await reviewsService.remove(req.params.id, req.user!.userId);
+    sendSuccess(res, null, 200, 'Değerlendirme silindi');
+  });
+
   reply = asyncHandler(async (req: Request, res: Response) => {
     const review = await reviewsService.reply(
       req.params.id,

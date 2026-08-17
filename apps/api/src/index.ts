@@ -3,6 +3,7 @@ import { createApp } from './app.js';
 import { startReminderJob } from './jobs/reminder.job.js';
 import { startSubscriptionJob } from './jobs/subscription.job.js';
 import { startAppointmentExpireJob } from './jobs/appointment-expire.job.js';
+import { startCheckoutReminderJob } from './jobs/checkout-reminder.job.js';
 
 // Kanonik saat dilimi — Docker dışı (dev/diğer host) çalışmada da İstanbul wall-clock tutarlılığı.
 process.env.TZ = process.env.TZ || 'Europe/Istanbul';
@@ -14,6 +15,9 @@ async function bootstrap() {
   startReminderJob();
   startSubscriptionJob();
   startAppointmentExpireJob();
+  // Biten randevuya adisyon kesilmediyse isletme sahibine hatirlatir.
+  // CHECKOUT_REMINDER_CRON_ENABLED=false ile kapatilabilir.
+  startCheckoutReminderJob();
 
   // 0.0.0.0 → LAN'daki cihazlar (telefon, tablet) da erişebilsin
   app.listen(PORT, '0.0.0.0', () => {

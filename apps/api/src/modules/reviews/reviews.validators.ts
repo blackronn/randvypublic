@@ -13,6 +13,8 @@ export const listBusinessReviewsValidator = [
   query('rating').optional().isInt({ min: 1, max: 5 }).toInt(),
 ];
 
+export const deleteReviewValidator = [param('id').isUUID()];
+
 export const replyReviewValidator = [
   param('id').isUUID(),
   body('reply').trim().notEmpty().isLength({ max: 500 }),

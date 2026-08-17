@@ -19,6 +19,8 @@ import { Rating } from '@/components/ui/Rating';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
+import { Modal } from '@/components/ui/Modal';
+import { useAuthStore } from '@/stores/auth.store';
 import { DATE_PRESETS, type DatePresetKey, formatDay, presetRange } from '@/lib/panel-finance';
 
 interface Feedback {
@@ -51,8 +53,15 @@ export default function FeedbackPage() {
   const { data: business } = useOwnedBusiness();
   const businessId = business?.id;
 
+  // Yanit yalnizca isletme sahibinde: API tarafi da personeli reddediyor.
+  const isOwner = useAuthStore((state) => state.user?.role) === 'BUSINESS_OWNER';
+
   const [preset, setPreset] = useState<DatePresetKey>('last30');
   const [page, setPage] = useState(0);
+  const [replyTarget, setReplyTarget] = useState<Feedback | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [replySaving, setReplySaving] = useState(false);
+  const [replyError, setReplyError] = useState<string | null>(null);
   const range = useMemo(() => presetRange(preset), [preset]);
 
   const { data, isLoading, isError, isFetching, refetch } = useQuery({
@@ -79,6 +88,32 @@ export default function FeedbackPage() {
 
   const items = data?.items ?? [];
   const rangeLabel = DATE_PRESETS.find((item) => item.key === preset)?.label ?? '';
+
+  const openReply = (item: Feedback) => {
+    setReplyTarget(item);
+    setReplyText('');
+    setReplyError(null);
+  };
+
+  const submitReply = async () => {
+    const target = replyTarget;
+    const text = replyText.trim();
+    if (!target || !text || replySaving) return;
+
+    setReplySaving(true);
+    setReplyError(null);
+    try {
+      await api.put(`/api/reviews/${target.id}/reply`, { reply: text });
+      setReplyTarget(null);
+      setReplyText('');
+      await refetch();
+    } catch (error) {
+      const response = (error as { response?: { data?: { message?: string } } })?.response;
+      setReplyError(response?.data?.message ?? 'Yanıt gönderilemedi.');
+    } finally {
+      setReplySaving(false);
+    }
+  };
 
   return (
     <div className="p-6 sm:p-8 max-w-4xl">
@@ -144,14 +179,20 @@ export default function FeedbackPage() {
                   {item.staffName ? ` · ${item.staffName}` : ''}
                 </p>
 
-                {item.ownerReply && (
+                {item.ownerReply ? (
                   <div className="mt-3 rounded-lg bg-surface-low p-3">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-dim">
                       Yanıtınız
                     </p>
                     <p className="text-sm mt-1">{item.ownerReply}</p>
                   </div>
-                )}
+                ) : isOwner ? (
+                  <div className="mt-3">
+                    <Button size="sm" variant="outline" onClick={() => openReply(item)}>
+                      Yanıtla
+                    </Button>
+                  </div>
+                ) : null}
               </article>
             ))}
           </div>
@@ -179,6 +220,46 @@ export default function FeedbackPage() {
           )}
         </>
       )}
+
+      <Modal
+        open={replyTarget !== null}
+        onClose={() => setReplyTarget(null)}
+        title="Yoruma yanıt ver"
+        size="sm"
+      >
+        {replyTarget?.comment && (
+          <p className="text-sm italic text-ink-dim mb-4 leading-relaxed">
+            “{replyTarget.comment}”
+          </p>
+        )}
+
+        <textarea
+          value={replyText}
+          onChange={(event) => setReplyText(event.target.value)}
+          maxLength={500}
+          rows={5}
+          placeholder="Yanıtınız müşterilere açık şekilde görünecek."
+          className="w-full rounded-lg border border-border-soft p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary/30"
+        />
+        <div className="flex items-center justify-between mt-1">
+          {/* Yanit bir kez verilir; API ikinci denemeyi 409 ile reddediyor. */}
+          <span className="text-[11px] text-ink-dim">
+            Yanıt gönderildikten sonra değiştirilemez.
+          </span>
+          <span className="text-[11px] text-ink-dim">{replyText.trim().length}/500</span>
+        </div>
+
+        {replyError && <p className="text-sm text-red-600 mt-3">{replyError}</p>}
+
+        <div className="flex justify-end gap-2 mt-5">
+          <Button variant="outline" onClick={() => setReplyTarget(null)} disabled={replySaving}>
+            Vazgeç
+          </Button>
+          <Button onClick={() => void submitReply()} disabled={!replyText.trim() || replySaving}>
+            {replySaving ? 'Gönderiliyor...' : 'Yanıtı Gönder'}
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }

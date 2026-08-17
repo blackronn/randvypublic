@@ -5,11 +5,25 @@
  * yüklenir; yüksek yorum sayısında ekran tamamını çekmez.
  */
 import { useMemo, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { format, differenceInDays } from 'date-fns';
 import { tr } from 'date-fns/locale';
+import Toast from 'react-native-toast-message';
 import { useApiQuery } from '@/hooks/useApi';
+import { api } from '@/services/api';
+import { getApiError } from '@/utils/api-error';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { StarRating } from '@/components/ui/StarRating';
@@ -30,10 +44,16 @@ interface Feedback {
 const PAGE_SIZE = 20;
 
 export default function GeriBildirimlerScreen() {
-  const { businessId } = useOwnedBusiness();
+  const { businessId, isOwner } = useOwnedBusiness();
   const [range, setRange] = useState<DateRangeValue>(() => initialRange('last30'));
   const [offset, setOffset] = useState(0);
   const [items, setItems] = useState<Feedback[]>([]);
+  const [replyTarget, setReplyTarget] = useState<Feedback | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [replySaving, setReplySaving] = useState(false);
+  // Yanit kaydedildiginde listeyi bastan cekmek sayfalamayi sifirlardi;
+  // gonderilen yanit yerel olarak karta bindirilir.
+  const [sentReplies, setSentReplies] = useState<Record<string, string>>({});
 
   const { data, isLoading, error, refetch, isRefetching } = useApiQuery<{
     items: Feedback[];
@@ -63,6 +83,30 @@ export default function GeriBildirimlerScreen() {
     if (!data?.hasMore || isRefetching) return;
     setItems(visible);
     setOffset(offset + PAGE_SIZE);
+  };
+
+  const openReply = (item: Feedback) => {
+    setReplyTarget(item);
+    setReplyText('');
+  };
+
+  const submitReply = async () => {
+    const target = replyTarget;
+    const text = replyText.trim();
+    if (!target || !text || replySaving) return;
+
+    setReplySaving(true);
+    try {
+      await api.put(`/api/reviews/${target.id}/reply`, { reply: text });
+      setSentReplies((current) => ({ ...current, [target.id]: text }));
+      setReplyTarget(null);
+      setReplyText('');
+      Toast.show({ type: 'success', text1: 'Yanıtınız yayınlandı' });
+    } catch (error) {
+      Toast.show({ type: 'error', text1: getApiError(error).message });
+    } finally {
+      setReplySaving(false);
+    }
   };
 
   if (isLoading && offset === 0) return <LoadingSpinner fullScreen />;
@@ -145,16 +189,76 @@ export default function GeriBildirimlerScreen() {
                 {item.staffName ? ` · ${item.staffName}` : ''}
               </Text>
 
-              {item.ownerReply ? (
-                <View style={s.reply}>
-                  <Text style={s.replyLabel}>Yanıtınız</Text>
-                  <Text style={s.replyText}>{item.ownerReply}</Text>
-                </View>
-              ) : null}
+              {(() => {
+                const reply = item.ownerReply ?? sentReplies[item.id] ?? null;
+                if (reply) {
+                  return (
+                    <View style={s.reply}>
+                      <Text style={s.replyLabel}>Yanıtınız</Text>
+                      <Text style={s.replyText}>{reply}</Text>
+                    </View>
+                  );
+                }
+                // Yanit yalnizca isletme sahibinde: API tarafi da personeli reddediyor.
+                if (!isOwner) return null;
+                return (
+                  <TouchableOpacity style={s.replyBtn} onPress={() => openReply(item)}>
+                    <Feather name="corner-up-left" size={14} color={colors.primary} />
+                    <Text style={s.replyBtnText}>Yanıtla</Text>
+                  </TouchableOpacity>
+                );
+              })()}
             </View>
           );
         }}
       />
+
+      <Modal
+        visible={replyTarget !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setReplyTarget(null)}
+      >
+        <KeyboardAvoidingView
+          style={s.overlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={() => setReplyTarget(null)} />
+          <View style={s.sheet}>
+            <View style={s.sheetHeader}>
+              <Text style={s.sheetTitle}>Yoruma yanıt ver</Text>
+              <TouchableOpacity onPress={() => setReplyTarget(null)}>
+                <Feather name="x" size={21} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            {replyTarget?.comment ? (
+              <Text style={s.quoted}>“{replyTarget.comment}”</Text>
+            ) : null}
+
+            <TextInput
+              style={s.replyInput}
+              value={replyText}
+              onChangeText={setReplyText}
+              multiline
+              maxLength={500}
+              placeholder="Yanıtınız müşterilere açık şekilde görünecek."
+              placeholderTextColor={colors.textTertiary}
+            />
+            <Text style={s.counter}>{replyText.trim().length}/500</Text>
+            {/* Yanit bir kez verilir ve sonradan degistirilemez; API ikinci denemeyi reddediyor. */}
+            <Text style={s.warn}>Yanıt gönderildikten sonra değiştirilemez.</Text>
+
+            <TouchableOpacity
+              style={[s.saveBtn, (!replyText.trim() || replySaving) && { opacity: 0.55 }]}
+              onPress={() => void submitReply()}
+              disabled={!replyText.trim() || replySaving}
+            >
+              <Text style={s.saveText}>{replySaving ? 'Gönderiliyor...' : 'Yanıtı Gönder'}</Text>
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -190,6 +294,40 @@ const s = StyleSheet.create({
   },
   replyLabel: { fontSize: 10, color: colors.textTertiary, fontWeight: fontWeight.bold as any },
   replyText: { fontSize: fontSize.xs, color: colors.textPrimary, marginTop: 2 },
+  replyBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start',
+    marginTop: spacing[2], paddingVertical: 7, paddingHorizontal: spacing[3],
+    borderRadius: radius.md, borderWidth: 1, borderColor: colors.primary + '55',
+  },
+  replyBtnText: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold as any, color: colors.primary },
+  overlay: { flex: 1, justifyContent: 'flex-end' },
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,.45)' },
+  sheet: {
+    maxHeight: '92%', backgroundColor: colors.white,
+    borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    padding: spacing[5], paddingBottom: spacing[8],
+  },
+  sheetHeader: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    marginBottom: spacing[4],
+  },
+  sheetTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.bold as any, color: colors.textPrimary },
+  quoted: {
+    fontSize: fontSize.xs, color: colors.textSecondary, fontStyle: 'italic',
+    marginBottom: spacing[3], lineHeight: 18,
+  },
+  replyInput: {
+    borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
+    backgroundColor: colors.background, paddingHorizontal: spacing[3], paddingVertical: 11,
+    fontSize: fontSize.sm, color: colors.textPrimary, minHeight: 96, textAlignVertical: 'top',
+  },
+  counter: { marginTop: 6, fontSize: 11, color: colors.textTertiary, textAlign: 'right' },
+  warn: { marginTop: 2, fontSize: 11, color: colors.textTertiary },
+  saveBtn: {
+    marginTop: spacing[5], backgroundColor: colors.primary,
+    borderRadius: radius.md, alignItems: 'center', paddingVertical: 14,
+  },
+  saveText: { color: colors.white, fontSize: fontSize.sm, fontWeight: fontWeight.bold as any },
   empty: { alignItems: 'center', gap: spacing[2], paddingVertical: spacing[10] },
   emptyText: { fontSize: fontSize.sm, color: colors.textTertiary },
   emptyAction: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold as any },
