@@ -3,10 +3,15 @@ import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { sectionsService } from './sections.service.js';
 
 export class SectionsController {
+  /** Public: yalnizca aktif bolumler. */
   list = asyncHandler(async (req: Request, res: Response) => {
-    // Panel pasif bolumleri de gorur; public liste yalnizca aktifleri.
-    const includeInactive = !!req.user && req.query.includeInactive === 'true';
-    const sections = await sectionsService.list(req.params.businessId, includeInactive);
+    const sections = await sectionsService.list(req.params.businessId, false);
+    sendSuccess(res, sections);
+  });
+
+  /** Panel: gizlenmis bolumler de doner. */
+  listForPanel = asyncHandler(async (req: Request, res: Response) => {
+    const sections = await sectionsService.list(req.params.businessId, true);
     sendSuccess(res, sections);
   });
 

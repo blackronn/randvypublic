@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { body, param, query } from 'express-validator';
+import { body, param } from 'express-validator';
 import { authenticate, validateRequest } from '../auth/auth.middleware.js';
 import { sectionsController } from './sections.controller.js';
 
@@ -10,12 +10,25 @@ const iconRule = body('icon').optional({ values: 'null' }).isString().isLength({
 const colorRule = body('color').optional({ values: 'null' }).isString().isLength({ max: 20 });
 const sortRule = body('sortOrder').optional().isInt({ min: 0, max: 10_000 });
 
-// GET /api/businesses/:businessId/sections — public (online randevu sayfasi da kullanir)
+// GET /api/businesses/:businessId/sections — public (online randevu sayfasi).
+// Yalnizca AKTIF bolumler doner.
 sectionsRouter.get(
   '/',
-  [param('businessId').isUUID(), query('includeInactive').optional().isBoolean()],
+  [param('businessId').isUUID()],
   validateRequest,
   sectionsController.list,
+);
+
+// Panel listesi: gizlenmis bolumler de doner. Ayri yol, cunku public GET'te
+// `authenticate` yok ve `req.user` hicbir zaman dolmuyor — pasif bolumler
+// istense de donmezdi. Projede /services/manage ve /staff/manage ayni desen.
+// Sabit yol, '/:sectionId' rotalarindan ONCE tanimlanmali.
+sectionsRouter.get(
+  '/manage',
+  authenticate,
+  [param('businessId').isUUID()],
+  validateRequest,
+  sectionsController.listForPanel,
 );
 
 sectionsRouter.post(

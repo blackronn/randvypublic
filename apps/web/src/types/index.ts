@@ -52,6 +52,32 @@ export interface ServiceCategory {
   iconUrl?: string | null;
 }
 
+/**
+ * Bölüm: hizmet ve kategorilerin üstündeki opsiyonel organizasyon katı
+ * ("Kadın Bölümü", "Erkek Bölümü"). Hiyerarşi: Bölüm → Kategori → Hizmet.
+ */
+export interface BusinessSection {
+  id: string;
+  name: string;
+  icon?: string | null;
+  color?: string | null;
+  sortOrder: number;
+  /** Public liste yalnızca aktifleri döner; panel `includeInactive=true` ile pasifleri de alır. */
+  isActive?: boolean;
+  _count?: { categories: number; services: number; staff: number };
+}
+
+/** İşletmenin kendi hizmet kategorisi — platform genelindeki `ServiceCategory` değil. */
+export interface BusinessServiceCategory {
+  id: string;
+  name: string;
+  icon?: string | null;
+  sortOrder: number;
+  /** Boş = "Genel": hiçbir bölüme bağlı değil. */
+  sectionId?: string | null;
+  _count?: { services: number };
+}
+
 export interface BusinessService {
   id: string;
   name: string;
@@ -69,6 +95,8 @@ export interface BusinessService {
   } | null;
   categoryId?: string | null;
   category?: ServiceCategory | null;
+  /** Kategori atanmışsa bölüm kategoriden türer — sunucu bunu zorlar. */
+  sectionId?: string | null;
 }
 
 export interface BusinessStaff {
@@ -102,6 +130,7 @@ export interface BusinessDetail extends BusinessListItem {
   images?: Array<{ id: string; url: string; sortOrder?: number }>;
   portfolioImages?: Array<{ id: string; url: string; caption?: string | null; sortOrder?: number }>;
   socialLinks?: Array<{ platform: string; url: string }>;
+  sections?: BusinessSection[];
   services?: BusinessService[];
   staff?: BusinessStaff[];
   socialMedia?: Record<string, string | null>;
