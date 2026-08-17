@@ -17,6 +17,7 @@ import {
 } from './sales-policy.js';
 import { revertCheckoutSideEffects } from './checkout-side-effects.js';
 import { applyCheckoutStock } from '../products/stock.service.js';
+import { applyCouponInTransaction } from '../coupons/coupons.service.js';
 import { resolveCheckoutStaffScope } from './checkout-scope.js';
 import { calculateCheckoutTotal, canManageCheckout } from './checkout-policy.js';
 import { packagesService } from '../packages/packages.service.js';
@@ -240,6 +241,8 @@ checkoutRouter.post(
     body('items.*.itemType').optional().isIn(['SERVICE', 'PRODUCT', 'PACKAGE']),
     // Pesin tahsil edilen tutar. Verilmezse tamami tahsil edilmis sayilir.
     body('paidAmount').optional().isInt({ min: 0 }),
+    // Kupon kodu. Indirim SUNUCUDA hesaplanir; istemciden gelen tutara guvenilmez.
+    body('couponCode').optional({ values: 'falsy' }).isString().isLength({ max: 40 }),
   ],
   validateRequest,
   asyncHandler(async (req, res) => {
@@ -283,6 +286,16 @@ checkoutRouter.post(
       ? (req.body as { items: SaleItemInput[] }).items
       : [];
     const hasItems = rawItems.length > 0;
+
+    const couponCode = (req.body as { couponCode?: string }).couponCode?.trim() || undefined;
+    if (couponCode && !hasItems) {
+      // Kupon kisitlari (hizmet/kategori) kalem dokumu olmadan degerlendirilemez.
+      throw new AppError(
+        'Kupon uygulamak için adisyona hizmet kalemleri eklenmelidir',
+        422,
+        ErrorCodes.VALIDATION_ERROR,
+      );
+    }
 
     const computed = hasItems
       ? calculateSaleTotals(rawItems, discount, tipAmount)
@@ -340,12 +353,61 @@ checkoutRouter.post(
           tx, appointmentId, 'CONSUME', { userId: req.user!.userId },
         );
       }
+      // KUPON — transaction icinde cozulur cunku kupon satiri kilitlenmeli:
+      // es zamanli iki adisyon son kullanim hakkini paylasamaz.
+      let couponId: string | null = null;
+      let couponDiscount = 0;
+      if (couponCode) {
+        // Kupon kisitlari kategori bazli da olabildigi icin hizmetlerin
+        // kategorileri cekilir.
+        const serviceIds = rawItems.map((item) => item.serviceId).filter(Boolean) as string[];
+        const services = serviceIds.length > 0
+          ? await tx.service.findMany({
+              where: { id: { in: serviceIds }, businessId },
+              select: { id: true, categoryId: true },
+            })
+          : [];
+        const categoryOf = new Map(services.map((service) => [service.id, service.categoryId]));
+
+        const applied = await applyCouponInTransaction(tx, {
+          businessId,
+          code: couponCode,
+          customerId,
+          manualCustomerId,
+          items: rawItems.map((item) => ({
+            serviceId: item.serviceId ?? null,
+            categoryId: item.serviceId ? categoryOf.get(item.serviceId) ?? null : null,
+            itemType: (item as { itemType?: 'SERVICE' | 'PRODUCT' | 'PACKAGE' }).itemType ?? 'SERVICE',
+            lineTotal: lineTotal(item),
+          })),
+        });
+        couponId = applied.couponId;
+        couponDiscount = applied.discount;
+      }
+
+      // Kupon varsa toplam ve satir dagitimi kupon indirimiyle birlikte
+      // YENIDEN hesaplanir; aksi halde indirim toplama yansimaz.
+      const finalTotals = couponDiscount > 0
+        ? calculateSaleTotals(rawItems, discount + couponDiscount, tipAmount)
+        : computed;
+      const finalAllocations = couponDiscount > 0
+        ? allocateOrderDiscount(rawItems, discount + couponDiscount)
+        : allocatedDiscounts;
+      const finalSubtotal = finalTotals ? finalTotals.subtotal : effectiveSubtotal;
+      const finalDiscount = finalTotals ? finalTotals.discount : effectiveDiscount;
+      const finalTotal = finalTotals ? finalTotals.total : total;
+
+      // Pesin tahsilat nihai toplami ASAMAZ. Kupon indirimi transaction icinde
+      // cozuldugu icin disarida hesaplanan paidAmount kupon oncesi toplama
+      // gore sinirlanmisti; kupon indirdiginde kasa fazla gorunurdu.
+      const finalPaidAmount = Math.min(paidAmount, finalTotal);
+
       const created = await tx.checkout.create({
         data: {
           businessId, appointmentId, staffId, customerId, manualCustomerId,
-          subtotal: effectiveSubtotal, discount: effectiveDiscount, tipAmount, tipStaffId,
-          total, paymentMethod, notes, serviceName, guestName,
-          paymentStatus: resolvePaymentStatus(total, [{ amount: paidAmount }]) as never,
+          subtotal: finalSubtotal, discount: finalDiscount, tipAmount, tipStaffId,
+          total: finalTotal, paymentMethod, notes, serviceName, guestName,
+          paymentStatus: resolvePaymentStatus(finalTotal, [{ amount: finalPaidAmount }]) as never,
           createdById: req.user!.userId,
           ...(hasItems && {
             items: {
@@ -360,7 +422,7 @@ checkoutRouter.post(
                 // Adisyon geneli indiriminin bu satira dusen payi. Prim matrahi
                 // bundan hesaplanir; sonradan yeniden hesaplanmasin diye
                 // olusma aninda snapshot'lanir.
-                allocatedDiscount: allocatedDiscounts[index] ?? 0,
+                allocatedDiscount: finalAllocations[index] ?? 0,
                 total: lineTotal(item),
                 sortOrder: index,
               })),
@@ -374,6 +436,18 @@ checkoutRouter.post(
         },
       });
 
+      if (couponId) {
+        await tx.couponRedemption.create({
+          data: {
+            couponId,
+            checkoutId: created.id,
+            customerId: customerId ?? null,
+            manualCustomerId: manualCustomerId ?? null,
+            discountAmount: couponDiscount,
+          },
+        });
+      }
+
       // Urun kalemlerinden stok duser. Sabit sira: kilit cakismasi olmasin
       // diye urunler her zaman ilk yan etki (bkz. checkout-side-effects.ts).
       await applyCheckoutStock(tx, {
@@ -383,11 +457,11 @@ checkoutRouter.post(
       });
 
       // Tahsilat ayri tabloya yazilir; kasa raporu yalnizca oradan beslenir.
-      if (paidAmount > 0) {
+      if (finalPaidAmount > 0) {
         await tx.checkoutPayment.create({
           data: {
             businessId, checkoutId: created.id, customerId, manualCustomerId,
-            amount: paidAmount, method: paymentMethod, createdById: req.user!.userId,
+            amount: finalPaidAmount, method: paymentMethod, createdById: req.user!.userId,
           },
         });
       }
@@ -537,6 +611,23 @@ checkoutRouter.patch(
         select: { amount: true },
       });
       const collected = sumPayments(payments);
+
+      // Kuponlu adisyonda tutar degisimi reddedilir: kupon indirimi kalem
+      // dokumune ve o anki kurallara gore hesaplanmisti, elle degistirilen
+      // tutarla birlikte indirim anlamsizlasir ve kasa tutmaz.
+      if (raw.subtotal !== undefined || raw.discount !== undefined) {
+        const redemption = await tx.couponRedemption.findFirst({
+          where: { checkoutId, isCancelled: false },
+          select: { id: true },
+        });
+        if (redemption) {
+          throw new AppError(
+            'Bu adisyonda kupon uygulanmış; tutarı değiştirmek için adisyonu iptal edip yeniden kesin.',
+            409,
+            ErrorCodes.CONFLICT,
+          );
+        }
+      }
 
       // Tek kontrol `total < 0` idi; toplam tahsil edilenin ALTINA
       // dusurulebiliyordu. 1.000 TL adisyona 500 TL tahsilat girilip toplam

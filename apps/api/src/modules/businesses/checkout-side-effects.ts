@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { packagesService } from '../packages/packages.service.js';
 import { revertCheckoutStock } from '../products/stock.service.js';
+import { revertCouponInTransaction } from '../coupons/coupons.service.js';
 import { resolvePaymentStatus } from './sales-policy.js';
 
 /**
@@ -62,6 +63,11 @@ export async function revertCheckoutSideEffects(
       where: { id: options.paymentId },
       data: { isCancelled: true },
     });
+  }
+
+  // 1. Kupon kullanimi geri verilir; musteri kuponu tekrar kullanabilir.
+  if (options.scope === 'FULL') {
+    await revertCouponInTransaction(tx, checkoutId);
   }
 
   // 2. Stok satis iadesi — satilan urunler stoga geri konur.

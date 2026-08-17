@@ -29,6 +29,12 @@ enum AppointmentStatus {
   CHECKED_OUT
 }
 
+/// Kupon indirim turu.
+enum CouponDiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
 /// Stok hareketinin turu.
 enum StockMovementType {
   PURCHASE
@@ -319,6 +325,7 @@ model Business {
   products          Product[]
   suppliers         Supplier[]
   stockMovements    StockMovement[]
+  coupons           Coupon[]
   subscription      Subscription?
   socialLinks       BusinessSocialLink[]
   manualCustomers   ManualCustomer[]
@@ -416,6 +423,64 @@ model BusinessPortfolioImage {
   @@index([staffId])
   @@index([serviceId])
   @@map("business_portfolio_images")
+}
+
+/// KUPON — indirim kodu. Para alanlari KURUS.
+model Coupon {
+  id            String             @id @default(uuid()) @db.Uuid
+  businessId    String             @map("business_id") @db.Uuid
+  /// Buyuk harfe normalize edilmis kod. Musteri kucuk harf yazsa da tutar.
+  code          String
+  description   String?
+  discountType  CouponDiscountType @default(PERCENTAGE)
+  /// Yuzde ise 1-100, sabit tutar ise kurus.
+  discountValue Int                @map("discount_value")
+  /// Yuzde indirimde ust sinir (kurus). Bos = sinirsiz.
+  maxDiscount   Int?               @map("max_discount")
+  /// Asgari adisyon tutari (kurus).
+  minSubtotal   Int                @default(0) @map("min_subtotal")
+  /// Toplam kullanim limiti. Bos = sinirsiz.
+  usageLimit    Int?               @map("usage_limit")
+  /// Musteri basina kullanim limiti. Bos = sinirsiz.
+  perCustomerLimit Int?            @map("per_customer_limit")
+  startsAt      DateTime?          @map("starts_at") @db.Timestamptz(3)
+  endsAt        DateTime?          @map("ends_at") @db.Timestamptz(3)
+  /// Yalnizca ilk kez gelen musteri kullanabilir.
+  firstTimeOnly Boolean            @default(false) @map("first_time_only")
+  /// Bos ise tum hizmetlerde gecerli.
+  serviceIds    String[]           @default([]) @map("service_ids") @db.Uuid
+  categoryIds   String[]           @default([]) @map("category_ids") @db.Uuid
+  isActive      Boolean            @default(true) @map("is_active")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  business    Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  redemptions CouponRedemption[]
+
+  @@unique([businessId, code])
+  @@index([businessId, isActive])
+  @@map("coupons")
+}
+
+/// Kuponun bir adisyonda kullanimi. Iptalde `isCancelled` isaretlenir; satir
+/// silinmez, boylece kullanim limiti gecmise donuk denetlenebilir kalir.
+model CouponRedemption {
+  id               String   @id @default(uuid()) @db.Uuid
+  couponId         String   @map("coupon_id") @db.Uuid
+  checkoutId       String   @map("checkout_id") @db.Uuid
+  customerId       String?  @map("customer_id") @db.Uuid
+  manualCustomerId String?  @map("manual_customer_id") @db.Uuid
+  /// Uygulanan indirim (kurus). Kupon sonradan degisse de bu satir sabit.
+  discountAmount   Int      @map("discount_amount")
+  isCancelled      Boolean  @default(false) @map("is_cancelled")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  coupon Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+
+  @@unique([checkoutId])
+  @@index([couponId, isCancelled])
+  @@index([customerId])
+  @@map("coupon_redemptions")
 }
 
 /// URUN — satilan mal (sampuan, boya) veya hizmet sirasinda kullanilan sarf.
