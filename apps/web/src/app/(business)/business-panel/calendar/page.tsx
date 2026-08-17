@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronLeft,
   ChevronRight,
+  Clock,
   Plus,
   Search,
   Umbrella,
@@ -31,7 +32,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Modal } from '@/components/ui/Modal';
-import { formatPrice, cn } from '@/lib/utils';
+import { apiMessage, formatPrice, cn } from '@/lib/utils';
 import {
   combineIstanbulDateTime,
   formatIstanbulDate,
@@ -108,6 +109,14 @@ const EMPTY_FORM: ManualForm = {
   notes: '',
   durationMinutes: '30',
 };
+
+interface RescheduleForm {
+  date: string;
+  time: string;
+  staffId: string;
+}
+
+const EMPTY_RESCHEDULE: RescheduleForm = { date: '', time: '09:00', staffId: '' };
 
 // Saat aralığı 07:00 - 22:00 (16 saat)
 const HOURS = Array.from({ length: 16 }, (_, i) => i + 7);
@@ -193,6 +202,13 @@ export default function CalendarPage() {
   // Detay modal
   const [detailAppt, setDetailAppt] = useState<CalendarAppointment | null>(null);
   const [acting, setActing] = useState(false);
+
+  // Erteleme modal
+  const [rescheduleAppt, setRescheduleAppt] = useState<CalendarAppointment | null>(null);
+  const [rescheduleForm, setRescheduleForm] = useState<RescheduleForm>(EMPTY_RESCHEDULE);
+  const [rescheduleError, setRescheduleError] = useState('');
+  const [rescheduleConflict, setRescheduleConflict] = useState('');
+  const [rescheduling, setRescheduling] = useState(false);
 
   // Yan panel filtre + mini takvim state
   const [monthCursor, setMonthCursor] = useState<Date>(() => startOfMonth(new Date()));
@@ -390,6 +406,64 @@ export default function CalendarPage() {
 
   const set = (key: keyof ManualForm, value: string) =>
     setForm((prev) => ({ ...prev, [key]: value }));
+
+  const openReschedule = useCallback((appointment: CalendarAppointment) => {
+    setRescheduleForm({
+      date: formatLocalDate(new Date(appointment.startTime)),
+      time: formatIstanbulTime(appointment.startTime),
+      staffId: appointment.staff?.id ?? '',
+    });
+    setRescheduleError('');
+    setRescheduleConflict('');
+    setRescheduleAppt(appointment);
+    setDetailAppt(null);
+  }, []);
+
+  const closeReschedule = useCallback(() => {
+    setRescheduleAppt(null);
+    setRescheduleError('');
+    setRescheduleConflict('');
+  }, []);
+
+  // Saat/personel değişince önceki çakışma uyarısı geçersizdir; "Yine de ertele"
+  // butonu artık geçerli olmayan bir slot için açık kalmamalı.
+  const setReschedule = (key: keyof RescheduleForm, value: string) => {
+    setRescheduleForm((prev) => ({ ...prev, [key]: value }));
+    setRescheduleConflict('');
+    setRescheduleError('');
+  };
+
+  const submitReschedule = async (allowOverlap: boolean) => {
+    if (!business || !rescheduleAppt) return;
+    if (!rescheduleForm.date || !rescheduleForm.time) {
+      setRescheduleError('Tarih ve saat zorunludur.');
+      return;
+    }
+    setRescheduleError('');
+    setRescheduling(true);
+    try {
+      await api.put(`/api/appointments/${rescheduleAppt.id}/reschedule`, {
+        startTime: combineIstanbulDateTime(rescheduleForm.date, rescheduleForm.time),
+        staffId: rescheduleForm.staffId || undefined,
+        ...(allowOverlap ? { allowOverlap: true } : {}),
+      });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['calendar', business.id] }),
+        qc.invalidateQueries({ queryKey: ['calendar-range', business.id] }),
+      ]);
+      closeReschedule();
+    } catch (error: unknown) {
+      const status = (error as { response?: { status?: number } }).response?.status;
+      if (status === 409) {
+        setRescheduleConflict(apiMessage(error, 'Seçilen saatte çakışma var.'));
+      } else {
+        setRescheduleConflict('');
+        setRescheduleError(apiMessage(error, 'Randevu ertelenemedi.'));
+      }
+    } finally {
+      setRescheduling(false);
+    }
+  };
 
   // Çoklu hizmet: süreyi (toplam) otomatik doldur, birincil hizmeti ilk seçilen yap.
   const toggleService = (id: string) =>
@@ -1175,6 +1249,12 @@ export default function CalendarPage() {
                 </div>
               )}
 
+              {(a.status === 'PENDING' || a.status === 'CONFIRMED') && (
+                <Button variant="outline" fullWidth onClick={() => openReschedule(a)}>
+                  <Clock size={14} /> Ertele
+                </Button>
+              )}
+
               {!isCancelled && (
                 <Button onClick={goCheckout} fullWidth variant={a.status === 'COMPLETED' ? 'primary' : 'outline'}>
                   Ödeme Al
@@ -1183,6 +1263,107 @@ export default function CalendarPage() {
             </div>
           );
         })()}
+      </Modal>
+
+      {/* Randevu Erteleme Modal */}
+      <Modal
+        open={!!rescheduleAppt}
+        onClose={closeReschedule}
+        title="Randevuyu Ertele"
+        size="sm"
+      >
+        {rescheduleAppt && (
+          <div className="space-y-4">
+            <div className="bg-surface-low rounded-lg p-3 text-sm space-y-1">
+              <p className="font-semibold">{apptCustomerName(rescheduleAppt)}</p>
+              <p className="text-ink-dim">
+                {appointmentServiceNames(rescheduleAppt, ' + ')} · {appointmentDurationMinutes(rescheduleAppt)} dk
+              </p>
+              <p className="text-ink-dim">
+                Mevcut saat:{' '}
+                {formatIstanbulDate(rescheduleAppt.startTime, { day: '2-digit', month: 'long' })}{' '}
+                {formatIstanbulTime(rescheduleAppt.startTime)}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-ink-dim mb-1">Yeni tarih</label>
+                <input
+                  type="date"
+                  value={rescheduleForm.date}
+                  onChange={(e) => setReschedule('date', e.target.value)}
+                  className="w-full h-10 px-3 rounded-lg border border-border-soft bg-white text-sm focus:outline-none focus:border-primary"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-ink-dim mb-1">Yeni saat</label>
+                <input
+                  type="time"
+                  value={rescheduleForm.time}
+                  onChange={(e) => setReschedule('time', e.target.value)}
+                  className="w-full h-10 px-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-ink-dim mb-1">
+                Personel <span className="font-normal">(değiştirmek isteğe bağlı)</span>
+              </label>
+              <select
+                value={rescheduleForm.staffId}
+                onChange={(e) => setReschedule('staffId', e.target.value)}
+                className="w-full h-11 px-3 rounded-lg border border-border-soft text-sm focus:outline-none focus:border-primary bg-white"
+              >
+                <option value="">Personel değişmesin</option>
+                {(staffList ?? []).map((s: any) => (
+                  <option key={s.id} value={s.id}>
+                    {s.firstName} {s.lastName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <p className="text-xs text-ink-dim leading-5">
+              Randevu aynı kayıt üzerinde yeni saate taşınır: süre, hizmetler ve ücret değişmez.
+            </p>
+
+            {rescheduleConflict && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+                <p className="text-sm font-semibold text-amber-900">{rescheduleConflict}</p>
+                <p className="mt-1 text-xs leading-5 text-amber-800">
+                  Başka bir saat seçebilir ya da çakışmayı göze alıp ertelemeye devam edebilirsiniz.
+                  &quot;Yine de ertele&quot; seçilirse personel çakışması ve oda/cihaz kontrolü atlanır.
+                </p>
+                <Button
+                  variant="danger"
+                  fullWidth
+                  className="mt-3"
+                  loading={rescheduling}
+                  onClick={() => void submitReschedule(true)}
+                >
+                  Yine de ertele
+                </Button>
+              </div>
+            )}
+
+            {rescheduleError && (
+              <p className="text-sm text-danger bg-red-50 px-3 py-2 rounded-lg">{rescheduleError}</p>
+            )}
+
+            <div className="flex gap-3 pt-1">
+              <Button variant="ghost" onClick={closeReschedule} className="flex-1">Vazgeç</Button>
+              <Button
+                onClick={() => void submitReschedule(false)}
+                loading={rescheduling}
+                className="flex-1"
+              >
+                Ertele
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       {/* Manuel Randevu Modal */}

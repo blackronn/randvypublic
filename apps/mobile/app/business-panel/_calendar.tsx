@@ -14,6 +14,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
+// Sheet icinde React Native'in TouchableOpacity'si ilk dokunusu yutuyor;
+// gorhom'un kendi sarmalayicisi gesture handler agacina bagli oldugu icin gerekli.
+import { TouchableOpacity as SheetTouchableOpacity } from '@gorhom/bottom-sheet';
 import { Feather } from '@expo/vector-icons';
 import {
   addDays,
@@ -46,6 +49,7 @@ import {
   type WritableCalendar,
 } from '@/utils/google-calendar';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { getApiError } from '@/utils/api-error';
 import type { PanelAppointment, PanelService, PanelStaff } from '@/types/business-panel';
 import {
   appointmentDisplayName,
@@ -290,6 +294,7 @@ export default function BusinessCalendarScreen({
 
   const manualSheetRef = useRef<GorhomBottomSheet>(null);
   const detailSheetRef = useRef<GorhomBottomSheet>(null);
+  const rescheduleSheetRef = useRef<GorhomBottomSheet>(null);
   const calendarSheetRef = useRef<GorhomBottomSheet>(null);
   const vScrollRef = useRef<ScrollView>(null);
   const dayStripRef = useRef<ScrollView>(null);
@@ -375,6 +380,16 @@ export default function BusinessCalendarScreen({
   const [customerSearch, setCustomerSearch] = useState('');
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // ── Erteleme form state ────────────────────────────────────────────────────
+  const [rescheduleAppt, setRescheduleAppt] = useState<PanelAppointment | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState(new Date());
+  const [rescheduleTime, setRescheduleTime] = useState('09:00');
+  const [rescheduleStaffId, setRescheduleStaffId] = useState('');
+  const [showRescheduleDatePicker, setShowRescheduleDatePicker] = useState(false);
+  const [showRescheduleTimePicker, setShowRescheduleTimePicker] = useState(false);
+  const [rescheduling, setRescheduling] = useState(false);
+  const reschedulePickerOpen = showRescheduleDatePicker || showRescheduleTimePicker;
 
   // ── Date helpers ───────────────────────────────────────────────────────────
   const monthStart = startOfMonth(selectedDate);
@@ -764,6 +779,75 @@ export default function BusinessCalendarScreen({
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const onRescheduleDatePickerChange = (_event: DateTimePickerEvent, picked?: Date) => {
+    if (Platform.OS !== 'ios') setShowRescheduleDatePicker(false);
+    if (picked) setRescheduleDate(picked);
+  };
+
+  const onRescheduleTimePickerChange = (_event: DateTimePickerEvent, picked?: Date) => {
+    if (Platform.OS !== 'ios') setShowRescheduleTimePicker(false);
+    if (picked) setRescheduleTime(dateToTimeValue(picked));
+  };
+
+  const openRescheduleSheet = (appt: PanelAppointment) => {
+    const start = new Date(appt.startTime);
+    setRescheduleAppt(appt);
+    setRescheduleDate(start);
+    setRescheduleTime(dateToTimeValue(start));
+    setRescheduleStaffId(appt.staff.id);
+    setShowRescheduleDatePicker(false);
+    setShowRescheduleTimePicker(false);
+    detailSheetRef.current?.close();
+    // Detay sheet'i kapanmadan ikinci sheet acilirsa backdrop ikisinin arasinda
+    // asili kaliyor; kapanma animasyonu kadar beklenir.
+    setTimeout(() => rescheduleSheetRef.current?.expand(), 250);
+  };
+
+  const handleReschedule = async (allowOverlap = false) => {
+    const appt = rescheduleAppt;
+    if (!appt) return;
+    if (!/^\d{2}:\d{2}$/.test(rescheduleTime)) {
+      Toast.show({ type: 'error', text1: 'Saat formatı HH:mm olmalı' });
+      return;
+    }
+    setRescheduling(true);
+    try {
+      const targetDateStr = format(rescheduleDate, 'yyyy-MM-dd');
+      const startTime = new Date(`${targetDateStr}T${rescheduleTime}:00`).toISOString();
+      await api.put(`/api/appointments/${appt.id}/reschedule`, {
+        startTime,
+        // Personel degismediyse gonderme: sunucu staffId geldiginde paket
+        // seansini yeniden bagliyor, gereksiz yere tetiklenmesin.
+        staffId: rescheduleStaffId && rescheduleStaffId !== appt.staff.id ? rescheduleStaffId : undefined,
+        allowOverlap,
+      });
+      Toast.show({ type: 'success', text1: 'Randevu ertelendi' });
+      rescheduleSheetRef.current?.close();
+      setSelectedAppt(null);
+      // Baska bir gune tasindiysa takvim o gunde acilsin; yoksa randevu
+      // gozden kaybolmus gibi gorunur.
+      setSelectedDate(rescheduleDate);
+      void queryClient.invalidateQueries();
+    } catch (error) {
+      const { message, status } = getApiError(error);
+      // Cakisma (409) → isletme kendi kisitini bilerek delebilir; onay iste, tekrar dene
+      if (status === 409 && !allowOverlap) {
+        Alert.alert(
+          'Saat dolu',
+          `${message}\n\nYine de bu saate ertelemek istiyor musun?`,
+          [
+            { text: 'Vazgeç', style: 'cancel' },
+            { text: 'Yine de Ertele', style: 'destructive', onPress: () => void handleReschedule(true) },
+          ],
+        );
+        return;
+      }
+      Toast.show({ type: 'error', text1: 'Randevu ertelenemedi', text2: message });
+    } finally {
+      setRescheduling(false);
     }
   };
 
@@ -1386,6 +1470,14 @@ export default function BusinessCalendarScreen({
                       <Text style={styles.actionBtnText}>✓ Tamamlandı</Text>
                     </TouchableOpacity>
                   )}
+                  {(appt.status === 'PENDING' || appt.status === 'CONFIRMED') && (
+                    <SheetTouchableOpacity
+                      style={[styles.actionBtn, { backgroundColor: colors.warning }]}
+                      onPress={() => openRescheduleSheet(appt)}
+                    >
+                      <Text style={styles.actionBtnText}>Ertele</Text>
+                    </SheetTouchableOpacity>
+                  )}
                   {appt.status === 'CONFIRMED' && start.getTime() <= Date.now() && (
                     <TouchableOpacity
                       style={[styles.actionBtn, { backgroundColor: '#dc2626' }]}
@@ -1482,6 +1574,153 @@ export default function BusinessCalendarScreen({
             </View>
           );
         })()}
+      </AppBottomSheet>
+
+      {/* ── Randevu Erteleme Sheet ── */}
+      <AppBottomSheet
+        ref={rescheduleSheetRef}
+        title="Randevuyu Ertele"
+        snapPoints={['80%']}
+        enablePanDownToClose={!reschedulePickerOpen}
+        enableContentPanningGesture={!reschedulePickerOpen}
+        enableHandlePanningGesture={!reschedulePickerOpen}
+        contentScrollEnabled={!reschedulePickerOpen}
+      >
+        {rescheduleAppt && (
+          <View>
+            <Text style={styles.sheetDate}>
+              {appointmentDisplayName(rescheduleAppt)} · şu an{' '}
+              {format(new Date(rescheduleAppt.startTime), 'd MMMM, HH:mm', { locale: tr })}
+            </Text>
+            <Text style={styles.rescheduleHint}>
+              Hizmet ve ücret değişmez; yalnızca zaman ve personel güncellenir.
+            </Text>
+
+            <Text style={styles.fieldLabel}>Yeni Tarih</Text>
+            <SheetTouchableOpacity
+              style={styles.timePickerButton}
+              onPress={() => setShowRescheduleDatePicker(true)}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={`Yeni tarih ${format(rescheduleDate, 'd MMMM yyyy', { locale: tr })}`}
+            >
+              <View style={styles.timePickerIcon}>
+                <Feather name="calendar" size={15} color={colors.textTertiary} />
+              </View>
+              <Text style={styles.timePickerValue}>
+                {format(rescheduleDate, 'd MMMM yyyy, EEEE', { locale: tr })}
+              </Text>
+              <Feather name="chevron-down" size={18} color={colors.textTertiary} />
+            </SheetTouchableOpacity>
+
+            {showRescheduleDatePicker && Platform.OS === 'ios' && (
+              <View style={styles.manualTimePickerBox}>
+                <DateTimePicker
+                  value={rescheduleDate}
+                  mode="date"
+                  display="spinner"
+                  locale="tr-TR"
+                  onChange={onRescheduleDatePickerChange}
+                  style={styles.manualTimePicker}
+                />
+                <SheetTouchableOpacity
+                  style={styles.pickerDoneBtn}
+                  onPress={() => setShowRescheduleDatePicker(false)}
+                >
+                  <Text style={styles.pickerDoneText}>Tamam</Text>
+                </SheetTouchableOpacity>
+              </View>
+            )}
+
+            {showRescheduleDatePicker && Platform.OS !== 'ios' && (
+              <DateTimePicker
+                value={rescheduleDate}
+                mode="date"
+                display="default"
+                onChange={onRescheduleDatePickerChange}
+              />
+            )}
+
+            <Text style={styles.fieldLabel}>Yeni Saat</Text>
+            <SheetTouchableOpacity
+              style={styles.timePickerButton}
+              onPress={() => setShowRescheduleTimePicker(true)}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={`Yeni saat ${rescheduleTime}`}
+            >
+              <View style={styles.timePickerIcon}>
+                <Feather name="clock" size={15} color={colors.textTertiary} />
+              </View>
+              <Text style={styles.timePickerValue}>{rescheduleTime}</Text>
+              <Feather name="chevron-down" size={18} color={colors.textTertiary} />
+            </SheetTouchableOpacity>
+
+            {showRescheduleTimePicker && Platform.OS === 'ios' && (
+              <View style={styles.manualTimePickerBox}>
+                <DateTimePicker
+                  value={timeToPickerDate(rescheduleTime)}
+                  mode="time"
+                  display="spinner"
+                  minuteInterval={5}
+                  locale="tr-TR"
+                  onChange={onRescheduleTimePickerChange}
+                  style={styles.manualTimePicker}
+                />
+                <SheetTouchableOpacity
+                  style={styles.pickerDoneBtn}
+                  onPress={() => setShowRescheduleTimePicker(false)}
+                >
+                  <Text style={styles.pickerDoneText}>Tamam</Text>
+                </SheetTouchableOpacity>
+              </View>
+            )}
+
+            {showRescheduleTimePicker && Platform.OS !== 'ios' && (
+              <DateTimePicker
+                value={timeToPickerDate(rescheduleTime)}
+                mode="time"
+                display="default"
+                minuteInterval={5}
+                is24Hour
+                onChange={onRescheduleTimePickerChange}
+              />
+            )}
+
+            <Text style={styles.fieldLabel}>Personel</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.selectorStrip}>
+              {(staffList ?? []).map((s) => {
+                const chipColor = staffColorMap[s.id] ?? colors.primary;
+                const isSelected = rescheduleStaffId === s.id;
+                return (
+                  <SheetTouchableOpacity
+                    key={s.id}
+                    style={[
+                      styles.selectorChip,
+                      isSelected && styles.selectorChipActive,
+                      isSelected && { backgroundColor: chipColor, borderColor: chipColor },
+                    ]}
+                    onPress={() => setRescheduleStaffId(s.id)}
+                  >
+                    <View style={[styles.selectorChipDot, { backgroundColor: isSelected ? '#fff' : chipColor }]} />
+                    <Text style={[styles.selectorChipText, isSelected && { color: colors.white }]}>
+                      {s.firstName} {s.lastName}
+                    </Text>
+                    {isSelected && <Feather name="check-circle" size={15} color={colors.white} />}
+                  </SheetTouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            <Button
+              title="Randevuyu Ertele"
+              onPress={() => void handleReschedule()}
+              loading={rescheduling}
+              fullWidth
+              style={{ marginTop: spacing[4] }}
+            />
+          </View>
+        )}
       </AppBottomSheet>
 
       {/* ── Hangi cihaz takvimine eklensin? ──
@@ -2039,6 +2278,11 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     marginBottom: spacing[2],
     marginTop: spacing[3],
+  },
+  rescheduleHint: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    lineHeight: 18,
   },
   timePickerButton: {
     height: 44,
