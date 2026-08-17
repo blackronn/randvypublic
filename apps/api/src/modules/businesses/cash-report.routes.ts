@@ -3,7 +3,11 @@ import { param, query } from 'express-validator';
 import { prisma } from '@appointly/database';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess } from '../../utils/errors.js';
-import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import {
+  assertPermission,
+  resolveViewerScope,
+  STAFF_PERMISSIONS,
+} from '../../lib/staff-permissions.js';
 import { getIstanbulDateRange } from '../../utils/time.js';
 import { buildCashReport, type CashMethod } from './cash-report-policy.js';
 
@@ -26,7 +30,7 @@ const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 cashReportRouter.get(
   '/',
   authenticate,
-  requireRole('BUSINESS_OWNER'),
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
   [
     param('businessId').isUUID(),
     query('from').optional().matches(datePattern),
@@ -35,7 +39,10 @@ cashReportRouter.get(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
-    await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
+    // Once yalnizca isletme sahibindeydi; artik izin verilen personel de
+    // gorebilir (resepsiyonist gunluk kasayi kapatiyor).
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.CASH_REPORT_VIEW);
 
     const now = new Date();
     const today = now.toISOString().slice(0, 10);

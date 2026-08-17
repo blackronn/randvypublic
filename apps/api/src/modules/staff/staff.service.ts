@@ -2,6 +2,7 @@ import { prisma } from '@appointly/database';
 import { AppointmentStatus, type Prisma } from '@prisma/client';
 import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { isValidPermission } from '../../lib/staff-permissions.js';
 import { hashPassword } from '../../utils/hash.js';
 import { normalizePhone } from '../../utils/phone.js';
 import { randomInt } from 'node:crypto';
@@ -34,6 +35,8 @@ export interface CreateStaffInput {
   serviceIds: string[];
   /** NULL/bos = personel tum bolumlerde calisir. */
   sectionId?: string | null;
+  /** Ek yetkiler. Bos = temel personel yetkisi. */
+  permissions?: string[];
   // Opsiyonel: hesap oluşturma — email verilirse User yaratılır + geçici şifre döner
   email?: string;
   phone?: string;
@@ -66,6 +69,7 @@ export interface UpdateStaffInput {
   isActive?: boolean;
   isAvailable?: boolean;
   sectionId?: string | null;
+  permissions?: string[];
 }
 
 export interface StaffHourInput {
@@ -292,6 +296,9 @@ export class StaffService {
           avatarUrl: data.avatarUrl,
           color,
           ...(data.sectionId !== undefined && { sectionId: data.sectionId }),
+          ...(data.permissions !== undefined && {
+            permissions: data.permissions.filter(isValidPermission),
+          }),
         },
       });
 
@@ -381,6 +388,11 @@ export class StaffService {
           ...(data.isActive !== undefined && { isActive: data.isActive }),
           ...(data.isAvailable !== undefined && { isAvailable: data.isAvailable }),
           ...(data.sectionId !== undefined && { sectionId: data.sectionId }),
+          // Gecersiz anahtarlar sessizce atilir; katalog disi bir dize
+          // veritabaninda birikmemeli.
+          ...(data.permissions !== undefined && {
+            permissions: data.permissions.filter(isValidPermission),
+          }),
         },
       });
 

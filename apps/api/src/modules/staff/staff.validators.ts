@@ -21,6 +21,8 @@ export const createStaffValidator = [
   body('serviceIds').isArray({ min: 1 }).withMessage('En az bir hizmet seçilmelidir'),
   // Bos birakilirsa personel tum bolumlerde calisir.
   body('sectionId').optional({ values: 'null' }).isUUID(),
+  body('permissions').optional().isArray({ max: 30 }),
+  body('permissions.*').isString().isLength({ max: 50 }),
   body('serviceIds.*').isUUID(),
 ];
 
@@ -34,6 +36,8 @@ export const updateStaffValidator = [
   body('color').optional({ values: 'null' }).isString().isLength({ max: 20 }),
   body('serviceIds').optional().isArray({ min: 1 }),
   body('sectionId').optional({ values: 'null' }).isUUID(),
+  body('permissions').optional().isArray({ max: 30 }),
+  body('permissions.*').isString().isLength({ max: 50 }),
   body('serviceIds.*').optional().isUUID(),
   body('isActive').optional().isBoolean(),
   body('isAvailable').optional().isBoolean(),

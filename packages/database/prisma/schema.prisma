@@ -958,6 +958,10 @@ model Staff {
   /// NULL = personel TUM bolumlerde calisir. Hem kadin hem erkek isi yapan
   /// usta icin varsayilan davranis kisitsiz olmali.
   sectionId               String?  @map("section_id") @db.Uuid
+  /// Ek yetkiler. Bos = temel personel yetkisi (kendi randevusu, kendi
+  /// adisyonu, kendi primi). Isletme sahibi bu listeden bagimsiz olarak her
+  /// seyi gorur. Katalog: apps/api/src/lib/staff-permissions.ts
+  permissions             String[] @default([])
   isAvailable             Boolean  @default(true) @map("is_available")
   isActive                Boolean  @default(true) @map("is_active")
   // Personel bazlı otomatik randevu onayı. Owner dahil herkes yalnızca kendi

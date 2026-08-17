@@ -4,6 +4,11 @@ import { prisma } from '@appointly/database';
 import { CheckoutPaymentMethod } from '@prisma/client';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
+import {
+  assertPermission,
+  resolveViewerScope,
+  STAFF_PERMISSIONS,
+} from '../../lib/staff-permissions.js';
 import { assertBusinessMember, assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
 import { getIstanbulDateRange } from '../../utils/time.js';
 
@@ -105,7 +110,10 @@ expensesRouter.get(
   validateRequest,
   asyncHandler(async (req, res) => {
     const businessId = req.params.businessId as string;
-    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    // Masraf listesi her personele acikti. Prim odemeleri de masraf olarak
+    // yazildigi icin personel is arkadasinin kazancini buradan okuyabiliyordu.
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.EXPENSES_MANAGE);
 
     const range = resolveRange(req.query.from as string, req.query.to as string);
     const includeCancelled = req.query.includeCancelled === 'true';

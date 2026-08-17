@@ -1,6 +1,11 @@
 import { prisma } from '@appointly/database';
 import type { Prisma } from '@prisma/client';
 import { assertBusinessOwnerOrAdmin, assertBusinessMember } from '../../lib/business-access.js';
+import {
+  hasPermission,
+  resolveViewerScope,
+  STAFF_PERMISSIONS,
+} from '../../lib/staff-permissions.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import {
   calculateLineCommission,
@@ -224,14 +229,17 @@ export class CommissionsService {
   ) {
     await assertBusinessMember(businessId, userId, role);
 
+    // Personel varsayilan olarak yalnizca kendi primini gorur; "tum primler"
+    // izni verilmisse baskasininkini de gorebilir. Isletme sahibi her zaman
+    // herkesi gorur.
+    const scope = await resolveViewerScope(businessId, userId, role);
     let staffFilter = requestedStaffId;
-    if (role === 'STAFF') {
-      const ownStaff = await prisma.staff.findFirst({
-        where: { businessId, userId }, select: { id: true },
-      });
-      if (!ownStaff) throw new AppError('Personel kaydınız bulunamadı', 403, ErrorCodes.FORBIDDEN);
-      // Istegi yok say: personel baskasinin primini goremez.
-      staffFilter = ownStaff.id;
+    if (!hasPermission(scope, STAFF_PERMISSIONS.COMMISSIONS_ALL)) {
+      if (!scope.staffId) {
+        throw new AppError('Personel kaydınız bulunamadı', 403, ErrorCodes.FORBIDDEN);
+      }
+      // Istegi yok say: izinsiz personel baskasinin primini goremez.
+      staffFilter = scope.staffId;
     }
 
     const entries = await prisma.staffCommissionEntry.findMany({
