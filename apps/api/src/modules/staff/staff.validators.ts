@@ -19,6 +19,8 @@ export const createStaffValidator = [
   body('email').optional({ values: 'falsy' }).isEmail().withMessage('Geçerli e-posta girin'),
   body('phone').optional({ values: 'falsy' }).isString(),
   body('serviceIds').isArray({ min: 1 }).withMessage('En az bir hizmet seçilmelidir'),
+  // Bos birakilirsa personel tum bolumlerde calisir.
+  body('sectionId').optional({ values: 'null' }).isUUID(),
   body('serviceIds.*').isUUID(),
 ];
 
@@ -31,6 +33,7 @@ export const updateStaffValidator = [
   body('avatarUrl').optional({ values: 'null' }).custom(isAllowedStoredImageUrl),
   body('color').optional({ values: 'null' }).isString().isLength({ max: 20 }),
   body('serviceIds').optional().isArray({ min: 1 }),
+  body('sectionId').optional({ values: 'null' }).isUUID(),
   body('serviceIds.*').optional().isUUID(),
   body('isActive').optional().isBoolean(),
   body('isAvailable').optional().isBoolean(),

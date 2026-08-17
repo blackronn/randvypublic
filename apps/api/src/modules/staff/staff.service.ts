@@ -32,6 +32,8 @@ export interface CreateStaffInput {
   avatarUrl?: string;
   color?: string;
   serviceIds: string[];
+  /** NULL/bos = personel tum bolumlerde calisir. */
+  sectionId?: string | null;
   // Opsiyonel: hesap oluşturma — email verilirse User yaratılır + geçici şifre döner
   email?: string;
   phone?: string;
@@ -63,6 +65,7 @@ export interface UpdateStaffInput {
   serviceIds?: string[];
   isActive?: boolean;
   isAvailable?: boolean;
+  sectionId?: string | null;
 }
 
 export interface StaffHourInput {
@@ -222,9 +225,20 @@ export class StaffService {
     }
   }
 
+  /** Bolum bu isletmeye mi ait? Baska isletmenin bolumu personele yazilamamali. */
+  private async validateSectionId(businessId: string, sectionId?: string | null) {
+    if (!sectionId) return;
+    const section = await prisma.section.findFirst({
+      where: { id: sectionId, businessId },
+      select: { id: true },
+    });
+    if (!section) throw new AppError('Bölüm bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+  }
+
   async create(businessId: string, userId: string, role: string, data: CreateStaffInput) {
     await assertBusinessOwnerOrAdmin(businessId, userId, role);
     await this.validateServiceIds(businessId, data.serviceIds);
+    await this.validateSectionId(businessId, data.sectionId);
 
     const color = data.color ?? await pickStaffColor(businessId);
     const email = data.email?.trim().toLowerCase() || undefined;
@@ -277,6 +291,7 @@ export class StaffService {
           bio: data.bio,
           avatarUrl: data.avatarUrl,
           color,
+          ...(data.sectionId !== undefined && { sectionId: data.sectionId }),
         },
       });
 
@@ -352,6 +367,7 @@ export class StaffService {
     if (data.serviceIds) {
       await this.validateServiceIds(businessId, data.serviceIds);
     }
+    await this.validateSectionId(businessId, data.sectionId);
 
     return prisma.$transaction(async (tx) => {
       await tx.staff.update({
@@ -364,6 +380,7 @@ export class StaffService {
           ...(data.color !== undefined && { color: data.color }),
           ...(data.isActive !== undefined && { isActive: data.isActive }),
           ...(data.isAvailable !== undefined && { isAvailable: data.isAvailable }),
+          ...(data.sectionId !== undefined && { sectionId: data.sectionId }),
         },
       });
 
