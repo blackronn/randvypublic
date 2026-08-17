@@ -41,6 +41,7 @@ import { resolveCampaignPrice } from '../campaigns/campaign-pricing.js';
 import { isWithinPublicBookingWindow } from './booking-window.js';
 import { packagesService } from '../packages/packages.service.js';
 import { allocateResourcesInTransaction } from '../resources/resources.service.js';
+import { offerOpenSlot } from '../waitlist/waitlist.service.js';
 
 const ACTIVE_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.PENDING,
@@ -1724,6 +1725,16 @@ export class AppointmentsService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     syncGoogleCalendarAsync(updated.id);
 
+    // Bosalan slot bekleme listesindeki siradaki kisiye teklif edilir.
+    // Yan ozellik: basarisiz olsa bile iptali geri almaz (offerOpenSlot kendi
+    // hatasini yutar).
+    void offerOpenSlot({
+      staffId: appointment.staffId,
+      serviceId: appointment.serviceId,
+      startTime: appointment.startTime,
+      endTime: appointment.endTime,
+    });
+
     if (updated.customerId) {
       dispatchInAppNotification({
         userId: updated.customerId,
@@ -1915,6 +1926,14 @@ export class AppointmentsService {
     }
 
     syncGoogleCalendarAsync(appointmentId);
+
+    // Randevu tasindi: ESKI saat bosaldi, bekleme listesine teklif edilir.
+    void offerOpenSlot({
+      staffId: appointment.staffId,
+      serviceId: appointment.serviceId,
+      startTime: appointment.startTime,
+      endTime: appointment.endTime,
+    });
 
     if (updated.customerId) {
       dispatchInAppNotification({

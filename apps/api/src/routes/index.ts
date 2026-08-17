@@ -5,6 +5,7 @@ import { appointmentsRouter } from '../modules/appointments/appointments.routes.
 import { authRouter } from '../modules/auth/auth.routes.js';
 import { businessesRouter } from '../modules/businesses/businesses.routes.js';
 import { reviewsRouter } from '../modules/reviews/reviews.routes.js';
+import { waitlistOfferRouter } from '../modules/waitlist/waitlist.routes.js';
 import {
   deviceTokensRouter,
   notificationsRouter,
@@ -113,6 +114,7 @@ router.get(
 router.use('/api/auth', authRouter);
 router.use('/api/appointments', appointmentsRouter);
 router.use('/api/reviews', reviewsRouter);
+router.use('/api/waitlist-offers', waitlistOfferRouter);
 router.use('/api/businesses', businessesRouter);
 router.use('/api/notifications', notificationsRouter);
 router.use('/api/device-tokens', deviceTokensRouter);
