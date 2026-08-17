@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { goBackSafely } from '@/utils/safe-back';
 import { colors, fontSize, fontWeight, spacing } from '@/constants/theme';
 
 export interface AuthScreenHeaderProps {
@@ -14,7 +14,7 @@ export function AuthScreenHeader({ title, subtitle, showBack = true, onBack }: A
   return (
     <View style={styles.wrap}>
       {showBack ? (
-        <Pressable onPress={onBack ?? (() => router.back())} style={styles.back} hitSlop={12}>
+        <Pressable onPress={onBack ?? (() => goBackSafely())} style={styles.back} hitSlop={12}>
           <Feather name="arrow-left" size={24} color={colors.textPrimary} />
         </Pressable>
       ) : (

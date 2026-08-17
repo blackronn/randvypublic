@@ -15,6 +15,7 @@ import {
   Keyboard,
 } from 'react-native';
 import { router } from 'expo-router';
+import { goBackSafely } from '@/utils/safe-back';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
@@ -560,7 +561,7 @@ export default function RegisterBusinessScreen() {
         >
           {/* ── Header ── */}
           <View style={s.header}>
-            <TouchableOpacity onPress={() => router.back()} style={s.backBtn} hitSlop={12}>
+            <TouchableOpacity onPress={() => goBackSafely()} style={s.backBtn} hitSlop={12}>
               <Feather name="arrow-left" size={22} color={colors.textPrimary} />
             </TouchableOpacity>
             <View style={{ flex: 1 }}>
