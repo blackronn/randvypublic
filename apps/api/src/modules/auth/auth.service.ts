@@ -10,7 +10,7 @@ import {
 import { sendVerificationCodeWhatsApp } from '../../utils/whatsapp.service.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { comparePassword, hashPassword } from '../../utils/hash.js';
-import { deleteBusinessRecords } from '../../lib/account-deletion.js';
+import { deleteUserAccount } from '../../lib/account-deletion.js';
 import { generateTokens, revokeRefreshToken, revokeSession, verifyRefreshToken } from '../../utils/jwt.js';
 import {
   registrationDocumentForRole,
@@ -368,10 +368,7 @@ export class AuthService {
     }
 
     await prisma.$transaction(async (tx) => {
-      if (user.ownedBusiness) {
-        await deleteBusinessRecords(tx, user.ownedBusiness.id);
-      }
-      await tx.user.delete({ where: { id: userId } });
+      await deleteUserAccount(tx, userId, user.ownedBusiness?.id);
     });
 
     // Silinen hesabin oturumlari gecersiz kalmali.

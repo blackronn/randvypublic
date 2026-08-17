@@ -15,7 +15,7 @@ import {
 } from '@prisma/client';
 import type { AppointmentStatus, PaymentMethod, Prisma, SupportTicketPriority } from '@prisma/client';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
-import { deleteBusinessRecords } from '../../lib/account-deletion.js';
+import { deleteBusinessRecords, deleteUserAccount } from '../../lib/account-deletion.js';
 import { authService } from '../auth/auth.service.js';
 import { hashPassword } from '../../utils/hash.js';
 import { generateUniqueSlug } from '../../utils/slug.js';
@@ -946,10 +946,7 @@ export class AdminService {
       throw new AppError('Admin kullanıcı silinemez', 400, ErrorCodes.BAD_REQUEST);
     }
     await prisma.$transaction(async (tx) => {
-      if (user.ownedBusiness) {
-        await deleteBusinessRecords(tx, user.ownedBusiness.id);
-      }
-      await tx.user.delete({ where: { id } });
+      await deleteUserAccount(tx, id, user.ownedBusiness?.id);
     });
   }
 

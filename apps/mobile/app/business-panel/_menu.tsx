@@ -200,11 +200,17 @@ export default function MenuScreen() {
       Toast.show({ type: 'success', text1: 'Hesabın silindi' });
       router.replace('/(auth)/login');
     } catch (e: any) {
-      Toast.show({
-        type: 'error',
-        text1: 'Hesap silinemedi',
-        text2: e?.response?.data?.message ?? 'Lütfen tekrar deneyin.',
-      });
+      // Sunucu bazen `message` yerine dogrulama `details`i donuyor; ikisi de
+      // yoksa en azindan HTTP kodunu goster — "tekrar deneyin" demek sebebi
+      // gizliyor ve sorunu bulmayi imkansizlastiriyordu.
+      const data = e?.response?.data;
+      const reason =
+        data?.message
+        ?? data?.details?.[0]?.message
+        ?? data?.error
+        ?? (e?.response?.status ? `Sunucu hatası (${e.response.status})` : e?.message)
+        ?? 'Bilinmeyen hata';
+      Toast.show({ type: 'error', text1: 'Hesap silinemedi', text2: reason });
     } finally {
       setDeleting(false);
     }

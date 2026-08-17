@@ -31,3 +31,37 @@ export async function deleteBusinessRecords(
   await tx.appointment.deleteMany({ where: { businessId } });
   await tx.business.delete({ where: { id: businessId } });
 }
+
+/**
+ * Bir kullanici kaydini ve onu silmeyi ENGELLEYEN baglantilari temizler.
+ *
+ * Veritabaninda `users` tablosuna RESTRICT ile bagli uc kolon var:
+ *  - `businesses.owner_id`      -> isletme once silinir (asagida)
+ *  - `reviews.customer_id`      -> ZORUNLU kolon, yorumlar silinir
+ *  - `appointments.customer_id` -> NULL kabul ediyor, bagi koparilir
+ *
+ * Randevular silinmez, yalnizca musteri bagi kaldirilir: o randevu baska bir
+ * isletmenin gecmisi ve cirosu; hesap silindi diye onlarin kaydi bozulmamali.
+ *
+ * Bu temizlik yapilmadan `user.delete()` foreign key hatasi veriyordu; hesabini
+ * silmek isteyen kullanici "Hesap silinemedi" hatasi aliyordu.
+ */
+export async function deleteUserAccount(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  ownedBusinessId?: string | null,
+): Promise<void> {
+  if (ownedBusinessId) {
+    await deleteBusinessRecords(tx, ownedBusinessId);
+  }
+
+  await tx.review.deleteMany({ where: { customerId: userId } });
+  await tx.appointment.updateMany({
+    where: { customerId: userId },
+    data: { customerId: null },
+  });
+
+  // Silinen hesabin e-postasi ve telefonu unique oldugu icin kayit tamamen
+  // kaldirilir; boylece ayni bilgilerle yeniden kayit olunabilir.
+  await tx.user.delete({ where: { id: userId } });
+}

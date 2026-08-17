@@ -29,6 +29,10 @@ const mockPrisma = vi.hoisted(() => {
     },
     appointment: {
       deleteMany: vi.fn(),
+      updateMany: vi.fn(),
+    },
+    review: {
+      deleteMany: vi.fn(),
     },
     subscription: {
       findUnique: vi.fn(),
