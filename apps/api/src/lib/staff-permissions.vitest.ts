@@ -294,3 +294,79 @@ describe('backfill migration', () => {
     expect(sql).toMatch(/WHERE "permissions" = ARRAY\[\]::TEXT\[\]/);
   });
 });
+
+/**
+ * YENI KAYIT OLAN ISLETME SAHIBI TAM YETKIYLE GELIR.
+ *
+ * Zincir su: sahibin personel kaydi `permissions` YAZILMADAN acilir ->
+ * Prisma `@default([])` -> bos liste -> hasPermission(isOwner, bos) = her sey.
+ *
+ * Kirilgan halka ortadaki: biri "tutarli olsun" diye sahibin olusturma
+ * yoluna DEFAULT_STAFF_PERMISSIONS eklerse liste dolar ve yeni kural geregi
+ * sahip O LISTEYLE SINIRLANIR — kasa raporunu, prim oranlarini ve hizmet
+ * duzenlemeyi ilk gunden kaybeder. Hicbir mevcut test bunu yakalamaz,
+ * cunku hata "yanlis deger" degil "fazladan deger".
+ *
+ * Bu yuzden olusturma yollarinin kaynagi metin olarak denetleniyor.
+ */
+function readSource(relative: string): string {
+  let dir = process.cwd();
+  for (;;) {
+    const candidate = join(dir, relative);
+    if (existsSync(candidate)) return readFileSync(candidate, 'utf8');
+    const parent = dirname(dir);
+    if (parent === dir) throw new Error(`bulunamadi: ${relative}`);
+    dir = parent;
+  }
+}
+
+/** `tx.staff.create({ data: { ... } })` bloklarinin govdesini cikarir. */
+function staffCreateBlocks(source: string): string[] {
+  const bloklar: string[] = [];
+  const isaret = /(?:tx|prisma)\.staff\.create\(\{/g;
+  for (const eslesme of source.matchAll(isaret)) {
+    let derinlik = 0;
+    let i = eslesme.index! + eslesme[0].length - 1;
+    const bas = i;
+    for (; i < source.length; i += 1) {
+      if (source[i] === '{') derinlik += 1;
+      else if (source[i] === '}') {
+        derinlik -= 1;
+        if (derinlik === 0) break;
+      }
+    }
+    bloklar.push(source.slice(bas, i + 1));
+  }
+  return bloklar;
+}
+
+describe('yeni isletme sahibi tam yetkiyle acilir', () => {
+  const sahipYollari = [
+    'apps/api/src/modules/businesses/businesses.service.ts',
+    'apps/api/src/modules/admin/admin.service.ts',
+  ];
+
+  it.each(sahipYollari)('%s sahibin kaydina permissions YAZMAZ', (yol) => {
+    const bloklar = staffCreateBlocks(readSource(yol));
+    expect(bloklar.length).toBeGreaterThan(0);
+    for (const blok of bloklar) {
+      expect(blok).not.toMatch(/permissions\s*:/);
+    }
+  });
+
+  it('bos listeli sahip katalogdaki her yetkiye sahiptir', () => {
+    const yeniSahip = scope({ isOwner: true, permissions: [] });
+    for (const permission of ALL_PERMISSIONS) {
+      expect(hasPermission(yeniSahip, permission)).toBe(true);
+    }
+  });
+
+  it('personel olusturma yolu ise varsayilani YAZAR', () => {
+    // Personel icin durum tam tersi: bos liste "hicbir sey yapamaz" demek,
+    // o yuzden orada varsayilan set yazilmak ZORUNDA.
+    const blok = staffCreateBlocks(
+      readSource('apps/api/src/modules/staff/staff.service.ts'),
+    ).join('\n');
+    expect(blok).toMatch(/DEFAULT_STAFF_PERMISSIONS/);
+  });
+});
