@@ -64,6 +64,12 @@ export async function revertCheckoutSideEffects(
   }
 
   // 3. Paket seansi — yalnizca adisyonun tamami iptal edildiginde.
+  //
+  // Randevunun DURUMUNA bilerek dokunulmuyor. Adisyon acilirken randevu
+  // COMPLETED'a cekiliyor; iptalde eski duruma dondurmek icin "eski durum"
+  // hicbir yerde saklanmiyor ve CONFIRMED'a cekmek yanlis olurdu: hizmet
+  // verilmis, yalnizca adisyon yanlis kesilmis olabilir. Isletme randevuyu
+  // ayrica iptal edebilir.
   if (options.scope === 'FULL' && checkout.appointmentId) {
     await packagesService.revertAppointmentConsumptionInTransaction(
       tx,
