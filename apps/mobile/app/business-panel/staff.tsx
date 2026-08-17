@@ -31,7 +31,8 @@ export default function BusinessStaffScreen() {
   const { businessId } = useOwnedBusiness();
   const router = useRouter();
   // Rol degil YETKI karar veriyor: sahibin disinda da personel yonetebilen
-  // biri olabilir. Sahibe `useMyPermissions` zaten her seye true doner.
+  // biri olabilir. Sahip kendini kisitlamadiysa `useMyPermissions` ona her
+  // seye true doner; kisitladiysa kendi listesi gecerlidir.
   const perm = useMyPermissions();
   const canManageStaff = perm.has(PERM.STAFF_MANAGE);
   const canEditAnyServices = perm.has(PERM.STAFF_SERVICES_MANAGE);
@@ -366,8 +367,10 @@ export default function BusinessStaffScreen() {
           const canManageMember = canManageStaff;
           // Kendi hizmet listesini herkes duzenler; baskasininki ayri yetki.
           const canEditServices = canEditAnyServices || isMe;
-          // Sahibin yetkisi kisitlanamaz; o satirda dugme hic cikmaz.
-          const canOpenPermissions = canViewPermissions && !item.isOwner;
+          // Sahip artik KENDI yetkilerini kisabiliyor (kullanmadigi ekranlari
+          // kapatip paneli sadelestirmek icin), o satirin dugmesi de cikar.
+          // Baska birinin sahibin listesine dokunmasi icin sebep yok.
+          const canOpenPermissions = canViewPermissions && (!item.isOwner || perm.isOwner);
           return (
             <Card padding="md" style={styles.card}>
               <View style={styles.row}>

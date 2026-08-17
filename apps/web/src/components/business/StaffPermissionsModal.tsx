@@ -8,7 +8,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { usePermissionCatalog } from '@/hooks/usePermissionCatalog';
-import { groupCheckState } from '@/lib/permissions';
+import { groupCheckState, OWNER_LOCKED_PERMISSIONS } from '@/lib/permissions';
 import type { BusinessStaff } from '@/types';
 
 interface Props {
@@ -28,8 +28,15 @@ interface Props {
  * aciklama tutulmaz. Mevcut degerler personel listesindeki `permissions`
  * alanindan okunur.
  *
- * ISLETME SAHIBI ICIN ACILMAZ — cagiran taraf (personel karti) isOwner'a bakip
- * butonu hic gostermez; sahibin yetkisi kisitlanamaz.
+ * ISLETME SAHIBI ICIN DE ACILIR. Sahip kullanmadigi ekranlari kapatip paneli
+ * sadelestirebiliyor. Iki ozel kural var:
+ *  - Sahibin kayitli listesi BOSSA "kisit yok" demektir; ekran butun kutucuklar
+ *    ISARETLI acilir. Bos listeyi "hepsi kapali" cizmek yanlis olurdu.
+ *  - `ownerLocked` anahtarlari sahipte isaretli ve devre disidir; kaydederken
+ *    de listeye zorla eklenir. Kaldirilabilseydi sahip yetki ekranina bir daha
+ *    giremezdi; sunucu zaten 400 doner (assertCanGrant).
+ * Bu kurallarin ikisi de YALNIZCA hedef sahipken gecerli, diger personelde
+ * kutucuklar normaldir.
  */
 export function StaffPermissionsModal({
   businessId,
@@ -48,20 +55,83 @@ export function StaffPermissionsModal({
   const [error, setError] = useState('');
   const [copiedFrom, setCopiedFrom] = useState<string | null>(null);
 
+  // ── Sahip kurallari ──────────────────────────────────────────────────────
+  // Hedef isletme sahibiyse kilitli anahtarlar ve "bos liste = tam yetki"
+  // kurali devreye girer. Baska personelde bu blok tamamen sessizdir.
+  const ownerTarget = !!staff.isOwner;
+
+  /** Katalogdaki butun anahtarlar (arama filtresinden BAGIMSIZ). */
+  const allKeys = useMemo(
+    () => (catalog ? catalog.groups.flatMap((g) => g.permissions.map((p) => p.key)) : []),
+    [catalog],
+  );
+
+  // Kilitli anahtarlarin kaynagi sunucu katalogudur; alan gelmeyen eski bir
+  // sunucuda yerel aynaya duseriz (lib/permissions.ts).
+  const lockedKeys = useMemo(
+    () =>
+      ownerTarget
+        ? ((catalog?.ownerLocked ?? OWNER_LOCKED_PERMISSIONS) as string[])
+        : ([] as string[]),
+    [ownerTarget, catalog],
+  );
+  const isLocked = (key: string) => lockedKeys.includes(key);
+
+  /** Sahibin kayitli listesi bos: hic kisit koymamis, ekran tam yetki gosterir. */
+  const ownerUnrestricted = ownerTarget && (staff.permissions ?? []).length === 0;
+
   // Baska bir personele gecilirse form o kisinin degerleriyle yeniden kurulur.
   const staffId = staff.id;
   const ilkYukleme = useRef(staffId);
+  const tohumlandi = useRef(false);
   useEffect(() => {
     if (ilkYukleme.current === staffId) return;
     ilkYukleme.current = staffId;
+    tohumlandi.current = false;
     setSelected(new Set(staff.permissions ?? []));
     setCopiedFrom(null);
     setError('');
   }, [staffId, staff.permissions]);
 
-  const initial = useMemo(() => new Set(staff.permissions ?? []), [staff.permissions]);
+  // Kisitsiz sahipte kutucuklar TAM ISARETLI acilir. Katalog istekle geldigi
+  // icin bu ilk deger ancak katalog hazir olunca kurulabiliyor; tohumlandi
+  // bayragi kullanicinin sonraki degisikliklerini ezmeyi engelliyor.
+  useEffect(() => {
+    if (tohumlandi.current || allKeys.length === 0) return;
+    tohumlandi.current = true;
+    if (ownerUnrestricted) setSelected(new Set(allKeys));
+  }, [allKeys, ownerUnrestricted]);
+
+  /**
+   * Ekranda ve kaydetmede gecerli olan kume. Sahipte kilitli anahtarlar her
+   * zaman iceridedir: kopyalama/varsayilan gibi toplu islemler onlari
+   * dusurmesin ve kaydederken sunucudan 400 donmesin diye.
+   */
+  const effective = useMemo(() => {
+    if (lockedKeys.length === 0) return selected;
+    return new Set<string>([...selected, ...lockedKeys]);
+  }, [selected, lockedKeys]);
+
+  // Kisitsiz sahipte baslangic "hepsi secili"dir; aksi halde ekran acilir
+  // acilmaz "kaydedilmemis degisiklik" yazardi.
+  const initial = useMemo(() => {
+    if (ownerUnrestricted && allKeys.length > 0) return new Set(allKeys);
+    const kume = new Set(staff.permissions ?? []);
+    lockedKeys.forEach((key) => kume.add(key));
+    return kume;
+  }, [ownerUnrestricted, allKeys, staff.permissions, lockedKeys]);
+
   const dirty =
-    selected.size !== initial.size || [...selected].some((key) => !initial.has(key));
+    effective.size !== initial.size || [...effective].some((key) => !initial.has(key));
+
+  // Genel anahtar: butun katalogu acar/kapatir. Kapatma sahipte kilitli
+  // anahtarlara dokunmaz.
+  const allOn = allKeys.length > 0 && allKeys.every((key) => effective.has(key));
+  const toggleAll = () => {
+    if (readOnly || allKeys.length === 0) return;
+    setSelected(allOn ? new Set(lockedKeys) : new Set(allKeys));
+    setCopiedFrom(null);
+  };
 
   // Kopyalanabilecek personel: kendisi degil, sahip degil ve yetki listesi
   // gorulebiliyor olmali. `permissions` alani gelmiyorsa (staff.permissions.view
@@ -87,7 +157,7 @@ export function StaffPermissionsModal({
   }, [catalog, query]);
 
   const toggle = (key: string) => {
-    if (readOnly) return;
+    if (readOnly || isLocked(key)) return;
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -101,7 +171,11 @@ export function StaffPermissionsModal({
     if (readOnly) return;
     setSelected((prev) => {
       const next = new Set(prev);
-      keys.forEach((key) => (hepsiSecili ? next.delete(key) : next.add(key)));
+      // Kilitli anahtar grup anahtariyla da dusurulemez.
+      keys.forEach((key) => {
+        if (hepsiSecili && !isLocked(key)) next.delete(key);
+        else if (!hepsiSecili) next.add(key);
+      });
       return next;
     });
     setCopiedFrom(null);
@@ -134,8 +208,11 @@ export function StaffPermissionsModal({
     setSaving(true);
     setError('');
     try {
+      // `effective` gonderilir, `selected` DEGIL: sahipte kilitli anahtarlar
+      // govdede bulunmazsa sunucu 400 doner (assertCanGrant) ve kullanici
+      // sebebini anlamaz.
       await api.put(`/api/businesses/${businessId}/staff/${staff.id}`, {
-        permissions: [...selected],
+        permissions: [...effective],
       });
       await qc.invalidateQueries({ queryKey: ['staff-manage', businessId] });
       onClose();
@@ -218,7 +295,21 @@ export function StaffPermissionsModal({
                 Varsayılana dön
               </Button>
             )}
+
+            {!readOnly && (
+              <Button variant="ghost" size="sm" onClick={toggleAll} className="h-10">
+                {allOn ? 'Tümünü kapat' : 'Tümünü aç'}
+              </Button>
+            )}
           </div>
+
+          {ownerTarget && (
+            <p className="rounded-lg border border-border-soft bg-surface-low px-3 py-2 text-sm text-ink-dim">
+              İşletme sahibi olarak varsayılan tüm yetkilere sahipsiniz. Kullanmadığınız
+              bölümleri kapatarak paneli sadeleştirebilirsiniz; istediğiniz zaman geri
+              açabilirsiniz.
+            </p>
+          )}
 
           {copiedFrom && (
             <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -229,7 +320,7 @@ export function StaffPermissionsModal({
 
           <div className="flex items-center justify-between border-b border-border-soft pb-2 text-sm">
             <span className="text-ink-dim">
-              <b className="text-ink">{selected.size}</b> yetki seçili
+              <b className="text-ink">{effective.size}</b> yetki seçili
             </span>
             {dirty && !readOnly && (
               <span className="text-xs font-medium text-amber-700">Kaydedilmemiş değişiklik</span>
@@ -242,7 +333,7 @@ export function StaffPermissionsModal({
             <div className="space-y-3">
               {groups.map((group) => {
                 const keys = group.permissions.map((p) => p.key);
-                const durum = groupCheckState(keys, selected);
+                const durum = groupCheckState(keys, effective);
                 const acik = !closed.has(group.group);
                 return (
                   <div
@@ -264,7 +355,7 @@ export function StaffPermissionsModal({
                         />
                         <span className="truncate text-sm font-semibold">{group.group}</span>
                         <span className="shrink-0 text-xs text-ink-dim">
-                          {keys.filter((k) => selected.has(k)).length}/{keys.length}
+                          {keys.filter((k) => effective.has(k)).length}/{keys.length}
                         </span>
                       </button>
                       <label
@@ -290,20 +381,21 @@ export function StaffPermissionsModal({
                     {acik && (
                       <div className="divide-y divide-border-soft">
                         {group.permissions.map((p) => {
-                          const isSelected = selected.has(p.key);
+                          const isSelected = effective.has(p.key);
+                          const kilitli = isLocked(p.key);
                           return (
                             <label
                               key={p.key}
                               className={cn(
                                 'flex gap-3 px-4 py-3',
-                                readOnly ? '' : 'cursor-pointer hover:bg-surface-low/60',
+                                readOnly || kilitli ? '' : 'cursor-pointer hover:bg-surface-low/60',
                                 isSelected && 'bg-primary-50/40',
                               )}
                             >
                               <input
                                 type="checkbox"
                                 className="mt-0.5 accent-primary"
-                                disabled={readOnly}
+                                disabled={readOnly || kilitli}
                                 checked={isSelected}
                                 onChange={() => toggle(p.key)}
                               />
@@ -312,6 +404,12 @@ export function StaffPermissionsModal({
                                 <span className="mt-0.5 block text-xs leading-relaxed text-ink-dim">
                                   {p.description}
                                 </span>
+                                {kilitli && (
+                                  <span className="mt-1 block text-xs font-medium text-amber-700">
+                                    Bu yetki kapatılamaz; kaldırırsanız yetki ekranına bir daha
+                                    giremezsiniz.
+                                  </span>
+                                )}
                               </span>
                             </label>
                           );

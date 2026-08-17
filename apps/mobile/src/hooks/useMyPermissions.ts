@@ -2,7 +2,12 @@ import { useMemo } from 'react';
 import { useApiQuery } from '@/hooks/useApi';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
-import { PERM, permissionsAllow, type PermissionKey } from '@/constants/permissions';
+import {
+  OWNER_LOCKED_PERMISSIONS,
+  PERM,
+  permissionsAllow,
+  type PermissionKey,
+} from '@/constants/permissions';
 
 /**
  * OTURUM ACAN KISININ BU ISLETMEDEKI YETKILERI.
@@ -25,7 +30,10 @@ interface MyStaffRecord {
 }
 
 export interface MyPermissions {
-  /** Isletme sahibi her seye yetkilidir; listesi kisitlanamaz. */
+  /**
+   * Isletme sahibi mi? Sahip ARTIK KENDINI KISITLAYABILIR — bu bayrak tek
+   * basina "her seye yetkili" demek degildir, `has` ile sorulmali.
+   */
   isOwner: boolean;
   /** Kendi personel kaydinin id'si; sahibin de bir kaydi olabilir. */
   staffId: string | null;
@@ -52,8 +60,21 @@ export function useMyPermissions(): MyPermissions {
     const mine = Array.isArray(data) ? data.find((s) => s.userId === userId) ?? null : null;
     const permissions = mine?.permissions ?? [];
 
-    const has = (permission: PermissionKey) =>
-      isOwner || permissionsAllow(permissions, permission);
+    // SAHIP ARTIK KOSULSUZ "HER SEYE YETKILI" DEGIL. Kullanmadigi ekranlari
+    // kapatip paneli sadelestirebiliyor; menu gizlemesi de buna uymali, aksi
+    // halde kapattigi ekran menude durur ve dokununca sunucudan 403 doner.
+    //
+    // Kural sunucudakiyle ayni (hasPermission):
+    //  - kayitli listesi BOSSA hic kisit koymamis demektir, her sey acik;
+    //  - liste DOLUYSA o liste gecerli, yalnizca yetki ekranina donus yolu
+    //    (OWNER_LOCKED_PERMISSIONS) her zaman acik kalir.
+    const has = (permission: PermissionKey) => {
+      if (isOwner) {
+        if (permissions.length === 0) return true;
+        if (OWNER_LOCKED_PERMISSIONS.includes(permission)) return true;
+      }
+      return permissionsAllow(permissions, permission);
+    };
 
     return {
       isOwner,

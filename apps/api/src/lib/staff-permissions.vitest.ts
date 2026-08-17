@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ALL_PERMISSIONS,
   DEFAULT_STAFF_PERMISSIONS,
+  OWNER_ALWAYS_ALLOWED,
   PERMISSION_LABELS,
   STAFF_PERMISSIONS,
   assertCanGrant,
@@ -26,7 +27,9 @@ function scope(over: Partial<ViewerScope> = {}): ViewerScope {
 }
 
 describe('hasPermission', () => {
-  it('always allows the business owner', () => {
+  it('allows the owner everything when they have set no restrictions', () => {
+    // Bos liste = "kisit koymadim". Staff kaydi hic olmayan sahip de boyle
+    // gelir; bunu "hicbir sey yapamaz" saymak sahibi panelden dislardi.
     const owner = scope({ isOwner: true, permissions: [] });
     for (const permission of ALL_PERMISSIONS) {
       expect(hasPermission(owner, permission)).toBe(true);
@@ -113,6 +116,65 @@ describe('assertCanGrant — yetki yukselme deligi', () => {
     expect(() =>
       assertCanGrant(granter, 'staff-2', [STAFF_PERMISSIONS.CASH_REPORT_VIEW], []),
     ).not.toThrow();
+  });
+});
+
+
+describe('isletme sahibi kendini kisitlayabilir', () => {
+  it('honours the owner own restriction list', () => {
+    // Sahip kullanmadigi ekranlari kapatabilmeli: "baskasinin takvimini
+    // yonetmek istemiyorum" gecerli bir istek.
+    const owner = scope({
+      isOwner: true,
+      permissions: [
+        ...OWNER_ALWAYS_ALLOWED,
+        STAFF_PERMISSIONS.APPOINTMENTS_VIEW_OWN,
+      ],
+    });
+    expect(hasPermission(owner, STAFF_PERMISSIONS.APPOINTMENTS_VIEW_OWN)).toBe(true);
+    expect(hasPermission(owner, STAFF_PERMISSIONS.APPOINTMENTS_MANAGE_ALL)).toBe(false);
+    expect(hasPermission(owner, STAFF_PERMISSIONS.CASH_REPORT_VIEW)).toBe(false);
+  });
+
+  it('keeps the way back open no matter what the owner saved', () => {
+    // Yetki ekranina donus yolu kapanirsa karar geri alinamaz hale gelir.
+    const owner = scope({
+      isOwner: true,
+      permissions: [STAFF_PERMISSIONS.APPOINTMENTS_VIEW_OWN],
+    });
+    for (const izin of OWNER_ALWAYS_ALLOWED) {
+      expect(hasPermission(owner, izin)).toBe(true);
+    }
+  });
+
+  it('refuses to save a self-restriction that removes the way back', () => {
+    const owner = scope({ isOwner: true, staffId: 'sahip-1' });
+    expect(() =>
+      assertCanGrant(owner, 'sahip-1', [], [STAFF_PERMISSIONS.APPOINTMENTS_VIEW_OWN]),
+    ).toThrow(/kaldıramazsınız/);
+  });
+
+  it('accepts a self-restriction that keeps the way back', () => {
+    const owner = scope({ isOwner: true, staffId: 'sahip-1' });
+    expect(() =>
+      assertCanGrant(owner, 'sahip-1', [], [
+        ...OWNER_ALWAYS_ALLOWED,
+        STAFF_PERMISSIONS.APPOINTMENTS_VIEW_OWN,
+      ]),
+    ).not.toThrow();
+  });
+
+  it('treats clearing everything as removing the restriction', () => {
+    // Bos liste = kisit yok; bu yolla sahip her zaman tam yetkiye doner.
+    const owner = scope({ isOwner: true, staffId: 'sahip-1' });
+    expect(() => assertCanGrant(owner, 'sahip-1', [], [])).not.toThrow();
+    expect(hasPermission(scope({ isOwner: true, permissions: [] }),
+      STAFF_PERMISSIONS.CASH_REPORT_VIEW)).toBe(true);
+  });
+
+  it('still lets the owner restrict OTHER staff freely', () => {
+    const owner = scope({ isOwner: true, staffId: 'sahip-1' });
+    expect(() => assertCanGrant(owner, 'personel-2', [], [])).not.toThrow();
   });
 });
 

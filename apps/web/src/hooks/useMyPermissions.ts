@@ -3,7 +3,11 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
-import { permissionSetHas, type StaffPermission } from '@/lib/permissions';
+import {
+  OWNER_LOCKED_PERMISSIONS,
+  permissionSetHas,
+  type StaffPermission,
+} from '@/lib/permissions';
 import type { BusinessStaff } from '@/types';
 
 /**
@@ -15,8 +19,14 @@ import type { BusinessStaff } from '@/types';
  * her zaman dolu geliyor. Ayni sorgu anahtari personel ekraniyla paylasiliyor;
  * boylece panelde tek istek atiliyor.
  *
- * ISLETME SAHIBI ICIN SORGU BEKLENMEZ: sahibin yetkisi kisitlanamaz, can()
- * dogrudan true doner ve menu ilk boyamada eksiksiz cizilir.
+ * ISLETME SAHIBI DE ARTIK KENDI LISTESINE TABI. Sahip kullanmadigi ekranlari
+ * kapatip paneli sadelestirebiliyor; sorgu onun icin de calisir. Kural
+ * sunucudaki hasPermission ile ayni:
+ *   - kayitli liste BOSSA hic kisit yok, her sey acik. Bos listeyi "hicbir sey
+ *     yapamaz" saymak yanlis olurdu: staff kaydi hic olmayan sahipler de bos
+ *     liste ile gelir ve panelden tamamen dislanirlardi.
+ *   - liste DOLUYSA o liste gecerli, OWNER_LOCKED_PERMISSIONS haric: onlar
+ *     sahipte her zaman acik kalir.
  */
 export function useMyPermissions() {
   const { data: business, staffId, isOwner } = useOwnedBusiness();
@@ -27,27 +37,45 @@ export function useMyPermissions() {
       api
         .get<{ data: BusinessStaff[] }>(`/api/businesses/${business!.id}/staff/manage`)
         .then(unwrap),
-    enabled: !!business && !isOwner,
+    enabled: !!business,
     staleTime: 60_000,
   });
 
   const permissions = useMemo(() => {
     const liste = staffQuery.data ?? [];
-    // Kendi kaydi: staffId ile eslesen satir. staffId gelmediyse (eski oturum)
-    // tek satirlik yanitta o satir zaten kisinin kendisidir.
+    // Kendi kaydi: once staffId ile eslesen satir.
+    const eslesen = staffId ? liste.find((s) => s.id === staffId) : undefined;
+    // Sahip icin yedek yol: sunucu kendi satirini `isOwner` ile isaretliyor.
+    // Sahipte tek satirlik yedege DUSULMEZ; sahip tum listeyi gorur ve tek
+    // personeli varsa o satiri kendi kaydi sanmak yetkilerini karistirirdi.
     const kendi =
-      liste.find((s) => s.id === staffId) ?? (liste.length === 1 ? liste[0] : undefined);
+      eslesen ??
+      (isOwner
+        ? liste.find((s) => s.isOwner)
+        : // Eski oturum: staffId gelmediyse tek satirlik yanitta o satir
+          // kisinin kendisidir.
+          liste.length === 1
+          ? liste[0]
+          : undefined);
     return new Set<string>(kendi?.permissions ?? []);
-  }, [staffQuery.data, staffId]);
+  }, [staffQuery.data, staffId, isOwner]);
 
   // Yukleme bitmeden "yetkin yok" demek yanlis olur; ekran bosken kirik
   // gorunmemesi icin cagiran taraf bu bayraga bakar.
-  const isLoading = !isOwner && (!business || staffQuery.isPending);
+  const isLoading = !business || staffQuery.isPending;
 
   const can = useMemo(() => {
-    if (isOwner) return () => true;
-    return (permission: StaffPermission) => permissionSetHas(permissions, permission);
-  }, [isOwner, permissions]);
+    if (!isOwner) {
+      return (permission: StaffPermission) => permissionSetHas(permissions, permission);
+    }
+    // Sahipte YUKLENIRKEN tam yetki varsayilir: sahiplerin buyuk cogunlugu
+    // kisitsiz ve menunun her acilista bos yanip sonmesi anlamsiz olurdu.
+    // Liste gelince kisitlanmis sahibin menusu daralir.
+    if (isLoading || permissions.size === 0) return () => true;
+    return (permission: StaffPermission) =>
+      (OWNER_LOCKED_PERMISSIONS as string[]).includes(permission) ||
+      permissionSetHas(permissions, permission);
+  }, [isOwner, isLoading, permissions]);
 
   return { can, isOwner, isLoading, permissions };
 }

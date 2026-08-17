@@ -130,6 +130,25 @@ export const PERM = {
 export type PermissionKey = (typeof PERM)[keyof typeof PERM];
 
 /**
+ * ISLETME SAHIBININ KENDINDEN KALDIRAMAYACAGI ANAHTARLAR.
+ *
+ * Sunucudaki OWNER_ALWAYS_ALLOWED ile birebir ayni dortlu
+ * (apps/api/src/lib/staff-permissions.ts). Sahip kendi yetkisini kisabiliyor;
+ * ama bunlari kapatabilseydi yetki ekranina bir daha giremez, kararini geri
+ * alamazdi. Sunucu kaydetmeyi reddediyor (assertCanGrant, 400).
+ *
+ * Yetki EKRANI bu listeyi katalogdan (`ownerLocked`) okur. Burada tutulmasinin
+ * sebebi menu gizlemesi: `useMyPermissions` katalogu beklemeden, es zamanli
+ * cevap vermek zorunda.
+ */
+export const OWNER_LOCKED_PERMISSIONS: readonly string[] = [
+  PERM.STAFF_VIEW,
+  PERM.STAFF_PERMISSIONS_VIEW,
+  PERM.STAFF_PERMISSIONS_MANAGE,
+  PERM.SETTINGS_VIEW,
+];
+
+/**
  * GENIS YETKI DAR YETKIYI KAPSAR.
  *
  * Sunucudaki IMPLIES tablosunun aynisi. Arayuz de ayni kapsamayi bilmek

@@ -132,6 +132,25 @@ export type StaffPermission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 export const ALL_PERMISSIONS: StaffPermission[] = Object.values(PERMISSIONS);
 
 /**
+ * ISLETME SAHIBININ KENDINDEN KALDIRAMAYACAGI YETKILER.
+ *
+ * Sunucudaki OWNER_ALWAYS_ALLOWED'in aynasi (lib/staff-permissions.ts). Sahip
+ * kendi yetkilerini kisabiliyor; bu dordunu de kapatabilseydi yetki ekranina
+ * bir daha giremez, kararini geri alamazdi. Sunucu kaldirilmalarini reddediyor.
+ *
+ * Yetki EKRANI bu listeyi sunucudan gelen katalogdan (`ownerLocked`) okur.
+ * Buradaki kopya menu gizlemesi icin: useMyPermissions katalog istegini
+ * beklemeden karar verebilmeli. Kayma olursa usePermissionCatalog gelistirme
+ * modunda konsola yazar.
+ */
+export const OWNER_LOCKED_PERMISSIONS: StaffPermission[] = [
+  PERMISSIONS.STAFF_VIEW,
+  PERMISSIONS.STAFF_PERMISSIONS_VIEW,
+  PERMISSIONS.STAFF_PERMISSIONS_MANAGE,
+  PERMISSIONS.SETTINGS_VIEW,
+];
+
+/**
  * GENIS YETKI DAR YETKIYI KAPSAR — sunucudaki IMPLIES tablosunun aynisi.
  *
  * Bu tablo olmadan "tum takvimi gorur" yetkisi olan personelin Takvim menusu

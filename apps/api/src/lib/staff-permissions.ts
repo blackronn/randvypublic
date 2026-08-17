@@ -696,9 +696,38 @@ export async function resolveViewerScope(
   };
 }
 
-/** Isletme sahibi her zaman yetkilidir; personelde izin listesine bakilir. */
+/**
+ * ISLETME SAHIBININ KENDINE KOYAMAYACAGI KISITLAR.
+ *
+ * Sahip kendi yetkilerini kisabiliyor (kullanmadigi ekranlari kapatip paneli
+ * sadelestirmek icin). Ama bu anahtarlari kapatabilseydi YETKI EKRANINA BIR
+ * DAHA GIREMEZDI: listeyi goremez, yetki duzenleyemez, yani kendi kararini
+ * geri alamazdi. Geri donusu yalnizca veritabanindan olurdu.
+ *
+ * Bu yuzden dordu sahipte DAIMA aciktir; arayuz de onlari kilitli gosterir.
+ */
+export const OWNER_ALWAYS_ALLOWED: StaffPermission[] = [
+  STAFF_PERMISSIONS.STAFF_VIEW,
+  STAFF_PERMISSIONS.STAFF_PERMISSIONS_VIEW,
+  STAFF_PERMISSIONS.STAFF_PERMISSIONS_MANAGE,
+  STAFF_PERMISSIONS.SETTINGS_VIEW,
+];
+
+/**
+ * Isletme sahibi varsayilan olarak her seye erisir, ama KENDINI KISITLAYABILIR.
+ *
+ * Kural: sahibin kayitli listesi BOSSA hic kisit koymamis demektir ve her sey
+ * aciktir. Bir liste kaydettiyse o liste gecerlidir — OWNER_ALWAYS_ALLOWED
+ * haric, onlar her zaman acik kalir (bkz. yukarisi).
+ *
+ * Bos listeyi "hicbir sey yapamaz" diye yorumlamak yanlis olurdu: staff kaydi
+ * hic olmayan sahipler de bos liste ile gelir ve panelden tamamen dislanirlardi.
+ */
 export function hasPermission(scope: ViewerScope, permission: StaffPermission): boolean {
-  if (scope.isOwner) return true;
+  if (scope.isOwner) {
+    if (scope.permissions.length === 0) return true;
+    if (OWNER_ALWAYS_ALLOWED.includes(permission)) return true;
+  }
   if (scope.permissions.includes(permission)) return true;
   // Genis yetki dar yetkiyi kapsar (bkz. IMPLIES).
   return scope.permissions.some((held) => IMPLIES[held]?.includes(permission) ?? false);
@@ -727,7 +756,23 @@ export function assertCanGrant(
   mevcut: string[],
   yeni: StaffPermission[],
 ): void {
-  if (scope.isOwner) return;
+  if (scope.isOwner) {
+    // Sahip kendini kisitlarken de yetki ekranina donus yolunu kapatamaz.
+    // Bos liste "kisit yok" anlamina geldigi icin muaf.
+    const kendini = !!scope.staffId && hedefStaffId === scope.staffId;
+    if (kendini && yeni.length > 0) {
+      const dusen = OWNER_ALWAYS_ALLOWED.find((izin) => !yeni.includes(izin));
+      if (dusen) {
+        const label = PERMISSION_LABELS[dusen]?.label ?? dusen;
+        throw new AppError(
+          `"${label}" yetkisini kendinizden kaldıramazsınız; kaldırırsanız yetki ekranına bir daha giremezsiniz`,
+          400,
+          ErrorCodes.BAD_REQUEST,
+        );
+      }
+    }
+    return;
+  }
 
   if (scope.staffId && hedefStaffId === scope.staffId) {
     throw new AppError('Kendi yetkilerinizi düzenleyemezsiniz', 403, ErrorCodes.FORBIDDEN);

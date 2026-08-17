@@ -231,8 +231,13 @@ export default function StaffPage() {
                   </div>
                 )}
 
-                {/* İşletme sahibinin yetkisi kısıtlanamaz — ekran hiç açılmaz. */}
-                {s.isOwner ? (
+                {/*
+                  İşletme sahibinin ekranı da açılır: kullanmadığı bölümleri
+                  kapatarak paneli sadeleştirebiliyor. Sahibin satırını yalnızca
+                  sahip açabilir — yetki verilmiş bir personel işletme sahibinin
+                  yetkilerini düzenleyememeli.
+                */}
+                {s.isOwner && !isOwner ? (
                   <p className="rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] leading-snug text-amber-800">
                     İşletme sahibi tüm yetkilere sahiptir
                   </p>
@@ -263,7 +268,7 @@ export default function StaffPage() {
         </div>
       )}
 
-      {/* Yetki Ekranı — sahip için hiç açılmaz (kartta buton yok). */}
+      {/* Yetki Ekranı — sahip kendi satırını da açabilir. */}
       {permStaff && business && (
         <StaffPermissionsModal
           businessId={business.id}

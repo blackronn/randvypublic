@@ -4,6 +4,7 @@ import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import {
   ALL_PERMISSIONS,
   DEFAULT_STAFF_PERMISSIONS,
+  OWNER_ALWAYS_ALLOWED,
   PERMISSION_LABELS,
 } from '../../lib/staff-permissions.js';
 
@@ -46,6 +47,12 @@ staffPermissionsRouter.get(
     }
 
     res.setHeader('Cache-Control', 'private, max-age=3600');
-    sendSuccess(res, { groups: gruplar, defaults: DEFAULT_STAFF_PERMISSIONS });
+    sendSuccess(res, {
+      groups: gruplar,
+      defaults: DEFAULT_STAFF_PERMISSIONS,
+      // Isletme sahibi kendini kisitlarken bu anahtarlari kapatamaz; arayuz
+      // onlari kilitli gosterir. Sunucu da ayrica reddeder (assertCanGrant).
+      ownerLocked: OWNER_ALWAYS_ALLOWED,
+    });
   }),
 );

@@ -9,8 +9,17 @@
  * `permissions`. Sunucu `assertCanGrant` ile yetki yukselmesini keser —
  * buradaki gizlemeler yalnizca kullaniciyi 403 duvarina carptirmamak icin.
  *
- * ISLETME SAHIBININ EKRANI ACILMAZ: sahibin yetkisi kisitlanamaz, listesi
- * anlamsizdir.
+ * ISLETME SAHIBININ EKRANI DA ACILIR. Sahip kullanmadigi ekranlari kapatip
+ * paneli sadelestirebilir (ornegin baskasinin takvimini yonetmek istemiyorsa).
+ * Iki incelik var:
+ *
+ *  - Sahibin KAYITLI LISTESI BOSSA sunucu "hic kisit yok" sayar ve her seyi
+ *    acar. Ekranda da tum kutucuklar ISARETLI gelmeli; bos listeyi "hepsi
+ *    kapali" diye cizersek kullanici hicbir sey degistirmeden kaydettiginde
+ *    kendini panelden kilitlerdi.
+ *  - `ownerLocked` anahtarlari sahipte kapatilamaz (sunucu 400 doner). Ekran
+ *    onlari kilitli gosterir ve kaydederken listeye HER ZAMAN ekler, boylece
+ *    kullanici hata mesajiyla karsilasmaz. Baska personelde bu kilit YOKTUR.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -58,6 +67,8 @@ interface CatalogGroup {
 interface CatalogResponse {
   groups: CatalogGroup[];
   defaults: string[];
+  /** Sahibin KENDINDEN kaldiramayacagi anahtarlar; baska personeli baglamaz. */
+  ownerLocked?: string[];
 }
 
 export default function StaffPermissionsScreen() {
@@ -90,38 +101,65 @@ export default function StaffPermissionsScreen() {
     [staffList, staffId],
   );
 
+  /** Katalogdaki tum anahtarlar, gruplarin sirasiyla. */
+  const allKeys = useMemo(
+    () => (catalog?.groups ?? []).flatMap((g) => g.permissions.map((p) => p.key)),
+    [catalog],
+  );
+  const catalogKeys = useMemo(() => new Set(allKeys), [allKeys]);
+
+  /**
+   * SAHIPTE KILITLI ANAHTARLAR — yalnizca sahibin ekraninda.
+   * Baska personelde bunlar sirandan kutucuklardir, o yuzden liste bos kalir.
+   */
+  const ownerLocked = useMemo(
+    () => (target?.isOwner ? catalog?.ownerLocked ?? [] : []),
+    [catalog, target],
+  );
+  const sahipKilidi = (key: string) => ownerLocked.includes(key);
+
+  const canManage = perm.has(PERM.STAFF_PERMISSIONS_MANAGE);
+  const isSelf = !!perm.staffId && perm.staffId === staffId;
+  // Sunucu ayni kisitlari uyguluyor (assertCanGrant): personel kendi
+  // yetkisini duzenleyemez, ama SAHIP kendininkini duzenleyebilir. Sahibin
+  // listesine de yalnizca sahip dokunur.
+  const editable = canManage && (perm.isOwner || (!isSelf && !target?.isOwner));
+
   // Sunucudan gelen liste ilk gelisinde forma yazilir. Kullanici bir sey
   // degistirdikten sonra arka planda tazelenen sorgu formu EZMEMELI.
   useEffect(() => {
     if (dirty || !target) return;
-    setSelected(target.permissions ?? []);
-  }, [target, dirty]);
-
-  const canManage = perm.has(PERM.STAFF_PERMISSIONS_MANAGE);
-  const isSelf = !!perm.staffId && perm.staffId === staffId;
-  // Sunucu ayni kisitlari uyguluyor (assertCanGrant): kendi yetkisini kimse
-  // duzenleyemez, sahibin listesi kisitlanamaz.
-  const editable = canManage && !isSelf && !target?.isOwner;
-
-  const catalogKeys = useMemo(
-    () => new Set((catalog?.groups ?? []).flatMap((g) => g.permissions.map((p) => p.key))),
-    [catalog],
-  );
+    const kayitli = target.permissions ?? [];
+    // SAHIBIN BOS LISTESI "KISIT YOK" DEMEK, "hicbir yetki yok" degil. Tum
+    // kutucuklar isaretli gelmeli; aksi halde kullanici hicbir sey
+    // degistirmeden kaydettiginde tam yetki bos listeden bos listeye degil,
+    // "hepsi kapali"ya donerdi.
+    if (target.isOwner && kayitli.length === 0 && allKeys.length > 0) {
+      setSelected(allKeys);
+      return;
+    }
+    setSelected(kayitli);
+  }, [target, dirty, allKeys]);
 
   // Yetki dagitan personel KENDISINDE OLMAYAN bir yetkiyi veremez. Sunucu
   // reddediyor; kilitli gostermek "kaydet"e basip 403 yemekten iyi.
   const isLocked = (key: string) =>
     !perm.isOwner && !perm.permissions.includes(key) && !selected.includes(key);
 
+  /** Sahipte kilitli anahtarlar listeden hicbir zaman dusmez. */
+  const kilitliyiKoru = (liste: string[]) => [...new Set([...liste, ...ownerLocked])];
+
   const toggle = (key: string) => {
-    if (!editable || isLocked(key)) return;
+    if (!editable || isLocked(key) || sahipKilidi(key)) return;
     setDirty(true);
     setSelected((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
   };
 
   const toggleGroup = (group: CatalogGroup, tumuSecili: boolean) => {
     if (!editable) return;
-    const keys = group.permissions.map((p) => p.key).filter((k) => !isLocked(k));
+    const keys = group.permissions
+      .map((p) => p.key)
+      .filter((k) => !isLocked(k) && !sahipKilidi(k));
     if (keys.length === 0) return;
     setDirty(true);
     setSelected((prev) =>
@@ -131,10 +169,30 @@ export default function StaffPermissionsScreen() {
     );
   };
 
+  /**
+   * EKRANIN EN USTUNDEKI GENEL ANAHTAR. Grup basliklarindaki "tumunu sec"
+   * yalnizca o grubu, bu ise katalogun tamamini kapsar.
+   *
+   * "Tumunu kapat" sahipteyken kilitli anahtarlari KAPATMAZ — kapatsa sunucu
+   * 400 doner, kullanici da yetki ekranina bir daha giremezdi.
+   */
+  // Verilemeyen anahtarlar (isLocked) "acik" sayilir; aksi halde onlari
+  // secemeyen bir personel icin anahtar hicbir zaman acik konuma gelmezdi.
+  const tumSecili =
+    allKeys.length > 0 && allKeys.every((k) => selected.includes(k) || isLocked(k));
+
+  const toggleAll = (ac: boolean) => {
+    if (!editable || allKeys.length === 0) return;
+    setDirty(true);
+    setSelected((prev) =>
+      ac ? [...new Set([...prev, ...allKeys.filter((k) => !isLocked(k))])] : kilitliyiKoru([]),
+    );
+  };
+
   const applyDefaults = () => {
     if (!editable || !catalog) return;
     setDirty(true);
-    setSelected(catalog.defaults.filter((k) => !isLocked(k)));
+    setSelected(kilitliyiKoru(catalog.defaults.filter((k) => !isLocked(k))));
   };
 
   /** Baska personelin listesi oldugu gibi kopyalanir; verilemeyenler elenir. */
@@ -142,7 +200,7 @@ export default function StaffPermissionsScreen() {
     if (!editable) return;
     const kaynak = (source.permissions ?? []).filter((k) => catalogKeys.has(k) && !isLocked(k));
     setDirty(true);
-    setSelected(kaynak);
+    setSelected(kilitliyiKoru(kaynak));
     copySheetRef.current?.close();
     Toast.show({
       type: 'success',
@@ -155,8 +213,11 @@ export default function StaffPermissionsScreen() {
     if (!businessId || !staffId || !editable) return;
     setSaving(true);
     try {
+      // Sahibin listesinde kilitli anahtarlar MUTLAKA bulunmali; eksikse
+      // sunucu 400 doner. Kullaniciyi o hata mesajiyla karsilastirmamak icin
+      // her kayitta ekleniyor.
       await api.put(`/api/businesses/${businessId}/staff/${staffId}`, {
-        permissions: selected,
+        permissions: kilitliyiKoru(selected),
       });
       setDirty(false);
       Toast.show({ type: 'success', text1: 'Yetkiler kaydedildi' });
@@ -185,24 +246,6 @@ export default function StaffPermissionsScreen() {
         <ScreenHeader title="Yetkiler" />
         <View style={s.center}>
           <Text style={s.infoTitle}>Personel bulunamadı</Text>
-        </View>
-      </View>
-    );
-  }
-
-  // Sahibin ekrani hic acilmaz.
-  if (target.isOwner) {
-    return (
-      <View style={s.container}>
-        <ScreenHeader title="Yetkiler" />
-        <View style={s.center}>
-          <View style={s.ownerIcon}>
-            <Feather name="star" size={26} color="#92400e" />
-          </View>
-          <Text style={s.infoTitle}>İşletme sahibinin yetkileri düzenlenemez</Text>
-          <Text style={s.infoText}>
-            İşletme sahibi her ekrana ve her işleme erişir; bu yetki kısıtlanamaz.
-          </Text>
         </View>
       </View>
     );
@@ -255,10 +298,39 @@ export default function StaffPermissionsScreen() {
               <View style={s.notice}>
                 <Feather name="eye" size={14} color={colors.textSecondary} />
                 <Text style={s.noticeText}>
-                  {isSelf
-                    ? 'Kendi yetkilerini düzenleyemezsin. Liste yalnızca görüntüleniyor.'
-                    : 'Yetki düzenleme iznin yok. Liste yalnızca görüntüleniyor.'}
+                  {!canManage
+                    ? 'Yetki düzenleme iznin yok. Liste yalnızca görüntüleniyor.'
+                    : target.isOwner
+                      ? 'İşletme sahibinin yetkilerini yalnızca kendisi düzenleyebilir.'
+                      : 'Kendi yetkilerini düzenleyemezsin. Liste yalnızca görüntüleniyor.'}
                 </Text>
+              </View>
+            )}
+
+            {editable && target.isOwner && (
+              <View style={s.notice}>
+                <Feather name="star" size={14} color="#92400e" />
+                <Text style={s.noticeText}>
+                  Kendi yetkilerini kısabilirsin. Kapattığın ekranlar panelinde görünmez;
+                  istediğin zaman buradan geri açarsın.
+                </Text>
+              </View>
+            )}
+
+            {editable && allKeys.length > 0 && (
+              <View style={s.masterRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.masterTitle}>{tumSecili ? 'Tümünü kapat' : 'Tümünü aç'}</Text>
+                  <Text style={s.masterDesc}>
+                    Katalogdaki bütün yetkileri tek dokunuşla aç veya kapat.
+                  </Text>
+                </View>
+                <Switch
+                  value={tumSecili}
+                  onValueChange={() => toggleAll(!tumSecili)}
+                  trackColor={{ false: colors.border, true: colors.primaryLight }}
+                  thumbColor={tumSecili ? colors.primary : colors.outline}
+                />
               </View>
             )}
 
@@ -323,23 +395,34 @@ export default function StaffPermissionsScreen() {
 
               {acik &&
                 group.permissions.map((p, i) => {
-                  const locked = editable && isLocked(p.key);
+                  // Iki ayri kilit: (1) sahibin kendinden kaldiramayacagi
+                  // anahtar, (2) yetki dagitanin kendisinde olmayan anahtar.
+                  const sahipKilitli = sahipKilidi(p.key);
+                  const locked = editable && !sahipKilitli && isLocked(p.key);
+                  // Kilitli anahtar sahipte daima acik — isaretli gorunmeli.
+                  const secili = sahipKilitli || selected.includes(p.key);
                   return (
                     <View key={p.key}>
                       {i > 0 && <View style={s.divider} />}
                       <TouchableOpacity
                         style={s.permRow}
-                        activeOpacity={editable && !locked ? 0.6 : 1}
+                        activeOpacity={editable && !locked && !sahipKilitli ? 0.6 : 1}
                         onPress={() => toggle(p.key)}
                       >
                         <View style={{ flex: 1 }}>
                           <View style={s.permLabelRow}>
                             <Text style={s.permLabel}>{p.label}</Text>
-                            {locked && (
+                            {(locked || sahipKilitli) && (
                               <Feather name="lock" size={12} color={colors.textTertiary} />
                             )}
                           </View>
                           <Text style={s.permDesc}>{p.description}</Text>
+                          {sahipKilitli && (
+                            <Text style={s.permLockNote}>
+                              Bu yetki kapatılamaz, aksi halde yetki ekranına bir daha
+                              giremezsiniz.
+                            </Text>
+                          )}
                           {locked && (
                             <Text style={s.permLockNote}>
                               Sende olmayan bir yetkiyi veremezsin.
@@ -347,11 +430,11 @@ export default function StaffPermissionsScreen() {
                           )}
                         </View>
                         <Switch
-                          value={selected.includes(p.key)}
-                          disabled={!editable || locked}
+                          value={secili}
+                          disabled={!editable || locked || sahipKilitli}
                           onValueChange={() => toggle(p.key)}
                           trackColor={{ false: colors.border, true: colors.primaryLight }}
-                          thumbColor={selected.includes(p.key) ? colors.primary : colors.outline}
+                          thumbColor={secili ? colors.primary : colors.outline}
                         />
                       </TouchableOpacity>
                     </View>
@@ -414,10 +497,6 @@ export default function StaffPermissionsScreen() {
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing[8], gap: spacing[2] },
-  ownerIcon: {
-    width: 60, height: 60, borderRadius: 30, backgroundColor: '#fef3c7',
-    alignItems: 'center', justifyContent: 'center', marginBottom: spacing[2],
-  },
   infoTitle: {
     fontSize: fontSize.lg, fontWeight: fontWeight.semibold,
     color: colors.textPrimary, textAlign: 'center',
@@ -444,6 +523,16 @@ const s = StyleSheet.create({
     padding: spacing[3], marginBottom: spacing[3],
   },
   noticeText: { flex: 1, fontSize: fontSize.xs, color: colors.textSecondary, lineHeight: 17 },
+
+  masterRow: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[3],
+    backgroundColor: colors.white, borderRadius: radius.lg,
+    borderWidth: 1, borderColor: colors.border + '55',
+    paddingHorizontal: spacing[3], paddingVertical: spacing[3],
+    marginBottom: spacing[3],
+  },
+  masterTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  masterDesc: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2, lineHeight: 17 },
 
   quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2], marginBottom: spacing[3] },
   quickBtn: {
