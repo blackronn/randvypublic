@@ -278,6 +278,7 @@ model Business {
   images            BusinessImage[]
   portfolioImages   BusinessPortfolioImage[]
   serviceCategories ServiceCategory[]
+  sections          Section[]
   subscription      Subscription?
   socialLinks       BusinessSocialLink[]
   manualCustomers   ManualCustomer[]
@@ -377,9 +378,37 @@ model BusinessPortfolioImage {
   @@map("business_portfolio_images")
 }
 
+/// BOLUM — hizmet ve kategorilerin ustunde opsiyonel bir organizasyon kati.
+/// "Kadin Bolumu", "Erkek Bolumu" gibi. Muhasebe siniri DEGIL: kasa, abonelik,
+/// musteri defteri ve rapor tektir. Bolum tanimlamayan isletmede tum ilgili
+/// kolonlar NULL kalir ve hicbir davranis degismez.
+model Section {
+  id         String   @id @default(uuid()) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  name       String
+  icon       String?
+  color      String?
+  sortOrder  Int      @default(0) @map("sort_order")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  business     Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  categories   ServiceCategory[]
+  services     Service[]
+  staff        Staff[]
+  appointments Appointment[]
+
+  @@unique([businessId, name])
+  @@index([businessId, sortOrder])
+  @@map("sections")
+}
+
 model ServiceCategory {
   id         String   @id @default(uuid()) @db.Uuid
   businessId String   @map("business_id") @db.Uuid
+  /// NULL = "Genel": her bolumde gecerli.
+  sectionId  String?  @map("section_id") @db.Uuid
   name       String
   icon       String?
   sortOrder  Int      @default(0) @map("sort_order")
@@ -387,9 +416,11 @@ model ServiceCategory {
   updatedAt  DateTime @updatedAt @map("updated_at")
 
   business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  section  Section?  @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   services Service[]
 
   @@index([businessId])
+  @@index([businessId, sectionId])
   @@map("service_categories")
 }
 
@@ -397,6 +428,9 @@ model Service {
   id              String   @id @default(uuid()) @db.Uuid
   businessId      String   @map("business_id") @db.Uuid
   categoryId      String?  @map("category_id") @db.Uuid
+  /// Hizmet kategorisiz de dogrudan bir bolume ait olabilir. Kategori atanirsa
+  /// sunucu bu alani kategorininkiyle esitler; celiski olusamaz.
+  sectionId       String?  @map("section_id") @db.Uuid
   name            String
   description     String?
   durationMinutes Int      @map("duration_minutes")
@@ -411,6 +445,7 @@ model Service {
 
   business      Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
   category      ServiceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  section       Section?         @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   staffServices StaffService[]
   appointments  Appointment[]
   appointmentServices AppointmentService[]
@@ -423,6 +458,7 @@ model Service {
   @@index([businessId, isActive])
   @@index([businessId, sortOrder])
   @@index([categoryId])
+  @@index([businessId, sectionId, sortOrder])
   @@map("services")
 }
 
@@ -474,6 +510,9 @@ model Staff {
   avatarUrl               String?  @map("avatar_url")
   bio                     String?
   color                   String?  @default("#6C47FF")
+  /// NULL = personel TUM bolumlerde calisir. Hem kadin hem erkek isi yapan
+  /// usta icin varsayilan davranis kisitsiz olmali.
+  sectionId               String?  @map("section_id") @db.Uuid
   isAvailable             Boolean  @default(true) @map("is_available")
   isActive                Boolean  @default(true) @map("is_active")
   // Personel bazlı otomatik randevu onayı. Owner dahil herkes yalnızca kendi
@@ -484,6 +523,7 @@ model Staff {
 
   business      Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
   user          User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  section       Section?        @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   staffServices StaffService[]
   appointments  Appointment[]
   appointmentServices AppointmentService[]
@@ -500,6 +540,7 @@ model Staff {
 
   @@index([businessId, isActive])
   @@index([userId])
+  @@index([businessId, sectionId])
   @@map("staff")
 }
 
@@ -541,6 +582,10 @@ model Appointment {
   businessId         String            @map("business_id") @db.Uuid
   staffId            String            @map("staff_id") @db.Uuid
   serviceId          String            @map("service_id") @db.Uuid
+  /// Olusturma aninda damgalanir. Service.categoryId onDelete: SetNull oldugu
+  /// icin bolum hizmet->kategori zincirinden turetilemez: kategori silinince
+  /// gecmis raporun bolum kirilimi kaybolurdu.
+  sectionId          String?           @map("section_id") @db.Uuid
   startTime          DateTime          @map("start_time")
   endTime            DateTime          @map("end_time")
   status             AppointmentStatus @default(PENDING)
@@ -561,6 +606,7 @@ model Appointment {
   business Business  @relation(fields: [businessId], references: [id])
   staff    Staff     @relation(fields: [staffId], references: [id])
   service  Service   @relation(fields: [serviceId], references: [id])
+  section  Section?  @relation(fields: [sectionId], references: [id], onDelete: Restrict)
   review   Review?
   checkout Checkout?
   services AppointmentService[]
@@ -572,6 +618,7 @@ model Appointment {
   @@index([manualCustomerId])
   @@index([staffId])
   @@index([businessId, startTime])
+  @@index([businessId, sectionId, startTime])
   @@index([businessId, status, noShowMarkedAt])
   @@index([status])
   @@map("appointments")

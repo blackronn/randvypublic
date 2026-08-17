@@ -11,6 +11,7 @@ import { reviewsController } from '../reviews/reviews.controller.js';
 import { servicesRouter } from '../services/services.routes.js';
 import { staffRouter } from '../staff/staff.routes.js';
 import { serviceCategoriesRouter } from '../service-categories/service-categories.routes.js';
+import { sectionsRouter } from '../sections/sections.routes.js';
 import { businessImagesRouter } from '../business-images/business-images.routes.js';
 import { socialLinksRouter } from './social-links.routes.js';
 import { checkoutRouter } from './checkout.routes.js';
@@ -473,6 +474,7 @@ businessesRouter.post(
 businessesRouter.use('/:businessId/services', servicesRouter);
 businessesRouter.use('/:businessId/staff', staffRouter);
 businessesRouter.use('/:businessId/service-categories', serviceCategoriesRouter);
+businessesRouter.use('/:businessId/sections', sectionsRouter);
 businessesRouter.use('/:businessId/images', businessImagesRouter);
 businessesRouter.use('/:businessId/portfolio', portfolioRouter);
 businessesRouter.use('/:businessId/campaigns', campaignsRouter);

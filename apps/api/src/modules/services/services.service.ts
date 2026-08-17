@@ -24,6 +24,55 @@ function assertValidPriceRange(price: number, maxPrice?: number | null) {
   }
 }
 
+type DbClient = Pick<typeof prisma, 'serviceCategory' | 'section'>;
+
+/**
+ * Hizmetin bolumunu belirler ve celiskiyi ONLER.
+ *
+ * Bolum bilgisi hem kategoride hem hizmette duruyor, cunku hizmet kategorisiz
+ * olarak dogrudan bir bolumun altinda da durabiliyor. Iki yerde durunca
+ * celisebilirler ("hizmet Erkek'te ama kategorisi Kadin'da"), o yuzden tek
+ * kural: KATEGORI VARSA BOLUM HER ZAMAN KATEGORININKIDIR; govdeden gelen
+ * sectionId yok sayilir.
+ *
+ * Ayrica hem kategori hem bolum kimliginin bu isletmeye ait oldugu burada
+ * dogrulanir. Onceden categoryId hic dogrulanmiyordu: baska bir isletmenin
+ * kategori kimligi bir hizmete yazilabiliyordu.
+ */
+export async function resolveServiceSection(
+  client: DbClient,
+  businessId: string,
+  categoryId: string | null | undefined,
+  requestedSectionId: string | null | undefined,
+): Promise<string | null | undefined> {
+  if (categoryId) {
+    const category = await client.serviceCategory.findFirst({
+      where: { id: categoryId, businessId },
+      select: { sectionId: true },
+    });
+    if (!category) {
+      throw new AppError('Kategori bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+    }
+    return category.sectionId;
+  }
+
+  // Kategori acikca kaldiriliyorsa veya hic yoksa, hizmet dogrudan bir bolume
+  // baglanabilir.
+  if (requestedSectionId === undefined) {
+    return categoryId === null ? null : undefined;
+  }
+  if (requestedSectionId === null) return null;
+
+  const section = await client.section.findFirst({
+    where: { id: requestedSectionId, businessId },
+    select: { id: true },
+  });
+  if (!section) {
+    throw new AppError('Bölüm bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+  }
+  return section.id;
+}
+
 export interface ServiceDeleteBlockers {
   appointments: number;
   appointmentServices: number;
@@ -56,6 +105,8 @@ export interface CreateServiceInput {
   maxPrice?: number | null;
   currency?: string;
   categoryId?: string | null;
+  /// Kategori verilmisse yok sayilir; bolum kategoriden turer.
+  sectionId?: string | null;
 }
 
 export interface UpdateServiceInput {
@@ -66,6 +117,8 @@ export interface UpdateServiceInput {
   maxPrice?: number | null;
   isActive?: boolean;
   categoryId?: string | null;
+  /// Kategori verilmisse yok sayilir; bolum kategoriden turer.
+  sectionId?: string | null;
 }
 
 export class ServicesService {
@@ -94,6 +147,10 @@ export class ServicesService {
     assertValidPriceRange(data.price, data.maxPrice);
 
     const service = await prisma.$transaction(async (tx) => {
+      const sectionId = await resolveServiceSection(
+        tx, businessId, data.categoryId, data.sectionId,
+      );
+
       // Yeni hizmet listenin sonuna eklenir; mevcut siralama bozulmaz.
       const last = await tx.service.findFirst({
         where: { businessId },
@@ -112,6 +169,7 @@ export class ServicesService {
           currency: data.currency ?? 'TRY',
           sortOrder: last ? last.sortOrder + 1 : 0,
           ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
+          ...(sectionId !== undefined && { sectionId }),
         },
         include: { category: { select: { id: true, name: true, icon: true } } },
       });
@@ -162,6 +220,15 @@ export class ServicesService {
       : existing.maxPrice == null ? null : decimalToNumber(existing.maxPrice);
     assertValidPriceRange(nextPrice, nextMaxPrice);
 
+    // Kategori degisiyorsa bolum onunla birlikte tasinir; degismiyorsa yalnizca
+    // acikca gonderilen sectionId dikkate alinir.
+    const sectionId = await resolveServiceSection(
+      prisma,
+      businessId,
+      data.categoryId !== undefined ? data.categoryId : undefined,
+      data.sectionId,
+    );
+
     const service = await prisma.service.update({
       where: { id: serviceId },
       data: {
@@ -172,6 +239,7 @@ export class ServicesService {
         ...(data.maxPrice !== undefined && { maxPrice: data.maxPrice }),
         ...(data.isActive !== undefined && { isActive: data.isActive }),
         ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
+        ...(sectionId !== undefined && { sectionId }),
       },
       include: { category: { select: { id: true, name: true, icon: true } } },
     });

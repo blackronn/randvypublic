@@ -17,6 +17,11 @@ export const createServiceValidator = [
   body('price').isFloat({ min: 0 }),
   body('maxPrice').optional({ values: 'null' }).isFloat({ min: 0 }),
   body('currency').optional().isString().isLength({ min: 3, max: 3 }),
+  // categoryId onceden HIC dogrulanmiyordu; baska bir isletmenin kategori
+  // kimligi hizmete yazilabiliyordu. Sahiplik kontrolu servis katmaninda
+  // (resolveServiceSection), bicim kontrolu burada.
+  body('categoryId').optional({ values: 'null' }).isUUID(),
+  body('sectionId').optional({ values: 'null' }).isUUID(),
 ];
 
 export const reorderServicesValidator = [
@@ -36,4 +41,6 @@ export const updateServiceValidator = [
   body('price').optional().isFloat({ min: 0 }),
   body('maxPrice').optional({ values: 'null' }).isFloat({ min: 0 }),
   body('isActive').optional().isBoolean(),
+  body('categoryId').optional({ values: 'null' }).isUUID(),
+  body('sectionId').optional({ values: 'null' }).isUUID(),
 ];

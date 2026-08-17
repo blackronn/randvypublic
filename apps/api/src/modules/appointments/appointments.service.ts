@@ -389,6 +389,8 @@ type ResolvedAppointmentService = {
   price: Prisma.Decimal;
   maxPrice: Prisma.Decimal | null;
   currency: string;
+  /** Randevuya damgalanacak bolum. Bolum tanimlamayan isletmede null. */
+  sectionId: string | null;
 };
 
 function orderedUniqueServiceIds(primaryServiceId: string, serviceIds?: string[]): string[] {
@@ -493,7 +495,12 @@ function buildAppointmentServiceSnapshots(input: {
   });
   const totalPrice = input.services.reduce((sum, service) => sum + decimalToNumber(service.price), 0);
   const serviceNames = input.services.map((service) => service.name).join(', ');
-  return { rows, endTime: cursor, totalPrice, serviceNames };
+  // Bolum damgasi. Randevu kaydina KOPYALANIR, hizmet->kategori zincirinden
+  // turetilmez: Service.categoryId onDelete SetNull oldugu icin kategori
+  // silindiginde gecmis raporun bolum kirilimi kaybolurdu.
+  // Birden fazla hizmet varsa birincil hizmetin bolumu gecerlidir.
+  const sectionId = input.services[0]?.sectionId ?? null;
+  return { rows, endTime: cursor, totalPrice, serviceNames, sectionId };
 }
 
 export class AppointmentsService {
@@ -720,6 +727,8 @@ export class AppointmentsService {
             businessId: data.businessId,
             staffId: data.staffId,
             serviceId: primaryService.id,
+            // Bolum damgasi — buildAppointmentServiceSnapshots'ta uretildi.
+            sectionId: snapshot.sectionId,
             startTime,
             endTime,
             notes: data.notes,
@@ -1094,6 +1103,8 @@ export class AppointmentsService {
             businessId: data.businessId,
             staffId: data.staffId,
             serviceId: primaryService.id,
+            // Bolum damgasi — buildAppointmentServiceSnapshots'ta uretildi.
+            sectionId: snapshot.sectionId,
             startTime,
             endTime,
             notes: data.notes,
@@ -1334,6 +1345,8 @@ export class AppointmentsService {
             businessId,
             staffId,
             serviceId: primaryService.id,
+            // Bolum damgasi — buildAppointmentServiceSnapshots'ta uretildi.
+            sectionId: snapshot.sectionId,
             startTime,
             endTime,
             notes: finalNotes,
