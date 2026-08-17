@@ -60,6 +60,54 @@ export function calculateSaleTotals(
   return { subtotal, discount, total };
 }
 
+/**
+ * Adisyon geneline uygulanan indirimi satirlara ORANTILI dagitir.
+ *
+ * NEDEN GEREKLI: indirim bugun yalnizca adisyon seviyesinde tutuluyor, satirlara
+ * yansimiyor. Prim satir bazli hesaplaniyor. Ayni satista iki farkli sonuc
+ * cikiyor: 1.000 TL adisyon + 200 TL kupon + %20 prim kurali -> satirlardan
+ * hesaplanirsa 200 TL, net tutardan hesaplanirsa 160 TL. Aradaki fark
+ * isletmenin cebinden cikiyor.
+ *
+ * Dagitim satirin BRUT tutarina (unitPrice * quantity) gore yapilir; satir
+ * indirimi zaten kendi satirinda dusulmus durumda.
+ *
+ * Yuvarlama: her satira taban deger verilir, artan kurus en buyuk satirdan
+ * baslayarak birer birer dagitilir. Boylece dagitilanlarin toplami HER ZAMAN
+ * indirime esittir — kurus kaybolmaz ya da turemez.
+ *
+ * @returns Girdiyle ayni sirada, her satira dusen pay (kurus).
+ */
+export function allocateOrderDiscount(items: SaleItemInput[], orderDiscount: number): number[] {
+  const grossValues = items.map((item) => Math.round(item.unitPrice) * Math.round(item.quantity));
+  const subtotal = grossValues.reduce((sum, value) => sum + value, 0);
+  const target = Math.min(subtotal, Math.max(0, Math.round(orderDiscount)));
+
+  if (target === 0 || subtotal === 0) return items.map(() => 0);
+
+  const allocated = grossValues.map((gross) => Math.floor((gross * target) / subtotal));
+  let remainder = target - allocated.reduce((sum, value) => sum + value, 0);
+
+  // Artan kurusu buyuk satirlardan basla: en cok katki yapan satir en cok
+  // indirimi alir ve dagitim sirasi girdi sirasindan bagimsiz olur.
+  const order = grossValues
+    .map((gross, index) => ({ gross, index }))
+    .sort((a, b) => b.gross - a.gross || a.index - b.index);
+
+  for (let i = 0; remainder > 0; i = (i + 1) % order.length) {
+    const { index } = order[i]!;
+    // Bir satirin payi kendi brut tutarini asamaz.
+    if (allocated[index]! < grossValues[index]!) {
+      allocated[index]! += 1;
+      remainder -= 1;
+    } else if (order.every(({ index: j }) => allocated[j]! >= grossValues[j]!)) {
+      break;
+    }
+  }
+
+  return allocated;
+}
+
 export interface PaymentLike {
   amount: number;
   isCancelled?: boolean;

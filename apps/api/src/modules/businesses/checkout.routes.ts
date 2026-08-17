@@ -6,6 +6,7 @@ import { authenticate, requireRole, validateRequest } from '../auth/auth.middlew
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 import { assertBusinessMember, isBusinessCustomer } from '../../lib/business-access.js';
 import {
+  allocateOrderDiscount,
   calculateSaleTotals,
   lineTotal,
   remainingDue,
@@ -233,6 +234,9 @@ checkoutRouter.post(
     body('items.*.quantity').optional().isInt({ min: 1, max: 99 }),
     body('items.*.discount').optional().isInt({ min: 0 }),
     body('items.*.serviceId').optional({ values: 'falsy' }).isUUID(),
+    // Satiri kimin sattigi — cok personelli adisyonda prim matrahi bundan cikar.
+    body('items.*.staffId').optional({ values: 'falsy' }).isUUID(),
+    body('items.*.itemType').optional().isIn(['SERVICE', 'PRODUCT', 'PACKAGE']),
     // Pesin tahsil edilen tutar. Verilmezse tamami tahsil edilmis sayilir.
     body('paidAmount').optional().isInt({ min: 0 }),
   ],
@@ -282,6 +286,11 @@ checkoutRouter.post(
     const computed = hasItems
       ? calculateSaleTotals(rawItems, discount, tipAmount)
       : null;
+
+    // Adisyon geneli indirimi satirlara orantili dagitilir. Prim (Faz 6) ve
+    // urun kar marji (Faz 4) matrahi bu snapshot'tan okunur; sonradan yeniden
+    // hesaplanirsa fiyat/indirim degisiminde gecmis prim kayar.
+    const allocatedDiscounts = hasItems ? allocateOrderDiscount(rawItems, discount) : [];
 
     const effectiveSubtotal = computed ? computed.subtotal : subtotal;
     const effectiveDiscount = computed ? computed.discount : discount;
@@ -340,11 +349,17 @@ checkoutRouter.post(
           ...(hasItems && {
             items: {
               create: rawItems.map((item, index) => ({
+                itemType: (item as { itemType?: 'SERVICE' | 'PRODUCT' | 'PACKAGE' }).itemType ?? 'SERVICE',
                 serviceId: item.serviceId || null,
+                staffId: (item as { staffId?: string }).staffId || staffId || null,
                 nameSnapshot: item.nameSnapshot,
                 unitPrice: Math.round(item.unitPrice),
                 quantity: Math.round(item.quantity),
                 discount: Math.round(item.discount ?? 0),
+                // Adisyon geneli indiriminin bu satira dusen payi. Prim matrahi
+                // bundan hesaplanir; sonradan yeniden hesaplanmasin diye
+                // olusma aninda snapshot'lanir.
+                allocatedDiscount: allocatedDiscounts[index] ?? 0,
                 total: lineTotal(item),
                 sortOrder: index,
               })),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  allocateOrderDiscount,
   assertPaymentFits,
   calculateSaleTotals,
   lineTotal,
@@ -136,5 +137,62 @@ describe('cash report', () => {
     // 55.000 kuruşluk satışın yalnızca 20.000'i tahsil edildi.
     const report = buildCashReport([{ method: 'CASH', amount: 20000 }], []);
     expect(report.summary.totalIncome).toBe(20000);
+  });
+});
+
+/**
+ * Adisyon geneli indiriminin satirlara dagitimi. Prim matrahi bu fonksiyondan
+ * beslendigi icin en onemli ozellik TOPLAMIN KORUNMASI: dagitilanlarin toplami
+ * her zaman indirime esit olmali, yoksa prim ya eksik ya fazla hesaplanir.
+ */
+describe('allocateOrderDiscount', () => {
+  const item = (unitPrice: number, quantity = 1) => ({
+    nameSnapshot: 'x',
+    unitPrice,
+    quantity,
+  });
+
+  it('splits proportionally to line gross value', () => {
+    // 30.000 ve 10.000 kurus -> 3:1 oraninda
+    const result = allocateOrderDiscount([item(30_000), item(10_000)], 4_000);
+    expect(result).toEqual([3_000, 1_000]);
+  });
+
+  it('never loses or invents kurus when the split is uneven', () => {
+    // 3 esit satira 100 kurus: 33 + 33 + 34 olmali, 99 degil.
+    const result = allocateOrderDiscount([item(1_000), item(1_000), item(1_000)], 100);
+    expect(result.reduce((a, b) => a + b, 0)).toBe(100);
+  });
+
+  it('keeps the sum equal to the discount across many awkward splits', () => {
+    for (let discount = 1; discount <= 200; discount += 7) {
+      for (const prices of [[333, 667], [1, 1, 1], [10, 20, 30, 41], [99_991, 7]]) {
+        const result = allocateOrderDiscount(prices.map((p) => item(p)), discount);
+        const subtotal = prices.reduce((a, b) => a + b, 0);
+        expect(result.reduce((a, b) => a + b, 0)).toBe(Math.min(subtotal, discount));
+      }
+    }
+  });
+
+  it('accounts for quantity in the line gross', () => {
+    // 1.000 x 3 = 3.000 ve 3.000 x 1 = 3.000 -> esit pay
+    const result = allocateOrderDiscount([item(1_000, 3), item(3_000, 1)], 600);
+    expect(result).toEqual([300, 300]);
+  });
+
+  it('caps the discount at the subtotal', () => {
+    const result = allocateOrderDiscount([item(500), item(500)], 5_000);
+    expect(result.reduce((a, b) => a + b, 0)).toBe(1_000);
+  });
+
+  it('never allocates more to a line than the line is worth', () => {
+    const result = allocateOrderDiscount([item(100), item(900)], 1_000);
+    expect(result[0]).toBeLessThanOrEqual(100);
+    expect(result[1]).toBeLessThanOrEqual(900);
+  });
+
+  it('returns zeros for no discount or empty items', () => {
+    expect(allocateOrderDiscount([item(100)], 0)).toEqual([0]);
+    expect(allocateOrderDiscount([], 500)).toEqual([]);
   });
 });

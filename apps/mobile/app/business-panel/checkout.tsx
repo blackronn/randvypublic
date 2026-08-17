@@ -594,6 +594,20 @@ function CheckoutForm({
         guestName: guestName.trim() || undefined,
         // Tahsil edilen tutar; kalan borc otomatik hesaplanir.
         paidAmount: paidKurus,
+        // Kalem dokumu. Onceden ekranda secilen hizmetler sunucuya hic
+        // gonderilmiyordu: adisyon kaydediliyor ama neyin satildigi
+        // kaybediliyordu. Kalem varsa sunucu toplami BUNLARDAN hesaplar.
+        // Ekranda tutarlar TL, sunucuda kurus.
+        items: lines.length > 0
+          ? lines.map((line) => ({
+              itemType: 'SERVICE' as const,
+              serviceId: line.serviceId,
+              nameSnapshot: line.nameSnapshot,
+              unitPrice: Math.round(line.unitPrice * 100),
+              quantity: line.quantity,
+              discount: Math.round((line.discount ?? 0) * 100),
+            }))
+          : undefined,
       };
       const res = checkout
         ? await api.patch(`/api/businesses/${businessId}/checkouts/${checkout.id}`, {

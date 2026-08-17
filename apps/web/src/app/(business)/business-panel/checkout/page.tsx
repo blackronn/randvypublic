@@ -9,7 +9,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Minus, Pencil, Plus, Trash2 } from 'lucide-react';
 
 type Period = 'today' | 'week' | 'month' | 'all';
 type PayMethod = 'CASH' | 'CARD' | 'TRANSFER' | 'ONLINE' | 'OTHER';
@@ -35,6 +35,25 @@ interface CheckoutItem {
   customer?: { firstName: string; lastName: string };
   manualCustomer?: { firstName: string; lastName: string | null } | null;
   appointment?: { id: string; startTime: string };
+}
+
+/** Adisyona eklenen tek hizmet satırı (form içi gösterim). */
+interface SaleLine {
+  serviceId: string;
+  nameSnapshot: string;
+  /** TL cinsinden tutulur; API'ye gönderilirken kuruşa çevrilir. */
+  unitPrice: number;
+  quantity: number;
+  /** Satır bazlı indirim, TL. Şimdilik ekrandan girilmiyor. */
+  discount: number;
+}
+
+/** Hizmet seçicide gereken en az alan. `price` TL (Decimal), kuruş değil. */
+interface PanelServiceLite {
+  id: string;
+  name: string;
+  price: number;
+  isActive: boolean;
 }
 
 interface Summary {
@@ -345,8 +364,63 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
   const [method, setMethod] = useState<PayMethod>('CASH');
   const [notes, setNotes] = useState('');
   const [editableServiceName, setEditableServiceName] = useState(serviceName ?? '');
+  /** Seçilen hizmetler. Doluysa tutar bunlardan hesaplanır. */
+  const [lines, setLines] = useState<SaleLine[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  // Kalem dökümü yalnızca yeni adisyonda yazılabilir: PATCH ucu `items`
+  // kabul etmiyor, düzenlemede seçim sessizce kaybolurdu.
+  const { data: services } = useQuery({
+    queryKey: ['business-services-manage', business?.id],
+    queryFn: () =>
+      api
+        .get<{ data: PanelServiceLite[] }>(`/api/businesses/${business!.id}/services/manage`)
+        .then(unwrap),
+    enabled: !!business && !checkoutId,
+  });
+
+  const activeServices = useMemo(
+    () => (services ?? []).filter((service) => service.isActive),
+    [services],
+  );
+
+  const addLine = (service: PanelServiceLite) => {
+    setLines((current) => {
+      const existing = current.find((line) => line.serviceId === service.id);
+      if (existing) {
+        return current.map((line) =>
+          line.serviceId === service.id ? { ...line, quantity: line.quantity + 1 } : line,
+        );
+      }
+      return [
+        ...current,
+        {
+          serviceId: service.id,
+          nameSnapshot: service.name,
+          unitPrice: service.price,
+          quantity: 1,
+          discount: 0,
+        },
+      ];
+    });
+  };
+
+  const changeQuantity = (serviceId: string, delta: number) => {
+    setLines((current) =>
+      current
+        .map((line) =>
+          line.serviceId === serviceId
+            ? { ...line, quantity: Math.max(0, line.quantity + delta) }
+            : line,
+        )
+        .filter((line) => line.quantity > 0),
+    );
+  };
+
+  const removeLine = (serviceId: string) =>
+    setLines((current) => current.filter((line) => line.serviceId !== serviceId));
 
   useEffect(() => {
     if (prefill) setSubtotal(prefill);
@@ -369,7 +443,9 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
     }
   }, [checkout]);
 
-  const sub = parseFloat(subtotal) || 0;
+  // Kalem varsa tutar alanı kilitlenir; ara toplam kalemlerden gelir.
+  const linesSubtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+  const sub = lines.length > 0 ? linesSubtotal : (parseFloat(subtotal) || 0);
   const disc = parseFloat(discount) || 0;
   const tipAmt = tipMode === 'preset'
     ? Math.round((sub * tipPreset) / 100 * 100) / 100
@@ -392,6 +468,18 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
         paymentMethod: method,
         notes: notes.trim() || undefined,
         serviceName: editableServiceName.trim() || null,
+        // Kalem dökümü. Ekranda tutarlar TL, sunucuda kuruş. Kalem varsa
+        // sunucu toplamı BUNLARDAN yeniden hesaplar.
+        items: lines.length > 0
+          ? lines.map((line) => ({
+              itemType: 'SERVICE' as const,
+              serviceId: line.serviceId,
+              nameSnapshot: line.nameSnapshot,
+              unitPrice: Math.round(line.unitPrice * 100),
+              quantity: line.quantity,
+              discount: Math.round(line.discount * 100),
+            }))
+          : undefined,
       };
       if (checkoutId) {
         await api.patch(`/api/businesses/${business.id}/checkouts/${checkoutId}`, {
@@ -443,16 +531,100 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
           />
         </div>
 
+        {/* Hizmetler — kalem dökümü yalnızca yeni adisyonda yazılabilir */}
+        {!checkoutId && (
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim">
+                Hizmetler
+              </label>
+              <Button size="sm" variant="outline" onClick={() => setPickerOpen((open) => !open)}>
+                {pickerOpen ? 'Kapat' : <><Plus size={14} /> Hizmet Ekle</>}
+              </Button>
+            </div>
+
+            {pickerOpen && (
+              <div className="bg-white rounded-lg border border-border-soft divide-y divide-border-soft max-h-64 overflow-y-auto mb-2">
+                {activeServices.map((service) => (
+                  <button
+                    key={service.id}
+                    type="button"
+                    onClick={() => addLine(service)}
+                    className="w-full flex items-center justify-between gap-3 p-3 text-left hover:bg-surface-low/50"
+                  >
+                    <span className="text-sm font-medium truncate">{service.name}</span>
+                    <span className="text-sm text-ink-dim shrink-0">₺{service.price.toFixed(2)}</span>
+                  </button>
+                ))}
+                {activeServices.length === 0 && (
+                  <p className="p-4 text-center text-sm text-ink-dim">Tanımlı aktif hizmet yok.</p>
+                )}
+              </div>
+            )}
+
+            {lines.length > 0 && (
+              <div className="bg-white rounded-lg border border-border-soft divide-y divide-border-soft">
+                {lines.map((line) => (
+                  <div key={line.serviceId} className="flex items-center gap-3 p-3">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium truncate">{line.nameSnapshot}</p>
+                      <p className="text-xs text-ink-dim mt-0.5">₺{line.unitPrice.toFixed(2)} / adet</p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => changeQuantity(line.serviceId, -1)}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-soft text-ink-dim hover:border-primary/40 hover:text-primary"
+                        aria-label="Adedi azalt"
+                      >
+                        <Minus size={14} />
+                      </button>
+                      <span className="w-7 text-center text-sm font-semibold">{line.quantity}</span>
+                      <button
+                        type="button"
+                        onClick={() => changeQuantity(line.serviceId, 1)}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-soft text-ink-dim hover:border-primary/40 hover:text-primary"
+                        aria-label="Adedi artır"
+                      >
+                        <Plus size={14} />
+                      </button>
+                    </div>
+                    <span className="w-24 text-right text-sm font-semibold shrink-0">
+                      ₺{(line.unitPrice * line.quantity).toFixed(2)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeLine(line.serviceId)}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-dim hover:bg-red-50 hover:text-danger shrink-0"
+                      aria-label="Kalemi kaldır"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Tutar */}
         <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2">Tutar</label>
-          <div className="flex items-center bg-white border border-border-soft rounded-lg px-4 focus-within:border-primary">
+          <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2">
+            {lines.length > 0 ? 'Tutar (Hizmetlerden Hesaplandı)' : 'Tutar'}
+          </label>
+          <div
+            className={cn(
+              'flex items-center border border-border-soft rounded-lg px-4 focus-within:border-primary',
+              lines.length > 0 ? 'bg-surface-low' : 'bg-white',
+            )}
+          >
             <span className="text-lg text-ink-dim mr-2">₺</span>
             <input
               type="text"
               inputMode="decimal"
-              value={subtotal}
+              value={lines.length > 0 ? linesSubtotal.toFixed(2) : subtotal}
               onChange={(e) => setSubtotal(e.target.value)}
+              readOnly={lines.length > 0}
               placeholder="0.00"
               className="flex-1 py-3 text-2xl font-bold bg-transparent outline-none"
             />
