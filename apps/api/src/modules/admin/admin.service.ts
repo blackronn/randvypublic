@@ -926,15 +926,27 @@ export class AdminService {
   async deleteBusiness(id: string) {
     const biz = await prisma.business.findUnique({ where: { id }, select: { id: true } });
     if (!biz) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
-    await prisma.$transaction(async (tx) => {
-      await deleteBusinessRecords(tx, id);
-    }, {
-      // Cok kayitli isletmelerde silme zinciri Prisma'nin 5 sn'lik varsayilan
-      // islem suresini asip iptal ediliyordu; bos hesap silinirken sorun
-      // cikmamasinin sebebi buydu.
-      timeout: 120_000,
-      maxWait: 20_000,
-    });
+    try {
+      await prisma.$transaction(async (tx) => {
+        await deleteBusinessRecords(tx, id);
+      }, {
+        // Cok kayitli isletmelerde silme zinciri Prisma'nin 5 sn'lik varsayilan
+        // islem suresini asip iptal ediliyordu; bos hesap silinirken sorun
+        // cikmamasinin sebebi buydu.
+        timeout: 120_000,
+        maxWait: 20_000,
+      });
+    } catch (error) {
+      // Prisma kodunu mesaja tasi: aksi halde her sorun ayni "Sunucu hatasi"
+      // olarak gorunuyor ve sebebi ancak loglardan anlasilabiliyordu.
+      // P2003 = yabanci anahtar kisiti, P2028 = islem zaman asimi.
+      const code = (error as { code?: string })?.code;
+      throw new AppError(
+        code ? `İşletme silinemedi (${code}).` : 'İşletme silinemedi.',
+        500,
+        ErrorCodes.INTERNAL_ERROR,
+      );
+    }
   }
 
   /**
@@ -951,15 +963,27 @@ export class AdminService {
     if (user.role === UserRole.ADMIN) {
       throw new AppError('Admin kullanıcı silinemez', 400, ErrorCodes.BAD_REQUEST);
     }
-    await prisma.$transaction(async (tx) => {
-      await deleteUserAccount(tx, id, user.ownedBusiness?.id);
-    }, {
-      // Cok kayitli isletmelerde silme zinciri Prisma'nin 5 sn'lik varsayilan
-      // islem suresini asip iptal ediliyordu; bos hesap silinirken sorun
-      // cikmamasinin sebebi buydu.
-      timeout: 120_000,
-      maxWait: 20_000,
-    });
+    try {
+      await prisma.$transaction(async (tx) => {
+        await deleteUserAccount(tx, id, user.ownedBusiness?.id);
+      }, {
+        // Cok kayitli isletmelerde silme zinciri Prisma'nin 5 sn'lik varsayilan
+        // islem suresini asip iptal ediliyordu; bos hesap silinirken sorun
+        // cikmamasinin sebebi buydu.
+        timeout: 120_000,
+        maxWait: 20_000,
+      });
+    } catch (error) {
+      // Prisma kodunu mesaja tasi: aksi halde her sorun ayni "Sunucu hatasi"
+      // olarak gorunuyor ve sebebi ancak loglardan anlasilabiliyordu.
+      // P2003 = yabanci anahtar kisiti, P2028 = islem zaman asimi.
+      const code = (error as { code?: string })?.code;
+      throw new AppError(
+        code ? `Kullanıcı silinemedi (${code}).` : 'Kullanıcı silinemedi.',
+        500,
+        ErrorCodes.INTERNAL_ERROR,
+      );
+    }
   }
 
   async listUsers(query: {
