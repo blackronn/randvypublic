@@ -26,6 +26,13 @@ function makeDb() {
     businessAddress: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     googleCalendarConnection: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     googleCalendarOAuthState: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    // Sonraki fazlarda eklenen moduller.
+    section: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    supplier: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    waitlistOffer: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    waitlistEntry: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    coupon: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    $executeRaw: vi.fn(async () => 0),
     user: { update: vi.fn(async () => ({})) },
     // Muhasebe tablolari: cagrilirlarsa test patlasin diye bilerek eklenmedi.
   };
@@ -69,6 +76,20 @@ describe('account anonymisation', () => {
     expect(db.manualCustomer.updateMany).toHaveBeenCalled();
   });
 
+  it('scrubs the modules added in later phases', async () => {
+    const db = makeDb();
+
+    await anonymizeBusinessRecords(db as never, 'biz-1');
+
+    expect(db.section.updateMany).toHaveBeenCalled();
+    expect(db.supplier.updateMany).toHaveBeenCalled();
+    // Bekleme listesi misafir telefonu tasiyor ve muhasebe kaydi degil: silinir.
+    expect(db.waitlistEntry.deleteMany).toHaveBeenCalled();
+    expect(db.coupon.updateMany).toHaveBeenCalled();
+    // Kaynak adi benzersiz; sabit ad verilseydi ikinci satirda P2002 alinirdi.
+    expect(db.$executeRaw).toHaveBeenCalled();
+  });
+
   it('never touches accounting records', async () => {
     const db = makeDb() as Record<string, unknown>;
     // Muhasebe tablolari cagrilirsa TypeError firlar; cagrilmadigini boyle dogruluyoruz.
@@ -77,6 +98,9 @@ describe('account anonymisation', () => {
     expect(db.appointment).toBeUndefined();
     expect(db.checkout).toBeUndefined();
     expect(db.packageLedgerEntry).toBeUndefined();
+    // Prim defteri ve stok hareketleri de muhasebe: dokunulmaz.
+    expect(db.staffCommissionEntry).toBeUndefined();
+    expect(db.stockMovement).toBeUndefined();
   });
 
   it('skips business anonymisation when the user owns none', async () => {

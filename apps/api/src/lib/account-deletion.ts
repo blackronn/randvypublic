@@ -99,6 +99,41 @@ export async function anonymizeBusinessRecords(db: DbClient, businessId: string)
     // Entegrasyonlar ve bildirim hedefleri.
     ['takvim baglantisi', () => db.googleCalendarConnection.deleteMany({ where: { businessId } })],
     ['takvim yetki kayitlari', () => db.googleCalendarOAuthState.deleteMany({ where: { businessId } })],
+
+    // ── Sonraki fazlarda eklenen moduller ─────────────────────────────────
+    // Bolumler kisisel veri tasimaz ama isletme adini icerebilir.
+    ['bolumler', () => db.section.updateMany({
+      where: { businessId },
+      data: { name: `Bölüm ${suffix.slice(0, 4)}`, isActive: false },
+    })],
+
+    // Tedarikci iletisim bilgileri kisisel veri.
+    ['tedarikciler', () => db.supplier.updateMany({
+      where: { businessId },
+      data: { name: `Tedarikçi ${suffix.slice(0, 4)}`, phone: null, email: null, notes: null },
+    })],
+
+    // Kaynak adlari ("Ayse'nin odasi" gibi) kisisel veri icerebilir.
+    // @@unique([businessId, name]) yuzunden tek bir sabit ad kullanilamaz;
+    // her satira kendi kimliginden turetilen benzersiz bir ad verilir.
+    ['kaynaklar', () => db.$executeRaw`
+      UPDATE resources
+      SET name = 'Silinmiş Kaynak ' || left(id::text, 8), notes = NULL, is_active = false
+      WHERE business_id = ${businessId}::uuid
+    `],
+
+    // Bekleme listesi misafir iletisim bilgisi tasiyor ve muhasebe kaydi
+    // degil; tamamen silinir.
+    ['bekleme listesi teklifleri', () => db.waitlistOffer.deleteMany({
+      where: { entry: { businessId } },
+    })],
+    ['bekleme listesi', () => db.waitlistEntry.deleteMany({ where: { businessId } })],
+
+    // Kupon kodlari kisisel veri degil ama isletmeye ozel; kullanima kapatilir.
+    ['kuponlar', () => db.coupon.updateMany({
+      where: { businessId },
+      data: { description: null, isActive: false },
+    })],
   ]);
 }
 

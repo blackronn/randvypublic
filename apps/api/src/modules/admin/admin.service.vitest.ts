@@ -98,6 +98,15 @@ const mockPrisma = vi.hoisted(() => {
       deleteMany: vi.fn(),
       updateMany: vi.fn(),
     },
+    // Sonraki fazlarda anonimlestirmeye eklenen moduller.
+    section: { updateMany: vi.fn() },
+    supplier: { updateMany: vi.fn() },
+    waitlistOffer: { deleteMany: vi.fn() },
+    waitlistEntry: { deleteMany: vi.fn() },
+    coupon: { updateMany: vi.fn() },
+    // Kaynak adlari benzersiz; anonimlestirme ham SQL ile satir basina
+    // benzersiz ad yaziyor.
+    $executeRaw: vi.fn(),
     packageTemplateStaff: {
       deleteMany: vi.fn(),
     },
