@@ -54,11 +54,27 @@ export interface PanelAppointment {
   staff: { id: string; firstName: string; lastName: string; avatarUrl?: string | null; color?: string | null };
 }
 
+/**
+ * Bölüm — hizmet ve kategorilerin üstündeki opsiyonel organizasyon katı
+ * ("Kadın Bölümü", "Erkek Bölümü"). Hiyerarşi üç kat: Bölüm → Kategori → Hizmet.
+ * Hizmet kategorisiz olarak doğrudan bir bölümün altında da durabilir.
+ */
+export interface BusinessSection {
+  id: string;
+  name: string;
+  icon?: string | null;
+  color?: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  _count?: { categories: number; services: number; staff: number };
+}
+
 export interface ServiceCategory {
   id: string;
   name: string;
   icon?: string | null;
   sortOrder: number;
+  sectionId?: string | null;
   _count?: { services: number };
 }
 
@@ -73,6 +89,8 @@ export interface PanelService {
   isActive: boolean;
   sortOrder: number;
   categoryId?: string | null;
+  /** Kategori atanmışsa bölüm kategoriden türer; sunucu bu alanı kendisi yazar. */
+  sectionId?: string | null;
   category?: { id: string; name: string; icon?: string | null } | null;
 }
 
