@@ -182,6 +182,7 @@ export default function MenuScreen() {
               { icon: 'users', iconBg: '#f59e0b', label: 'Personel Yönetimi', subtitle: 'Personel ekle, düzenle ve izinleri yönet', href: '/business-panel/staff' },
               { icon: 'umbrella', iconBg: '#ef4444', label: 'İzinler & Tatiller', subtitle: 'Tatil günlerini işaretle, randevu alınmasını engelle', href: '/business-panel/time-off' },
               { icon: 'briefcase', iconBg: '#3b82f6', label: 'İşletme Bilgileri & Galeri', subtitle: 'İşletme adı, adres, iletişim ve fotoğraflar', href: '/business-panel/profile' },
+              { icon: 'grid', iconBg: '#0ea5e9', label: 'Online Randevu Sistemi', subtitle: 'QR kodun ve randevu linkin — kopyala, paylaş', href: '/business-panel/online-randevu' },
               { icon: 'share-2', iconBg: '#ec4899', label: 'Sosyal Medya', subtitle: 'Instagram, TikTok, Facebook ve diğer hesaplar', href: '/business-panel/social-media' },
             ] as MenuItem[],
           },

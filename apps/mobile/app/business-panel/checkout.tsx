@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import {
   Alert,
   FlatList,
@@ -144,6 +144,8 @@ export default function CheckoutScreen() {
   const params = useLocalSearchParams<{
     appointmentId?: string; staffId?: string; customerId?: string;
     subtotal?: string; serviceName?: string; mode?: string;
+    /** Borç Takibi'nden gelince doğrudan bu adisyonun fişi açılır. */
+    checkoutId?: string;
   }>();
 
   const [mode, setMode] = useState<Mode>(params.mode === 'new' ? 'form' : 'list');
@@ -152,6 +154,8 @@ export default function CheckoutScreen() {
   const [period, setPeriod] = useState<FilterPeriod>('today');
   // Track a key to force-remount CheckoutForm when navigating from calendar
   const [formKey, setFormKey] = useState(0);
+  /** Fis, baska bir ekrandan (Borç Takibi) tek adisyon icin mi acildi? */
+  const openedFromLinkRef = useRef(false);
 
   // When params change (e.g. navigating from calendar), switch to form mode
   useEffect(() => {
@@ -161,6 +165,26 @@ export default function CheckoutScreen() {
       setFormKey((k) => k + 1); // force remount so prefillSubtotal updates
     }
   }, [params.mode, params.appointmentId]);
+
+  // Borç Takibi'nden belirli bir adisyona gelindiğinde onu çekip fişi göster.
+  // Liste sorgusu dönemle sınırlı olduğu için adisyon orada olmayabilir.
+  useEffect(() => {
+    if (!params.checkoutId || !businessId) return;
+    let cancelled = false;
+    void api
+      .get<{ data: CheckoutItem }>(`/api/businesses/${businessId}/checkouts/${params.checkoutId}`)
+      .then((res) => {
+        const found = res.data?.data ?? (res.data as unknown as CheckoutItem);
+        if (cancelled || !found) return;
+        openedFromLinkRef.current = true;
+        setReceipt(found);
+        setMode('receipt');
+      })
+      .catch(() => {
+        Toast.show({ type: 'error', text1: 'Adisyon açılamadı' });
+      });
+    return () => { cancelled = true; };
+  }, [params.checkoutId, businessId]);
 
   // ── List query ──
   const { from, to } = (() => {
@@ -203,6 +227,13 @@ export default function CheckoutScreen() {
   };
 
   const handleReceiptClose = () => {
+    // Borç Takibi'nden tek bir adisyon için gelindiyse kapatınca oraya dönülür;
+    // adisyon listesine düşmek kullanıcıyı geldiği yerden koparıyordu.
+    if (openedFromLinkRef.current) {
+      openedFromLinkRef.current = false;
+      router.back();
+      return;
+    }
     setReceipt(null);
     setEditingCheckout(null);
     setMode('list');
