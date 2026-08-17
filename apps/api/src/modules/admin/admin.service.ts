@@ -937,6 +937,8 @@ export class AdminService {
         maxWait: 20_000,
       });
     } catch (error) {
+      // Tam hata sunucu loguna: AppError'a sarilinca yigin kayboluyor.
+      console.error('[silme] islem basarisiz', error);
       // Prisma kodunu mesaja tasi: aksi halde her sorun ayni "Sunucu hatasi"
       // olarak gorunuyor ve sebebi ancak loglardan anlasilabiliyordu.
       // P2003 = yabanci anahtar kisiti, P2028 = islem zaman asimi.
@@ -976,6 +978,8 @@ export class AdminService {
         maxWait: 20_000,
       });
     } catch (error) {
+      // Tam hata sunucu loguna: AppError'a sarilinca yigin kayboluyor.
+      console.error('[silme] islem basarisiz', error);
       // Prisma kodunu mesaja tasi: aksi halde her sorun ayni "Sunucu hatasi"
       // olarak gorunuyor ve sebebi ancak loglardan anlasilabiliyordu.
       // P2003 = yabanci anahtar kisiti, P2028 = islem zaman asimi.

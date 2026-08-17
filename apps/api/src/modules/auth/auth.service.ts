@@ -378,6 +378,8 @@ export class AuthService {
         maxWait: 20_000,
       });
     } catch (error) {
+      // Tam hata sunucu loguna: AppError'a sarilinca yigin kayboluyor.
+      console.error('[silme] islem basarisiz', error);
       // Prisma'nin hata kodunu mesaja tasiyoruz: aksi halde her sorun ayni
       // "Sunucu hatasi" olarak gorunuyor ve sebebi loglara bakmadan
       // anlasilamiyordu (P2003 = yabanci anahtar, P2028 = islem zaman asimi).

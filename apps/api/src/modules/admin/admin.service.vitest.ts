@@ -40,19 +40,100 @@ const mockPrisma = vi.hoisted(() => {
     review: {
       deleteMany: vi.fn(),
     },
+    abuseReport: {
+      deleteMany: vi.fn(),
+    },
+    adminNote: {
+      deleteMany: vi.fn(),
+    },
+    businessAddress: {
+      deleteMany: vi.fn(),
+    },
+    businessHour: {
+      deleteMany: vi.fn(),
+    },
+    businessImage: {
+      deleteMany: vi.fn(),
+    },
+    businessPortfolioImage: {
+      deleteMany: vi.fn(),
+    },
+    businessSocialLink: {
+      deleteMany: vi.fn(),
+    },
+    campaign: {
+      deleteMany: vi.fn(),
+    },
+    campaignService: {
+      deleteMany: vi.fn(),
+    },
+    checkout: {
+      deleteMany: vi.fn(),
+    },
+    checkoutItem: {
+      deleteMany: vi.fn(),
+    },
+    checkoutPayment: {
+      deleteMany: vi.fn(),
+    },
+    customerFavorite: {
+      deleteMany: vi.fn(),
+    },
+    expense: {
+      deleteMany: vi.fn(),
+    },
+    expenseCategory: {
+      deleteMany: vi.fn(),
+    },
+    googleCalendarConnection: {
+      deleteMany: vi.fn(),
+    },
+    googleCalendarEvent: {
+      deleteMany: vi.fn(),
+    },
+    googleCalendarOAuthState: {
+      deleteMany: vi.fn(),
+    },
+    manualCustomer: {
+      deleteMany: vi.fn(),
+    },
+    packageTemplateStaff: {
+      deleteMany: vi.fn(),
+    },
+    paymentAttempt: {
+      deleteMany: vi.fn(),
+    },
+    service: {
+      deleteMany: vi.fn(),
+    },
+    serviceCategory: {
+      deleteMany: vi.fn(),
+    },
+    staffService: {
+      deleteMany: vi.fn(),
+    },
+    staffWorkHour: {
+      deleteMany: vi.fn(),
+    },
+    timeOff: {
+      deleteMany: vi.fn(),
+    },
     subscription: {
+      deleteMany: vi.fn(),
       findUnique: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
     },
     payment: {
       create: vi.fn(),
+      deleteMany: vi.fn(),
     },
     adminAuditLog: {
       create: vi.fn(),
     },
     staff: {
       create: vi.fn(),
+      deleteMany: vi.fn(),
     },
   };
 
