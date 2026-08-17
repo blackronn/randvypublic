@@ -1792,27 +1792,22 @@ export class AppointmentsService {
       );
     }
 
-    const isCustomer = appointment.customerId === userId;
+    // ERTELEME YALNIZCA ISLETME TARAFINDA.
+    //
+    // Musteri kendi randevusunu erteleyemez; iptal edip yeniden alir. Yetki
+    // sunucuda kapatiliyor, yalnizca arayuzden secenegi kaldirmak yetmezdi:
+    // eski bir uygulama surumu ya da dogrudan istek ucu hala calisirdi.
     const isBusinessSide =
       role === 'ADMIN' ||
       appointment.business.ownerId === userId ||
       appointment.staff.userId === userId;
 
-    if (!isCustomer && !isBusinessSide) {
-      throw new AppError('Bu randevuyu erteleme yetkiniz yok', 403, ErrorCodes.FORBIDDEN);
-    }
-
-    // Musteri kendi randevusunu ertelerken iptal ile ayni zaman kisiti gecerli;
-    // aksi halde son dakika iptal yasagi erteleme uzerinden delinirdi.
-    if (isCustomer && !isBusinessSide) {
-      const hoursUntil = (appointment.startTime.getTime() - Date.now()) / (1000 * 60 * 60);
-      if (hoursUntil < CANCELLATION_MIN_HOURS) {
-        throw new AppError(
-          `Randevuya ${CANCELLATION_MIN_HOURS} saatten az kaldığı için ertelenemez`,
-          400,
-          ErrorCodes.BAD_REQUEST,
-        );
-      }
+    if (!isBusinessSide) {
+      throw new AppError(
+        'Randevu erteleme yalnızca işletme tarafından yapılabilir',
+        403,
+        ErrorCodes.FORBIDDEN,
+      );
     }
 
     const staffId = input.staffId ?? appointment.staffId;
@@ -1829,27 +1824,9 @@ export class AppointmentsService {
 
     // Panel "kendi kisitini bilerek delebilir" (createManual ile ayni
     // semantik): salonun 19:00 kapanista 19:30'a kaydirabilmesi gercek bir
-    // ihtiyac. Musteri tarafinda kacis kapisi YOK.
-    const allowOverlap = isBusinessSide && input.allowOverlap === true;
+    // ihtiyac.
+    const allowOverlap = input.allowOverlap === true;
 
-    if (!isBusinessSide) {
-      const [hours, business] = await Promise.all([
-        prisma.businessHour.findFirst({
-          where: {
-            businessId: appointment.businessId,
-            dayOfWeek: getLocalDayOfWeek(startTime),
-          },
-          select: { openTime: true, closeTime: true, isClosed: true },
-        }),
-        prisma.business.findUnique({
-          where: { id: appointment.businessId },
-          select: { id: true },
-        }),
-      ]);
-      if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
-      this.validateWorkingHours(startTime, endTime, hours);
-      await this.validateTimeOff(appointment.businessId, staffId, startTime, endTime);
-    }
 
     if (input.staffId && input.staffId !== appointment.staffId) {
       const staff = await prisma.staff.findFirst({

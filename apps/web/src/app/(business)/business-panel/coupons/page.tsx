@@ -43,7 +43,7 @@ function kurusToInput(value: number): string {
 }
 
 function formatDay(value: string): string {
-  return formatIstanbulDate(value, { day: '2-digit', month: 'short', year: 'numeric' });
+  return formatIstanbulDate(value, { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
 /** "%20 (en fazla ₺50)" ya da "₺25 indirim". */

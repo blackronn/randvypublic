@@ -46,6 +46,8 @@ waitlistRouter.post(
     body('latestTime').optional({ values: 'null' }).matches(timePattern),
     body('priority').optional().isInt({ min: -100, max: 100 }),
     body('note').optional({ values: 'null' }).isString().isLength({ max: 500 }),
+    // Elle girilen kisi musteri defterine de yazilsin mi?
+    body('saveToCustomers').optional({ values: 'null' }).isBoolean().toBoolean(),
   ],
   validateRequest,
   asyncHandler(async (req, res) => {

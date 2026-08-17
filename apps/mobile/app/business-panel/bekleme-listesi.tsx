@@ -8,6 +8,7 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TouchableOpacity,
   View,
@@ -289,6 +290,7 @@ const WaitlistFormSheet = forwardRef<GorhomBottomSheet, WaitlistFormSheetProps>(
     const [pickedCustomer, setPickedCustomer] = useState<ManualCustomerLite | null>(null);
     const [guestName, setGuestName] = useState('');
     const [guestPhone, setGuestPhone] = useState('');
+    const [saveToCustomers, setSaveToCustomers] = useState(false);
     const [note, setNote] = useState('');
     const [saving, setSaving] = useState(false);
 
@@ -315,7 +317,7 @@ const WaitlistFormSheet = forwardRef<GorhomBottomSheet, WaitlistFormSheetProps>(
       setUseTimeWindow(false);
       setPicker(null);
       setCustomerQuery(''); setPickedCustomer(null);
-      setGuestName(''); setGuestPhone(''); setNote('');
+      setGuestName(''); setGuestPhone(''); setSaveToCustomers(false); setNote('');
     };
 
     const handleSave = async () => {
@@ -331,6 +333,15 @@ const WaitlistFormSheet = forwardRef<GorhomBottomSheet, WaitlistFormSheetProps>(
           type: 'error',
           text1: 'Müşteri veya telefon gerekli',
           text2: 'Yer açıldığında haber verebilmek için iletişim bilgisi zorunlu.',
+        });
+        return;
+      }
+      // Müşteri defteri kaydı isimsiz olamaz; sunucu da 422 döner.
+      if (!pickedCustomer && saveToCustomers && !guestName.trim()) {
+        Toast.show({
+          type: 'error',
+          text1: 'Ad soyad gerekli',
+          text2: 'Müşteri defterine eklemek için isim zorunlu.',
         });
         return;
       }
@@ -359,6 +370,7 @@ const WaitlistFormSheet = forwardRef<GorhomBottomSheet, WaitlistFormSheetProps>(
         } else {
           body.guestName = guestName.trim() || null;
           body.guestPhone = guestPhone.trim();
+          body.saveToCustomers = saveToCustomers;
         }
         await api.post(`/api/businesses/${businessId}/waitlist`, body);
         Toast.show({ type: 'success', text1: 'Bekleme listesine eklendi' });
@@ -531,6 +543,23 @@ const WaitlistFormSheet = forwardRef<GorhomBottomSheet, WaitlistFormSheetProps>(
               keyboardType="phone-pad"
               inputComponent={BottomSheetTextInput}
             />
+
+            {/* Yalnızca defterden seçim yapılmamışken görünür; zaten kayıtlı
+                birini seçtiyse kutucuk anlamsız olurdu. */}
+            <View style={s.toggleRow}>
+              <View style={{ flex: 1, marginRight: spacing[2] }}>
+                <Text style={s.toggleLabel}>Müşteri defterine de ekle</Text>
+                <Text style={s.hint}>
+                  Aynı telefon defterde varsa yeni kayıt açılmaz, mevcut müşteriye bağlanır.
+                </Text>
+              </View>
+              <Switch
+                value={saveToCustomers}
+                onValueChange={setSaveToCustomers}
+                trackColor={{ false: colors.border, true: colors.primaryLight }}
+                thumbColor={saveToCustomers ? colors.primary : colors.outline}
+              />
+            </View>
           </>
         )}
 
@@ -725,6 +754,9 @@ const s = StyleSheet.create({
   searchResults: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, marginTop: spacing[1], overflow: 'hidden' },
   searchResultRow: { padding: spacing[3], borderBottomWidth: 1, borderBottomColor: colors.border + '60' },
   searchResultText: { fontSize: fontSize.sm, color: colors.textPrimary },
+
+  toggleRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing[3] },
+  toggleLabel: { fontSize: fontSize.sm, fontWeight: fontWeight.medium, color: colors.textPrimary },
 
   modalOverlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing[5] },
   modalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.overlay },

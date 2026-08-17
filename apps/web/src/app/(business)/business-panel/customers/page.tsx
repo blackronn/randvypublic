@@ -111,7 +111,7 @@ export default function CustomersPage() {
                   )}
                   {lastVisit && (
                     <p className="text-[11px] text-ink-dim mt-0.5">
-                      Son randevu: {new Date(lastVisit).toLocaleDateString('tr-TR', { day: '2-digit', month: 'short', year: 'numeric' })}
+                      Son randevu: {new Date(lastVisit).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' })}
                     </p>
                   )}
                 </div>

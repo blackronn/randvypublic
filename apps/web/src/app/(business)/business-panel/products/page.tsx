@@ -77,7 +77,7 @@ function kurusToInput(value: number): string {
 }
 
 function formatMoment(value: string): string {
-  return `${formatIstanbulDate(value, { day: '2-digit', month: 'short' })} ${formatIstanbulTime(value)}`;
+  return `${formatIstanbulDate(value, { day: '2-digit', month: '2-digit' })} ${formatIstanbulTime(value)}`;
 }
 
 function isCritical(product: BusinessProduct): boolean {

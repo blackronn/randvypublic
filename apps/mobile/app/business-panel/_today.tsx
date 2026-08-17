@@ -657,7 +657,6 @@ export default function BugunScreen() {
 
         {upcomingAppts.length === 0 && passedAppts.length > 0 && (
           <View style={s.emptyDay}>
-            <Text style={s.emptyEmoji}>✅</Text>
             <Text style={s.emptyTitle}>Günün programı tamamlandı!</Text>
             <Text style={s.emptyDesc}>{passedAppts.length} randevu işlendi.</Text>
           </View>

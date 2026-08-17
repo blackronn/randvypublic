@@ -213,7 +213,7 @@ function kurusToInput(value: number): string {
 
 function formatMoment(value: string): string {
   return new Date(value).toLocaleString('tr-TR', {
-    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
   });
 }
 

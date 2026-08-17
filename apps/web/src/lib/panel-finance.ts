@@ -91,11 +91,11 @@ export function presetRange(key: DatePresetKey): { from: string; to: string } {
   }
 }
 
-/** Tarihi "12 Ağu 2026" biçiminde gösterir. */
+/** Tarihi "12.08.2026" biçiminde gösterir. */
 export function formatDay(value: string | Date): string {
   return new Date(value).toLocaleDateString('tr-TR', {
     day: '2-digit',
-    month: 'short',
+    month: '2-digit',
     year: 'numeric',
   });
 }

@@ -93,11 +93,11 @@ function customerContact(entry: WaitlistEntry): string {
 }
 
 function formatDay(value: string): string {
-  return formatIstanbulDate(value, { day: '2-digit', month: 'short', year: 'numeric' });
+  return formatIstanbulDate(value, { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
 function formatOffer(offer: WaitlistOffer): string {
-  const day = formatIstanbulDate(offer.startTime, { day: '2-digit', month: 'short' });
+  const day = formatIstanbulDate(offer.startTime, { day: '2-digit', month: '2-digit' });
   return `${day} ${formatIstanbulTime(offer.startTime)} – ${formatIstanbulTime(offer.endTime)} · ${OFFER_STATUS_LABEL[offer.status]}`;
 }
 
@@ -408,6 +408,7 @@ function WaitlistFormModal({
   const [picked, setPicked] = useState<DirectoryCustomer | null>(null);
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
+  const [saveToCustomers, setSaveToCustomers] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -424,6 +425,7 @@ function WaitlistFormModal({
     setPicked(null);
     setGuestName('');
     setGuestPhone('');
+    setSaveToCustomers(false);
     setNote('');
     setError('');
   }, [open, today]);
@@ -497,7 +499,11 @@ function WaitlistFormModal({
         staffId: staffId || null,
         ...(picked
           ? { manualCustomerId: picked.id }
-          : { guestName: guestName.trim(), guestPhone: guestPhone.trim() }),
+          : {
+              guestName: guestName.trim(),
+              guestPhone: guestPhone.trim(),
+              saveToCustomers,
+            }),
         // Tarihler gün bazında karşılaştırılır; gün ortası gönderilerek saat
         // dilimi kaymasının günü değiştirmesi engellenir.
         fromDate: combineIstanbulDateTime(fromDate, '12:00'),
@@ -671,6 +677,23 @@ function WaitlistFormModal({
                   placeholder="+90 5XX XXX XX XX"
                 />
               </div>
+
+              {/* Yalnızca defterden seçim yapılmamışken görünür; zaten kayıtlı
+                  birini seçtiyse kutucuk anlamsız olurdu. */}
+              <label className="flex items-start gap-2 cursor-pointer text-sm">
+                <input
+                  type="checkbox"
+                  checked={saveToCustomers}
+                  onChange={(event) => setSaveToCustomers(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-border-soft text-primary focus:ring-primary/30"
+                />
+                <span>
+                  Müşteri defterine de ekle
+                  <span className="block text-xs text-ink-dim">
+                    Aynı telefon defterde varsa yeni kayıt açılmaz, mevcut müşteriye bağlanır.
+                  </span>
+                </span>
+              </label>
             </div>
           )}
         </div>

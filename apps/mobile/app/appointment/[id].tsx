@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -13,19 +13,12 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
-// Sheet icinde React Native'in TouchableOpacity'si ilk dokunusu yutuyor;
-// gorhom'un kendi sarmalayicisi gesture handler agacina bagli oldugu icin gerekli.
-import { TouchableOpacity as SheetTouchableOpacity } from '@gorhom/bottom-sheet';
-import { addDays, format } from 'date-fns';
-import { tr } from 'date-fns/locale';
 import { colors, fontSize, fontWeight, radius, spacing, shadow } from '@/constants/theme';
 import { useApiQuery, useApiMutation } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
-import { api } from '@/services/api';
 import { ScreenShell } from '@/components/ScreenShell';
 import { Badge, EmptyState, Avatar, Button, StarRating, AppBottomSheet } from '@/components/ui';
 import { formatAppointmentDate } from '@/utils/date';
-import { getApiError } from '@/utils/api-error';
 import { appointmentDurationMinutes, appointmentServices } from '@/utils/appointment-display';
 
 interface Service {
@@ -104,12 +97,6 @@ interface Appointment {
   review?: Review | null;
 }
 
-interface Slot {
-  startTime: string;
-  endTime: string;
-  isAvailable: boolean;
-}
-
 const CANCEL_REASONS = [
   'Planlarım değişti',
   'Başka bir tarih seçeceğim',
@@ -117,9 +104,6 @@ const CANCEL_REASONS = [
   'Fiyat / Bütçe sorunu',
   'Diğer',
 ];
-
-/** Sunucudaki musteri kisiti ile ayni: bu esigin altinda erteleme reddediliyor. */
-const RESCHEDULE_MIN_HOURS = 2;
 
 export default function AppointmentDetailScreen() {
   const { id, review } = useLocalSearchParams<{ id: string; review?: string }>();
@@ -129,7 +113,6 @@ export default function AppointmentDetailScreen() {
   // Bottom Sheet Refs
   const cancelSheetRef = useRef<GorhomBottomSheet>(null);
   const reviewSheetRef = useRef<GorhomBottomSheet>(null);
-  const rescheduleSheetRef = useRef<GorhomBottomSheet>(null);
 
   // States
   const [selectedReason, setSelectedReason] = useState(CANCEL_REASONS[0]);
@@ -137,13 +120,6 @@ export default function AppointmentDetailScreen() {
 
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
-
-  const [rescheduleDate, setRescheduleDate] = useState('');
-  const [rescheduleSlot, setRescheduleSlot] = useState<Slot | null>(null);
-  const [slots, setSlots] = useState<Slot[]>([]);
-  const [slotsLoading, setSlotsLoading] = useState(false);
-  const [slotsError, setSlotsError] = useState<string | null>(null);
-  const [rescheduling, setRescheduling] = useState(false);
 
   // Queries & Mutations
   const {
@@ -186,65 +162,6 @@ export default function AppointmentDetailScreen() {
 
     return () => clearTimeout(timer);
   }, [detailData?.appointment, review, ownedBusinessId]);
-
-  // ── Erteleme: musait saatler ───────────────────────────────────────────────
-  // Serbest metin yerine online randevu akisindaki ayni musaitlik ucu kullanilir,
-  // boylece calisma saati / izin / dolu slot filtreleri tek yerden gelir.
-  const apptBusinessId = detailData?.appointment.business.id;
-  const apptStaffId = detailData?.appointment.staffId;
-  const apptServiceId = detailData?.appointment.serviceId;
-  // Randevunun toplam suresi tum hizmetlerden gelir; tek hizmetle sorulursa
-  // musaitlik gercekte olmayan kisa slotlari doner.
-  const apptServiceIds = useMemo(() => {
-    const appt = detailData?.appointment;
-    if (!appt) return '';
-    const ids = appointmentServices(appt)
-      .map((service) => service.id)
-      .filter((serviceId): serviceId is string => !!serviceId);
-    return (ids.length > 0 ? ids : [appt.serviceId]).join(',');
-  }, [detailData]);
-
-  const rescheduleDates = useMemo(
-    () => Array.from({ length: 31 }, (_, index) => addDays(new Date(), index)),
-    [],
-  );
-
-  useEffect(() => {
-    if (!rescheduleDate || !apptBusinessId || !apptStaffId || !apptServiceId) {
-      setSlots([]);
-      return;
-    }
-
-    let cancelled = false;
-    const businessId = apptBusinessId;
-    const staffId = apptStaffId;
-    const serviceId = apptServiceId;
-
-    async function fetchSlots() {
-      setSlotsLoading(true);
-      setSlotsError(null);
-      try {
-        const params = new URLSearchParams({ staffId, serviceId, date: rescheduleDate });
-        apptServiceIds.split(',').filter(Boolean).forEach((sid) => params.append('serviceIds', sid));
-        const res = await api.get<{ data: Slot[] }>(
-          `/api/businesses/${businessId}/availability?${params.toString()}`,
-        );
-        if (cancelled) return;
-        setSlots(res.data.data.filter((slot) => slot.isAvailable !== false));
-      } catch (err) {
-        if (cancelled) return;
-        setSlots([]);
-        setSlotsError(getApiError(err).message);
-      } finally {
-        if (!cancelled) setSlotsLoading(false);
-      }
-    }
-
-    void fetchSlots();
-    return () => {
-      cancelled = true;
-    };
-  }, [rescheduleDate, apptBusinessId, apptStaffId, apptServiceId, apptServiceIds]);
 
   if (isLoading) {
     return (
@@ -342,36 +259,6 @@ export default function AppointmentDetailScreen() {
     }
   };
 
-  const handleOpenReschedule = () => {
-    setRescheduleSlot(null);
-    setRescheduleDate(format(new Date(appointment.startTime), 'yyyy-MM-dd'));
-    rescheduleSheetRef.current?.expand();
-  };
-
-  const handleConfirmReschedule = async () => {
-    if (!rescheduleDate || !rescheduleSlot) {
-      Alert.alert('Eksik seçim', 'Lütfen yeni bir tarih ve saat seçin.');
-      return;
-    }
-
-    setRescheduling(true);
-    try {
-      // Slot saatleri İstanbul duvar saatidir (UTC+3, DST yok); cihazın saat
-      // diliminden BAĞIMSIZ olarak doğru UTC anına çevrilir.
-      const startTime = new Date(
-        `${rescheduleDate}T${rescheduleSlot.startTime}:00+03:00`,
-      ).toISOString();
-      await api.put(`/api/appointments/${appointment.id}/reschedule`, { startTime });
-      rescheduleSheetRef.current?.close();
-      Alert.alert('Randevu ertelendi', 'Randevunuz yeni saate alındı.');
-      void refetch();
-    } catch (err) {
-      Alert.alert('Randevu ertelenemedi', getApiError(err).message);
-    } finally {
-      setRescheduling(false);
-    }
-  };
-
   const handleOpenReview = () => {
     reviewSheetRef.current?.expand();
   };
@@ -412,11 +299,6 @@ export default function AppointmentDetailScreen() {
 
   const statusInfo = getStatusInfo(appointment.status);
   const isCancellable = appointment.status === 'PENDING' || appointment.status === 'CONFIRMED';
-  const hoursUntilStart =
-    (new Date(appointment.startTime).getTime() - Date.now()) / (1000 * 60 * 60);
-  // Sunucu son dakika ertelemeyi zaten reddediyor; basilamayan buton gostermemek
-  // icin ayni esik burada da uygulanir.
-  const canReschedule = isCancellable && hoursUntilStart > RESCHEDULE_MIN_HOURS;
   const isCompleted = appointment.status === 'COMPLETED';
   /// Randevu, kullanicinin kendi isletmesine mi ait?
   const isOwnBusiness = !!ownedBusinessId && appointment.business.id === ownedBusinessId;
@@ -712,14 +594,6 @@ export default function AppointmentDetailScreen() {
         {/* Actions Button */}
         {isCancellable && (
           <View style={styles.cancelBtnContainer}>
-            {canReschedule && (
-              <Button
-                title="Randevuyu Ertele"
-                variant="outline"
-                leftIcon={<Feather name="clock" size={18} color={colors.primary} />}
-                onPress={handleOpenReschedule}
-              />
-            )}
             <Button
               title="Randevuyu İptal Et"
               variant="danger"
@@ -792,95 +666,6 @@ export default function AppointmentDetailScreen() {
             style={{ flex: 1.5 }}
             loading={cancelMutation.isPending}
             onPress={handleConfirmCancel}
-          />
-        </View>
-      </AppBottomSheet>
-
-      {/* Reschedule Bottom Sheet */}
-      <AppBottomSheet ref={rescheduleSheetRef} title="Randevuyu Ertele" snapPoints={['80%']}>
-        <Text style={styles.sheetSub}>
-          Yeni bir tarih ve müsait saat seçin. Hizmet, personel ve ücret aynı kalır.
-        </Text>
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dateScroll}>
-          {rescheduleDates.map((day, index) => {
-            const dateString = format(day, 'yyyy-MM-dd');
-            const isSelected = rescheduleDate === dateString;
-            return (
-              <SheetTouchableOpacity
-                key={dateString}
-                style={[styles.dateCard, isSelected && styles.dateCardSelected]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isSelected }}
-                onPress={() => {
-                  setRescheduleDate(dateString);
-                  setRescheduleSlot(null);
-                }}
-              >
-                <Text style={[styles.dateDayName, isSelected && styles.dateTextSelected]}>
-                  {format(day, 'EEE', { locale: tr })}
-                </Text>
-                <Text style={[styles.dateDayNum, isSelected && styles.dateTextSelected]}>
-                  {format(day, 'd')}
-                </Text>
-                {index === 0 && (
-                  <Text style={[styles.todayLabel, isSelected && styles.dateTextSelected]}>
-                    Bugün
-                  </Text>
-                )}
-              </SheetTouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        {slotsLoading ? (
-          <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: spacing[6] }} />
-        ) : slotsError ? (
-          <View style={styles.emptySlots}>
-            <Feather name="alert-triangle" size={24} color={colors.error} />
-            <Text style={[styles.emptySlotsText, { color: colors.error }]}>{slotsError}</Text>
-          </View>
-        ) : slots.length === 0 ? (
-          <View style={styles.emptySlots}>
-            <Feather name="calendar" size={24} color={colors.textTertiary} />
-            <Text style={styles.emptySlotsText}>Seçilen tarihte uygun saat bulunmamaktadır.</Text>
-          </View>
-        ) : (
-          <View style={styles.slotGrid}>
-            {slots.map((slot) => {
-              const isSelected = rescheduleSlot?.startTime === slot.startTime;
-              return (
-                <SheetTouchableOpacity
-                  key={slot.startTime}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected }}
-                  accessibilityLabel={`${slot.startTime} randevu saati`}
-                  style={[styles.slotChip, isSelected && styles.slotChipSelected]}
-                  onPress={() => setRescheduleSlot(slot)}
-                >
-                  <Text style={[styles.slotText, isSelected && styles.slotTextSelected]}>
-                    {slot.startTime}
-                  </Text>
-                </SheetTouchableOpacity>
-              );
-            })}
-          </View>
-        )}
-
-        <View style={styles.sheetActions}>
-          <Button
-            title="Vazgeç"
-            variant="outline"
-            style={{ flex: 1 }}
-            onPress={() => rescheduleSheetRef.current?.close()}
-          />
-          <Button
-            title="Ertelemeyi Onayla"
-            variant="primary"
-            style={{ flex: 1.5 }}
-            disabled={!rescheduleSlot}
-            loading={rescheduling}
-            onPress={handleConfirmReschedule}
           />
         </View>
       </AppBottomSheet>
@@ -1326,84 +1111,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing[3],
     marginTop: spacing[2],
-  },
-  dateScroll: {
-    flexDirection: 'row',
-    paddingVertical: spacing[2],
-    marginBottom: spacing[2],
-  },
-  dateCard: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 56,
-    height: 68,
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    marginRight: spacing[2],
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  dateCardSelected: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  dateDayName: {
-    fontSize: fontSize.xs,
-    color: colors.textSecondary,
-    textTransform: 'uppercase',
-  },
-  dateDayNum: {
-    fontSize: fontSize.lg,
-    fontWeight: fontWeight.bold,
-    color: colors.textPrimary,
-    marginTop: 2,
-  },
-  dateTextSelected: {
-    color: colors.white,
-  },
-  todayLabel: {
-    fontSize: 9,
-    color: colors.primary,
-    fontWeight: fontWeight.bold,
-    marginTop: 2,
-  },
-  emptySlots: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing[8],
-  },
-  emptySlotsText: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: spacing[2],
-  },
-  slotGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing[2],
-  },
-  slotChip: {
-    width: '23%',
-    height: 44,
-    borderRadius: radius.sm,
-    backgroundColor: colors.surfaceContainerLow,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  slotChipSelected: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  slotText: {
-    fontSize: fontSize.sm,
-    color: colors.textPrimary,
-    fontWeight: fontWeight.semibold,
-  },
-  slotTextSelected: {
-    color: colors.white,
   },
   starRatingContainer: {
     alignItems: 'center',

@@ -1,9 +1,14 @@
 import { prisma } from '@appointly/database';
-import type { Prisma } from '@prisma/client';
-import { assertBusinessMember, assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { CustomerNameSource, type Prisma } from '@prisma/client';
+import {
+  assertBusinessMember,
+  assertBusinessOwnerOrAdmin,
+  isBusinessCustomer,
+} from '../../lib/business-access.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { getLocalMinutesFromDate } from '../../utils/time.js';
 import { dispatchInAppNotification } from '../../utils/notify.helpers.js';
+import { linkManualToExistingUser, normalizePhone, phoneVariants } from '../../utils/phone.js';
 import { pickWaitlistCandidate, type OpenSlot } from './waitlist-policy.js';
 
 /** Teklifin gecerlilik suresi. Dolunca slot siradaki kisiye acilir. */
@@ -29,6 +34,20 @@ export interface CreateWaitlistEntryInput {
   latestTime?: string | null;
   priority?: number;
   note?: string | null;
+  /**
+   * Elle girilen kisi (guestName + guestPhone) musteri defterine de yazilsin mi?
+   * Yalnizca defterden secim YAPILMAMISKEN anlamli; secim varsa yok sayilir.
+   */
+  saveToCustomers?: boolean;
+}
+
+/**
+ * "Ayse Yilmaz" -> { firstName: 'Ayse', lastName: 'Yilmaz' }
+ * Bekleme listesi tek bir ad alani tutuyor, ManualCustomer ise ikiye ayirir.
+ */
+export function splitPersonName(fullName: string): { firstName: string; lastName: string | null } {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  return { firstName: parts[0] ?? '', lastName: parts.slice(1).join(' ') || null };
 }
 
 /**
@@ -161,6 +180,25 @@ export class WaitlistService {
       if (!staff) throw new AppError('Personel bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
     }
 
+    // MUSTERI KIMLIGI DE DOGRULANMALI.
+    //
+    // Onceden serviceId ve staffId isletme kapsaminda kontrol ediliyor ama
+    // customerId ile manualCustomerId dogrudan yaziliyordu. list() bu kayitlari
+    // musterinin ADI ve TELEFONUYLA donduruyor; yani bir isletme, baska bir
+    // isletmenin defterindeki kaydin kimligini bekleme listesine yazip o kisinin
+    // iletisim bilgisini okuyabilirdi. Adisyon olusturmada ayni kural zaten
+    // uygulaniyor (checkout.routes.ts), bekleme listesinde eksikti.
+    if (data.manualCustomerId) {
+      const manual = await prisma.manualCustomer.findFirst({
+        where: { id: data.manualCustomerId, businessId },
+        select: { id: true },
+      });
+      if (!manual) throw new AppError('Müşteri bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+    }
+    if (data.customerId && !(await isBusinessCustomer(data.customerId, businessId))) {
+      throw new AppError('Müşteri bu işletmeye ait değil', 403, ErrorCodes.FORBIDDEN);
+    }
+
     if (data.toDate < data.fromDate) {
       throw new AppError('Bitiş tarihi başlangıçtan önce olamaz', 422, ErrorCodes.VALIDATION_ERROR);
     }
@@ -172,23 +210,93 @@ export class WaitlistService {
       );
     }
 
-    return prisma.waitlistEntry.create({
-      data: {
-        businessId,
-        serviceId: data.serviceId,
-        staffId: data.staffId ?? null,
-        customerId: data.customerId ?? null,
-        manualCustomerId: data.manualCustomerId ?? null,
-        guestName: data.guestName ?? null,
-        guestPhone: data.guestPhone ?? null,
-        fromDate: data.fromDate,
-        toDate: data.toDate,
-        earliestTime: data.earliestTime ?? null,
-        latestTime: data.latestTime ?? null,
-        priority: data.priority ?? 0,
-        note: data.note ?? null,
-      },
+    // Defterden zaten biri secilmisse bayrak anlamsiz: sessizce yok sayilir.
+    const saveToDirectory =
+      data.saveToCustomers === true && !data.customerId && !data.manualCustomerId;
+
+    // Dogrulamalar islem disinda yapilir; transaction icinde erken patlamak yerine
+    // istegi hic baslatmadan reddetmek daha ucuz.
+    let directoryPhone: string | null = null;
+    let directoryName = { firstName: '', lastName: null as string | null };
+    if (saveToDirectory) {
+      // Elle musteri eklemeyle AYNI kural: daima +90XXXXXXXXXX, 10-15 rakam.
+      // Aksi halde defterde iki farkli telefon standardi olusurdu.
+      directoryPhone = normalizePhone(data.guestPhone);
+      const digits = directoryPhone?.replace(/\D/g, '') ?? '';
+      if (!directoryPhone || digits.length < 10 || digits.length > 15) {
+        throw new AppError('Geçerli bir telefon numarası girin', 422, ErrorCodes.VALIDATION_ERROR);
+      }
+      directoryName = splitPersonName(data.guestName ?? '');
+      if (!directoryName.firstName) {
+        throw new AppError(
+          'Müşteri defterine eklemek için ad soyad gerekli',
+          422,
+          ErrorCodes.VALIDATION_ERROR,
+        );
+      }
+    }
+
+    // Musteri ile bekleme kaydi TEK islemde yazilir: kayit patlarsa defterde
+    // sahipsiz bir musteri kalmamali.
+    const { entry, createdCustomerId } = await prisma.$transaction(async (tx) => {
+      let manualCustomerId = data.manualCustomerId ?? null;
+      let createdCustomerId: string | null = null;
+
+      if (saveToDirectory && directoryPhone) {
+        // Ayni telefon defterde varsa YENI KAYIT ACILMAZ: kutucuk her
+        // isaretlendiginde ayni kisi cogalirdi. Eski format varyantlari da aranir.
+        const existing = await tx.manualCustomer.findFirst({
+          where: { businessId, isActive: true, phone: { in: phoneVariants(directoryPhone) } },
+          select: { id: true },
+        });
+        if (existing) {
+          manualCustomerId = existing.id;
+        } else {
+          const created = await tx.manualCustomer.create({
+            data: {
+              businessId,
+              firstName: directoryName.firstName,
+              lastName: directoryName.lastName,
+              phone: directoryPhone,
+              notes: 'Bekleme listesinden eklendi',
+              // Panelden elle girildi: web randevusu bu ismi ezemesin.
+              nameSource: CustomerNameSource.MANUAL,
+            },
+            select: { id: true },
+          });
+          manualCustomerId = created.id;
+          createdCustomerId = created.id;
+        }
+      }
+
+      const created = await tx.waitlistEntry.create({
+        data: {
+          businessId,
+          serviceId: data.serviceId,
+          staffId: data.staffId ?? null,
+          customerId: data.customerId ?? null,
+          manualCustomerId,
+          guestName: data.guestName ?? null,
+          guestPhone: data.guestPhone ?? null,
+          fromDate: data.fromDate,
+          toDate: data.toDate,
+          earliestTime: data.earliestTime ?? null,
+          latestTime: data.latestTime ?? null,
+          priority: data.priority ?? 0,
+          note: data.note ?? null,
+        },
+      });
+
+      return { entry: created, createdCustomerId };
     });
+
+    // Ayni telefonlu uygulama kullanicisi varsa baglanir. Elle eklemedeki ile
+    // ayni sessiz adim; islem disinda, kaydi bloklamadan calisir.
+    if (createdCustomerId && directoryPhone) {
+      await linkManualToExistingUser(createdCustomerId, directoryPhone);
+    }
+
+    return entry;
   }
 
   async cancel(businessId: string, entryId: string, userId: string, role: string) {

@@ -205,7 +205,7 @@ export default function TimeOffPage() {
                     </div>
                     <span className="shrink-0 text-right text-xs font-medium text-ink-mid">
                       {new Date(appointment.startTime).toLocaleString('tr-TR', {
-                        day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
+                        day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
                       })}
                     </span>
                   </div>
