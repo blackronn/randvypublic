@@ -29,9 +29,23 @@ import { enforceMobileVersion } from '../middleware/mobile-version.js';
 
 export const router = Router();
 
+/**
+ * Saglik kontrolu + calisan surum.
+ *
+ * `commit` alani, dagitimin hangi kodu calistirdigini disaridan gorebilmek
+ * icin var: bir duzeltmenin canliya inip inmedigi daha once ancak deneyerek
+ * anlasilabiliyordu. Railway build sirasinda commit SHA'sini ortam
+ * degiskeni olarak veriyor.
+ */
 router.get('/health', (_req, res) => {
+  const commit =
+    process.env.RAILWAY_GIT_COMMIT_SHA
+    ?? process.env.GIT_COMMIT_SHA
+    ?? process.env.SOURCE_COMMIT
+    ?? null;
   res.json({
     status: 'ok',
+    commit: commit ? commit.slice(0, 7) : null,
     timestamp: new Date().toISOString(),
   });
 });
