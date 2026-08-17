@@ -196,3 +196,122 @@ export interface ServiceResourceRequirement {
   serviceId: string;
   resourceIds: string[];
 }
+
+export type StockMovementType =
+  | 'PURCHASE' | 'SALE' | 'SALE_RETURN' | 'ADJUSTMENT' | 'WASTE' | 'CONSUMPTION';
+
+/** Elle girilebilen hareket türleri. Satış hareketleri adisyondan doğar. */
+export type ManualStockMovementType = Exclude<StockMovementType, 'SALE' | 'SALE_RETURN'>;
+
+/** Ürün. Tüm para alanları KURUŞ (tam sayı). */
+export interface BusinessProduct {
+  id: string;
+  businessId: string;
+  supplierId?: string | null;
+  name: string;
+  barcode?: string | null;
+  unit: string;
+  purchasePrice: number;
+  salePrice: number;
+  vatRate: number;
+  /** Denormalize sayaç; doğru kaynak hareket toplamıdır. */
+  stockQuantity: number;
+  criticalLevel: number;
+  /** Satılan ürün mü, hizmet sırasında kullanılan sarf malzeme mi? */
+  isConsumable: boolean;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  supplier?: { id: string; name: string } | null;
+}
+
+/** Stok hareketi. `unitCost` KURUŞ. */
+export interface StockMovement {
+  id: string;
+  businessId: string;
+  productId: string;
+  type: StockMovementType;
+  /** İşaretli miktar: girişte pozitif, çıkışta negatif. */
+  quantity: number;
+  unitCost?: number | null;
+  reason?: string | null;
+  checkoutId?: string | null;
+  createdById?: string | null;
+  createdAt: string;
+  product?: { id: string; name: string; unit: string } | null;
+}
+
+/** Ürün raporu satırı. `revenue`, `cost` ve `profit` KURUŞ. */
+export interface ProductReportRow {
+  productId: string;
+  name: string;
+  quantity: number;
+  revenue: number;
+  cost: number;
+  profit: number;
+  marginPct: number;
+}
+
+export interface ProductReport {
+  from: string;
+  to: string;
+  rows: ProductReportRow[];
+  summary: { revenue: number; cost: number; profit: number };
+}
+
+/** Hizmet başına kullanılan sarf malzeme reçetesi. */
+export interface ServiceProductUsage {
+  productId: string;
+  quantity: number;
+}
+
+export type WaitlistStatus = 'WAITING' | 'OFFERED' | 'FULFILLED' | 'CANCELLED' | 'EXPIRED';
+
+export type WaitlistOfferStatus = 'OFFERED' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED';
+
+/** Boşalan slot için gönderilen teklif. */
+export interface WaitlistOffer {
+  id: string;
+  entryId: string;
+  staffId: string;
+  startTime: string;
+  endTime: string;
+  status: WaitlistOfferStatus;
+  expiresAt: string;
+  respondedAt?: string | null;
+  appointmentId?: string | null;
+  createdAt: string;
+}
+
+/** Bekleme listesi kaydı. Küçük `priority` önce teklif alır. */
+export interface WaitlistEntry {
+  id: string;
+  businessId: string;
+  serviceId: string;
+  /** Boş = fark etmez. */
+  staffId?: string | null;
+  customerId?: string | null;
+  manualCustomerId?: string | null;
+  guestName?: string | null;
+  guestPhone?: string | null;
+  fromDate: string;
+  toDate: string;
+  /** Gün içi tercih penceresi "HH:mm"; boş = gün boyu. */
+  earliestTime?: string | null;
+  latestTime?: string | null;
+  status: WaitlistStatus;
+  priority: number;
+  note?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+  service?: { id: string; name: string } | null;
+  staff?: { id: string; firstName: string; lastName: string } | null;
+  customer?: { id: string; firstName: string; lastName: string; phone?: string | null } | null;
+  manualCustomer?: {
+    id: string;
+    firstName: string;
+    lastName?: string | null;
+    phone?: string | null;
+  } | null;
+  offers?: WaitlistOffer[];
+}
