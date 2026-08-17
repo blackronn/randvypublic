@@ -371,8 +371,10 @@ export class AuthService {
       await deleteUserAccount(tx, userId, user.ownedBusiness?.id);
     });
 
-    // Silinen hesabin oturumlari gecersiz kalmali.
-    await revokeRefreshToken(userId);
+    // Refresh token kullanici satirinda tutuluyor; kayit silindigi icin ayrica
+    // iptal etmeye gerek yok. `revokeRefreshToken` burada cagrilirsa silinmis
+    // kaydi guncellemeye calisip hata firlatiyor ve islem basarili olmasina
+    // ragmen kullaniciya "Sunucu hatasi" donuyordu.
   }
 
   async changePassword(userId: string, currentPassword: string, newPassword: string) {
