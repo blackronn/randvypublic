@@ -3,7 +3,7 @@ import { body, param, query } from 'express-validator';
 import { prisma } from '@appointly/database';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
-import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
+import { assertBusinessMember, assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
 import { getIstanbulDateRange } from '../../utils/time.js';
 import { productsService } from './products.service.js';
 
@@ -100,6 +100,24 @@ productsRouter.get(
       getIstanbulDateRange(req.query.to as string).end,
     );
     sendSuccess(res, report);
+  }),
+);
+
+// Hizmetin kayitli sarf recetesini oku. Arayuz secimi geri gosterebilsin diye.
+productsRouter.get(
+  '/service-usages/:serviceId',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
+  [param('businessId').isUUID(), param('serviceId').isUUID()],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const businessId = req.params.businessId as string;
+    await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const usages = await prisma.serviceProductUsage.findMany({
+      where: { serviceId: req.params.serviceId as string, product: { businessId } },
+      select: { productId: true, quantity: true },
+    });
+    sendSuccess(res, { serviceId: req.params.serviceId, usages });
   }),
 );
 

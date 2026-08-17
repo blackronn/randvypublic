@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { packagesService } from '../packages/packages.service.js';
 import { revertCheckoutStock } from '../products/stock.service.js';
 import { revertCouponInTransaction } from '../coupons/coupons.service.js';
+import { revertCommissionsInTransaction } from '../commissions/commissions.service.js';
 import { resolvePaymentStatus } from './sales-policy.js';
 
 /**
@@ -96,6 +97,11 @@ export async function revertCheckoutSideEffects(
       checkout.appointmentId,
       { userId: actor.userId },
     );
+  }
+
+  // 4. Prim ters kaydi — EN SON, cunku digerlerinin sonucunu okur.
+  if (options.scope === 'FULL') {
+    await revertCommissionsInTransaction(tx, checkoutId);
   }
 
   // Kalan tahsilatlara gore odeme durumu. Iptal edilen adisyonun kendi durumu

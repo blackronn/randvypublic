@@ -29,6 +29,24 @@ enum AppointmentStatus {
   CHECKED_OUT
 }
 
+/// Prim kurali neye uygulanir.
+enum CommissionBasis {
+  SERVICE
+  PRODUCT
+  PACKAGE
+}
+
+/// Prim matrahi: satir neti mi, brut kar mi.
+enum CommissionBasisAmount {
+  LINE_NET
+  GROSS_PROFIT
+}
+
+enum CommissionRateType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
 /// Kupon indirim turu.
 enum CouponDiscountType {
   PERCENTAGE
@@ -326,6 +344,9 @@ model Business {
   suppliers         Supplier[]
   stockMovements    StockMovement[]
   coupons           Coupon[]
+  commissionRules   StaffCommissionRule[]
+  commissionEntries StaffCommissionEntry[]
+  commissionPayouts StaffCommissionPayout[]
   subscription      Subscription?
   socialLinks       BusinessSocialLink[]
   manualCustomers   ManualCustomer[]
@@ -423,6 +444,87 @@ model BusinessPortfolioImage {
   @@index([staffId])
   @@index([serviceId])
   @@map("business_portfolio_images")
+}
+
+/// PRIM KURALI. Oncelik: personel+hizmet > personel > hizmet > isletme
+/// varsayilani. Tutarlar KURUS.
+model StaffCommissionRule {
+  id          String              @id @default(uuid()) @db.Uuid
+  businessId  String              @map("business_id") @db.Uuid
+  /// Bos = tum personel.
+  staffId     String?             @map("staff_id") @db.Uuid
+  /// Bos = tum hizmetler/urunler.
+  serviceId   String?             @map("service_id") @db.Uuid
+  /// Kural neye uygulanir.
+  basis       CommissionBasis     @default(SERVICE)
+  /// Matrah: satir neti mi, brut kar mi.
+  basisAmount CommissionBasisAmount @default(LINE_NET)
+  rateType    CommissionRateType  @default(PERCENTAGE)
+  /// Yuzde ise 1-100, sabit ise kurus.
+  rateValue   Int                 @map("rate_value")
+  /// Kademeli kural: donem cirosu bu esigi asinca gecerli olur (kurus).
+  /// Bos = esik yok.
+  thresholdAmount Int?            @map("threshold_amount")
+  isActive    Boolean             @default(true) @map("is_active")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  staff    Staff?   @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  service  Service? @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, isActive])
+  @@index([staffId])
+  @@map("staff_commission_rules")
+}
+
+/// PRIM DEFTERI — append-only. Para hareketi; tetikleyici migration'da.
+/// Duzeltme ters kayitla yapilir.
+model StaffCommissionEntry {
+  id             String   @id @default(uuid()) @db.Uuid
+  businessId     String   @map("business_id") @db.Uuid
+  staffId        String   @map("staff_id") @db.Uuid
+  checkoutId     String?  @map("checkout_id") @db.Uuid
+  checkoutItemId String?  @map("checkout_item_id") @db.Uuid
+  /// Prim matrahi (kurus).
+  baseAmount     Int      @map("base_amount")
+  /// Hesaplanan prim (kurus). Ters kayitta negatif.
+  amount         Int
+  /// Satis anindaki adisyon toplami. Hak edilen tutar okuma aninda
+  /// `amount * tahsilat / checkoutTotal` ile hesaplanir; defter append-only
+  /// oldugu icin hakedis alani GUNCELLENEMEZDI.
+  checkoutTotal  Int      @default(0) @map("checkout_total")
+  ruleId         String?  @map("rule_id") @db.Uuid
+  note           String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  staff    Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, staffId, createdAt])
+  @@index([checkoutId])
+  @@map("staff_commission_entries")
+}
+
+/// Personele yapilan prim odemesi.
+model StaffCommissionPayout {
+  id         String   @id @default(uuid()) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  staffId    String   @map("staff_id") @db.Uuid
+  amount     Int
+  periodFrom DateTime @map("period_from") @db.Timestamptz(3)
+  periodTo   DateTime @map("period_to") @db.Timestamptz(3)
+  /// Kasaya gider olarak yazilan satir.
+  expenseId  String?  @map("expense_id") @db.Uuid
+  note       String?
+  createdById String? @map("created_by_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  staff    Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, staffId, createdAt])
+  @@map("staff_commission_payouts")
 }
 
 /// KUPON — indirim kodu. Para alanlari KURUS.
@@ -792,6 +894,7 @@ model Service {
   campaignServices CampaignService[]
   resourceRequirements ServiceResourceRequirement[]
   waitlistEntries      WaitlistEntry[]
+  commissionRules      StaffCommissionRule[]
   productUsages        ServiceProductUsage[]
   packageTemplateItems PackageTemplateItem[]
   customerPackageItems CustomerPackageItem[]
@@ -878,6 +981,9 @@ model Staff {
   googleCalendarConnections GoogleCalendarConnection[]
   packageTemplateStaff PackageTemplateStaff[]
   waitlistEntries      WaitlistEntry[]
+  commissionRules      StaffCommissionRule[]
+  commissionEntries    StaffCommissionEntry[]
+  commissionPayouts    StaffCommissionPayout[]
   soldCustomerPackages CustomerPackage[] @relation("PackageSellerStaff")
   packageLedgerEntries PackageLedgerEntry[] @relation("PackageLedgerActorStaff")
 

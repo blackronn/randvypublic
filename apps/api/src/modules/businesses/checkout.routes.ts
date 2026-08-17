@@ -18,6 +18,7 @@ import {
 import { revertCheckoutSideEffects } from './checkout-side-effects.js';
 import { applyCheckoutStock } from '../products/stock.service.js';
 import { applyCouponInTransaction } from '../coupons/coupons.service.js';
+import { accrueCommissionsInTransaction } from '../commissions/commissions.service.js';
 import { resolveCheckoutStaffScope } from './checkout-scope.js';
 import { calculateCheckoutTotal, canManageCheckout } from './checkout-policy.js';
 import { packagesService } from '../packages/packages.service.js';
@@ -455,6 +456,10 @@ checkoutRouter.post(
         businessId,
         createdById: req.user!.userId,
       });
+
+      // Prim EN SON: matrahi kendinden onceki tum yan etkilerin sonucundan
+      // turer (urun maliyeti, kupon indiriminin satira dagitilmis payi).
+      await accrueCommissionsInTransaction(tx, { checkoutId: created.id, businessId });
 
       // Tahsilat ayri tabloya yazilir; kasa raporu yalnizca oradan beslenir.
       if (finalPaidAmount > 0) {
