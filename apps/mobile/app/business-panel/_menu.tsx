@@ -260,8 +260,10 @@ export default function MenuScreen() {
               { icon: 'package', iconBg: '#d97706', label: 'Ürünler ve Stok', subtitle: 'Ürün ekle, stok hareketi gir ve kâr raporunu gör', href: '/business-panel/urunler' },
               { icon: 'layers', iconBg: '#0891b2', label: 'Kaynaklar', subtitle: 'Oda, kabin ve cihazları tanımla, hizmetlere bağla', href: '/business-panel/kaynaklar' },
               { icon: 'tag', iconBg: '#e11d48', label: 'Kampanyalar', subtitle: 'Süreli indirim ve hizmet kampanyaları oluştur', href: '/business-panel/campaigns' },
+              { icon: 'percent', iconBg: '#e11d48', label: 'Kuponlar', subtitle: 'İndirim kodu tanımla, adisyonda kullandır', href: '/business-panel/kuponlar' },
               { icon: 'clock', iconBg: '#10b981', label: 'Çalışma Saatleri', subtitle: 'Açılış saatlerini ve tatil günlerini ayarla', href: '/business-panel/settings' },
               { icon: 'users', iconBg: '#f59e0b', label: 'Personel Yönetimi', subtitle: 'Personel ekle, düzenle ve izinleri yönet', href: '/business-panel/staff' },
+              { icon: 'award', iconBg: '#6366f1', label: 'Prim', subtitle: 'Prim kurallarını belirle, hakediş ve ödemeleri takip et', href: '/business-panel/prim' },
               { icon: 'umbrella', iconBg: '#ef4444', label: 'İzinler & Tatiller', subtitle: 'Tatil günlerini işaretle, randevu alınmasını engelle', href: '/business-panel/time-off' },
               { icon: 'briefcase', iconBg: '#3b82f6', label: 'İşletme Bilgileri & Galeri', subtitle: 'İşletme adı, adres, iletişim ve fotoğraflar', href: '/business-panel/profile' },
               { icon: 'grid', iconBg: '#0ea5e9', label: 'Online Randevu Sistemi', subtitle: 'QR kodun ve randevu linkin — kopyala, paylaş', href: '/business-panel/online-randevu' },
@@ -282,6 +284,9 @@ export default function MenuScreen() {
             title: 'Personel',
             items: [
               { icon: 'user', iconBg: '#0c8a5c', label: 'Profilim', subtitle: 'Bio, hizmetler ve çalışma saatlerini düzenle', href: '/business-panel/my-profile' },
+              // Personel yalnizca kendi primini gorur; sunucu ozeti kendi
+              // kaydina daraltiyor, kurallar ucu ise 403 donuyor.
+              { icon: 'award', iconBg: '#6366f1', label: 'Primim', subtitle: 'Tahakkuk eden, hak edilen ve ödenen prim özetin', href: '/business-panel/prim' },
             ] as MenuItem[],
           },
         ]

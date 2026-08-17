@@ -369,6 +369,10 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  /** Kupon kodu. İndirim SUNUCUDA hesaplanır; burada hesap yapılmaz. */
+  const [couponCode, setCouponCode] = useState('');
+  /** Kuponlu kayıt sonrası sunucudan dönen adisyon — indirim/toplam buradan okunur. */
+  const [savedCheckout, setSavedCheckout] = useState<CheckoutItem | null>(null);
 
   // Kalem dökümü yalnızca yeni adisyonda yazılabilir: PATCH ucu `items`
   // kabul etmiyor, düzenlemede seçim sessizce kaybolurdu.
@@ -452,6 +456,11 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
     : (parseFloat(tipCustom) || 0);
   const total = Math.max(0, sub - disc + tipAmt);
 
+  // Kupon yalnızca kalem dökümü olan YENİ adisyonda uygulanabilir: sunucu
+  // kalemsiz adisyonda 422 döner, PATCH ucu ise couponCode kabul etmiyor.
+  const couponAllowed = !checkoutId && lines.length > 0;
+  const trimmedCoupon = couponCode.trim();
+
   const handleSave = async () => {
     if (!business) return;
     if (sub <= 0) { setError('Tutar girin.'); return; }
@@ -468,6 +477,8 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
         paymentMethod: method,
         notes: notes.trim() || undefined,
         serviceName: editableServiceName.trim() || null,
+        // Kupon kodu: indirimi sunucu hesaplar, istemci tutar göndermez.
+        couponCode: couponAllowed && trimmedCoupon ? trimmedCoupon : undefined,
         // Kalem dökümü. Ekranda tutarlar TL, sunucuda kuruş. Kalem varsa
         // sunucu toplamı BUNLARDAN yeniden hesaplar.
         items: lines.length > 0
@@ -490,11 +501,23 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
           notes: payload.notes || null,
           serviceName: payload.serviceName,
         });
-      } else {
-        await api.post(`/api/businesses/${business.id}/checkouts`, payload);
+        await qc.invalidateQueries({ queryKey: ['checkouts', business.id] });
+        await qc.invalidateQueries({ queryKey: ['calendar', business.id] });
+        onDone();
+        return;
       }
+
+      const created = await api
+        .post<{ data: CheckoutItem }>(`/api/businesses/${business.id}/checkouts`, payload)
+        .then(unwrap);
       await qc.invalidateQueries({ queryKey: ['checkouts', business.id] });
       await qc.invalidateQueries({ queryKey: ['calendar', business.id] });
+      // Kupon kullanıldıysa listeye dönmeden önce sunucunun hesapladığı
+      // indirim ve toplam gösterilir.
+      if (payload.couponCode) {
+        setSavedCheckout(created);
+        return;
+      }
       onDone();
     } catch (e: any) {
       setError(e?.response?.data?.message ?? (checkoutId ? 'Adisyon güncellenemedi.' : 'Ödeme alınamadı.'));
@@ -505,6 +528,49 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
 
   if (checkoutId && checkoutLoading) {
     return <div className="p-6 sm:p-8 max-w-2xl"><Skeleton className="h-[640px]" /></div>;
+  }
+
+  // Kuponlu adisyon kaydedildikten sonra: değerler SUNUCUDAN dönen kayıttan
+  // okunur, istemcide yeniden hesaplanmaz.
+  if (savedCheckout) {
+    return (
+      <div className="p-6 sm:p-8 max-w-2xl">
+        <PanelHeader
+          title="Adisyon Oluşturuldu"
+          subtitle={`${trimmedCoupon} kuponu uygulandı`}
+        />
+
+        <div className="bg-white rounded-xl border border-border-soft p-5 space-y-1.5 text-sm">
+          <div className="flex justify-between">
+            <span className="text-ink-dim">Ara Toplam</span>
+            <span className="font-medium">{fmt(savedCheckout.subtotal ?? 0)}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-ink-dim">İndirim (kupon dahil)</span>
+            <span className="font-medium text-danger">-{fmt(savedCheckout.discount ?? 0)}</span>
+          </div>
+          {(savedCheckout.tipAmount ?? 0) > 0 && (
+            <div className="flex justify-between">
+              <span className="text-ink-dim">Bahşiş</span>
+              <span className="font-medium text-success">+{fmt(savedCheckout.tipAmount)}</span>
+            </div>
+          )}
+          <div className="border-t border-border-soft pt-2 mt-2 flex justify-between text-base">
+            <span className="font-semibold">Toplam</span>
+            <span className="font-bold text-primary">{fmt(savedCheckout.total ?? 0)}</span>
+          </div>
+        </div>
+
+        <p className="mt-3 text-xs text-ink-dim leading-5">
+          İndirim tutarı kupon kurallarına göre sunucuda hesaplandı; buradaki rakamlar kaydedilen
+          adisyondan okunuyor.
+        </p>
+
+        <Button className="mt-4" onClick={onDone}>
+          Adisyon listesine dön
+        </Button>
+      </div>
+    );
   }
 
   return (
@@ -647,6 +713,35 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
           </div>
         </div>
 
+        {/* Kupon — yalnızca yeni adisyonda ve kalem dökümü varken */}
+        {!checkoutId && (
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2">
+              Kupon Kodu (isteğe bağlı)
+            </label>
+            <div
+              className={cn(
+                'flex items-center border border-border-soft rounded-lg px-3 max-w-xs focus-within:border-primary',
+                couponAllowed ? 'bg-white' : 'bg-surface-low',
+              )}
+            >
+              <input
+                type="text"
+                value={couponCode}
+                onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                disabled={!couponAllowed}
+                placeholder={couponAllowed ? 'YENI20' : 'Önce hizmet ekleyin'}
+                className="flex-1 py-2.5 text-sm tracking-wide bg-transparent outline-none disabled:cursor-not-allowed"
+              />
+            </div>
+            <p className="text-xs text-ink-dim mt-1.5 leading-5">
+              {couponAllowed
+                ? 'İndirimi sunucu hesaplar; kaydettikten sonra oluşan adisyonun indirim ve toplam değerleri gösterilir. Kupon yalnızca hizmet kalemlerine uygulanır, ürün satırlarına uygulanmaz.'
+                : 'Kupon yalnızca kalem dökümü olan adisyona uygulanabilir: kupon kısıtları (hizmet/kategori) kalemler olmadan değerlendirilemez. Yukarıdan hizmet ekleyince bu alan açılır.'}
+            </p>
+          </div>
+        )}
+
         {/* Bahşiş */}
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2">Bahşiş</label>
@@ -762,6 +857,12 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
             <span className="font-semibold">Toplam</span>
             <span className="font-bold text-primary">₺{total.toFixed(2)}</span>
           </div>
+          {couponAllowed && trimmedCoupon && (
+            <p className="text-xs text-ink-dim leading-5 pt-1">
+              Kupon indirimi bu özete dahil değil: tutarı sunucu hesaplar ve kaydedince kesin toplam
+              gösterilir.
+            </p>
+          )}
         </div>
 
         {error && (

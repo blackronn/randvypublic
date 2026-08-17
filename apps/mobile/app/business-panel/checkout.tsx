@@ -23,6 +23,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
 import { LoadingSpinner } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { getApiError } from '@/utils/api-error';
 import type { PaymentMethod } from '@/constants/payment';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
@@ -467,6 +468,11 @@ function CheckoutForm({
   /** Seçilen hizmetler. Doluysa toplam bunlardan hesaplanır. */
   const [lines, setLines] = useState<SaleLine[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
+  /**
+   * Kupon kodu. İndirim tutarı SUNUCUDA hesaplanır; burada hiçbir hesap
+   * yapılmaz, kaydettikten sonra dönen adisyonun değerleri gösterilir.
+   */
+  const [couponCode, setCouponCode] = useState('');
 
   /**
    * Satisi yapan personel. Randevudan gelindiginde parametreyle dolu gelir;
@@ -608,6 +614,9 @@ function CheckoutForm({
               discount: Math.round((line.discount ?? 0) * 100),
             }))
           : undefined,
+        // Kupon kodu yalnızca kalem dökümü varken gönderilir; kalemsiz adisyonda
+        // sunucu 422 döner.
+        couponCode: lines.length > 0 && couponCode.trim() ? couponCode.trim() : undefined,
       };
       const res = checkout
         ? await api.patch(`/api/businesses/${businessId}/checkouts/${checkout.id}`, {
@@ -620,12 +629,22 @@ function CheckoutForm({
           })
         : await api.post(`/api/businesses/${businessId}/checkouts`, payload);
       // API response shape: { success: true, data: checkout }
-      const saved = res.data?.data ?? res.data;
-      onDone(saved as CheckoutItem);
+      const saved = (res.data?.data ?? res.data) as CheckoutItem;
+      if (payload.couponCode) {
+        // İndirim ve toplam sunucudan gelir; istemcide yeniden hesaplanmaz.
+        Toast.show({
+          type: 'success',
+          text1: 'Kupon uygulandı',
+          text2: `İndirim ₺${((saved.discount ?? 0) / 100).toFixed(2)} · Toplam ₺${((saved.total ?? 0) / 100).toFixed(2)}`,
+        });
+      }
+      onDone(saved);
     } catch (error: unknown) {
+      // Kupon reddi 409 ile ve Türkçe geliyor (süresi dolmuş, hak dolmuş,
+      // seçilen hizmetlerde geçerli değil); mesaj olduğu gibi gösterilir.
       Toast.show({
         type: 'error',
-        text1: apiErrorMessage(error, 'Hata oluştu'),
+        text1: getApiError(error).message,
       });
     } finally {
       setSaving(false);
@@ -743,6 +762,50 @@ function CheckoutForm({
             />
           </View>
         </View>
+
+        {/* ── Kupon ── */}
+        {/* Düzenlemede gösterilmez: PATCH ucu kupon kabul etmiyor, kupon
+            yalnızca adisyon açılırken uygulanabiliyor. */}
+        {!checkout && (
+          <View style={f.section}>
+            <Text style={f.sectionLabel}>KUPON KODU</Text>
+            {lines.length > 0 ? (
+              <>
+                <View style={f.smallInputWrap}>
+                  <Feather
+                    name="tag"
+                    size={14}
+                    color={colors.textTertiary}
+                    style={{ marginRight: spacing[2] }}
+                  />
+                  <TextInput
+                    style={f.smallInput}
+                    value={couponCode}
+                    onChangeText={(value) => setCouponCode(value.toUpperCase().replace(/\s+/g, ''))}
+                    placeholder="YENI20"
+                    placeholderTextColor={colors.textTertiary}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                  />
+                  {couponCode.length > 0 && (
+                    <TouchableOpacity onPress={() => setCouponCode('')} hitSlop={8}>
+                      <Feather name="x" size={16} color={colors.textTertiary} />
+                    </TouchableOpacity>
+                  )}
+                </View>
+                <Text style={f.couponHint}>
+                  İndirimi sunucu hesaplar; tutar kaydettikten sonra fişte görünür.
+                  Kupon yalnızca hizmet kalemlerine uygulanır, ürünlere işlemez.
+                </Text>
+              </>
+            ) : (
+              <Text style={f.couponHint}>
+                Kupon uygulamak için önce yukarıdan hizmet kalemi ekle. Kalem dökümü
+                olmayan adisyonda kuponun hangi hizmete uyduğu belirlenemez.
+              </Text>
+            )}
+          </View>
+        )}
 
         {/* ── Bahşiş ── */}
         <View style={f.section}>
@@ -1355,6 +1418,10 @@ const f = StyleSheet.create({
   },
   dueHint: {
     fontSize: fontSize.xs, color: colors.warning,
+    marginTop: spacing[2], lineHeight: 16,
+  },
+  couponHint: {
+    fontSize: fontSize.xs, color: colors.textTertiary,
     marginTop: spacing[2], lineHeight: 16,
   },
   sectionLabel: {

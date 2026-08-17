@@ -265,6 +265,110 @@ export interface ServiceProductUsage {
   quantity: number;
 }
 
+// ─── Kuponlar ────────────────────────────────────────────────────────────────
+
+export type CouponDiscountType = 'PERCENTAGE' | 'FIXED_AMOUNT';
+
+/**
+ * İndirim kuponu.
+ *
+ * Para alanları KURUŞ (`maxDiscount`, `minSubtotal` ve sabit tutarlı
+ * `discountValue`). Yüzde indirimde `discountValue` kuruş değil, düz sayıdır
+ * (1-100). Kupon yalnızca HİZMET kalemlerine uygulanır; ürün satırları
+ * matrahın dışındadır.
+ */
+export interface BusinessCoupon {
+  id: string;
+  businessId: string;
+  /** Sunucuda büyük harfe normalize edilir. */
+  code: string;
+  description?: string | null;
+  discountType: CouponDiscountType;
+  /** Yüzde ise 1-100 (düz sayı), sabit tutar ise KURUŞ. */
+  discountValue: number;
+  /** Yüzde indirimde üst sınır (KURUŞ). Boş = sınırsız. */
+  maxDiscount?: number | null;
+  /** Asgari uygulanabilir tutar (KURUŞ). */
+  minSubtotal: number;
+  usageLimit?: number | null;
+  perCustomerLimit?: number | null;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  firstTimeOnly: boolean;
+  /** Boş = tüm hizmetlerde geçerli. */
+  serviceIds: string[];
+  categoryIds: string[];
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  _count?: { redemptions: number };
+}
+
+// ─── Prim ────────────────────────────────────────────────────────────────────
+
+export type CommissionBasis = 'SERVICE' | 'PRODUCT' | 'PACKAGE';
+
+/** Prim matrahı: satır neti mi, brüt kâr mı. */
+export type CommissionBasisAmount = 'LINE_NET' | 'GROSS_PROFIT';
+
+export type CommissionRateType = 'PERCENTAGE' | 'FIXED_AMOUNT';
+
+/**
+ * Prim kuralı. Öncelik: personel+hizmet > personel > hizmet > işletme
+ * varsayılanı. `rateValue` yüzdede düz sayı, sabit tutarda KURUŞ;
+ * `thresholdAmount` KURUŞ.
+ */
+export interface StaffCommissionRule {
+  id: string;
+  businessId: string;
+  /** Boş = tüm personel. */
+  staffId?: string | null;
+  /** Boş = tüm hizmetler. */
+  serviceId?: string | null;
+  basis: CommissionBasis;
+  basisAmount: CommissionBasisAmount;
+  rateType: CommissionRateType;
+  rateValue: number;
+  /** Dönem cirosu bu eşiği aşınca geçerli (KURUŞ). Boş = eşik yok. */
+  thresholdAmount?: number | null;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  staff?: { id: string; firstName: string; lastName: string } | null;
+  service?: { id: string; name: string } | null;
+}
+
+/** Personel bazında prim özeti satırı. Tüm tutarlar KURUŞ. */
+export interface CommissionSummaryRow {
+  staffId: string;
+  name: string;
+  /** Tahakkuk eden: adisyon kesildiğinde doğan prim. */
+  accrued: number;
+  /** Hak edilen: tahsilat oranında hak edilmiş kısım. */
+  earned: number;
+  paid: number;
+  balance: number;
+}
+
+export interface CommissionSummary {
+  from: string;
+  to: string;
+  rows: CommissionSummaryRow[];
+}
+
+/** Personele yapılan prim ödemesi. `amount` KURUŞ. */
+export interface StaffCommissionPayout {
+  id: string;
+  businessId: string;
+  staffId: string;
+  amount: number;
+  periodFrom: string;
+  periodTo: string;
+  expenseId?: string | null;
+  note?: string | null;
+  createdAt?: string;
+}
+
 export type WaitlistStatus = 'WAITING' | 'OFFERED' | 'FULFILLED' | 'CANCELLED' | 'EXPIRED';
 
 export type WaitlistOfferStatus = 'OFFERED' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED';

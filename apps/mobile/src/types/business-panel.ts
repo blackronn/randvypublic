@@ -447,6 +447,104 @@ export interface ServiceResourceRequirements {
   resourceIds: string[];
 }
 
+// ─── Kuponlar ───────────────────────────────────────────────────────────────
+
+export type CouponDiscountType = 'PERCENTAGE' | 'FIXED_AMOUNT';
+
+/**
+ * İndirim kuponu.
+ *
+ * `discountValue` iki farklı birim taşır: yüzde indirimde 1-100 arası DÜZ SAYI,
+ * sabit tutar indiriminde KURUŞ. Diğer para alanları (`maxDiscount`,
+ * `minSubtotal`) her zaman kuruş.
+ *
+ * Kupon YALNIZCA hizmet kalemlerine uygulanır; ürün satırları indirim
+ * matrahının dışındadır.
+ */
+export interface PanelCoupon {
+  id: string;
+  businessId: string;
+  code: string;
+  description?: string | null;
+  discountType: CouponDiscountType;
+  discountValue: number;
+  /** Yüzde indirimde üst sınır (kuruş). Sabit tutarda kullanılmaz. */
+  maxDiscount?: number | null;
+  minSubtotal: number;
+  usageLimit?: number | null;
+  perCustomerLimit?: number | null;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  firstTimeOnly: boolean;
+  /** Boş = tüm hizmetlerde geçerli. */
+  serviceIds: string[];
+  /** Boş = tüm kategorilerde geçerli. */
+  categoryIds: string[];
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  _count?: { redemptions: number };
+}
+
+// ─── Prim ───────────────────────────────────────────────────────────────────
+
+export type CommissionBasis = 'SERVICE' | 'PRODUCT' | 'PACKAGE';
+export type CommissionBasisAmount = 'LINE_NET' | 'GROSS_PROFIT';
+export type CommissionRateType = 'PERCENTAGE' | 'FIXED_AMOUNT';
+
+/**
+ * Prim kuralı.
+ *
+ * `rateValue` yüzde oranında 1-100 arası DÜZ SAYI, sabit tutarda KURUŞ (adet
+ * başına). `thresholdAmount` kuruş.
+ */
+export interface PanelCommissionRule {
+  id: string;
+  businessId: string;
+  /** Boş = tüm personel. */
+  staffId?: string | null;
+  /** Boş = tüm hizmetler. */
+  serviceId?: string | null;
+  basis: CommissionBasis;
+  basisAmount: CommissionBasisAmount;
+  rateType: CommissionRateType;
+  rateValue: number;
+  /** Dönem cirosu bu eşiği aşınca kural geçerli olur. Boş = eşik yok. */
+  thresholdAmount?: number | null;
+  isActive: boolean;
+  createdAt: string;
+  staff?: { id: string; firstName: string; lastName: string } | null;
+  service?: { id: string; name: string } | null;
+}
+
+/** Tüm tutarlar KURUŞ. `earned` tahsil edildikçe `accrued`e yaklaşır. */
+export interface CommissionSummaryRow {
+  staffId: string;
+  name: string;
+  accrued: number;
+  earned: number;
+  paid: number;
+  balance: number;
+}
+
+export interface CommissionSummary {
+  from: string;
+  to: string;
+  rows: CommissionSummaryRow[];
+}
+
+/** Tutar KURUŞ. */
+export interface CommissionPayout {
+  id: string;
+  businessId: string;
+  staffId: string;
+  amount: number;
+  periodFrom: string;
+  periodTo: string;
+  note?: string | null;
+  createdAt: string;
+}
+
 // ─── Bekleme Listesi ────────────────────────────────────────────────────────
 
 export type WaitlistStatus = 'WAITING' | 'OFFERED' | 'FULFILLED' | 'CANCELLED' | 'EXPIRED';
