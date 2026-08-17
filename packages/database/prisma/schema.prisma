@@ -29,6 +29,13 @@ enum AppointmentStatus {
   CHECKED_OUT
 }
 
+/// Kaynak turu. Oda/kabin, cihaz veya digeri.
+enum ResourceType {
+  ROOM
+  EQUIPMENT
+  OTHER
+}
+
 /// Adisyon kaleminin turu. PACKAGE degeri paket satisinin kalem dokumu icin.
 enum CheckoutItemType {
   SERVICE
@@ -279,6 +286,7 @@ model Business {
   portfolioImages   BusinessPortfolioImage[]
   serviceCategories ServiceCategory[]
   sections          Section[]
+  resources         Resource[]
   subscription      Subscription?
   socialLinks       BusinessSocialLink[]
   manualCustomers   ManualCustomer[]
@@ -378,6 +386,79 @@ model BusinessPortfolioImage {
   @@map("business_portfolio_images")
 }
 
+/// KAYNAK — oda, kabin, koltuk, cihaz. Personel musait olsa bile kaynak dolu ise
+/// randevu verilemez. Bolume BAGLI DEGIL: v1'de kaynak isletme geneli.
+model Resource {
+  id         String       @id @default(uuid()) @db.Uuid
+  businessId String       @map("business_id") @db.Uuid
+  name       String
+  type       ResourceType @default(ROOM)
+  /// Ayni anda kac randevu barindirabilir. Ornegin iki koltuklu bir oda icin 2.
+  capacity   Int          @default(1)
+  notes      String?
+  sortOrder  Int          @default(0) @map("sort_order")
+  isActive   Boolean      @default(true) @map("is_active")
+  createdAt  DateTime     @default(now()) @map("created_at")
+  updatedAt  DateTime     @updatedAt @map("updated_at")
+
+  business     Business                    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  blackouts    ResourceBlackout[]
+  requirements ServiceResourceRequirement[]
+  allocations  AppointmentResource[]
+
+  @@unique([businessId, name])
+  @@index([businessId, isActive])
+  @@map("resources")
+}
+
+/// Bakim / kullanim disi donemi. Bu araliktaki randevular icin kaynak secilemez.
+model ResourceBlackout {
+  id         String   @id @default(uuid()) @db.Uuid
+  resourceId String   @map("resource_id") @db.Uuid
+  startsAt   DateTime @map("starts_at") @db.Timestamptz(3)
+  endsAt     DateTime @map("ends_at") @db.Timestamptz(3)
+  reason     String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([resourceId, startsAt, endsAt])
+  @@map("resource_blackouts")
+}
+
+/// Hizmetin kullanabilecegi kaynaklar. Birden fazla aday tanimlanabilir;
+/// randevu olusurken musait olan ilki tahsis edilir. Kayit yoksa hizmet
+/// kaynak GEREKTIRMEZ.
+model ServiceResourceRequirement {
+  serviceId  String @map("service_id") @db.Uuid
+  resourceId String @map("resource_id") @db.Uuid
+
+  service  Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@id([serviceId, resourceId])
+  @@index([resourceId])
+  @@map("service_resource_requirements")
+}
+
+/// Randevunun tuttugu kaynak. Zaman araligi randevudan KOPYALANIR: cakisma
+/// sorgusu tek tablodan calissin ve randevu saati degisince tahsis de tasinsin.
+model AppointmentResource {
+  id            String   @id @default(uuid()) @db.Uuid
+  appointmentId String   @map("appointment_id") @db.Uuid
+  resourceId    String   @map("resource_id") @db.Uuid
+  startTime     DateTime @map("start_time")
+  endTime       DateTime @map("end_time")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  resource    Resource    @relation(fields: [resourceId], references: [id], onDelete: Restrict)
+
+  @@unique([appointmentId, resourceId])
+  @@index([resourceId, startTime, endTime])
+  @@map("appointment_resources")
+}
+
 /// BOLUM — hizmet ve kategorilerin ustunde opsiyonel bir organizasyon kati.
 /// "Kadin Bolumu", "Erkek Bolumu" gibi. Muhasebe siniri DEGIL: kasa, abonelik,
 /// musteri defteri ve rapor tektir. Bolum tanimlamayan isletmede tum ilgili
@@ -451,6 +532,7 @@ model Service {
   appointmentServices AppointmentService[]
   portfolioImages BusinessPortfolioImage[]
   campaignServices CampaignService[]
+  resourceRequirements ServiceResourceRequirement[]
   packageTemplateItems PackageTemplateItem[]
   customerPackageItems CustomerPackageItem[]
   checkoutItems        CheckoutItem[]
@@ -611,6 +693,7 @@ model Appointment {
   checkout Checkout?
   services AppointmentService[]
   googleCalendarEvents GoogleCalendarEvent[]
+  resources            AppointmentResource[]
 
   @@index([startTime])
   @@index([businessId])

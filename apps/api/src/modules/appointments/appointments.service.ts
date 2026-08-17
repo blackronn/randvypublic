@@ -40,6 +40,7 @@ import { assertNotNoShowBanned } from './no-show-policy.js';
 import { resolveCampaignPrice } from '../campaigns/campaign-pricing.js';
 import { isWithinPublicBookingWindow } from './booking-window.js';
 import { packagesService } from '../packages/packages.service.js';
+import { allocateResourcesInTransaction } from '../resources/resources.service.js';
 
 const ACTIVE_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.PENDING,
@@ -741,6 +742,15 @@ export class AppointmentsService {
           data: snapshot.rows.map((row) => ({ ...row, appointmentId: created.id })),
         });
         await packagesService.reserveForAppointmentInTransaction(tx, created.id, { userId: customerId });
+        // Oda/kabin/cihaz tahsisi. Hizmete kaynak adayi tanimlanmamissa
+        // hicbir sey yapmaz; kaynak kullanmayan isletmede akis degismez.
+        await allocateResourcesInTransaction(tx, {
+          appointmentId: created.id,
+          businessId: data.businessId,
+          serviceIds: appointmentServices.map((service) => service.id),
+          startTime,
+          endTime,
+        });
         return tx.appointment.findUniqueOrThrow({
           where: { id: created.id },
           include: appointmentInclude,
@@ -1120,6 +1130,13 @@ export class AppointmentsService {
           data: snapshot.rows.map((row) => ({ ...row, appointmentId: created.id })),
         });
         await packagesService.reserveForAppointmentInTransaction(tx, created.id);
+        await allocateResourcesInTransaction(tx, {
+          appointmentId: created.id,
+          businessId: data.businessId,
+          serviceIds: appointmentServices.map((service) => service.id),
+          startTime,
+          endTime,
+        });
         return tx.appointment.findUniqueOrThrow({
           where: { id: created.id },
           include: appointmentInclude,
@@ -1363,6 +1380,16 @@ export class AppointmentsService {
           data: serviceRows.map((row) => ({ ...row, appointmentId: created.id })),
         });
         await packagesService.reserveForAppointmentInTransaction(tx, created.id, { userId });
+        // Panelden zorlanan randevuda (allowOverlap) kaynak kontrolu de atlanir:
+        // isletme kendi kisitini bilerek deliyor.
+        await allocateResourcesInTransaction(tx, {
+          appointmentId: created.id,
+          businessId,
+          serviceIds: appointmentServices.map((service) => service.id),
+          startTime,
+          endTime,
+          skip: data.allowOverlap,
+        });
         return tx.appointment.findUniqueOrThrow({
           where: { id: created.id },
           include: appointmentInclude,
@@ -1849,6 +1876,23 @@ export class AppointmentsService {
           data: { startTime: rowStart, endTime: rowEnd, staffId },
         });
       }
+
+      // Kaynak tahsisi yeni saate tasinir. Once eski tahsis kaldirilir, sonra
+      // yeniden secilir: yeni saatte eski oda dolu olabilir. Tasinmasaydi
+      // randevu yeni saate giderdi ama oda eski saatte tutulu kalirdi.
+      const serviceRows = await tx.appointmentService.findMany({
+        where: { appointmentId },
+        select: { serviceId: true },
+      });
+      await tx.appointmentResource.deleteMany({ where: { appointmentId } });
+      await allocateResourcesInTransaction(tx, {
+        appointmentId,
+        businessId: appointment.businessId,
+        serviceIds: serviceRows.map((row) => row.serviceId),
+        startTime,
+        endTime,
+        skip: allowOverlap,
+      });
 
       return tx.appointment.update({
         where: { id: appointmentId },
