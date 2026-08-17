@@ -341,3 +341,155 @@ export interface CustomerPackageSummary {
 export interface CustomerPackageDetail extends CustomerPackageSummary {
   ledgerEntries: PackageLedgerEntry[];
 }
+
+// ─── Ürünler & Stok ─────────────────────────────────────────────────────────
+
+export type StockMovementType =
+  | 'PURCHASE' | 'SALE' | 'SALE_RETURN' | 'ADJUSTMENT' | 'WASTE' | 'CONSUMPTION';
+
+/**
+ * Elle girilebilen hareket türleri. SALE ve SALE_RETURN adisyondan otomatik
+ * doğar; sunucu bu ikisini 422 ile reddeder.
+ */
+export type ManualStockMovementType = 'PURCHASE' | 'ADJUSTMENT' | 'WASTE' | 'CONSUMPTION';
+
+/** Para alanları KURUŞ (purchasePrice, salePrice). */
+export interface PanelProduct {
+  id: string;
+  businessId: string;
+  supplierId?: string | null;
+  name: string;
+  barcode?: string | null;
+  unit: string;
+  purchasePrice: number;
+  salePrice: number;
+  vatRate: number;
+  stockQuantity: number;
+  criticalLevel: number;
+  isConsumable: boolean;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  supplier?: { id: string; name: string } | null;
+}
+
+/** `quantity` işaretli: girişte pozitif, çıkışta negatif. `unitCost` KURUŞ. */
+export interface PanelStockMovement {
+  id: string;
+  businessId: string;
+  productId: string;
+  type: StockMovementType;
+  quantity: number;
+  unitCost?: number | null;
+  reason?: string | null;
+  checkoutId?: string | null;
+  createdById?: string | null;
+  createdAt: string;
+  product?: { id: string; name: string; unit: string };
+}
+
+/** Tüm tutarlar KURUŞ; `marginPct` yüzde tam sayı. */
+export interface ProductReportRow {
+  productId: string;
+  name: string;
+  quantity: number;
+  revenue: number;
+  cost: number;
+  profit: number;
+  marginPct: number;
+}
+
+export interface ProductReport {
+  from: string;
+  to: string;
+  rows: ProductReportRow[];
+  summary: { revenue: number; cost: number; profit: number };
+}
+
+export interface ServiceProductUsage {
+  productId: string;
+  quantity: number;
+}
+
+// ─── Kaynaklar ──────────────────────────────────────────────────────────────
+
+export type ResourceType = 'ROOM' | 'EQUIPMENT' | 'OTHER';
+
+export interface ResourceBlackout {
+  id: string;
+  resourceId: string;
+  startsAt: string;
+  endsAt: string;
+  reason?: string | null;
+  createdAt: string;
+}
+
+export interface PanelResource {
+  id: string;
+  businessId: string;
+  name: string;
+  type: ResourceType;
+  /** Aynı anda kaç randevu barındırabilir. İki koltuklu bir oda için 2. */
+  capacity: number;
+  notes?: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  /** Yalnızca bugünden sonrası döner. */
+  blackouts?: ResourceBlackout[];
+  _count?: { requirements: number };
+}
+
+/** Boş `resourceIds` = hizmet kaynak GEREKTİRMEZ. */
+export interface ServiceResourceRequirements {
+  serviceId: string;
+  resourceIds: string[];
+}
+
+// ─── Bekleme Listesi ────────────────────────────────────────────────────────
+
+export type WaitlistStatus = 'WAITING' | 'OFFERED' | 'FULFILLED' | 'CANCELLED' | 'EXPIRED';
+export type WaitlistOfferStatus = 'OFFERED' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED';
+
+export interface WaitlistOffer {
+  id: string;
+  entryId: string;
+  staffId: string;
+  startTime: string;
+  endTime: string;
+  status: WaitlistOfferStatus;
+  expiresAt: string;
+  respondedAt?: string | null;
+  appointmentId?: string | null;
+  createdAt: string;
+}
+
+export interface WaitlistEntry {
+  id: string;
+  businessId: string;
+  serviceId: string;
+  /** Boş = fark etmez. */
+  staffId?: string | null;
+  customerId?: string | null;
+  manualCustomerId?: string | null;
+  guestName?: string | null;
+  guestPhone?: string | null;
+  fromDate: string;
+  toDate: string;
+  /** "HH:mm" gün içi tercih penceresi. Boş = gün boyu. */
+  earliestTime?: string | null;
+  latestTime?: string | null;
+  status: WaitlistStatus;
+  /** Küçük önce gelir; eşitlikte oluşturma sırası. */
+  priority: number;
+  note?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  service?: { id: string; name: string } | null;
+  staff?: { id: string; firstName: string; lastName: string } | null;
+  customer?: NamedRef | null;
+  manualCustomer?: NamedRef | null;
+  /** Sunucu yalnızca en son teklifi döner. */
+  offers?: WaitlistOffer[];
+}

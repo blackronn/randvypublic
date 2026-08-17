@@ -244,6 +244,7 @@ export default function MenuScreen() {
         { icon: 'shopping-bag', iconBg: '#10b981', label: 'Adisyon & Satışlar', subtitle: 'Satış oluştur, tahsilat al ve geçmişi gör', href: '/business-panel/checkout' },
         { icon: 'trending-down', iconBg: '#ef4444', label: 'Masraflar', subtitle: 'Gider ekle, kategorilere ayır ve takip et', href: '/business-panel/masraflar' },
         { icon: 'dollar-sign', iconBg: '#0ea5e9', label: 'Kasa Raporu', subtitle: 'Gelir, masraf ve net kasa özeti', href: '/business-panel/kasa-raporu' },
+        { icon: 'clock', iconBg: '#f97316', label: 'Bekleme Listesi', subtitle: 'Yer arayan müşteriler; iptal olunca otomatik teklif gider', href: '/business-panel/bekleme-listesi' },
       ],
     },
     ...(isOwner
@@ -256,6 +257,8 @@ export default function MenuScreen() {
               { icon: 'message-square', iconBg: '#14b8a6', label: 'Müşteri Geri Bildirimleri', subtitle: 'Yorumları ve puanları incele', href: '/business-panel/geri-bildirimler' },
               { icon: 'scissors', iconBg: '#0c8a5c', label: 'Hizmetler Kurulumu', subtitle: 'Hizmet ekle, düzenle ve kategorilere ayır', href: '/business-panel/services' },
               { icon: 'gift', iconBg: '#8b5cf6', label: 'Paketler', subtitle: 'Seans paketleri oluştur, sat ve müşteri paketlerini yönet', href: '/business-panel/paketler' },
+              { icon: 'package', iconBg: '#d97706', label: 'Ürünler ve Stok', subtitle: 'Ürün ekle, stok hareketi gir ve kâr raporunu gör', href: '/business-panel/urunler' },
+              { icon: 'layers', iconBg: '#0891b2', label: 'Kaynaklar', subtitle: 'Oda, kabin ve cihazları tanımla, hizmetlere bağla', href: '/business-panel/kaynaklar' },
               { icon: 'tag', iconBg: '#e11d48', label: 'Kampanyalar', subtitle: 'Süreli indirim ve hizmet kampanyaları oluştur', href: '/business-panel/campaigns' },
               { icon: 'clock', iconBg: '#10b981', label: 'Çalışma Saatleri', subtitle: 'Açılış saatlerini ve tatil günlerini ayarla', href: '/business-panel/settings' },
               { icon: 'users', iconBg: '#f59e0b', label: 'Personel Yönetimi', subtitle: 'Personel ekle, düzenle ve izinleri yönet', href: '/business-panel/staff' },
