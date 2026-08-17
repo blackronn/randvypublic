@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -11,7 +12,6 @@ import {
   TextInput,
   TouchableOpacity,
   View,
-  FlatList,
   Keyboard,
 } from 'react-native';
 import { router } from 'expo-router';
@@ -23,7 +23,6 @@ import { Button } from '@/components/ui';
 import { authService } from '@/services/auth.service';
 import { api } from '@/services/api';
 import { useAuthStore } from '@/stores/auth.store';
-import { usePendingBusiness } from '@/stores/pending-business.store';
 import { getApiError } from '@/utils/api-error';
 import { LocationPickerModal } from '@/components/LocationPickerModal';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
@@ -42,7 +41,13 @@ interface PlaceDetails {
   geometry: { location: { lat: number; lng: number } };
   address_components: { long_name: string; short_name: string; types: string[] }[];
 }
-interface Category { id: string; name: string; children?: { id: string; name: string }[] }
+interface Category {
+  id: string;
+  name: string;
+  slug?: string | null;
+  iconUrl?: string | null;
+  children?: CategoryOption[];
+}
 
 function parseAddr(comps: PlaceDetails['address_components']) {
   let street = '', num = '', city = '', district = '', postalCode = '';
@@ -58,54 +63,15 @@ function parseAddr(comps: PlaceDetails['address_components']) {
   return { street: num ? `${street} No:${num}` : street, city, district, postalCode };
 }
 
-// ─── Category Modal ───────────────────────────────────────────────────────────
-function CategoryModal({ visible, categories, selected, onSelect, onClose }: {
-  visible: boolean;
-  categories: { id: string; name: string }[];
-  selected: string;
-  onSelect: (id: string, name: string) => void;
-  onClose: () => void;
-}) {
-  return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={cm.overlay}>
-        <View style={cm.sheet}>
-          <View style={cm.header}>
-            <Text style={cm.title}>Kategori Seçin</Text>
-            <Pressable onPress={onClose} hitSlop={10}>
-              <Feather name="x" size={20} color={colors.textSecondary} />
-            </Pressable>
-          </View>
-          <FlatList
-            data={categories}
-            keyExtractor={i => i.id}
-            contentContainerStyle={{ paddingBottom: 32 }}
-            renderItem={({ item }) => (
-              <TouchableOpacity style={cm.item} activeOpacity={0.7}
-                onPress={() => { onSelect(item.id, item.name); onClose(); }}>
-                <Text style={[cm.itemText, item.id === selected && { color: colors.primary }]}>
-                  {item.name}
-                </Text>
-                {item.id === selected
-                  ? <Feather name="check" size={16} color={colors.primary} />
-                  : <Feather name="chevron-right" size={16} color={colors.textTertiary} />}
-              </TouchableOpacity>
-            )}
-            ItemSeparatorComponent={() => <View style={cm.sep} />}
-          />
-        </View>
-      </View>
-    </Modal>
-  );
-}
+/** Modal kabugu — adresi elle girme penceresi kullanir. */
 const cm = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: colors.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '72%' },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing[4], paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: colors.border + '33' },
+  header: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: spacing[4], paddingVertical: 16,
+    borderBottomWidth: 1, borderBottomColor: colors.border + '33',
+  },
   title: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-  item: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing[4], paddingVertical: 14 },
-  itemText: { fontSize: fontSize.sm, fontWeight: fontWeight.medium, color: colors.textPrimary, flex: 1 },
-  sep: { height: 1, backgroundColor: colors.border + '22', marginLeft: spacing[4] },
 });
 
 /** Manuel adres modalındaki "haritadan seç" bağlantısı. */
@@ -158,23 +124,71 @@ function FieldLabel({ label, optional, required }: { label: string; optional?: b
   );
 }
 
+type Step = 1 | 2 | 3 | 4 | 5;
+
+/** Kategori kartinda gorsel gostermek icin gereken alanlar. */
+interface CategoryOption {
+  id: string;
+  name: string;
+  slug?: string | null;
+  iconUrl?: string | null;
+}
+
+/** Kategori gorselleri web ile ayni proxy'den gelir. */
+const SITE_URL = process.env.EXPO_PUBLIC_SITE_URL ?? 'https://randvy.com';
+const CATEGORY_IMAGE_VERSION = '20260719';
+
+function categoryImageUrl(category: CategoryOption): string | undefined {
+  const adminImage = category.iconUrl?.trim();
+  if (adminImage) return adminImage;
+  if (!category.slug) return undefined;
+  return `${SITE_URL}/api/category-images/${category.slug}?v=${CATEGORY_IMAGE_VERSION}`;
+}
+
+/** Girilen numarayi "+90 5XX XXX XX XX" bicimine getirir. */
+function formatOwnerPhone(raw: string): string {
+  const d = raw.replace(/\D/g, '').slice(-10);
+  if (d.length < 10) return raw.trim();
+  return `+90 ${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}`;
+}
+
 // ─── Main ─────────────────────────────────────────────────────────────────────
 export default function RegisterBusinessScreen() {
   const isLoggedIn = useAuthStore(st => st.isAuthenticated);
   const updateUser = useAuthStore(st => st.updateUser);
-  const { setPending } = usePendingBusiness();
+  const login = useAuthStore(st => st.login);
 
   const [apiError, setApiError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
 
+  /**
+   * Kurulum adimlari:
+   *  1 Hesap + yasal onay · 2 Dogrulama · 3 Isletme adi/adres · 4 Kategori · 5 Iletisim
+   *
+   * Giris yapmis kullanici (musteri hesabindan isletme aciyor) hesap ve
+   * dogrulama adimlarina ihtiyac duymaz, dogrudan isletme adimindan baslar.
+   */
+  const [step, setStep] = useState<Step>(isLoggedIn ? 3 : 1);
+  const [otp, setOtp] = useState('');
+  const [resendCountdown, setResendCountdown] = useState(0);
+  const [resendMessage, setResendMessage] = useState('');
+
+  useEffect(() => {
+    if (resendCountdown <= 0) return;
+    const timer = setInterval(() => setResendCountdown(s => (s <= 1 ? 0 : s - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [resendCountdown]);
+
   // ── Categories ──
-  const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
-  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [categories, setCategories] = useState<CategoryOption[]>([]);
   useEffect(() => {
     api.get('/api/categories').then((res: any) => {
       const cats: Category[] = res.data?.data ?? [];
-      setCategories(cats.flatMap(c => [{ id: c.id, name: c.name }, ...(c.children ?? [])]));
+      setCategories(cats.flatMap(c => [
+        { id: c.id, name: c.name, slug: c.slug, iconUrl: c.iconUrl },
+        ...(c.children ?? []),
+      ]));
     }).catch(() => {});
   }, []);
 
@@ -191,7 +205,6 @@ export default function RegisterBusinessScreen() {
   const [bizName, setBizName] = useState('');
   const [bizPlaceId, setBizPlaceId] = useState('');
   const [bizCatId, setBizCatId] = useState('');
-  const [bizCatName, setBizCatName] = useState('');
   const [bizPhone, setBizPhone] = useState('');
   const [bizEmail, setBizEmail] = useState('');
   const [bizWebsite, setBizWebsite] = useState('');
@@ -306,6 +319,45 @@ export default function RegisterBusinessScreen() {
     setTimeout(() => setShowLocationPicker(true), 400);
   };
 
+  // ── Adim dogrulamalari ──
+  /** 1. adim: hesap alanlari + yasal onay. */
+  const validateAccount = () => {
+    const e: Record<string, string> = {};
+    if (!ownerFirst.trim()) e.ownerFirst = 'Ad gerekli';
+    if (!ownerLast.trim()) e.ownerLast = 'Soyad gerekli';
+    if (!ownerEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) e.ownerEmail = 'Geçerli e-posta girin';
+    if (ownerPhone.replace(/\D/g, '').length < 10) e.ownerPhone = 'Geçerli cep telefonu girin (10 hane)';
+    if (ownerPass.length < 8) e.ownerPass = 'En az 8 karakter';
+    else if (!/[A-Z]/.test(ownerPass)) e.ownerPass = 'Büyük harf içermeli';
+    else if (!/[a-z]/.test(ownerPass)) e.ownerPass = 'Küçük harf içermeli';
+    else if (!/[0-9]/.test(ownerPass)) e.ownerPass = 'Rakam içermeli';
+    if (ownerPass !== ownerPassConfirm) e.ownerPassConfirm = 'Şifreler eşleşmiyor';
+    if (!termsAccepted) e.terms = 'İşletme Üyelik Sözleşmesi kabul edilmelidir.';
+    setErrs(e);
+    return Object.keys(e).length === 0;
+  };
+
+  /** 3. adim: isletme adi ve adres (koordinat sart, yoksa haritada gorunmez). */
+  const validateNameAddress = () => {
+    const e: Record<string, string> = {};
+    if (!bizName.trim()) e.name = 'İşletme adı gerekli';
+    if (!bizAddr.city.trim()) e.address = 'İl gerekli';
+    if (!bizAddr.street.trim()) e.address = 'Açık adres gerekli';
+    if (bizAddr.latitude == null || bizAddr.longitude == null) e.address = 'Konumu haritadan seçin';
+    setErrs(e);
+    return Object.keys(e).length === 0;
+  };
+
+  /** 5. adim: iletisim. */
+  const validateContact = () => {
+    const e: Record<string, string> = {};
+    const ph = bizPhone.replace(/\D/g, '');
+    if (!ph || ph.length < 10) e.phone = 'Geçerli telefon girin (10 hane)';
+    if (bizEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bizEmail.trim())) e.bizEmail = 'Geçerli e-posta girin';
+    setErrs(e);
+    return Object.keys(e).length === 0;
+  };
+
   // ── Validate ──
   const validate = () => {
     const e: Record<string, string> = {};
@@ -341,6 +393,112 @@ export default function RegisterBusinessScreen() {
     return Object.keys(e).length === 0;
   };
 
+  /** 1. adim: hesap alanlarini dogrular; kayit son adimda yapilir. */
+  const submitAccount = () => {
+    Keyboard.dismiss();
+    if (!validateAccount()) return;
+    setApiError('');
+    setStep(2);
+  };
+
+  /**
+   * Son adim: hesabi olusturur ve dogrulama koduna gecer.
+   *
+   * Kayit ve dogrulama bilerek en sona birakildi. Basta yapildiginda kurulum
+   * yarida kalirsa ortada dogrulanmamis bir hesap kaliyordu; ayrica telefon
+   * veya e-posta cakismasi, kullanici hicbir isletme bilgisi girmeden hata
+   * olarak donuyordu.
+   */
+  const startVerification = async () => {
+    Keyboard.dismiss();
+    if (!validateContact()) return;
+    setApiError('');
+    setSubmitting(true);
+    const normalizedPhone = `+90${ownerPhone.replace(/\D/g, '').slice(-10)}`;
+    try {
+      await authService.register({
+        firstName: ownerFirst.trim(),
+        lastName: ownerLast.trim(),
+        email: ownerEmail.trim(),
+        password: ownerPass,
+        phone: normalizedPhone,
+        role: 'BUSINESS_OWNER',
+        termsAccepted: true,
+        termsVersion: '2026-07-10',
+      });
+      setResendCountdown(60);
+      setStep(5);
+    } catch (err) {
+      const { status } = getApiError(err);
+      if (status === 409) {
+        try {
+          await authService.login({ email: ownerEmail.trim(), password: ownerPass });
+          setApiError('Bu hesap zaten doğrulanmış. Giriş yaparak devam et.');
+        } catch (loginError) {
+          const failure = getApiError(loginError);
+          if (failure.status === 403 && failure.message.toLocaleLowerCase('tr').includes('doğrulanmamış')) {
+            await authService.resendVerification(ownerEmail.trim());
+            setResendCountdown(60);
+            setStep(5);
+            return;
+          }
+          // Hesap var ama sifre tutmuyor: dogrulanmis mi bilemiyoruz. Kodu yine de
+          // gonderip dogrulama adimina geciyoruz — kod yalnizca e-postanin/telefonun
+          // sahibine ulasir ve dogrulama oturumu kendisi acar, sifreye gerek kalmaz.
+          try {
+            await authService.resendVerification(ownerEmail.trim());
+            setApiError('Bu e-posta zaten kayıtlı. Sahibiysen gönderdiğimiz kodla devam edebilirsin.');
+            setResendCountdown(60);
+            setStep(5);
+          } catch {
+            setApiError('Bu e-posta veya telefon başka bir hesapta kayıtlı. Mevcut hesabınla giriş yap.');
+          }
+        }
+      } else {
+        setApiError(getApiError(err).message);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  /** 2. adim: dogrulama. Basarili olunca oturum acilir ve isletme adimina gecilir. */
+  const submitOtp = async () => {
+    Keyboard.dismiss();
+    if (otp.trim().length < 4) return;
+    setApiError('');
+    setSubmitting(true);
+    try {
+      // Dogrulama token dondurur; sonraki adimlarda bu oturum kullanilir.
+      // `verifyEmail` token'lari yalnizca DONDURUR, saklamaz. Store'a yazilmazsa
+      // istek araci Authorization basligini ekleyemiyor ve hemen ardindan gelen
+      // isletme olusturma istegi "yetkilendirme token'i gerekli" ile donuyordu.
+      const auth = await authService.verifyEmail(otp.trim(), ownerEmail.trim());
+      await login({
+        user: auth.user,
+        accessToken: auth.accessToken,
+        refreshToken: auth.refreshToken,
+      });
+      await handleSubmit();
+    } catch (err) {
+      setApiError(getApiError(err).message || 'Doğrulama başarısız. Kodu kontrol et.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const resendCode = async () => {
+    if (resendCountdown > 0) return;
+    setResendMessage('');
+    try {
+      await authService.resendVerification(ownerEmail.trim());
+      setResendMessage('Yeni doğrulama kodu gönderildi.');
+      setResendCountdown(60);
+    } catch (err) {
+      setResendMessage(getApiError(err).message || 'Kod gönderilemedi.');
+    }
+  };
+
   // ── Submit ──
   const handleSubmit = async () => {
     Keyboard.dismiss();
@@ -360,68 +518,32 @@ export default function RegisterBusinessScreen() {
     };
 
     try {
-      if (isLoggedIn) {
-        await api.post('/api/businesses', bizPayload);
-        // Müşteri hesabının üzerine açıldıysa rol backend'de BUSINESS_OWNER'a
-        // yükseliyor. Store'daki eski rolle panele girilirse yetki kontrolleri
-        // kullanıcıyı geri atar; önce kullanıcıyı tazeliyoruz.
-        try {
-          const me = await authService.getMe();
-          await updateUser(me);
-        } catch {
-          /* tazeleme başarısızsa panel kendi sorgusuyla toparlar */
-        }
-        Toast.show({
-          type: 'success',
-          text1: 'İşletmen oluşturuldu! 🎉',
-          text2: 'İşletme panelin kullanıma hazır',
-        });
-        router.replace('/business-panel');
-      } else {
-        setPending(bizPayload);
-        const normalizedOwnerPhone = `+90${ownerPhone.replace(/\D/g, '').slice(-10)}`;
-        await authService.register({
-          firstName: ownerFirst.trim(),
-          lastName: ownerLast.trim(),
-          email: ownerEmail.trim(),
-          password: ownerPass,
-          phone: normalizedOwnerPhone,
-          role: 'BUSINESS_OWNER',
-          termsAccepted: true,
-          termsVersion: '2026-07-10',
-        });
-        router.push({
-          pathname: '/(auth)/verify-email',
-          params: { email: ownerEmail.trim(), phone: normalizedOwnerPhone },
-        });
+      // Bu noktada oturum daima aciktir: dogrulama adimi tamamlanmadan buraya
+      // gelinmiyor. Onceden `isLoggedIn` kontrolu vardi ama dogrulamanin actigi
+      // oturum React durumuna henuz yansimamis olabiliyordu; bayrak eski degerde
+      // kalinca kayit ISTEGI TEKRAR gonderiliyor ve "e-posta zaten kayitli"
+      // hatasi aliniyordu.
+      await api.post('/api/businesses', bizPayload);
+      // Musteri hesabinin uzerine acildiysa rol backend'de BUSINESS_OWNER'a
+      // yukseliyor; eski rolle panele girilirse yetki kontrolleri geri atar.
+      try {
+        const me = await authService.getMe();
+        await updateUser(me);
+      } catch {
+        /* tazeleme basarisizsa panel kendi sorgusuyla toparlar */
       }
+      Toast.show({
+        type: 'success',
+        text1: 'İşletmen oluşturuldu! 🎉',
+        text2: 'İşletme panelin kullanıma hazır',
+      });
+      router.replace('/business-panel');
     } catch (err) {
-      const { status, message } = getApiError(err);
-      if (status === 409 && !isLoggedIn) {
-        try {
-          await authService.login({ email: ownerEmail.trim(), password: ownerPass });
-          setApiError('Bu hesap zaten doğrulanmış. Giriş yaparak devam et.');
-        } catch (loginError) {
-          const loginFailure = getApiError(loginError);
-          if (
-            loginFailure.status === 403
-            && loginFailure.message.toLocaleLowerCase('tr').includes('doğrulanmamış')
-          ) {
-            await authService.resendVerification(ownerEmail.trim());
-            router.push({
-              pathname: '/(auth)/verify-email',
-              params: {
-                email: ownerEmail.trim(),
-                phone: `+90${ownerPhone.replace(/\D/g, '').slice(-10)}`,
-              },
-            });
-            return;
-          }
-          setApiError('Bu e-posta veya telefon başka bir hesapta kayıtlı. Mevcut hesabınla giriş yap.');
-        }
-      } else {
-        setApiError(message);
-      }
+      const { message } = getApiError(err);
+      // Bu asamada yalnizca isletme olusturma istegi yapiliyor; hesap zaten
+      // acilmis ve dogrulanmis oluyor, dolayisiyla kayit kurtarma yollari
+      // burada gecerli degil.
+      setApiError(message);
     } finally {
       setSubmitting(false);
     }
@@ -458,6 +580,9 @@ export default function RegisterBusinessScreen() {
             </View>
           ) : null}
 
+
+          {step === 1 && (
+            <>
           {/* ══════════════════════════════════════════════════════════════
               1. İŞLETME SAHİBİ (sadece giriş yapmamışsa)
           ══════════════════════════════════════════════════════════════ */}
@@ -533,7 +658,60 @@ export default function RegisterBusinessScreen() {
               </View>
             </View>
           )}
+            <View style={s.legalBlock}>
+              <Text style={s.legalText}>
+                Kişisel veri işlemleri için{' '}
+                <Text
+                  style={s.legalLink}
+                  onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/privacy')}
+                >
+                  KVKK Aydınlatma Metni
+                </Text>
+                &apos;ni inceleyebilirsiniz.
+              </Text>
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: termsAccepted }}
+                style={s.termsRow}
+                onPress={() => {
+                  setTermsAccepted((value) => !value);
+                  setErrs((current) => ({ ...current, terms: '' }));
+                }}
+              >
+                <Feather
+                  name={termsAccepted ? 'check-square' : 'square'}
+                  size={20}
+                  color={termsAccepted ? colors.primary : colors.textTertiary}
+                />
+                <Text style={s.legalText}>
+                  <Text
+                    style={s.legalLink}
+                    onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/terms')}
+                  >
+                    İşletme Üyelik Sözleşmesi
+                  </Text>
+                  &apos;ni okudum ve kabul ediyorum.
+                </Text>
+              </Pressable>
+              {errs.terms ? <Text style={s.errText}>{errs.terms}</Text> : null}
+            </View>
+            <Button
+              title={submitting ? 'Kaydediliyor…' : 'Devam Et'}
+              onPress={() => submitAccount()}
+              loading={submitting}
+              fullWidth
+            />
+              {!isLoggedIn && <Pressable onPress={() => router.push('/(auth)/login' as any)} style={s.footer}>
+                <Text style={s.footerText}>
+                  Zaten hesabın var mı?{' '}
+                  <Text style={s.footerLink}>Giriş Yap</Text>
+                </Text>
+              </Pressable>}
+            </>
+          )}
 
+          {step === 2 && (
+            <>
           {/* ══════════════════════════════════════════════════════════════
               2. İŞLETME BİLGİLERİ
           ══════════════════════════════════════════════════════════════ */}
@@ -648,22 +826,99 @@ export default function RegisterBusinessScreen() {
               )}
             </View>
 
-            {/* Kategori */}
-            <View style={{ gap: 6 }}>
-              <FieldLabel label="İşletme Kategorisi" required />
-              <TouchableOpacity
-                style={[s.inputRow, errs.cat ? s.fieldErr : null]}
-                onPress={() => { Keyboard.dismiss(); setShowCategoryModal(true); }}
-                activeOpacity={0.7}
-              >
-                <Feather name="tag" size={16} color={colors.textTertiary} />
-                <Text style={[s.inputText, { color: bizCatId ? colors.textPrimary : colors.textTertiary }]}>
-                  {bizCatName || 'Kuaför, Güzellik, Masaj…'}
-                </Text>
-                <Feather name="chevron-down" size={16} color={colors.textTertiary} />
-              </TouchableOpacity>
-              {errs.cat && <Text style={s.errText}>{errs.cat}</Text>}
+          </View>
+          {/* ══════════════════════════════════════════════════════════════
+              3. ADRES (Google'dan otomatik dolar veya elle)
+          ══════════════════════════════════════════════════════════════ */}
+          {(bizAddr.street || bizAddr.city) ? (
+            <View style={s.section}>
+              <SectionHeader icon="map-pin" label="Adres" num={isLoggedIn ? 2 : 3} />
+              <View style={s.addrCard}>
+                <View style={{ gap: 8 }}>
+                  <View style={s.addrRow}>
+                    <Text style={s.addrLabel}>Sokak</Text>
+                    <TextInput style={s.addrInput} value={bizAddr.street} onChangeText={v => setBizAddr(a => ({ ...a, street: v }))} placeholder="Sokak / Cadde" placeholderTextColor={colors.textTertiary} />
+                  </View>
+                  <View style={s.addrRow}>
+                    <Text style={s.addrLabel}>İlçe</Text>
+                    <TextInput style={s.addrInput} value={bizAddr.district} onChangeText={v => setBizAddr(a => ({ ...a, district: v }))} placeholder="İlçe" placeholderTextColor={colors.textTertiary} />
+                  </View>
+                  <View style={s.addrRow}>
+                    <Text style={s.addrLabel}>Şehir</Text>
+                    <TextInput style={s.addrInput} value={bizAddr.city} onChangeText={v => setBizAddr(a => ({ ...a, city: v }))} placeholder="Şehir" placeholderTextColor={colors.textTertiary} />
+                  </View>
+                </View>
+                {bizAddr.latitude != null && bizAddr.longitude != null ? (
+                  <View style={s.addrCoordRow}>
+                    <Text style={s.addrCoord}>📍 {bizAddr.latitude.toFixed(5)}, {bizAddr.longitude.toFixed(5)}</Text>
+                    <TouchableOpacity onPress={() => setShowLocationPicker(true)} hitSlop={8}>
+                      <Text style={s.addrCoordAction}>Haritada düzenle</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <TouchableOpacity style={s.pickLocationBtn} onPress={() => setShowLocationPicker(true)}>
+                    <Feather name="map-pin" size={16} color={colors.primary} />
+                    <Text style={s.pickLocationText}>Konumu haritadan seç</Text>
+                  </TouchableOpacity>
+                )}
+                {errs.address ? <Text style={s.errText}>{errs.address}</Text> : null}
+              </View>
             </View>
+          ) : null}
+            <Button
+              title="Devam Et"
+              onPress={() => { if (validateNameAddress()) setStep(3); }}
+              fullWidth
+            />
+            </>
+          )}
+
+          {step === 3 && (
+            <>
+            <View style={s.section}>
+              <SectionHeader icon="grid" label="Kategori" num={isLoggedIn ? 2 : 3} />
+              <View style={s.catGrid}>
+                {categories.map((cat) => {
+                  const img = categoryImageUrl(cat);
+                  const active = bizCatId === cat.id;
+                  return (
+                    <TouchableOpacity
+                      key={cat.id}
+                      style={[s.catCard, active ? s.catCardActive : null]}
+                      onPress={() => { setBizCatId(cat.id); }}
+                      activeOpacity={0.8}
+                    >
+                      {img ? (
+                        <Image source={{ uri: img }} style={s.catImage} resizeMode="cover" />
+                      ) : (
+                        <View style={[s.catImage, { backgroundColor: colors.border }]} />
+                      )}
+                      <View style={s.catLabelRow}>
+                        <Text style={s.catLabel} numberOfLines={1}>{cat.name}</Text>
+                        {active ? <Feather name="check" size={14} color={colors.primary} /> : null}
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              {categories.length === 0 ? <Text style={s.helper}>Kategoriler yükleniyor…</Text> : null}
+            </View>
+            <Button
+              title="Devam Et"
+              onPress={() => setStep(4)}
+              disabled={!bizCatId}
+              fullWidth
+            />
+            </>
+          )}
+
+          {step === 4 && (
+            <>
+          {/* ══════════════════════════════════════════════════════════════
+              2. İŞLETME BİLGİLERİ
+          ══════════════════════════════════════════════════════════════ */}
+          <View style={s.section}>
+            <SectionHeader icon="briefcase" label="İşletme Bilgileri" num={isLoggedIn ? 1 : 2} />
 
             {/* Telefon */}
             <View style={{ gap: 6 }}>
@@ -720,7 +975,6 @@ export default function RegisterBusinessScreen() {
                 </View>
               </View>
             </View>
-
             {/* Açıklama */}
             <View style={{ gap: 6 }}>
               <FieldLabel label="İşletme Açıklaması" optional />
@@ -734,115 +988,53 @@ export default function RegisterBusinessScreen() {
               />
             </View>
           </View>
-
-          {/* ══════════════════════════════════════════════════════════════
-              3. ADRES (Google'dan otomatik dolar veya elle)
-          ══════════════════════════════════════════════════════════════ */}
-          {(bizAddr.street || bizAddr.city) ? (
-            <View style={s.section}>
-              <SectionHeader icon="map-pin" label="Adres" num={isLoggedIn ? 2 : 3} />
-              <View style={s.addrCard}>
-                <View style={{ gap: 8 }}>
-                  <View style={s.addrRow}>
-                    <Text style={s.addrLabel}>Sokak</Text>
-                    <TextInput style={s.addrInput} value={bizAddr.street} onChangeText={v => setBizAddr(a => ({ ...a, street: v }))} placeholder="Sokak / Cadde" placeholderTextColor={colors.textTertiary} />
-                  </View>
-                  <View style={s.addrRow}>
-                    <Text style={s.addrLabel}>İlçe</Text>
-                    <TextInput style={s.addrInput} value={bizAddr.district} onChangeText={v => setBizAddr(a => ({ ...a, district: v }))} placeholder="İlçe" placeholderTextColor={colors.textTertiary} />
-                  </View>
-                  <View style={s.addrRow}>
-                    <Text style={s.addrLabel}>Şehir</Text>
-                    <TextInput style={s.addrInput} value={bizAddr.city} onChangeText={v => setBizAddr(a => ({ ...a, city: v }))} placeholder="Şehir" placeholderTextColor={colors.textTertiary} />
-                  </View>
-                </View>
-                {bizAddr.latitude != null && bizAddr.longitude != null ? (
-                  <View style={s.addrCoordRow}>
-                    <Text style={s.addrCoord}>📍 {bizAddr.latitude.toFixed(5)}, {bizAddr.longitude.toFixed(5)}</Text>
-                    <TouchableOpacity onPress={() => setShowLocationPicker(true)} hitSlop={8}>
-                      <Text style={s.addrCoordAction}>Haritada düzenle</Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : (
-                  <TouchableOpacity style={s.pickLocationBtn} onPress={() => setShowLocationPicker(true)}>
-                    <Feather name="map-pin" size={16} color={colors.primary} />
-                    <Text style={s.pickLocationText}>Konumu haritadan seç</Text>
-                  </TouchableOpacity>
-                )}
-                {errs.address ? <Text style={s.errText}>{errs.address}</Text> : null}
-              </View>
-            </View>
-          ) : null}
-
-          {/* ── Submit ── */}
-          <View style={{ paddingHorizontal: spacing[1], paddingTop: spacing[2] }}>
-            <View style={s.legalBlock}>
-              <Text style={s.legalText}>
-                Kişisel veri işlemleri için{' '}
-                <Text
-                  style={s.legalLink}
-                  onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/privacy')}
-                >
-                  KVKK Aydınlatma Metni
-                </Text>
-                &apos;ni inceleyebilirsiniz.
-              </Text>
-              <Pressable
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: termsAccepted }}
-                style={s.termsRow}
-                onPress={() => {
-                  setTermsAccepted((value) => !value);
-                  setErrs((current) => ({ ...current, terms: '' }));
-                }}
-              >
-                <Feather
-                  name={termsAccepted ? 'check-square' : 'square'}
-                  size={20}
-                  color={termsAccepted ? colors.primary : colors.textTertiary}
-                />
-                <Text style={s.legalText}>
-                  <Text
-                    style={s.legalLink}
-                    onPress={() => void WebBrowser.openBrowserAsync('https://randvy.com/legal/terms')}
-                  >
-                    İşletme Üyelik Sözleşmesi
-                  </Text>
-                  &apos;ni okudum ve kabul ediyorum.
-                </Text>
-              </Pressable>
-              {errs.terms ? <Text style={s.errText}>{errs.terms}</Text> : null}
-            </View>
             <Button
-              title={submitting ? 'Kaydediliyor…' : isLoggedIn ? 'İşletmemi Oluştur' : 'Hesap Aç & İşletmeyi Kaydet'}
-              onPress={handleSubmit}
+              title={submitting ? 'Kaydediliyor…' : 'Kaydı Tamamla'}
+              onPress={() => { void startVerification(); }}
               loading={submitting}
-              disabled={submitting || !termsAccepted}
               fullWidth
-              size="lg"
             />
+            </>
+          )}
 
-            {!isLoggedIn && (
-              <Pressable onPress={() => router.push('/(auth)/login' as any)} style={s.footer}>
-                <Text style={s.footerText}>
-                  Zaten hesabın var mı?{' '}
-                  <Text style={s.footerLink}>Giriş Yap</Text>
+          {step === 5 && (
+            <>
+            <View style={s.section}>
+              <SectionHeader icon="shield" label="Doğrulama" num={1} />
+              <Text style={s.helper}>
+                {formatOwnerPhone(ownerPhone)} numarasına gönderdiğimiz kodu gir.
+              </Text>
+              <View style={s.inputRow}>
+                <TextInput
+                  style={s.inputText}
+                  value={otp}
+                  onChangeText={(t) => setOtp(t.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="000000"
+                  placeholderTextColor={colors.textTertiary}
+                  keyboardType="number-pad"
+                />
+              </View>
+              <Button
+                title={submitting ? 'Doğrulanıyor…' : 'Doğrula ve İşletmeyi Oluştur'}
+                onPress={() => void submitOtp()}
+                loading={submitting}
+                disabled={otp.length < 4}
+                fullWidth
+              />
+              {resendMessage ? <Text style={s.helper}>{resendMessage}</Text> : null}
+              <Pressable onPress={() => void resendCode()} disabled={resendCountdown > 0}>
+                <Text style={s.legalLink}>
+                  {resendCountdown > 0 ? `Tekrar gönder (${resendCountdown}s)` : 'Kodu tekrar gönder'}
                 </Text>
               </Pressable>
-            )}
-          </View>
+            </View>
+            </>
+          )}
+
 
           <View style={{ height: 40 }} />
         </ScrollView>
       </KeyboardAvoidingView>
-
-      <CategoryModal
-        visible={showCategoryModal}
-        categories={categories}
-        selected={bizCatId}
-        onSelect={(id, name) => { setBizCatId(id); setBizCatName(name); }}
-        onClose={() => setShowCategoryModal(false)}
-      />
       <Modal visible={showManualAddress} animationType="slide" transparent onRequestClose={closeManualAddress}>
         <KeyboardAvoidingView
           style={mm.flex}
@@ -1061,5 +1253,18 @@ const s = StyleSheet.create({
 
   footer: { alignItems: 'center', paddingVertical: spacing[5] },
   footerText: { fontSize: fontSize.sm, color: colors.textSecondary },
+  helper: { fontSize: fontSize.xs, color: colors.textSecondary, lineHeight: 18 },
+  catGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[3] },
+  catCard: {
+    width: '47%', borderRadius: radius.lg, overflow: 'hidden',
+    borderWidth: 2, borderColor: colors.border, backgroundColor: colors.white,
+  },
+  catCardActive: { borderColor: colors.primary },
+  catImage: { width: '100%', aspectRatio: 4 / 3 },
+  catLabelRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    gap: 4, paddingHorizontal: spacing[3], paddingVertical: spacing[2],
+  },
+  catLabel: { flex: 1, fontSize: fontSize.sm, fontWeight: fontWeight.medium, color: colors.textPrimary },
   footerLink: { color: colors.primary, fontWeight: fontWeight.semibold },
 });

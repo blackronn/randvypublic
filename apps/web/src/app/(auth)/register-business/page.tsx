@@ -1,15 +1,31 @@
 'use client';
+/**
+ * İşletme Kaydı — 5 adımlı kurulum
+ *
+ *  1. Hesap bilgileri + KVKK aydınlatma metni ve işletme üyelik sözleşmesi onayı
+ *  2. Doğrulama kodu (doğrulama başarılı olunca oturum otomatik açılır)
+ *  3. İşletme adı — Google Places araması adresi de doldurur
+ *  4. Kategori seçimi (fotoğraflı)
+ *  5. İletişim bilgileri ve açıklama → işletme oluşturulur
+ *
+ * Hesap 1. adımın sonunda açılır; işletme ise ancak doğrulama bitip oturum
+ * açıldıktan sonra oluşturulur, çünkü `POST /api/businesses` kimlik doğrulama
+ * ister. Bu sıralama sayesinde doğrulanmamış hesapla yarım işletme kaydı oluşmaz.
+ */
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Search, MapPin, ChevronDown, ChevronLeft } from '@/components/icons';
+import { MapPin, ChevronLeft, Check } from '@/components/icons';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { LegalConsent } from '@/components/auth/LegalConsent';
 import { LEGAL } from '@/lib/legal-info';
+import { useVerifyEmail } from '@/hooks/useAuth';
+import { useAuthStore } from '@/stores/auth.store';
+import { categoryImage } from '@/lib/category-images';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
@@ -41,6 +57,7 @@ const accountSchema = z
   });
 
 type AccountForm = z.infer<typeof accountSchema>;
+type Step = 1 | 2 | 3 | 4 | 5;
 
 interface PlacePrediction {
   place_id: string;
@@ -53,17 +70,21 @@ interface AddressState {
   latitude: number | null; longitude: number | null;
 }
 
+interface CategoryOption {
+  id: string;
+  name: string;
+  slug?: string | null;
+  iconUrl?: string | null;
+}
+
 const emptyAddress: AddressState = { street: '', city: '', district: '', postalCode: '', latitude: null, longitude: null };
+const RESEND_COOLDOWN = 60;
+const TOTAL_STEPS = 5;
 
 // ── Password strength ─────────────────────────────────────────────────────────
 
 function PasswordStrength({ pw }: { pw: string }) {
-  const checks = [
-    pw.length >= 8,
-    /[A-Z]/.test(pw),
-    /[a-z]/.test(pw),
-    /[0-9]/.test(pw),
-  ];
+  const checks = [pw.length >= 8, /[A-Z]/.test(pw), /[a-z]/.test(pw), /[0-9]/.test(pw)];
   const score = checks.filter(Boolean).length;
   if (!pw) return null;
   const colors = ['bg-danger', 'bg-warning', 'bg-warning', 'bg-success', 'bg-success'];
@@ -71,7 +92,7 @@ function PasswordStrength({ pw }: { pw: string }) {
   return (
     <div className="mt-2 space-y-1">
       <div className="flex gap-1">
-        {[1,2,3,4].map((i) => (
+        {[1, 2, 3, 4].map((i) => (
           <div
             key={i}
             className={cn('h-1 flex-1 rounded-full transition-colors', i <= score ? colors[score] : 'bg-surface-dim')}
@@ -87,75 +108,120 @@ function PasswordStrength({ pw }: { pw: string }) {
 
 // ── Step dots ─────────────────────────────────────────────────────────────────
 
-function StepDots({ step }: { step: 1 | 2 }) {
+function StepDots({ step }: { step: Step }) {
   return (
-    <div className="flex items-center justify-center gap-2 mb-8">
-      <div className={cn('h-2 rounded-full transition-all', step === 1 ? 'w-6 bg-primary' : 'w-2 bg-primary')} />
-      <div className="w-8 h-px bg-border-soft" />
-      <div className={cn('h-2 rounded-full transition-all', step === 2 ? 'w-6 bg-primary' : 'w-2 bg-border-soft')} />
+    <div className="flex items-center justify-center gap-1.5 mb-8">
+      {Array.from({ length: TOTAL_STEPS }, (_, i) => i + 1).map((n) => (
+        <div
+          key={n}
+          className={cn(
+            'h-2 rounded-full transition-all',
+            n === step ? 'w-6 bg-primary' : n < step ? 'w-2 bg-primary' : 'w-2 bg-border-soft',
+          )}
+        />
+      ))}
     </div>
   );
+}
+
+/** Girilen numarayi "+90 5XX XXX XX XX" bicimine getirir. */
+function formatOwnerPhone(raw: string): string {
+  const d = raw.replace(/\D/g, '').slice(-10);
+  if (d.length < 10) return raw.trim();
+  return `+90 ${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}`;
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 export default function RegisterBusinessPage() {
   const router = useRouter();
-  const [step, setStep] = useState<1 | 2>(1);
+  const verifyEmail = useVerifyEmail();
+  const user = useAuthStore((s) => s.user);
+
+  const [step, setStep] = useState<Step>(1);
   const [accountData, setAccountData] = useState<AccountForm | null>(null);
   const [apiError, setApiError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Step 2 — business fields
-  const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
-  const [categoryId, setCategoryId] = useState('');
-  const [categoryName, setCategoryName] = useState('');
-  const [showCatDropdown, setShowCatDropdown] = useState(false);
-  const [phone, setPhone] = useState('');
-  const [website, setWebsite] = useState('');
+  // Adım 2 — doğrulama
+  const [otp, setOtp] = useState('');
+  const [resendCountdown, setResendCountdown] = useState(0);
+  const [resendMessage, setResendMessage] = useState('');
 
-  // Google Places
+  // Adım 3 — işletme adı + adres (Google Places)
   const [searchInput, setSearchInput] = useState('');
   const [predictions, setPredictions] = useState<PlacePrediction[]>([]);
   const [showPredictions, setShowPredictions] = useState(false);
   const [loadingSearch, setLoadingSearch] = useState(false);
   const [placeId, setPlaceId] = useState('');
   const [address, setAddress] = useState<AddressState>(emptyAddress);
-  const [placeConfirmed, setPlaceConfirmed] = useState(false);
-  const [bizErrors, setBizErrors] = useState<Record<string, string>>({});
-  const [consent, setConsent] = useState(false);
   const [manualAddress, setManualAddress] = useState(false);
+
+  // Adım 4 — kategori
+  const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [categoryId, setCategoryId] = useState('');
+
+  // Adım 5 — iletişim
+  const [phone, setPhone] = useState('');
+  const [businessEmail, setBusinessEmail] = useState('');
+  const [website, setWebsite] = useState('');
+  const [description, setDescription] = useState('');
+
+  const [consent, setConsent] = useState(false);
+  const [bizErrors, setBizErrors] = useState<Record<string, string>>({});
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Step 1 form
   const { register, handleSubmit, watch, formState: { errors } } = useForm<AccountForm>({
     resolver: zodResolver(accountSchema),
     defaultValues: {
-      firstName: '',
-      lastName: '',
-      email: '',
-      ownerPhone: '',
-      password: '',
-      passwordConfirm: '',
+      firstName: '', lastName: '', email: '', ownerPhone: '', password: '', passwordConfirm: '',
     },
     mode: 'onChange',
   });
   const password = watch('password');
 
-  // Load categories
+  // Kategoriler — alt kategoriler de düzleştirilerek listelenir.
   useEffect(() => {
     api.get('/api/categories')
       .then((r) => {
-        const cats = (r.data?.data ?? []) as { id: string; name: string; children?: { id: string; name: string }[] }[];
-        setCategories(cats.flatMap((c) => [{ id: c.id, name: c.name }, ...(c.children ?? [])]));
+        const cats = (r.data?.data ?? []) as (CategoryOption & { children?: CategoryOption[] })[];
+        setCategories(cats.flatMap((c) => [
+          { id: c.id, name: c.name, slug: c.slug, iconUrl: c.iconUrl },
+          ...(c.children ?? []),
+        ]));
       })
       .catch(() => {});
   }, []);
 
-  // Google Places autocomplete
+  /**
+   * Oturum açıkken bu sayfaya gelinirse hesap adımları atlanır.
+   *
+   * Kullanıcı doğrulama kodunu yazmak yerine e-postadaki linke tıklarsa
+   * `/verify-email` sayfasında doğrulanıp giriş yapmış olarak buraya döner;
+   * o durumda baştan başlatmak yerine işletme adımından devam ettirilir.
+   * Zaten işletmesi olan biri ise panele gönderilir.
+   */
+  useEffect(() => {
+    if (!user) return;
+    api.get('/api/auth/me')
+      .then((r) => {
+        if (r.data?.data?.ownedBusiness) router.replace('/business-panel');
+        else setStep((current) => (current === 1 ? 3 : current));
+      })
+      .catch(() => setStep((current) => (current === 1 ? 3 : current)));
+    // Yalnızca ilk yüklemede; adım değişimleri bu kontrolü tetiklememeli.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (resendCountdown <= 0) return;
+    const timer = window.setInterval(() => setResendCountdown((s) => (s <= 1 ? 0 : s - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCountdown]);
+
+  // ── Google Places ──────────────────────────────────────────────────────────
   const handleSearch = useCallback((text: string) => {
     setSearchInput(text);
-    setPlaceConfirmed(false);
     setPlaceId('');
     setAddress(emptyAddress);
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -192,81 +258,42 @@ export default function RegisterBusinessPage() {
       }
       setAddress({
         street: streetNum ? `${street} No:${streetNum}` : (street || d.formatted_address),
-        city,
-        district,
-        postalCode: '',
+        city, district, postalCode: '',
         latitude: d.geometry?.location?.lat || null,
         longitude: d.geometry?.location?.lng || null,
       });
-      if (d.formatted_phone_number && !phone)
-        setPhone(d.formatted_phone_number.replace(/\s/g, ''));
+      // Google'dan gelen iletişim bilgileri son adıma ön dolgu olur.
+      if (d.formatted_phone_number && !phone) setPhone(d.formatted_phone_number.replace(/\s/g, ''));
       if (d.website && !website) setWebsite(d.website);
-    } catch { /* still mark selected */ }
-    setPlaceConfirmed(true);
+    } catch { /* adres elle düzenlenebilir */ }
   };
 
-  // Validate step 2
-  const validateBiz = () => {
-    const errs: Record<string, string> = {};
-    if (!searchInput.trim()) errs.name = 'İşletme adı gerekli';
-    else if (!manualAddress && !placeId) errs.name = 'Listeden bir işletme seçin veya adresi elle girin';
-    if (manualAddress && !address.city.trim()) errs.city = 'İl gerekli';
-    if (manualAddress && !address.street.trim()) errs.street = 'Açık adres gerekli';
-    if (!categoryId) errs.category = 'Kategori seçin';
-    if (!phone.replace(/\D/g, '') || phone.replace(/\D/g, '').length < 10)
-      errs.phone = 'Geçerli telefon numarası girin (10 hane)';
-    if (!consent) errs.consent = 'Devam etmek için yasal metinleri onaylamanız gerekir.';
-    setBizErrors(errs);
-    return Object.keys(errs).length === 0;
-  };
-
-  const handleStep1 = handleSubmit((data) => {
+  // ── Adım 1: hesap ──────────────────────────────────────────────────────────
+  // ── Adım 1: hesap bilgileri (kayıt henüz yapılmaz) ─────────────────────────
+  const submitAccount = handleSubmit((data) => {
+    if (!consent) {
+      setBizErrors({ consent: 'Devam etmek için yasal metinleri onaylamanız gerekir.' });
+      return;
+    }
+    setApiError('');
+    setBizErrors({});
     setAccountData(data);
     setStep(2);
-    setApiError('');
   });
 
-  const handleStep2 = async () => {
-    if (!validateBiz() || !accountData) return;
+  /**
+   * Son adım: hesabı oluşturur ve doğrulama koduna geçer.
+   *
+   * Kayıt ve doğrulama bilerek en sona bırakıldı. Baştan yapıldığında kurulum
+   * yarıda kalırsa ortada doğrulanmamış bir hesap kalıyordu; ayrıca telefon
+   * veya e-posta çakışması, kullanıcı hiçbir işletme bilgisi girmeden hata
+   * olarak dönüyordu.
+   */
+  const startVerification = async () => {
+    if (!accountData || !validateContact()) return;
     setApiError('');
     setSubmitting(true);
     try {
-      let resolvedAddress = address;
-      if ((!address.latitude || !address.longitude) && address.city && address.street) {
-        try {
-          const text = [address.street, address.district, address.city, address.postalCode, 'Türkiye'].filter(Boolean).join(', ');
-          const geocode: any = await api.get(`/api/places/geocode?address=${encodeURIComponent(text)}`);
-          const coords = geocode.data?.data;
-          if (coords?.latitude && coords?.longitude) {
-            resolvedAddress = { ...address, latitude: coords.latitude, longitude: coords.longitude };
-            setAddress(resolvedAddress);
-          }
-        } catch { /* Koordinatsız kayıt backend tarafından desteklenir. */ }
-      }
-      // İşletme verisini doğrulama tamamlanana kadar sakla. Bunu hesap isteğinden
-      // önce yapıyoruz; yarım kalmış doğrulanmamış hesap kurtarılırken de veri
-      // kaybolmadan doğrulama ekranına dönebilsin.
-      localStorage.setItem(
-        'pendingBusiness',
-        JSON.stringify({
-          name:        searchInput.trim(),
-          categoryId,
-          phone:       `+90${phone.replace(/\D/g, '').slice(-10)}`,
-          website:     website.trim() || undefined,
-          googlePlaceId: placeId || undefined,
-          address: {
-            street:    resolvedAddress.street,
-            city:      resolvedAddress.city,
-            district:  resolvedAddress.district || undefined,
-            postalCode: resolvedAddress.postalCode || undefined,
-            latitude:  resolvedAddress.latitude,
-            longitude: resolvedAddress.longitude,
-          },
-        }),
-      );
-
-      // Hesabı oluştur (BUSINESS_OWNER). Doğrulama öncelikle kullanıcının
-      // kendi WhatsApp numarasına, teslim edilemezse e-posta adresine gider.
       await api.post('/api/auth/register', {
         firstName: accountData.firstName,
         lastName:  accountData.lastName,
@@ -277,59 +304,167 @@ export default function RegisterBusinessPage() {
         termsAccepted: true,
         termsVersion: LEGAL.versions.businessMembership,
       });
-
-      // 3. Doğrulama sayfasına yönlendir (kod gir → otomatik giriş → işletme oluşturulur)
-      router.push(`/verify-email?email=${encodeURIComponent(accountData.email)}&next=business`);
+      setResendCountdown(RESEND_COOLDOWN);
+      setStep(5);
     } catch (e: any) {
-      const detailMsg = e.response?.data?.details?.[0]?.message;
-      const msg = detailMsg ?? e.response?.data?.message ?? e.response?.data?.error ?? 'Kayıt başarısız';
-      if (e.response?.status === 409 && accountData) {
-        // Aynı kişi doğrulama ekranını kapattıysa şifresi mevcut hesapla
-        // eşleşir. Login'in 403/UNVERIFIED cevabı kimliği güvenle doğrular;
-        // farklı e-posta/şifreyle kayıtlı bir numara bu yoldan kurtarılamaz.
+      if (e.response?.status === 409) {
         try {
-          await api.post('/api/auth/login', {
-            email: accountData.email,
-            password: accountData.password,
-          });
-          setApiError('Bu hesap zaten doğrulanmış. Giriş yaparak devam et.');
+          await api.post('/api/auth/login', { email: accountData.email, password: accountData.password });
+          setApiError('Bu hesap zaten doğrulanmış. Giriş yaparak devam edebilirsin.');
         } catch (loginError: any) {
-          const loginStatus = loginError?.response?.status;
-          const loginMessage = String(loginError?.response?.data?.message ?? '');
-          if (loginStatus === 403 && loginMessage.toLocaleLowerCase('tr').includes('doğrulanmamış')) {
+          const message = String(loginError?.response?.data?.message ?? '');
+          if (loginError?.response?.status === 403 && message.toLocaleLowerCase('tr').includes('doğrulanmamış')) {
             await api.post('/api/auth/resend-verification', { email: accountData.email });
-            router.push(`/verify-email?email=${encodeURIComponent(accountData.email)}&next=business`);
+            setResendCountdown(RESEND_COOLDOWN);
+            setStep(5);
             return;
           }
-          setApiError('Bu e-posta veya telefon başka bir hesapta kayıtlı. Mevcut hesabınla giriş yap.');
+          // Hesap var ama sifre tutmuyor: dogrulanmis mi bilemiyoruz. Kodu yine de
+          // gonderip dogrulama adimina geciyoruz — kod yalnizca e-postanin/telefonun
+          // sahibine ulasir ve dogrulama oturumu kendisi acar, sifreye gerek kalmaz.
+          try {
+            await api.post('/api/auth/resend-verification', { email: accountData.email });
+            setApiError('Bu e-posta zaten kayıtlı. Sahibiysen gönderdiğimiz kodla devam edebilirsin.');
+            setResendCountdown(RESEND_COOLDOWN);
+            setStep(5);
+          } catch {
+            setApiError('Bu e-posta veya telefon başka bir hesapta kayıtlı. Mevcut hesabınla giriş yap.');
+          }
         }
       } else {
-        setApiError(msg);
+        const detail = e.response?.data?.details?.[0]?.message;
+        setApiError(detail ?? e.response?.data?.message ?? e.response?.data?.error ?? 'Kayıt başarısız');
       }
     } finally {
       setSubmitting(false);
     }
   };
 
+  // ── Adım 2: doğrulama ──────────────────────────────────────────────────────
+  const submitOtp = async () => {
+    if (!accountData || otp.trim().length < 4) return;
+    setApiError('');
+    setSubmitting(true);
+    try {
+      // Doğrulama token döndürür ve oturumu açar; sonraki adımlar bu oturumu kullanır.
+      // Doğrulama oturumu açar; işletme hemen ardından bu oturumla oluşturulur.
+      await verifyEmail.mutateAsync({ token: otp.trim(), email: accountData.email });
+      await createBusiness();
+    } catch (e: any) {
+      setApiError(e?.response?.data?.message ?? 'Doğrulama başarısız. Kodu kontrol et.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const resendCode = async () => {
+    if (!accountData || resendCountdown > 0) return;
+    setResendMessage('');
+    try {
+      const response = await api.post('/api/auth/resend-verification', { email: accountData.email });
+      setResendMessage(
+        response.data?.data?.message
+          ?? 'Yeni doğrulama kodunu WhatsApp ile, ulaştırılamazsa e-posta ile gönderdik.',
+      );
+      setResendCountdown(RESEND_COOLDOWN);
+    } catch (e: any) {
+      setResendMessage(e?.response?.data?.message ?? 'Kod yeniden gönderilemedi. Tekrar dene.');
+    }
+  };
+
+  // ── Adım 3: işletme adı ────────────────────────────────────────────────────
+  const submitName = () => {
+    const errs: Record<string, string> = {};
+    if (!searchInput.trim()) errs.name = 'İşletme adı gerekli';
+    else if (!manualAddress && !placeId) errs.name = 'Listeden bir işletme seçin veya adresi elle girin';
+    if (manualAddress && !address.city.trim()) errs.city = 'İl gerekli';
+    if (manualAddress && !address.street.trim()) errs.street = 'Açık adres gerekli';
+    setBizErrors(errs);
+    if (Object.keys(errs).length === 0) setStep(3);
+  };
+
+  // ── Adım 5: işletmeyi oluştur ──────────────────────────────────────────────
+  /** İletişim alanlarının kontrolü — kayıt isteğinden önce çalışır. */
+  const validateContact = () => {
+    const errs: Record<string, string> = {};
+    if (!phone.replace(/\D/g, '') || phone.replace(/\D/g, '').length < 10)
+      errs.phone = 'Geçerli telefon numarası girin (10 hane)';
+    if (businessEmail.trim() && !/^\S+@\S+\.\S+$/.test(businessEmail.trim()))
+      errs.email = 'Geçerli bir e-posta girin';
+    setBizErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
+  /** Doğrulama tamamlandıktan sonra işletmeyi oluşturur. */
+  const createBusiness = async () => {
+    try {
+      let resolved = address;
+      if ((!address.latitude || !address.longitude) && address.city && address.street) {
+        try {
+          const text = [address.street, address.district, address.city, address.postalCode, 'Türkiye']
+            .filter(Boolean).join(', ');
+          const geocode: any = await api.get(`/api/places/geocode?address=${encodeURIComponent(text)}`);
+          const coords = geocode.data?.data;
+          if (coords?.latitude && coords?.longitude) {
+            resolved = { ...address, latitude: coords.latitude, longitude: coords.longitude };
+            setAddress(resolved);
+          }
+        } catch { /* Koordinatsız kayıt backend tarafından desteklenir. */ }
+      }
+
+      await api.post('/api/businesses', {
+        name: searchInput.trim(),
+        categoryId,
+        phone: `+90${phone.replace(/\D/g, '').slice(-10)}`,
+        email: businessEmail.trim() || undefined,
+        website: website.trim() || undefined,
+        description: description.trim() || undefined,
+        googlePlaceId: placeId || undefined,
+        address: {
+          street: resolved.street,
+          city: resolved.city,
+          district: resolved.district || undefined,
+          postalCode: resolved.postalCode || undefined,
+          latitude: resolved.latitude,
+          longitude: resolved.longitude,
+        },
+      });
+      router.push('/business-panel');
+    } catch (e: any) {
+      const detail = e.response?.data?.details?.[0]?.message;
+      setApiError(detail ?? e.response?.data?.message ?? 'İşletme oluşturulamadı');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const TITLES: Record<Step, { title: string; subtitle: string }> = {
+    1: { title: 'İşletme Hesabı', subtitle: 'Önce hesabını oluşturalım.' },
+    2: { title: 'İşletme Adı', subtitle: 'Google’dan seç, adres otomatik dolsun.' },
+    3: { title: 'Kategori', subtitle: 'İşletmen hangi alanda hizmet veriyor?' },
+    4: { title: 'İletişim', subtitle: 'Müşterilerin sana nasıl ulaşacak?' },
+    5: {
+      title: 'Doğrulama',
+      subtitle: accountData
+        ? `${formatOwnerPhone(accountData.ownerPhone)} numarasına gönderdiğimiz kodu gir.`
+        : 'Telefonuna gönderdiğimiz kodu gir.',
+    },
+  };
+
   return (
     <div>
-      {step === 1 ? (
-        <>
-          <h1 className="text-3xl font-bold mb-1">İşletme Hesabı</h1>
-          <p className="text-ink-dim mb-6 text-sm">Hesap + işletmeni birlikte oluştur.</p>
-        </>
-      ) : (
-        <div className="mb-6">
+      <div className="mb-6">
+        {step > 2 && (
           <button
-            onClick={() => setStep(1)}
+            onClick={() => setStep((s) => (s - 1) as Step)}
             className="flex items-center gap-1 text-sm text-ink-dim hover:text-ink mb-4"
           >
             <ChevronLeft size={16} /> Geri
           </button>
-          <h1 className="text-3xl font-bold mb-1">İşletme Bilgileri</h1>
-          <p className="text-ink-dim text-sm">Google’dan otomatik doldur, düzenle.</p>
-        </div>
-      )}
+        )}
+        <h1 className="text-3xl font-bold mb-1">{TITLES[step].title}</h1>
+        <p className="text-ink-dim text-sm">{TITLES[step].subtitle}</p>
+      </div>
 
       <StepDots step={step} />
 
@@ -339,261 +474,200 @@ export default function RegisterBusinessPage() {
         </div>
       )}
 
-      {/* ── STEP 1 ── */}
+      {/* ── ADIM 1: Hesap ── */}
       {step === 1 && (
-        <form onSubmit={handleStep1} className="space-y-4">
+        <form onSubmit={submitAccount} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <Input label="Ad" placeholder="Adınız" {...register('firstName')} error={errors.firstName?.message} />
             <Input label="Soyad" placeholder="Soyadınız" {...register('lastName')} error={errors.lastName?.message} />
           </div>
-          <Input label="E-posta" type="email" placeholder="ornek@email.com" autoComplete="email" {...register('email')} error={errors.email?.message} />
+          <Input label="E-posta" type="email" placeholder="ornek@mail.com" {...register('email')} error={errors.email?.message} />
+          <Input label="Cep Telefonu" type="tel" placeholder="5XX XXX XX XX" {...register('ownerPhone')} error={errors.ownerPhone?.message} />
           <div>
-            <Input
-              label="Cep Telefonu *"
-              type="tel"
-              placeholder="5XX XXX XX XX"
-              autoComplete="tel"
-              required
-              {...register('ownerPhone')}
-              error={errors.ownerPhone?.message}
-            />
-            <p className="mt-1 text-xs text-ink-dim">
-              Doğrulama kodunu önce bu numaraya WhatsApp ile göndereceğiz.
-            </p>
-          </div>
-          <div>
-            <Input label="Şifre" type="password" placeholder="••••••••" autoComplete="new-password" {...register('password')} error={errors.password?.message} />
+            <Input label="Şifre" type="password" placeholder="••••••••" {...register('password')} error={errors.password?.message} />
             <PasswordStrength pw={password} />
           </div>
-          <Input label="Şifre tekrar" type="password" placeholder="••••••••" autoComplete="new-password" {...register('passwordConfirm')} error={errors.passwordConfirm?.message} />
-          <Button type="submit" fullWidth size="lg" className="mt-2">
-            İleri
+          <Input label="Şifre Tekrar" type="password" placeholder="••••••••" {...register('passwordConfirm')} error={errors.passwordConfirm?.message} />
+
+          <LegalConsent checked={consent} onChange={setConsent} error={bizErrors.consent} business />
+
+          <Button type="submit" loading={submitting} fullWidth size="lg" className="mt-2">
+            Devam Et
           </Button>
+          <p className="text-center text-sm text-ink-dim">
+            Zaten hesabın var mı?{' '}
+            <Link href="/login" className="text-primary font-medium hover:underline">Giriş yap</Link>
+          </p>
         </form>
       )}
 
-      {/* ── STEP 2 ── */}
+      {/* ── ADIM 2: İşletme adı + adres ── */}
       {step === 2 && (
         <div className="space-y-4">
-          {/* İşletme adı + autocomplete */}
-          <div>
-            <label className="block text-sm font-medium text-ink-mid mb-1.5">İşletme Adı</label>
-            <div className={cn(
-              'flex items-center gap-2 h-11 px-3 rounded-lg border bg-white',
-              bizErrors.name ? 'border-danger' : 'border-border-soft focus-within:border-primary',
-            )}>
-              <Search size={15} className="text-ink-dim shrink-0" />
-              <input
-                type="text"
-                className="flex-1 bg-transparent outline-none text-sm"
-                placeholder="İşletme adını yazın, listeden seçin"
-                value={searchInput}
-                onChange={(e) => (manualAddress ? setSearchInput(e.target.value) : handleSearch(e.target.value))}
-                autoComplete="off"
-              />
-              {loadingSearch && (
-                <div className="w-4 h-4 rounded-full border-2 border-primary border-t-transparent animate-spin shrink-0" />
-              )}
-            </div>
-            {bizErrors.name && <p className="text-xs text-danger mt-1">{bizErrors.name}</p>}
-
-            {/* Autocomplete dropdown */}
-            {!manualAddress && showPredictions && predictions.length > 0 && (
-              <div className="mt-1 border border-border-soft rounded-lg overflow-hidden shadow-card bg-white z-10 relative">
-                {predictions.map((p, i) => (
+          <div className="relative">
+            <Input
+              label="İşletme Adı"
+              placeholder="İşletmeni ara..."
+              value={searchInput}
+              onChange={(e) => handleSearch(e.target.value)}
+              error={bizErrors.name}
+            />
+            {loadingSearch && <p className="text-xs text-ink-dim mt-1">Aranıyor…</p>}
+            {showPredictions && predictions.length > 0 && (
+              <div className="absolute z-10 w-full mt-1 bg-white border border-border-soft rounded-lg shadow-lg max-h-64 overflow-auto">
+                {predictions.map((p) => (
                   <button
                     key={p.place_id}
                     type="button"
                     onClick={() => void handleSelectPlace(p)}
-                    className={cn(
-                      'w-full text-left px-3 py-3 hover:bg-surface-low transition-colors flex items-start gap-2',
-                      i > 0 && 'border-t border-border-soft',
-                    )}
+                    className="w-full text-left px-3 py-2.5 hover:bg-surface-low border-b border-border-soft last:border-0"
                   >
-                    <MapPin size={13} className="text-primary shrink-0 mt-0.5" />
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-ink truncate">{p.structured_formatting.main_text}</p>
-                      <p className="text-xs text-ink-dim truncate">{p.structured_formatting.secondary_text}</p>
-                    </div>
+                    <p className="text-sm font-medium">{p.structured_formatting.main_text}</p>
+                    <p className="text-xs text-ink-dim">{p.structured_formatting.secondary_text}</p>
                   </button>
                 ))}
               </div>
             )}
-
-            {/* Confirmed badge */}
-            {placeConfirmed && (
-              <div className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-success bg-emerald-50 px-2.5 py-1 rounded-full">
-                <span className="w-1.5 h-1.5 rounded-full bg-success block shrink-0" />
-                Google’dan otomatik dolduruldu
-              </div>
-            )}
-
-            {/* Konum bulunamazsa: manuel adres */}
-            {!manualAddress && (
-              <button
-                type="button"
-                onClick={() => { setManualAddress(true); setShowPredictions(false); setPlaceId(''); }}
-                className="mt-2 text-xs font-medium text-primary hover:text-primary-700"
-              >
-                {placeConfirmed && (!address.latitude || !address.longitude)
-                  ? 'Konum tam çekilemedi — adresi veya pini düzelt'
-                  : 'İşletmeni bulamadın mı? Adresi elle gir'}
-              </button>
-            )}
-
-            {manualAddress && (
-              <div className="mt-3 space-y-2.5 p-3 rounded-lg border border-border-soft bg-surface-low/40">
-                <p className="text-xs text-ink-dim">
-                  Adresi elle gir. Haritadaki kesin konumu daha sonra panelden ayarlayabilirsin.
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    placeholder="İl (örn. İstanbul)"
-                    value={address.city}
-                    onChange={(e) => setAddress((a) => ({ ...a, city: e.target.value }))}
-                    className="h-10 px-3 rounded-lg border border-border-soft text-sm bg-white focus:outline-none focus:border-primary"
-                  />
-                  <input
-                    placeholder="İlçe (örn. Kadıköy)"
-                    value={address.district}
-                    onChange={(e) => setAddress((a) => ({ ...a, district: e.target.value }))}
-                    className="h-10 px-3 rounded-lg border border-border-soft text-sm bg-white focus:outline-none focus:border-primary"
-                  />
-                </div>
-                <input
-                  placeholder="Açık adres (cadde, sokak, no)"
-                  value={address.street}
-                  onChange={(e) => setAddress((a) => ({ ...a, street: e.target.value }))}
-                  className="w-full h-10 px-3 rounded-lg border border-border-soft text-sm bg-white focus:outline-none focus:border-primary"
-                />
-                <input
-                  placeholder="Posta kodu"
-                  value={address.postalCode}
-                  onChange={(e) => setAddress((a) => ({ ...a, postalCode: e.target.value }))}
-                  className="w-full h-10 px-3 rounded-lg border border-border-soft text-sm bg-white focus:outline-none focus:border-primary"
-                />
-                {bizErrors.city && <p className="text-xs text-danger">{bizErrors.city}</p>}
-                {bizErrors.street && <p className="text-xs text-danger">{bizErrors.street}</p>}
-                <button
-                  type="button"
-                  onClick={() => { setManualAddress(false); setAddress(emptyAddress); }}
-                  className="text-xs text-ink-dim hover:text-primary"
-                >
-                  Vazgeç, Google’dan ara
-                </button>
-              </div>
-            )}
           </div>
 
-          {/* Kategori */}
-          <div>
-            <label className="block text-sm font-medium text-ink-mid mb-1.5">Kategori</label>
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setShowCatDropdown((v) => !v)}
-                className={cn(
-                  'w-full h-11 px-3 rounded-lg border text-sm text-left flex items-center justify-between bg-white',
-                  bizErrors.category ? 'border-danger' : 'border-border-soft hover:border-primary/40',
-                  categoryId ? 'text-ink' : 'text-ink-dim',
-                )}
-              >
-                {categoryName || 'Kategori seçin...'}
-                <ChevronDown size={15} className="text-ink-dim shrink-0" />
-              </button>
-              {showCatDropdown && categories.length > 0 && (
-                <>
-                  <div className="fixed inset-0 z-10" onClick={() => setShowCatDropdown(false)} />
-                  <div className="absolute top-12 left-0 right-0 z-20 bg-white border border-border-soft rounded-lg shadow-lift max-h-52 overflow-y-auto">
-                    {categories.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => { setCategoryId(c.id); setCategoryName(c.name); setShowCatDropdown(false); }}
-                        className={cn(
-                          'w-full text-left px-3 py-2.5 text-sm hover:bg-surface-low transition-colors',
-                          categoryId === c.id && 'text-primary font-medium',
-                        )}
-                      >
-                        {c.name}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-            {bizErrors.category && <p className="text-xs text-danger mt-1">{bizErrors.category}</p>}
-          </div>
-
-          {/* Telefon */}
-          <div>
-            <label className="block text-sm font-medium text-ink-mid mb-1.5">İşletme Telefonu</label>
-            <div className={cn(
-              'flex items-center gap-2 h-11 px-3 rounded-lg border bg-white',
-              bizErrors.phone ? 'border-danger' : 'border-border-soft focus-within:border-primary',
-            )}>
-              <span className="text-sm text-ink-dim font-medium shrink-0">+90</span>
-              <div className="w-px h-4 bg-border-soft shrink-0" />
-              <input
-                type="tel"
-                className="flex-1 bg-transparent outline-none text-sm"
-                placeholder="5XX XXX XX XX"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-              />
-            </div>
-            {bizErrors.phone && <p className="text-xs text-danger mt-1">{bizErrors.phone}</p>}
-          </div>
-
-          {/* Website */}
-          <Input
-            label="Website (isteğe bağlı)"
-            type="url"
-            placeholder="https://..."
-            value={website}
-            onChange={(e) => setWebsite(e.target.value)}
-          />
-
-          {/* Adres kartı */}
-          {(address.street || address.city) && (
-            <div className="bg-primary-50 border border-primary/20 rounded-xl p-3 space-y-1">
-              <p className="text-[10px] font-semibold text-primary uppercase tracking-widest">Konum</p>
-              {address.street && <p className="text-sm text-ink">{address.street}</p>}
-              {(address.district || address.city) && (
-                <p className="text-sm text-ink-mid">
-                  {[address.district, address.city].filter(Boolean).join(', ')}
-                </p>
-              )}
-              {address.latitude != null && address.longitude != null ? (
-                <p className="text-xs text-ink-dim">{address.latitude.toFixed(5)}, {address.longitude.toFixed(5)}</p>
-              ) : (
-                <p className="text-xs text-warning">Koordinat henüz bulunamadı; sahte konum atanmayacak.</p>
-              )}
+          {placeId && address.street && (
+            <div className="flex items-start gap-2 p-3 bg-surface-low rounded-lg text-sm">
+              <MapPin size={16} className="mt-0.5 shrink-0 text-primary" />
+              <span>{[address.street, address.district, address.city].filter(Boolean).join(', ')}</span>
             </div>
           )}
 
-          <LegalConsent
-            business
-            checked={consent}
-            onChange={(v) => {
-              setConsent(v);
-              if (v) setBizErrors((prev) => { const rest = { ...prev }; delete rest.consent; return rest; });
-            }}
-            error={bizErrors.consent}
-          />
+          <button
+            type="button"
+            onClick={() => setManualAddress((v) => !v)}
+            className="text-sm text-primary hover:underline"
+          >
+            {manualAddress ? 'Google ile ara' : 'İşletmemi bulamadım, adresi elle gireceğim'}
+          </button>
 
-          <Button onClick={() => void handleStep2()} loading={submitting} fullWidth size="lg" className="mt-2">
-            Kaydol
+          {manualAddress && (
+            <div className="space-y-3">
+              <Input label="Açık Adres" value={address.street} error={bizErrors.street}
+                onChange={(e) => setAddress((a) => ({ ...a, street: e.target.value }))} />
+              <div className="grid grid-cols-2 gap-3">
+                <Input label="İl" value={address.city} error={bizErrors.city}
+                  onChange={(e) => setAddress((a) => ({ ...a, city: e.target.value }))} />
+                <Input label="İlçe" value={address.district}
+                  onChange={(e) => setAddress((a) => ({ ...a, district: e.target.value }))} />
+              </div>
+            </div>
+          )}
+
+          <Button onClick={submitName} fullWidth size="lg">Devam Et</Button>
+        </div>
+      )}
+
+      {/* ── ADIM 3: Kategori (fotoğraflı) ── */}
+      {step === 3 && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            {categories.map((cat) => {
+              const img = categoryImage(cat.slug, cat.iconUrl);
+              const active = categoryId === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setCategoryId(cat.id)}
+                  className={cn(
+                    'relative overflow-hidden rounded-xl border-2 text-left transition-colors',
+                    active ? 'border-primary' : 'border-border-soft hover:border-primary/40',
+                  )}
+                >
+                  <div className="aspect-[4/3] bg-surface-low">
+                    {img && (
+                      // Kategori görselleri same-origin proxy'den gelir.
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={img} alt={cat.name} className="w-full h-full object-cover" />
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 px-3 py-2">
+                    <span className="text-sm font-medium">{cat.name}</span>
+                    {active && <Check size={16} className="text-primary shrink-0" />}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          {categories.length === 0 && (
+            <p className="text-sm text-ink-dim text-center py-8">Kategoriler yükleniyor…</p>
+          )}
+          <Button onClick={() => setStep(4)} disabled={!categoryId} fullWidth size="lg">
+            Devam Et
           </Button>
         </div>
       )}
 
-      <p className="mt-6 text-center text-sm text-ink-dim">
-        Zaten hesabın var mı?{' '}
-        <Link href="/login" className="text-primary font-medium hover:underline">
-          Giriş yap
-        </Link>
-      </p>
+      {/* ── ADIM 4: İletişim + açıklama ── */}
+      {step === 4 && (
+        <div className="space-y-4">
+          <Input
+            label="İşletme Telefonu"
+            type="tel"
+            placeholder="5XX XXX XX XX"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            error={bizErrors.phone}
+          />
+          <Input
+            label="İşletme E-postası"
+            type="email"
+            placeholder="isletme@mail.com"
+            value={businessEmail}
+            onChange={(e) => setBusinessEmail(e.target.value)}
+            error={bizErrors.email}
+          />
+          <Input
+            label="Web Sitesi (opsiyonel)"
+            placeholder="https://..."
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+          />
+          <div>
+            <label className="block text-sm font-medium mb-1.5">İşletme Açıklaması</label>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={4}
+              placeholder="Müşterilerine işletmeni kısaca tanıt…"
+              className="w-full rounded-lg border border-border-soft bg-white px-3 py-2 text-sm focus:border-primary focus:outline-none"
+            />
+          </div>
+          <Button onClick={() => void startVerification()} loading={submitting} fullWidth size="lg">
+            Kaydı Tamamla
+          </Button>
+        </div>
+      )}
+
+      {/* ── ADIM 5: Doğrulama ── */}
+      {step === 5 && (
+        <div className="space-y-4">
+          <Input
+            label="Doğrulama Kodu"
+            inputMode="numeric"
+            placeholder="000000"
+            value={otp}
+            onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          />
+          <Button onClick={() => void submitOtp()} loading={submitting} disabled={otp.length < 4} fullWidth size="lg">
+            Doğrula ve İşletmeyi Oluştur
+          </Button>
+          {resendMessage && <p className="text-xs text-ink-dim text-center">{resendMessage}</p>}
+          <button
+            type="button"
+            onClick={() => void resendCode()}
+            disabled={resendCountdown > 0}
+            className="w-full text-sm text-primary hover:underline disabled:text-ink-dim disabled:no-underline"
+          >
+            {resendCountdown > 0 ? `Tekrar gönder (${resendCountdown}s)` : 'Kodu tekrar gönder'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
