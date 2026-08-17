@@ -21,6 +21,8 @@ export interface ReportExportInput {
   };
   dailyRevenue: Array<{ date: string; revenue: number }>;
   byService: Array<{ name: string; revenue: number; count: number }>;
+  /** Bolum tanimlamayan isletmede bos gelir; o zaman blok hic yazilmaz. */
+  bySection?: Array<{ name: string; revenue: number; count: number }>;
   byStaff: Array<{ name: string; revenue: number; count: number }>;
 }
 
@@ -62,6 +64,13 @@ export function buildReportCsv(input: ReportExportInput): string {
   lines.push(row('Tarih', 'Gelir (TL)'));
   for (const day of input.dailyRevenue) lines.push(row(day.date, day.revenue));
   lines.push('');
+
+  if (input.bySection && input.bySection.length > 0) {
+    lines.push(row('BÖLÜME GÖRE'));
+    lines.push(row('Bölüm', 'Adet', 'Gelir (TL)'));
+    for (const item of input.bySection) lines.push(row(item.name, item.count, item.revenue));
+    lines.push('');
+  }
 
   lines.push(row('HİZMETE GÖRE'));
   lines.push(row('Hizmet', 'Adet', 'Gelir (TL)'));

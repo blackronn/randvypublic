@@ -261,6 +261,12 @@ export class BusinessesService {
         images: { orderBy: { sortOrder: 'asc' } },
         portfolioImages: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
         socialLinks: { orderBy: { platform: 'asc' } },
+        // Public bolum listesi: musteri hizmetleri bolum bolum gorur.
+        sections: {
+          where: { isActive: true },
+          orderBy: { sortOrder: 'asc' },
+          select: { id: true, name: true, icon: true, color: true, sortOrder: true },
+        },
         campaigns: {
           where: { isActive: true, startAt: { lte: now }, endAt: { gte: now } },
           include: { services: { select: { serviceId: true } } },
@@ -340,6 +346,7 @@ export class BusinessesService {
       category: business.category,
       address: business.address,
       businessHours: business.hours,
+      sections: business.sections,
       services: business.services.map((service) => pricedServices.get(service.id)!),
       staff: business.staff.map((member) => ({
         id: member.id,
@@ -347,6 +354,8 @@ export class BusinessesService {
         lastName: member.lastName,
         avatarUrl: member.avatarUrl,
         bio: member.bio,
+        // NULL = personel tum bolumlerde calisir.
+        sectionId: member.sectionId,
         services: member.staffServices.map((ss) => pricedServices.get(ss.service.id) ?? ({
           ...ss.service,
           price: decimalToNumber(ss.service.price),
@@ -814,6 +823,9 @@ export class BusinessesService {
       },
       include: {
         service: { select: { id: true, name: true } },
+        // Randevudaki damga. Service -> category -> section zincirinden
+        // turetilmez: kategori silinince gecmis kirilim kaybolurdu.
+        section: { select: { id: true, name: true } },
         staff: { select: { id: true, firstName: true, lastName: true, color: true } },
         customer: { select: { id: true, firstName: true, lastName: true, phone: true } },
         manualCustomer: { select: { id: true, firstName: true, lastName: true, phone: true } },
@@ -934,6 +946,28 @@ export class BusinessesService {
     const byService = Array.from(serviceMap.entries())
       .map(([serviceId, { name, revenue, count }]) => ({
         serviceId,
+        name,
+        revenue: Math.round(revenue),
+        count,
+        pct: totalRevenue > 0 ? Math.round((revenue / totalRevenue) * 100) : 0,
+      }))
+      .sort((a, b) => b.revenue - a.revenue);
+
+    // Bolume gore — "kadin kismi ne kazandirdi, erkek kismi ne".
+    // Bolum tanimlamayan isletmede tum randevular damgasizdir; bu durumda
+    // liste bos doner ve arayuz karti hic gostermez.
+    const sectionMap = new Map<string, { name: string; revenue: number; count: number }>();
+    for (const a of appointments) {
+      if (!a.section) continue;
+      const key = a.section.id;
+      if (!sectionMap.has(key)) sectionMap.set(key, { name: a.section.name, revenue: 0, count: 0 });
+      const entry = sectionMap.get(key)!;
+      entry.revenue += decimalToNumber(a.totalPrice as { toNumber(): number });
+      entry.count += 1;
+    }
+    const bySection = Array.from(sectionMap.entries())
+      .map(([sectionId, { name, revenue, count }]) => ({
+        sectionId,
         name,
         revenue: Math.round(revenue),
         count,
@@ -1093,6 +1127,7 @@ export class BusinessesService {
       },
       dailyRevenue,
       byService,
+      bySection,
       byStaff,
       byCustomer,
       // Tamamlanan randevularin listesi ayrica gonderilmez; istemci

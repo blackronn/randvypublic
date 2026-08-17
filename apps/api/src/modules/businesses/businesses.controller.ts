@@ -131,6 +131,7 @@ export class BusinessesController {
       summary: report.summary,
       dailyRevenue: report.dailyRevenue,
       byService: report.byService,
+      bySection: report.bySection,
       byStaff: report.byStaff,
     });
 
