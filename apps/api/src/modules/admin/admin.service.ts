@@ -940,12 +940,14 @@ export class AdminService {
       // Prisma kodunu mesaja tasi: aksi halde her sorun ayni "Sunucu hatasi"
       // olarak gorunuyor ve sebebi ancak loglardan anlasilabiliyordu.
       // P2003 = yabanci anahtar kisiti, P2028 = islem zaman asimi.
-      const code = (error as { code?: string })?.code;
-      throw new AppError(
-        code ? `İşletme silinemedi (${code}).` : 'İşletme silinemedi.',
-        500,
-        ErrorCodes.INTERNAL_ERROR,
-      );
+      // Admin ucu: sebebi tam gorunur yap. Prisma'nin bazi hatalarinda `code`
+      // bulunmuyor (ornegin gecersiz sorgu), o durumda hata turu ve metni
+      // olmadan sorunu bulmak imkansizdi.
+      const err = error as { code?: string; name?: string; message?: string };
+      const detail = [err.code, err.name].filter(Boolean).join(' ')
+        || (err.message ?? '').split('\n').filter(Boolean).slice(-1)[0]
+        || 'bilinmeyen hata';
+      throw new AppError(`İşletme silinemedi: ${detail}`, 500, ErrorCodes.INTERNAL_ERROR);
     }
   }
 
@@ -977,12 +979,14 @@ export class AdminService {
       // Prisma kodunu mesaja tasi: aksi halde her sorun ayni "Sunucu hatasi"
       // olarak gorunuyor ve sebebi ancak loglardan anlasilabiliyordu.
       // P2003 = yabanci anahtar kisiti, P2028 = islem zaman asimi.
-      const code = (error as { code?: string })?.code;
-      throw new AppError(
-        code ? `Kullanıcı silinemedi (${code}).` : 'Kullanıcı silinemedi.',
-        500,
-        ErrorCodes.INTERNAL_ERROR,
-      );
+      // Admin ucu: sebebi tam gorunur yap. Prisma'nin bazi hatalarinda `code`
+      // bulunmuyor (ornegin gecersiz sorgu), o durumda hata turu ve metni
+      // olmadan sorunu bulmak imkansizdi.
+      const err = error as { code?: string; name?: string; message?: string };
+      const detail = [err.code, err.name].filter(Boolean).join(' ')
+        || (err.message ?? '').split('\n').filter(Boolean).slice(-1)[0]
+        || 'bilinmeyen hata';
+      throw new AppError(`Kullanıcı silinemedi: ${detail}`, 500, ErrorCodes.INTERNAL_ERROR);
     }
   }
 
