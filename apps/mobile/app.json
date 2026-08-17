@@ -2,8 +2,11 @@
   "expo": {
     "name": "Randvy",
     "slug": "randvy",
-    "version": "1.0.3",
-    "platforms": ["ios", "android"],
+    "version": "1.0.4",
+    "platforms": [
+      "ios",
+      "android"
+    ],
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "appointly",
@@ -15,7 +18,9 @@
       "bundleIdentifier": "com.randvy.app",
       "infoPlist": {
         "CFBundleDevelopmentRegion": "tr",
-        "CFBundleLocalizations": ["tr"],
+        "CFBundleLocalizations": [
+          "tr"
+        ],
         "CFBundleAllowMixedLocalizations": true,
         "NSLocationWhenInUseUsageDescription": "Yakındaki kuaför ve güzellik işletmelerini göstermek için konumunuza ihtiyacımız var.",
         "NSCalendarsUsageDescription": "Randevularınızı Google takviminize aktarmak için takvim erişimi gerekir.",
