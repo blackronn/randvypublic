@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { body, param, query } from 'express-validator';
 import { prisma } from '@appointly/database';
-import { PaymentMethod } from '@prisma/client';
+import { CheckoutPaymentMethod } from '@prisma/client';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 import { assertBusinessMember, isBusinessCustomer } from '../../lib/business-access.js';
@@ -14,13 +14,17 @@ import {
   assertPaymentFits,
   type SaleItemInput,
 } from './sales-policy.js';
+import { revertCheckoutSideEffects } from './checkout-side-effects.js';
 import { resolveCheckoutStaffScope } from './checkout-scope.js';
 import { calculateCheckoutTotal, canManageCheckout } from './checkout-policy.js';
 import { packagesService } from '../packages/packages.service.js';
 
 export const checkoutRouter = Router({ mergeParams: true });
 
-const PAYMENT_METHODS = Object.values(PaymentMethod);
+// Adisyon tahsilati CheckoutPaymentMethod kullanir. Onceden abonelik enum'u
+// (PaymentMethod) yaziliydi; TRANSFER onda bulunmadigi icin havale ile tahsilat
+// arayuzde secilebiliyor ama sunucu 422 ile reddediyordu.
+const PAYMENT_METHODS = Object.values(CheckoutPaymentMethod);
 
 async function assertCanManageCheckout(input: {
   businessId: string;
@@ -97,7 +101,7 @@ checkoutRouter.get(
       businessId,
       ...(includeCancelled ? {} : { isCancelled: false }),
       ...(staffId       ? { staffId }                          : {}),
-      ...(paymentMethod ? { paymentMethod: paymentMethod as PaymentMethod } : {}),
+      ...(paymentMethod ? { paymentMethod: paymentMethod as CheckoutPaymentMethod } : {}),
       ...(from || to    ? {
         checkedOutAt: {
           ...(from ? { gte: new Date(from) } : {}),
@@ -239,7 +243,7 @@ checkoutRouter.post(
     const raw = req.body as {
       appointmentId?: string; staffId?: string; customerId?: string; manualCustomerId?: string;
       subtotal: number; discount?: number; tipAmount?: number; tipStaffId?: string;
-      paymentMethod: PaymentMethod; notes?: string; serviceName?: string;
+      paymentMethod: CheckoutPaymentMethod; notes?: string; serviceName?: string;
     };
 
     // Boş string'leri undefined yap — Prisma UUID foreign key hatasını önle
@@ -422,7 +426,7 @@ checkoutRouter.post(
           customerId: checkout.customerId,
           manualCustomerId: checkout.manualCustomerId,
           amount,
-          method: (req.body as { method: PaymentMethod }).method,
+          method: (req.body as { method: CheckoutPaymentMethod }).method,
           note: (req.body as { note?: string }).note?.trim() || null,
           createdById: req.user!.userId,
         },
@@ -488,7 +492,7 @@ checkoutRouter.patch(
       subtotal?: number;
       discount?: number;
       tipAmount?: number;
-      paymentMethod?: PaymentMethod;
+      paymentMethod?: CheckoutPaymentMethod;
       notes?: string | null;
       serviceName?: string | null;
     };
@@ -500,23 +504,52 @@ checkoutRouter.patch(
       throw new AppError('İndirim toplam tutardan yüksek olamaz', 422, ErrorCodes.VALIDATION_ERROR);
     }
 
-    const checkout = await prisma.checkout.update({
-      where: { id: checkoutId },
-      data: {
-        subtotal,
-        discount,
-        tipAmount,
-        total,
-        ...(raw.paymentMethod !== undefined ? { paymentMethod: raw.paymentMethod } : {}),
-        ...(raw.notes !== undefined ? { notes: raw.notes?.trim() || null } : {}),
-        ...(raw.serviceName !== undefined ? { serviceName: raw.serviceName?.trim() || null } : {}),
-      },
-      include: {
-        staff: { select: { firstName: true, lastName: true, color: true } },
-        customer: { select: { firstName: true, lastName: true, avatarUrl: true } },
-        appointment: { select: { id: true, startTime: true } },
-      },
-    });
+    // Transaction'a alindi: tutar degisikligi ile odeme durumunun yeniden
+    // hesaplanmasi ayni anda gorunmeli. Onceden okuma ve yazma ayri ayri
+    // yapiliyordu ve paymentStatus hic guncellenmiyordu.
+    const checkout = await prisma.$transaction(async (tx) => {
+      const payments = await tx.checkoutPayment.findMany({
+        where: { checkoutId, isCancelled: false },
+        select: { amount: true },
+      });
+      const collected = sumPayments(payments);
+
+      // Tek kontrol `total < 0` idi; toplam tahsil edilenin ALTINA
+      // dusurulebiliyordu. 1.000 TL adisyona 500 TL tahsilat girilip toplam
+      // 400 TL yapilinca kasada izahsiz 100 TL fazla kaliyordu.
+      if (total < collected) {
+        // Tutarlar kurus; mesajda TL'ye cevriliyor.
+        const collectedTL = (collected / 100).toLocaleString('tr-TR', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+        throw new AppError(
+          `Toplam, tahsil edilen tutarın (${collectedTL} TL) altına düşürülemez. Önce tahsilatı iptal edin.`,
+          409,
+          ErrorCodes.CONFLICT,
+        );
+      }
+
+      return tx.checkout.update({
+        where: { id: checkoutId },
+        data: {
+          subtotal,
+          discount,
+          tipAmount,
+          total,
+          paymentStatus: resolvePaymentStatus(total, payments) as never,
+          updatedById: req.user!.userId,
+          ...(raw.paymentMethod !== undefined ? { paymentMethod: raw.paymentMethod } : {}),
+          ...(raw.notes !== undefined ? { notes: raw.notes?.trim() || null } : {}),
+          ...(raw.serviceName !== undefined ? { serviceName: raw.serviceName?.trim() || null } : {}),
+        },
+        include: {
+          staff: { select: { firstName: true, lastName: true, color: true } },
+          customer: { select: { firstName: true, lastName: true, avatarUrl: true } },
+          appointment: { select: { id: true, startTime: true } },
+        },
+      });
+    }, { isolationLevel: 'Serializable' });
 
     sendSuccess(res, checkout);
   }),
@@ -549,10 +582,12 @@ checkoutRouter.delete(
 
     // Hard delete degil iptal: gecmis kasa raporlarinin yeniden
     // hesaplanabilir kalmasi ve denetim izinin korunmasi icin satir durur.
-    // Adisyonun tahsilatlari da iptal edilir, aksi halde iptal edilmis satisin
-    // parasi kasada gelir olarak kalirdi.
-    await prisma.$transaction([
-      prisma.checkout.update({
+    //
+    // Dizi formundaki transaction callback formuna alindi: yan etkiler
+    // (paket seansinin geri verilmesi, ileride stok/kupon/prim) sirali
+    // calismak ve okuma yapabilmek zorunda.
+    await prisma.$transaction(async (tx) => {
+      await tx.checkout.update({
         where: { id: checkoutId },
         data: {
           isCancelled: true,
@@ -560,12 +595,9 @@ checkoutRouter.delete(
           cancelReason: (req.body as { reason?: string })?.reason?.trim() || null,
           updatedById: req.user!.userId,
         },
-      }),
-      prisma.checkoutPayment.updateMany({
-        where: { checkoutId, isCancelled: false },
-        data: { isCancelled: true },
-      }),
-    ]);
+      });
+      await revertCheckoutSideEffects(tx, checkoutId, { userId: req.user!.userId }, { scope: 'FULL' });
+    }, { isolationLevel: 'Serializable' });
     sendSuccess(res, { id: checkoutId, isCancelled: true }, 200, 'Adisyon iptal edildi');
   }),
 );

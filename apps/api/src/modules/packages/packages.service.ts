@@ -324,6 +324,8 @@ export class PackagesService {
           await tx.checkout.update({ where: { id: checkout.id }, data: { paymentStatus: input.paymentStatus } });
         }
       } else {
+        const paymentStatus = input.paymentStatus ?? 'PAID';
+        const total = template.salePrice - discount;
         const checkout = await tx.checkout.create({
           data: {
             businessId,
@@ -332,14 +334,37 @@ export class PackagesService {
             manualCustomerId: manualCustomer?.id,
             subtotal: template.salePrice,
             discount,
-            total: template.salePrice - discount,
+            total,
             paymentMethod: input.paymentMethod,
-            paymentStatus: input.paymentStatus ?? 'PAID',
+            paymentStatus,
             notes: input.notes,
             serviceName: template.name,
           },
         });
         checkoutId = checkout.id;
+
+        // Kasa raporu geliri YALNIZCA checkout_payments'tan hesaplar
+        // (bkz. cash-report.routes.ts). Tahsilat satiri yazilmadigi icin paket
+        // satisi gunluk kasada hic gorunmuyor, borc takibinde de odenmis gibi
+        // durup tahsilati bulunamiyordu.
+        //
+        // Yalnizca PAID'te yaziliyor: PENDING/PARTIALLY_PAID'te tahsil edilen
+        // tutar girdide yok, uydurulmus bir rakam kasayi bozar. O durumda
+        // adisyon borc olarak kalir ve tahsilat borc ekranindan girilir.
+        if (paymentStatus === 'PAID' && total > 0) {
+          await tx.checkoutPayment.create({
+            data: {
+              businessId,
+              checkoutId,
+              customerId: customer?.id,
+              manualCustomerId: manualCustomer?.id,
+              amount: total,
+              method: input.paymentMethod,
+              note: template.name,
+              createdById: actor.userId,
+            },
+          });
+        }
       }
 
       const sold = await tx.customerPackage.create({
@@ -761,6 +786,61 @@ export class PackagesService {
         await refreshStatus(tx, item.customerPackageId);
       }
       return { affectedCount: usages.length };
+  }
+
+  /**
+   * Adisyon iptalinde randevunun TUKETILMIS paket seanslarini geri verir.
+   *
+   * Neden ayri bir yol: `settleAppointmentInTransaction` yalnizca RESERVED
+   * satirlari topluyor (satir 739-742), `releaseAppointmentServiceUsage` ise
+   * tuketilmis kullanimi geri almayi acikca reddediyor (satir 591-593). Adisyon
+   * acilirken seans CONSUME ediliyor (checkout.routes.ts), iptalde ise hicbir sey
+   * yapilmiyordu: 10 seanslik paketten dusen seans geri gelmiyordu.
+   *
+   * Seans RESERVED'a doner, RELEASED'a degil: randevu hala duruyor, yalnizca
+   * adisyonu iptal edildi. Yeni adisyon kesilirse ayni seans tekrar tuketilir;
+   * randevu iptal edilirse mevcut RELEASE yolu rezervasyonu birakir.
+   */
+  async revertAppointmentConsumptionInTransaction(
+    tx: Prisma.TransactionClient,
+    appointmentId: string,
+    actor?: PackageActor,
+  ) {
+    const usages = await tx.appointmentPackageUsage.findMany({
+      where: {
+        appointmentService: { appointmentId },
+        status: AppointmentPackageUsageStatus.CONSUMED,
+      },
+    });
+
+    for (const usage of usages) {
+      const item = await lockItem(tx, usage.customerPackageItemId);
+      const balance = availableSessions(item);
+      await tx.customerPackageItem.update({
+        where: { id: item.id },
+        data: { usedSessions: { decrement: 1 }, reservedSessions: { increment: 1 } },
+      });
+      await tx.appointmentPackageUsage.update({
+        where: { id: usage.id },
+        data: { status: AppointmentPackageUsageStatus.RESERVED },
+      });
+      await appendLedger(tx, {
+        customerPackageId: item.customerPackageId,
+        customerPackageItemId: item.id,
+        type: PackageLedgerType.SESSION_RESERVED,
+        appointmentId,
+        appointmentServiceId: usage.appointmentServiceId,
+        // Kullanilmistan rezerveye gecis kullanilabilir bakiyeyi degistirmez;
+        // SESSION_CONSUMED de ayni sebeple delta 0 yaziyor.
+        previousBalance: balance,
+        delta: 0,
+        actor,
+        reason: 'Adisyon iptali — seans kullanımı geri alındı',
+      });
+      await refreshStatus(tx, item.customerPackageId);
+    }
+
+    return { revertedCount: usages.length };
   }
 
   async manualAdjust(businessId: string, customerPackageId: string, input: {

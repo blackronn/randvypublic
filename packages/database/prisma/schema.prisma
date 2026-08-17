@@ -29,6 +29,21 @@ enum AppointmentStatus {
   CHECKED_OUT
 }
 
+/// Adisyon kaleminin turu. PACKAGE degeri paket satisinin kalem dokumu icin.
+enum CheckoutItemType {
+  SERVICE
+  PRODUCT
+  PACKAGE
+}
+
+/// Satisin turu. GIFT_CARD bilincli olarak YOK: hediye karti modulu kapsam
+/// disi ve PostgreSQL'de enum degeri silinemiyor. Gerekirse tek satirlik
+/// ALTER TYPE ... ADD VALUE ile sonradan eklenir.
+enum CheckoutSaleType {
+  SERVICE
+  PACKAGE
+}
+
 enum CheckoutPaymentMethod {
   CASH
   CARD
@@ -475,6 +490,7 @@ model Staff {
   portfolioImages BusinessPortfolioImage[]
   workHours     StaffWorkHour[]
   checkouts     Checkout[]
+  checkoutItems CheckoutItem[]
   expenses      Expense[]
   timeOffs      TimeOff[]
   googleCalendarConnections GoogleCalendarConnection[]
@@ -1240,6 +1256,10 @@ model Checkout {
   total            Int
   paymentMethod    CheckoutPaymentMethod @map("payment_method")
   paymentStatus    CheckoutPaymentStatus @default(PAID) @map("payment_status")
+  /// Satisin turu. Paket satisi da bir Checkout uretiyor; prim tahakkuku ve
+  /// ciro ozeti bunu hizmet satisindan ayirmak zorunda (aksi halde paket
+  /// satisinda bir, seans tuketilince ikinci kez prim doguyor).
+  saleType         CheckoutSaleType      @default(SERVICE) @map("sale_type")
   notes            String?
   serviceName      String?               @map("service_name")
   /// Kayitli olmayan musteri icin yalnizca bu adisyona ait ad-soyad.
@@ -1275,22 +1295,37 @@ model Checkout {
 /// Fiyat ve ad SNAPSHOT: hizmet sonradan silinse veya fiyati degisse bile
 /// gecmis satis kaydi satis anindaki haliyle kalir.
 model CheckoutItem {
-  id           String   @id @default(uuid()) @db.Uuid
-  checkoutId   String   @map("checkout_id") @db.Uuid
-  serviceId    String?  @map("service_id") @db.Uuid
-  nameSnapshot String   @map("name_snapshot")
-  unitPrice    Int      @map("unit_price")
-  quantity     Int      @default(1)
-  discount     Int      @default(0)
+  id           String           @id @default(uuid()) @db.Uuid
+  checkoutId   String           @map("checkout_id") @db.Uuid
+  itemType     CheckoutItemType @default(SERVICE) @map("item_type")
+  serviceId    String?          @map("service_id") @db.Uuid
+  /// Urun satisi (Stok modulu). Hizmet satirinda bos.
+  productId    String?          @map("product_id") @db.Uuid
+  /// Satis anindaki personel. Cok personelli adisyonda prim matrahi bundan cikar.
+  staffId      String?          @map("staff_id") @db.Uuid
+  nameSnapshot String           @map("name_snapshot")
+  unitPrice    Int              @map("unit_price")
+  /// Satis anindaki alis maliyeti, KURUS (tablodaki diger para alanlariyla ayni
+  /// birim). Kar marji ve kar-uzerinden prim bundan hesaplanir; sonradan urun
+  /// fiyati degisse de gecmis rapor bozulmaz.
+  unitCost     Int?             @map("unit_cost")
+  vatRate      Int?             @map("vat_rate")
+  quantity     Int              @default(1)
+  discount     Int              @default(0)
+  /// Adisyon geneline uygulanan indirimin bu satira dusen orantili payi, KURUS.
+  /// Prim matrahinin TEK dogru kaynagi budur; hesaplandigi anda snapshot'lanir.
+  allocatedDiscount Int         @default(0) @map("allocated_discount")
   total        Int
-  sortOrder    Int      @default(0) @map("sort_order")
-  createdAt    DateTime @default(now()) @map("created_at")
+  sortOrder    Int              @default(0) @map("sort_order")
+  createdAt    DateTime         @default(now()) @map("created_at")
 
   checkout Checkout @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
   service  Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  staff    Staff?   @relation(fields: [staffId], references: [id], onDelete: SetNull)
 
   @@index([checkoutId])
   @@index([serviceId])
+  @@index([staffId])
   @@map("checkout_items")
 }
 

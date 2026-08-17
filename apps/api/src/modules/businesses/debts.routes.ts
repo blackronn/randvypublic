@@ -6,6 +6,7 @@ import { authenticate, requireRole, validateRequest } from '../auth/auth.middlew
 import { asyncHandler, sendSuccess, AppError, ErrorCodes } from '../../utils/errors.js';
 import { assertBusinessMember, assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
 import { remainingDue, sumPayments } from './sales-policy.js';
+import { revertCheckoutSideEffects } from './checkout-side-effects.js';
 
 export const debtsRouter = Router({ mergeParams: true });
 
@@ -271,15 +272,34 @@ debtsRouter.delete(
 
     const existing = await prisma.checkoutPayment.findFirst({
       where: { id: req.params.paymentId, businessId },
-      select: { id: true },
+      select: { id: true, checkoutId: true, isCancelled: true },
     });
     if (!existing) throw new AppError('Tahsilat bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    if (existing.isCancelled) {
+      throw new AppError('Bu tahsilat zaten iptal edilmiş', 409, ErrorCodes.CONFLICT);
+    }
 
-    const payment = await prisma.checkoutPayment.update({
-      where: { id: existing.id },
-      data: { isCancelled: true },
-      select: { id: true, isCancelled: true },
-    });
-    sendSuccess(res, { payment }, 200, 'Tahsilat iptal edildi');
+    // Adisyona bagli tahsilat, adisyon iptaliyle AYNI yoldan geri alinir:
+    // tahsilat iptal edilince adisyonun odeme durumu da yeniden hesaplanmali,
+    // aksi halde adisyon "ödendi" kalir ve borc takibinde hic gorunmezdi.
+    // (Manuel borc tahsilatinda checkoutId bos olabilir; o zaman yalnizca
+    // tahsilat satiri iptal edilir.)
+    await prisma.$transaction(async (tx) => {
+      if (existing.checkoutId) {
+        await revertCheckoutSideEffects(
+          tx,
+          existing.checkoutId,
+          { userId: req.user!.userId },
+          { scope: 'PAYMENT', paymentId: existing.id },
+        );
+      } else {
+        await tx.checkoutPayment.update({
+          where: { id: existing.id },
+          data: { isCancelled: true },
+        });
+      }
+    }, { isolationLevel: 'Serializable' });
+
+    sendSuccess(res, { payment: { id: existing.id, isCancelled: true } }, 200, 'Tahsilat iptal edildi');
   }),
 );

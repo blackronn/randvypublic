@@ -23,6 +23,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
 import { Button, Card, EmptyState, Input, LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
+import { PAYMENT_METHODS } from '@/constants/payment';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type {
   CheckoutPaymentMethod,
@@ -61,7 +62,7 @@ const STATUS_META: Record<CustomerPackageStatus, { label: string; color: string 
 };
 
 const PAYMENT_LABEL: Record<CheckoutPaymentMethod, string> = {
-  CASH: 'Nakit', CARD: 'Kart', ONLINE: 'Online', OTHER: 'Diğer',
+  CASH: 'Nakit', CARD: 'Kart', TRANSFER: 'Havale', ONLINE: 'Online', OTHER: 'Diğer',
 };
 
 const LEDGER_LABEL: Record<PackageLedgerType, string> = {
@@ -751,7 +752,7 @@ const SellPackageSheet = forwardRef<GorhomBottomSheet, SellPackageSheetProps>(
 
         <Text style={s.fieldLabel}>Ödeme yöntemi</Text>
         <View style={s.pillRow}>
-          {(['CASH', 'CARD', 'ONLINE', 'OTHER'] as CheckoutPaymentMethod[]).map((pm) => (
+          {PAYMENT_METHODS.map((pm) => (
             <TouchableOpacity key={pm} style={[s.pill, paymentMethod === pm && s.pillActive]} onPress={() => setPaymentMethod(pm)}>
               <Text style={[s.pillText, paymentMethod === pm && s.pillTextActive]}>{PAYMENT_LABEL[pm]}</Text>
             </TouchableOpacity>

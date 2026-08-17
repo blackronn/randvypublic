@@ -1,3 +1,5 @@
+import type { PaymentMethod } from '@/constants/payment';
+
 export type AppointmentStatus =
   | 'PENDING'
   | 'CONFIRMED'
@@ -225,7 +227,12 @@ export interface DashboardStats {
 export type PackageStaffScope = 'ALL' | 'SELECTED';
 export type CustomerPackageStatus =
   | 'ACTIVE' | 'EXHAUSTED' | 'EXPIRED' | 'FROZEN' | 'CANCELLED' | 'REFUNDED';
-export type CheckoutPaymentMethod = 'CASH' | 'CARD' | 'ONLINE' | 'OTHER';
+/**
+ * Tek kaynak: constants/payment.ts. Burada elle liste tutuluyordu ve TRANSFER
+ * eksikti; ayni birlesim iki yerde tanimlaninca paket ekrani havaleyi hic
+ * gostermiyordu (API kabul ettigi halde).
+ */
+export type CheckoutPaymentMethod = PaymentMethod;
 export type CheckoutPaymentStatus = 'PENDING' | 'PAID' | 'PARTIALLY_PAID' | 'REFUNDED' | 'CANCELLED';
 export type PackageLedgerType =
   | 'PACKAGE_SALE' | 'SESSION_RESERVED' | 'SESSION_CONSUMED' | 'RESERVATION_RELEASED'

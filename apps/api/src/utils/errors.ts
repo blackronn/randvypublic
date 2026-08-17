@@ -17,6 +17,23 @@ export const ErrorCodes = {
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 
+/**
+ * Postgres/Prisma es zamanlilik catismasi mi?
+ *
+ * P2034  — Prisma: "Transaction failed due to a write conflict or a deadlock"
+ * 40001  — Postgres: serialization_failure (Serializable seviyesinde cakisma)
+ * 40P01  — Postgres: deadlock_detected
+ *
+ * Prisma bu kodlari her surumde ayni sekilde sarmiyor; hem `code` alanina hem de
+ * mesaj metnine bakiyoruz.
+ */
+export function isConcurrencyConflict(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = (error as { code?: unknown }).code;
+  if (code === 'P2034' || code === '40001' || code === '40P01') return true;
+  return /\b(40001|40P01|write conflict|deadlock|could not serialize)\b/i.test(error.message);
+}
+
 export class AppError extends Error {
   constructor(
     message: string,
@@ -77,6 +94,21 @@ export function globalErrorHandler(
       error: err.code,
       message: err.message,
       ...(err.details !== undefined ? { details: err.details } : {}),
+    });
+    return;
+  }
+
+  // Es zamanlilik catismasi kullanicinin hatasi degil, tekrar denenebilir bir
+  // durum. Adisyon kesimi Serializable transaction kullaniyor; iki kasiyer ayni
+  // anda islem yaptiginda cikan bu hata "Sunucu hatasi" olarak gorunuyor ve
+  // isletmeci musteri kasada beklerken ne yapacagini bilmiyordu.
+  if (isConcurrencyConflict(err)) {
+    console.warn('[api] Es zamanlilik catismasi:', (err as Error).message);
+    res.status(409).json({
+      success: false,
+      data: null,
+      error: ErrorCodes.CONFLICT,
+      message: 'İşlem aynı anda başka bir yerden değiştirildi. Lütfen tekrar deneyin.',
     });
     return;
   }
