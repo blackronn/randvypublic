@@ -367,9 +367,29 @@ export class AuthService {
       throw new AppError('Şifreniz hatalı', 400, ErrorCodes.VALIDATION_ERROR);
     }
 
-    await prisma.$transaction(async (tx) => {
-      await deleteUserAccount(tx, userId, user.ownedBusiness?.id);
-    });
+    try {
+      await prisma.$transaction(async (tx) => {
+        await deleteUserAccount(tx, userId, user.ownedBusiness?.id);
+      }, {
+      // Cok kayitli isletmelerde silme zinciri Prisma'nin 5 sn'lik varsayilan
+      // islem suresini asip iptal ediliyordu; bos hesap silinirken sorun
+      // cikmamasinin sebebi buydu.
+        timeout: 120_000,
+        maxWait: 20_000,
+      });
+    } catch (error) {
+      // Prisma'nin hata kodunu mesaja tasiyoruz: aksi halde her sorun ayni
+      // "Sunucu hatasi" olarak gorunuyor ve sebebi loglara bakmadan
+      // anlasilamiyordu (P2003 = yabanci anahtar, P2028 = islem zaman asimi).
+      const code = (error as { code?: string })?.code;
+      throw new AppError(
+        code
+          ? `Hesap silinemedi (${code}). Lütfen destek ile iletişime geçin.`
+          : 'Hesap silinemedi. Lütfen tekrar deneyin.',
+        500,
+        ErrorCodes.INTERNAL_ERROR,
+      );
+    }
 
     // Refresh token kullanici satirinda tutuluyor; kayit silindigi icin ayrica
     // iptal etmeye gerek yok. `revokeRefreshToken` burada cagrilirsa silinmis

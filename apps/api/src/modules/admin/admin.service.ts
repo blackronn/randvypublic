@@ -928,6 +928,12 @@ export class AdminService {
     if (!biz) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
     await prisma.$transaction(async (tx) => {
       await deleteBusinessRecords(tx, id);
+    }, {
+      // Cok kayitli isletmelerde silme zinciri Prisma'nin 5 sn'lik varsayilan
+      // islem suresini asip iptal ediliyordu; bos hesap silinirken sorun
+      // cikmamasinin sebebi buydu.
+      timeout: 120_000,
+      maxWait: 20_000,
     });
   }
 
@@ -947,6 +953,12 @@ export class AdminService {
     }
     await prisma.$transaction(async (tx) => {
       await deleteUserAccount(tx, id, user.ownedBusiness?.id);
+    }, {
+      // Cok kayitli isletmelerde silme zinciri Prisma'nin 5 sn'lik varsayilan
+      // islem suresini asip iptal ediliyordu; bos hesap silinirken sorun
+      // cikmamasinin sebebi buydu.
+      timeout: 120_000,
+      maxWait: 20_000,
     });
   }
 
