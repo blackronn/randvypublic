@@ -16,6 +16,7 @@ import {
   type SaleItemInput,
 } from './sales-policy.js';
 import { revertCheckoutSideEffects } from './checkout-side-effects.js';
+import { applyCheckoutStock } from '../products/stock.service.js';
 import { resolveCheckoutStaffScope } from './checkout-scope.js';
 import { calculateCheckoutTotal, canManageCheckout } from './checkout-policy.js';
 import { packagesService } from '../packages/packages.service.js';
@@ -371,6 +372,14 @@ checkoutRouter.post(
           customer: { select: { firstName: true, lastName: true } },
           items: { orderBy: { sortOrder: 'asc' } },
         },
+      });
+
+      // Urun kalemlerinden stok duser. Sabit sira: kilit cakismasi olmasin
+      // diye urunler her zaman ilk yan etki (bkz. checkout-side-effects.ts).
+      await applyCheckoutStock(tx, {
+        checkoutId: created.id,
+        businessId,
+        createdById: req.user!.userId,
       });
 
       // Tahsilat ayri tabloya yazilir; kasa raporu yalnizca oradan beslenir.

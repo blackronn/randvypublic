@@ -29,6 +29,16 @@ enum AppointmentStatus {
   CHECKED_OUT
 }
 
+/// Stok hareketinin turu.
+enum StockMovementType {
+  PURCHASE
+  SALE
+  SALE_RETURN
+  ADJUSTMENT
+  WASTE
+  CONSUMPTION
+}
+
 /// Bekleme listesi kaydinin durumu.
 enum WaitlistStatus {
   WAITING
@@ -306,6 +316,9 @@ model Business {
   sections          Section[]
   resources         Resource[]
   waitlistEntries   WaitlistEntry[]
+  products          Product[]
+  suppliers         Supplier[]
+  stockMovements    StockMovement[]
   subscription      Subscription?
   socialLinks       BusinessSocialLink[]
   manualCustomers   ManualCustomer[]
@@ -403,6 +416,105 @@ model BusinessPortfolioImage {
   @@index([staffId])
   @@index([serviceId])
   @@map("business_portfolio_images")
+}
+
+/// URUN — satilan mal (sampuan, boya) veya hizmet sirasinda kullanilan sarf.
+/// Para alanlari KURUS.
+model Product {
+  id            String   @id @default(uuid()) @db.Uuid
+  businessId    String   @map("business_id") @db.Uuid
+  supplierId    String?  @map("supplier_id") @db.Uuid
+  name          String
+  barcode       String?
+  unit          String   @default("adet")
+  /// Alis fiyati (kurus). Kar marji ve kar-uzerinden prim bundan hesaplanir.
+  purchasePrice Int      @default(0) @map("purchase_price")
+  /// Satis fiyati (kurus).
+  salePrice     Int      @default(0) @map("sale_price")
+  vatRate       Int      @default(20) @map("vat_rate")
+  /// Denormalize sayac. Dogru kaynak stock_movements toplamidir; bu alan
+  /// listeleme hizi icin tutulur ve her harekette guncellenir.
+  stockQuantity Int      @default(0) @map("stock_quantity")
+  criticalLevel Int      @default(0) @map("critical_level")
+  /// Satilan urun mu, yoksa hizmet sirasinda kullanilan sarf mi? Sarf malzeme
+  /// adisyonda kalem olarak gorunmez, yalnizca stoktan duser.
+  isConsumable  Boolean  @default(false) @map("is_consumable")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  business  Business             @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  supplier  Supplier?            @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  movements     StockMovement[]
+  usages        ServiceProductUsage[]
+  checkoutItems CheckoutItem[]
+
+  @@unique([businessId, name])
+  @@index([businessId, isActive])
+  @@index([businessId, barcode])
+  @@map("products")
+}
+
+model Supplier {
+  id         String   @id @default(uuid()) @db.Uuid
+  businessId String   @map("business_id") @db.Uuid
+  name       String
+  phone      String?
+  email      String?
+  notes      String?
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([businessId, name])
+  @@index([businessId, isActive])
+  @@map("suppliers")
+}
+
+/// STOK HAREKETI — append-only DEGIL. Stok muhasebe degil operasyonel veridir;
+/// yanlis giris ters kayitla duzeltilir. Tetikleyici konulmadi cunku
+/// degistirilemez ucuncu bir defter, hesap silme akisini yeniden kirardi.
+model StockMovement {
+  id         String            @id @default(uuid()) @db.Uuid
+  businessId String            @map("business_id") @db.Uuid
+  productId  String            @map("product_id") @db.Uuid
+  type       StockMovementType
+  /// Isaretli miktar: giriste pozitif, cikista negatif.
+  quantity   Int
+  /// Bu harekete ait birim alis fiyati (kurus). Girislerde dolu.
+  unitCost   Int?              @map("unit_cost")
+  /// Serbest metin. Kisisel veri yazilmamali.
+  reason     String?
+  /// Satistan dogduysa ilgili adisyon.
+  checkoutId String?           @map("checkout_id") @db.Uuid
+  createdById String?          @map("created_by_id") @db.Uuid
+  createdAt  DateTime          @default(now()) @map("created_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, createdAt])
+  @@index([productId, createdAt])
+  @@map("stock_movements")
+}
+
+/// Hizmet sirasinda kullanilan sarf malzeme recetesi. Randevu tamamlaninca
+/// stoktan otomatik duser.
+model ServiceProductUsage {
+  serviceId String @map("service_id") @db.Uuid
+  productId String @map("product_id") @db.Uuid
+  /// Hizmet basina kullanilan miktar.
+  quantity  Int    @default(1)
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([serviceId, productId])
+  @@index([productId])
+  @@map("service_product_usages")
 }
 
 /// BEKLEME LISTESI — musteri istedigi saatte yer bulamayinca kaydolur.
@@ -615,6 +727,7 @@ model Service {
   campaignServices CampaignService[]
   resourceRequirements ServiceResourceRequirement[]
   waitlistEntries      WaitlistEntry[]
+  productUsages        ServiceProductUsage[]
   packageTemplateItems PackageTemplateItem[]
   customerPackageItems CustomerPackageItem[]
   checkoutItems        CheckoutItem[]
@@ -1535,11 +1648,13 @@ model CheckoutItem {
 
   checkout Checkout @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
   service  Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  product  Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
   staff    Staff?   @relation(fields: [staffId], references: [id], onDelete: SetNull)
 
   @@index([checkoutId])
   @@index([serviceId])
   @@index([staffId])
+  @@index([productId])
   @@map("checkout_items")
 }
 

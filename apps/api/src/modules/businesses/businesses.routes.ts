@@ -14,6 +14,7 @@ import { serviceCategoriesRouter } from '../service-categories/service-categorie
 import { sectionsRouter } from '../sections/sections.routes.js';
 import { resourcesRouter } from '../resources/resources.routes.js';
 import { waitlistRouter } from '../waitlist/waitlist.routes.js';
+import { productsRouter } from '../products/products.routes.js';
 import { businessImagesRouter } from '../business-images/business-images.routes.js';
 import { socialLinksRouter } from './social-links.routes.js';
 import { checkoutRouter } from './checkout.routes.js';
@@ -479,6 +480,7 @@ businessesRouter.use('/:businessId/service-categories', serviceCategoriesRouter)
 businessesRouter.use('/:businessId/sections', sectionsRouter);
 businessesRouter.use('/:businessId/resources', resourcesRouter);
 businessesRouter.use('/:businessId/waitlist', waitlistRouter);
+businessesRouter.use('/:businessId/products', productsRouter);
 businessesRouter.use('/:businessId/images', businessImagesRouter);
 businessesRouter.use('/:businessId/portfolio', portfolioRouter);
 businessesRouter.use('/:businessId/campaigns', campaignsRouter);

@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { packagesService } from '../packages/packages.service.js';
+import { revertCheckoutStock } from '../products/stock.service.js';
 import { resolvePaymentStatus } from './sales-policy.js';
 
 /**
@@ -60,6 +61,19 @@ export async function revertCheckoutSideEffects(
     await tx.checkoutPayment.update({
       where: { id: options.paymentId },
       data: { isCancelled: true },
+    });
+  }
+
+  // 2. Stok satis iadesi — satilan urunler stoga geri konur.
+  if (options.scope === 'FULL') {
+    const business = await tx.checkout.findUniqueOrThrow({
+      where: { id: checkoutId },
+      select: { businessId: true },
+    });
+    await revertCheckoutStock(tx, {
+      checkoutId,
+      businessId: business.businessId,
+      createdById: actor.userId,
     });
   }
 
