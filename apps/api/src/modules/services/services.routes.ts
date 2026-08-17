@@ -4,6 +4,7 @@ import { servicesController } from './services.controller.js';
 import {
   businessIdParamValidator,
   createServiceValidator,
+  moveServicesValidator,
   reorderServicesValidator,
   serviceIdParamValidator,
   updateServiceValidator,
@@ -41,6 +42,14 @@ servicesRouter.patch(
   reorderServicesValidator,
   validateRequest,
   servicesController.reorder,
+);
+// Ayni gerekce: '/:serviceId'den once.
+servicesRouter.patch(
+  '/move',
+  authenticate,
+  moveServicesValidator,
+  validateRequest,
+  servicesController.move,
 );
 
 servicesRouter.put(

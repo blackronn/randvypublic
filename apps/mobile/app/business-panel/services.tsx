@@ -1,4 +1,4 @@
-import { useRef, useState, useMemo } from 'react';
+import { useRef, useState, useMemo, useCallback, type ReactNode } from 'react';
 import type GorhomBottomSheet from '@gorhom/bottom-sheet';
 import {
   StyleSheet,
@@ -11,7 +11,6 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -27,19 +26,30 @@ import { api } from '@/services/api';
 import { Badge, Button, Card, EmptyState, Input, LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import { DraggableList } from '@/components/panel/DraggableList';
+import {
+  DraggableServiceRow,
+  SectionDragGhost,
+  useSectionDragState,
+  type DragPayload,
+  type SectionDragState,
+} from '@/components/panel/SectionDrag';
+import {
+  ALL_SECTION_KEY,
+  GENERAL_SECTION_KEY,
+  SectionStrip,
+  type SectionChip,
+} from '@/components/panel/SectionStrip';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type {
   BusinessSection,
   PanelService,
+  SectionPreset,
   ServiceCategory,
   ServicePresetGroup,
 } from '@/types/business-panel';
 
 /** Sıralama modundaki satır yüksekliği (satır arası boşluk dâhil). */
 const REORDER_ROW_HEIGHT = 72;
-
-/** Bölüme bağlı olmayan kategori/hizmetleri toplayan başlığın anahtarı. */
-const GENERAL_SECTION_KEY = '__general__';
 
 /** Bölüm rengi seçenekleri — tamamı tema tokenlarından. */
 const SECTION_COLORS = [
@@ -53,28 +63,24 @@ const SECTION_COLORS = [
 
 /** Bölüm başlığı satırının özeti. Yalnızca sentetik başlık girişlerinde dolu. */
 interface SectionHeaderInfo {
-  /** Akordiyon durumu anahtarı: bölüm kimliği veya GENERAL_SECTION_KEY. */
   key: string;
   name: string;
   color: string | null;
-  icon: string | null;
   isActive: boolean;
   /** "Genel" başlığında null — ekleme kısayolları bölümsüz akışı açar. */
   sectionId: string | null;
   categoryCount: number;
   serviceCount: number;
-  open: boolean;
 }
 
 interface ServiceListSection {
   /**
-   * SectionList bölüm anahtarı. Sıralama taslağı da bunu kullanır: bölüm varken
-   * birden fazla "Diğer" grubu (catId = null) oluşabildiği için catId artık
-   * tek başına benzersiz değil.
+   * SectionList bölüm anahtarı. Sıralama taslağı da bunu kullanır: aynı
+   * kategori birden fazla bölümde görünebildiği için catId tek başına
+   * benzersiz değil.
    */
   key: string;
   title: string;
-  icon?: string;
   catId: string | null;
   /** Grubun bağlı olduğu bölüm; null = "Genel". */
   sectionId: string | null;
@@ -86,12 +92,13 @@ interface ServiceListSection {
 export default function BusinessServicesScreen() {
   const queryClient = useQueryClient();
   const { businessId, isOwner } = useOwnedBusiness();
-  const insets = useSafeAreaInsets();
   const sheetRef = useRef<GorhomBottomSheet>(null);
   const catSheetRef = useRef<GorhomBottomSheet>(null);
   const presetSheetRef = useRef<GorhomBottomSheet>(null);
   const sectionSheetRef = useRef<GorhomBottomSheet>(null);
+  const sectionPresetSheetRef = useRef<GorhomBottomSheet>(null);
   const reorderScrollRef = useRef(null);
+  const rootRef = useRef<View>(null);
   const [editing, setEditing] = useState<PanelService | null>(null);
   const [name, setName] = useState('');
   const [duration, setDuration] = useState('30');
@@ -103,7 +110,6 @@ export default function BusinessServicesScreen() {
 
   // Category form
   const [catName, setCatName] = useState('');
-  const [catIcon, setCatIcon] = useState('');
   const [savingCat, setSavingCat] = useState(false);
 
   // Hazır hizmetler
@@ -113,29 +119,45 @@ export default function BusinessServicesScreen() {
    * Hazır hizmetten gelen kategori. Kaydete basılana kadar kategori
    * oluşturulmaz — kullanıcı formu kapatırsa boş kategori kalmasın.
    */
-  const [pendingCategory, setPendingCategory] = useState<{ name: string; icon: string } | null>(null);
+  const [pendingCategory, setPendingCategory] = useState<{ name: string } | null>(null);
 
   // Sıralama modu
   const [reordering, setReordering] = useState(false);
   const [orderDraft, setOrderDraft] = useState<Record<string, PanelService[]>>({});
   const [savingOrder, setSavingOrder] = useState(false);
 
-  // Bölüm akordiyonu — kayıtlı değer yoksa yalnızca ilk başlık açıktır.
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
-  /** Hizmet/kategori formunun hedef bölümü; bölüm başlığındaki kısayoldan gelir. */
+  // Bölüm şeridi — seçili chip ekranın BAĞLAMIDIR: hizmet eklerken bölüm
+  // seçilmez, kullanıcı zaten o bölümün içindedir.
+  const [activeSectionKey, setActiveSectionKey] = useState<string>(ALL_SECTION_KEY);
+  /** Hizmet/kategori formunun bölümü; form içinde değiştirilemez, etikettir. */
   const [formSectionId, setFormSectionId] = useState<string | null>(null);
   const [catSectionId, setCatSectionId] = useState<string | null>(null);
+
+  // Çoklu seçim (toplu taşıma)
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [moving, setMoving] = useState(false);
 
   // Bölüm yönetimi — liste ve form aynı sheet içinde yaşar.
   const [sectionFormOpen, setSectionFormOpen] = useState(false);
   const [editingSection, setEditingSection] = useState<BusinessSection | null>(null);
   const [sectionName, setSectionName] = useState('');
-  const [sectionIcon, setSectionIcon] = useState('');
   const [sectionColor, setSectionColor] = useState<string>(SECTION_COLORS[0]);
   const [savingSection, setSavingSection] = useState(false);
 
+  // Hazır bölüm kataloğu
+  const [pickedPresets, setPickedPresets] = useState<string[]>([]);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customColor, setCustomColor] = useState<string>(SECTION_COLORS[0]);
+  const [savingPresets, setSavingPresets] = useState(false);
+
+  const drag = useSectionDragState();
+
+  const servicesKey = useMemo(() => ['business-services-manage', businessId], [businessId]);
+
   const { data: services, isLoading, refetch, isRefetching } = useApiQuery<PanelService[]>(
-    ['business-services-manage', businessId],
+    servicesKey,
     `/api/businesses/${businessId}/services/manage`,
     { enabled: !!businessId },
   );
@@ -160,8 +182,94 @@ export default function BusinessServicesScreen() {
     { staleTime: 60 * 60 * 1000 },
   );
 
+  // Statik katalog — oturum boyunca bir kez çekilir.
+  const { data: sectionPresets } = useApiQuery<SectionPreset[]>(
+    ['section-presets'],
+    '/api/section-presets',
+    { staleTime: 24 * 60 * 60 * 1000 },
+  );
+
+  const allSections = useMemo(() => businessSections ?? [], [businessSections]);
+  const hasSections = allSections.length > 0;
+
+  const knownSectionIds = useMemo(
+    () => new Set(allSections.map((s) => s.id)),
+    [allSections],
+  );
+
+  /**
+   * Bayat bölüm kimliğini eler.
+   *
+   * Silinmiş bir bölümün kimliği form state'inde kalabiliyordu: etiket doğru
+   * şekilde "Genel" gösterirken kaydetme o ölü kimliği gönderiyor ve sunucu
+   * "Bölüm bu işletmeye ait değil" ile 404 dönüyordu. Gövdeye giden her bölüm
+   * kimliği buradan geçer.
+   */
+  const normalizeSectionId = useCallback(
+    (id?: string | null) => (id && knownSectionIds.has(id) ? id : null),
+    [knownSectionIds],
+  );
+
+  /**
+   * Şerit chipleri. Sayılar hizmetin KENDİ bölümünden gelir — kategorinin
+   * bölümüne bakılmaz (sunucudaki kural bu yönde tersine döndü).
+   */
+  const sectionChips = useMemo<SectionChip[]>(() => {
+    if (!hasSections) return [];
+    const counts = new Map<string, number>();
+    let generalCount = 0;
+    (services ?? []).forEach((s) => {
+      const id = normalizeSectionId(s.sectionId);
+      if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+      else generalCount += 1;
+    });
+
+    return [
+      {
+        key: ALL_SECTION_KEY,
+        label: 'Tümü',
+        count: (services ?? []).length,
+        droppable: false,
+      },
+      ...allSections.map((s) => ({
+        key: s.id,
+        label: s.name,
+        color: s.color ?? null,
+        count: counts.get(s.id) ?? 0,
+        droppable: true,
+        hidden: !s.isActive,
+      })),
+      // "Genel" sayısı sıfır olsa da durur: bölümden çıkarmanın tek hedefi bu.
+      {
+        key: GENERAL_SECTION_KEY,
+        label: 'Genel',
+        count: generalCount,
+        droppable: true,
+      },
+    ];
+  }, [allSections, hasSections, services, normalizeSectionId]);
+
+  // Bölüm silinirse seçili chip kaybolur; sessizce "Tümü"ye dön.
+  const activeKey = useMemo(
+    () => (sectionChips.some((c) => c.key === activeSectionKey) ? activeSectionKey : ALL_SECTION_KEY),
+    [sectionChips, activeSectionKey],
+  );
+  /** Ekranın içinde bulunduğu bölüm. "Tümü" ve "Genel" için null. */
+  const contextSectionId =
+    activeKey === ALL_SECTION_KEY || activeKey === GENERAL_SECTION_KEY ? null : activeKey;
+  const inSectionView = activeKey !== ALL_SECTION_KEY;
+
+  const findSectionName = useCallback(
+    (id: string | null) => (id ? allSections.find((s) => s.id === id)?.name ?? null : null),
+    [allSections],
+  );
+  const findSection = useCallback(
+    (id: string | null) => (id ? allSections.find((s) => s.id === id) ?? null : null),
+    [allSections],
+  );
+
   /** sectionId verilirse yeni hizmet o bölümün altında oluşur. */
-  const openCreate = (sectionId: string | null = null) => {
+  const openCreate = (sectionId: string | null = contextSectionId) => {
     setEditing(null);
     setName('');
     setDuration('30');
@@ -174,9 +282,8 @@ export default function BusinessServicesScreen() {
     sheetRef.current?.expand();
   };
 
-  const openCategoryCreate = (sectionId: string | null = null) => {
+  const openCategoryCreate = (sectionId: string | null = contextSectionId) => {
     setCatName('');
-    setCatIcon('');
     setCatSectionId(sectionId);
     catSheetRef.current?.expand();
   };
@@ -184,6 +291,10 @@ export default function BusinessServicesScreen() {
   /**
    * Hazır hizmet seçimi: form ad ve süreyle doldurulur, kategori eşleştirilir.
    * İşletmede aynı adlı kategori yoksa kategori kaydetme anında oluşturulur.
+   *
+   * Hizmet ŞERİTTE SEÇİLİ OLAN BÖLÜME düşer — eskiden bölüm null'a zorlanıyordu
+   * ve "bölümün içine hazır hizmetlerden bir şey atayamıyorum" şikâyeti buradan
+   * çıkıyordu.
    */
   const openFromPreset = (group: ServicePresetGroup, preset: { name: string; durationMinutes: number }) => {
     const existingCat = (categories ?? []).find(
@@ -197,8 +308,8 @@ export default function BusinessServicesScreen() {
     setMaxPrice('');
     setDescription('');
     setSelectedCategoryId(existingCat?.id ?? null);
-    setPendingCategory(existingCat ? null : { name: group.name, icon: group.icon });
-    setFormSectionId(null);
+    setPendingCategory(existingCat ? null : { name: group.name });
+    setFormSectionId(contextSectionId);
 
     presetSheetRef.current?.close();
     sheetRef.current?.expand();
@@ -213,7 +324,9 @@ export default function BusinessServicesScreen() {
     setMaxPrice(service.maxPrice == null ? '' : String(service.maxPrice));
     setDescription(service.description ?? '');
     setSelectedCategoryId(service.categoryId ?? null);
-    setFormSectionId(service.sectionId ?? null);
+    // Silinmiş bölümün kimliği taşınmaz: etiket "Genel" gösterirken gövdenin
+    // ölü bir kimlik göndermesi kaydetmede 404 üretiyordu.
+    setFormSectionId(normalizeSectionId(service.sectionId));
     sheetRef.current?.expand();
   };
 
@@ -242,6 +355,10 @@ export default function BusinessServicesScreen() {
       return;
     }
     setSaving(true);
+    // State'te bayat (silinmiş) bir bölüm kimliği kalmış olabilir; etiket zaten
+    // "Genel" gösteriyor, gövde de öyle gitmeli. Hem kategori hem hizmet
+    // isteği bu tek normalize edilmiş değeri kullanır.
+    const sectionId = normalizeSectionId(formSectionId);
     try {
       // Hazır hizmet seçilip kategori işletmede yoksa burada oluşturulur.
       let categoryId = selectedCategoryId;
@@ -250,8 +367,7 @@ export default function BusinessServicesScreen() {
           `/api/businesses/${businessId}/service-categories`,
           {
             name: pendingCategory.name,
-            icon: pendingCategory.icon,
-            ...(formSectionId ? { sectionId: formSectionId } : {}),
+            ...(sectionId ? { sectionId } : {}),
           },
         );
         categoryId = created.data?.data?.id ?? null;
@@ -264,11 +380,13 @@ export default function BusinessServicesScreen() {
         durationMinutes: durationNum,
         price: priceNum,
         maxPrice: maxPriceNum,
+        // Bölüm HER ZAMAN açıkça gönderilir (null dâhil): sunucu boş bırakılırsa
+        // kategorinin bölümünü varsayılan sayıyor, o da etiketin gösterdiği
+        // bölümden başka bir yere düşürebilirdi.
+        sectionId,
       };
       // categoryId sadece seçildiyse gönder (null gönderme)
       if (categoryId) body.categoryId = categoryId;
-      // Kategori seçiliyse bölümü sunucu kategoriden türetir, bu alan yok sayılır.
-      if (formSectionId) body.sectionId = formSectionId;
 
       if (editing) {
         await api.put(`/api/businesses/${businessId}/services/${editing.id}`, body);
@@ -290,6 +408,90 @@ export default function BusinessServicesScreen() {
     } finally {
       setSaving(false);
     }
+  };
+
+  /**
+   * Hizmetleri bir bölüme taşır — sürükle-bırak ve çoklu seçim aynı ucu kullanır.
+   *
+   * İyimser güncelleme: satır hedefe anında geçer, istek hata dönerse liste
+   * eski hâline alınır ve sebep gösterilir.
+   */
+  const moveServices = useCallback(
+    async (serviceIds: string[], sectionId: string | null) => {
+      if (!businessId || serviceIds.length === 0) return false;
+      const previous = queryClient.getQueryData<PanelService[]>(servicesKey);
+      const targeted = new Set(serviceIds);
+      queryClient.setQueryData<PanelService[]>(servicesKey, (old) =>
+        (old ?? []).map((s) => (targeted.has(s.id) ? { ...s, sectionId } : s)),
+      );
+      setMoving(true);
+      try {
+        const res = await api.patch<{ data: PanelService[] }>(
+          `/api/businesses/${businessId}/services/move`,
+          { serviceIds, sectionId },
+        );
+        const fresh = res.data?.data;
+        if (Array.isArray(fresh)) queryClient.setQueryData(servicesKey, fresh);
+        else void queryClient.invalidateQueries({ queryKey: servicesKey });
+        // Bölüm sayaçları başlıklarda görünüyor.
+        void queryClient.invalidateQueries({ queryKey: ['business-sections', businessId] });
+        return true;
+      } catch (e: any) {
+        queryClient.setQueryData(servicesKey, previous);
+        const msg = e?.response?.data?.message ?? e?.message ?? 'Hizmet taşınamadı';
+        Toast.show({ type: 'error', text1: 'Hizmet taşınamadı', text2: msg });
+        return false;
+      } finally {
+        setMoving(false);
+      }
+    },
+    [businessId, queryClient, servicesKey],
+  );
+
+  /** Şerit chip anahtarını bölüm kimliğine çevirir. */
+  const zoneToSectionId = (zoneKey: string) =>
+    zoneKey === GENERAL_SECTION_KEY ? null : zoneKey;
+
+  const handleDropOnSection = useCallback(
+    (serviceId: string, zoneKey: string) => {
+      const target = zoneToSectionId(zoneKey);
+      const service = (services ?? []).find((s) => s.id === serviceId);
+      // Aynı bölüme bırakmak istek atmaya değmez.
+      if (service && (service.sectionId ?? null) === target) return;
+      const label = target ? findSectionName(target) ?? 'bölüm' : 'Genel';
+      void moveServices([serviceId], target).then((ok) => {
+        if (ok) Toast.show({ type: 'success', text1: `${label} bölümüne taşındı` });
+      });
+    },
+    [services, moveServices, findSectionName],
+  );
+
+  const toggleSelected = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setSelectedIds([]);
+  };
+
+  /**
+   * Şeritteki chip'e dokunma. Çoklu seçimde hedef bölüm, aksi hâlde filtre.
+   */
+  const handleChipPress = (key: string) => {
+    if (selectMode && selectedIds.length > 0 && key !== ALL_SECTION_KEY) {
+      const target = zoneToSectionId(key);
+      const label = target ? findSectionName(target) ?? 'bölüm' : 'Genel';
+      const count = selectedIds.length;
+      void moveServices(selectedIds, target).then((ok) => {
+        if (!ok) return;
+        Toast.show({ type: 'success', text1: `${count} hizmet ${label} bölümüne taşındı` });
+        exitSelectMode();
+        setActiveSectionKey(key);
+      });
+      return;
+    }
+    setActiveSectionKey(key);
   };
 
   const toggleActive = async (service: PanelService, isActive: boolean) => {
@@ -375,11 +577,11 @@ export default function BusinessServicesScreen() {
       return;
     }
     setSavingCat(true);
+    const sectionId = normalizeSectionId(catSectionId);
     try {
       await api.post(`/api/businesses/${businessId}/service-categories`, {
         name: catName.trim(),
-        icon: catIcon.trim() || undefined,
-        ...(catSectionId ? { sectionId: catSectionId } : {}),
+        ...(sectionId ? { sectionId } : {}),
       });
       Toast.show({ type: 'success', text1: 'Kategori eklendi' });
       catSheetRef.current?.close();
@@ -417,10 +619,18 @@ export default function BusinessServicesScreen() {
     sectionSheetRef.current?.expand();
   };
 
+  /** Hazır bölüm kataloğu — şeritteki "+" ve boş durum daveti buraya gider. */
+  const openSectionPresets = () => {
+    setPickedPresets([]);
+    setCustomOpen(false);
+    setCustomName('');
+    setCustomColor(SECTION_COLORS[0]);
+    sectionPresetSheetRef.current?.expand();
+  };
+
   const openSectionForm = (section: BusinessSection | null) => {
     setEditingSection(section);
     setSectionName(section?.name ?? '');
-    setSectionIcon(section?.icon ?? '');
     setSectionColor(section?.color ?? SECTION_COLORS[0]);
     setSectionFormOpen(true);
   };
@@ -438,7 +648,6 @@ export default function BusinessServicesScreen() {
     try {
       const body = {
         name: sectionName.trim(),
-        icon: sectionIcon.trim() || null,
         color: sectionColor,
       };
       if (editingSection) {
@@ -460,6 +669,48 @@ export default function BusinessServicesScreen() {
       Toast.show({ type: 'error', text1: 'Bölüm kaydedilemedi', text2: msg });
     } finally {
       setSavingSection(false);
+    }
+  };
+
+  /**
+   * Katalogdan toplu kurulum. Seçilen hazırlar TEK istekle (from-presets),
+   * özel bölüm ayrıca POST sections ile oluşur.
+   */
+  const handleSavePresetSections = async () => {
+    if (!businessId) {
+      Toast.show({ type: 'error', text1: 'İşletme bilgisi yüklenemedi' });
+      return;
+    }
+    const custom = customOpen && customName.trim() ? customName.trim() : null;
+    if (pickedPresets.length === 0 && !custom) {
+      Toast.show({ type: 'error', text1: 'En az bir bölüm seçin' });
+      return;
+    }
+    setSavingPresets(true);
+    try {
+      if (pickedPresets.length > 0) {
+        await api.post(`/api/businesses/${businessId}/sections/from-presets`, {
+          names: pickedPresets,
+        });
+      }
+      if (custom) {
+        await api.post(`/api/businesses/${businessId}/sections`, {
+          name: custom,
+          color: customColor,
+        });
+      }
+      Toast.show({ type: 'success', text1: 'Bölümler eklendi' });
+      sectionPresetSheetRef.current?.close();
+      await refetchSections();
+    } catch (e: any) {
+      const msg =
+        e?.response?.data?.message ??
+        e?.response?.data?.error ??
+        e?.message ??
+        'Bölümler eklenemedi';
+      Toast.show({ type: 'error', text1: 'Bölümler eklenemedi', text2: msg });
+    } finally {
+      setSavingPresets(false);
     }
   };
 
@@ -544,47 +795,38 @@ export default function BusinessServicesScreen() {
     );
   };
 
-  const toggleSectionOpen = (key: string, open: boolean) => {
-    setOpenSections((prev) => ({ ...prev, [key]: !open }));
-  };
-
   /**
    * Kategori grupları — bölüm sırasına göre, en sonda bölümsüz ("Genel") olanlar.
-   * Sıralama modu bu listeyi kullanır: akordiyon kapalıyken bile eksiksizdir.
+   * Sıralama modu bu listeyi kullanır: şeritte hangi bölüm seçili olursa olsun
+   * eksiksizdir.
    *
-   * Bölüm tanımlanmamış işletmede tek tur döner ve çıktı bölüm öncesiyle
-   * birebir aynıdır: kategoriler kendi sırasında, sonunda "Diğer".
+   * BÖLÜM = service.sectionId. Kategorinin sectionId'si yalnızca boş kategori
+   * başlığının hangi bölümde görüneceğini belirler; hizmetin yerini belirlemez.
+   * Bu yüzden aynı kategori birden fazla bölümde görünebilir (bir hizmeti başka
+   * bölüme taşımak kategoriyi taşımaz) ve grup anahtarı bölümü de içerir.
    */
   const categoryGroups = useMemo<ServiceListSection[]>(() => {
     const cats = categories ?? [];
-    const knownSectionIds = new Set((businessSections ?? []).map((s) => s.id));
+    const knownCatIds = new Set(cats.map((c) => c.id));
     /** Silinmiş/bilinmeyen bölüm kimliği "Genel"e düşer. */
-    const sectionOf = (id?: string | null) => (id && knownSectionIds.has(id) ? id : null);
-
-    const catMap = new Map<string, PanelService[]>();
-    cats.forEach((c) => catMap.set(c.id, []));
-    const uncategorized: PanelService[] = [];
-    (services ?? []).forEach((s) => {
-      if (!s.categoryId) {
-        uncategorized.push(s);
-        return;
-      }
-      // Kategorisi listede olmayan hizmet gösterilmez (bölüm öncesi davranış).
-      catMap.get(s.categoryId)?.push(s);
-    });
+    const sectionOf = normalizeSectionId;
 
     const result: ServiceListSection[] = [];
-    const order: (string | null)[] = [...(businessSections ?? []).map((s) => s.id), null];
+    const order: (string | null)[] = [...allSections.map((s) => s.id), null];
 
     order.forEach((sectionId) => {
+      const sectionKey = sectionId ?? GENERAL_SECTION_KEY;
+      const inSection = (services ?? []).filter((s) => sectionOf(s.sectionId) === sectionId);
+
       cats.forEach((c) => {
-        if (sectionOf(c.sectionId) !== sectionId) return;
-        const data = catMap.get(c.id) ?? [];
-        if (data.length > 0 || isOwner) {
+        const data = inSection.filter((s) => s.categoryId === c.id);
+        // Boş kategori başlığı yalnızca kendi bölümünde gösterilir; aksi hâlde
+        // her bölümde bütün kategoriler boş boş tekrarlanırdı.
+        const showEmpty = isOwner && sectionOf(c.sectionId) === sectionId;
+        if (data.length > 0 || showEmpty) {
           result.push({
-            key: `cat:${c.id}`,
+            key: `cat:${sectionKey}:${c.id}`,
             title: c.name,
-            icon: c.icon ?? undefined,
             catId: c.id,
             sectionId,
             data,
@@ -592,16 +834,14 @@ export default function BusinessServicesScreen() {
         }
       });
 
-      const loose = uncategorized.filter((s) => sectionOf(s.sectionId) === sectionId);
-      // Hiç grup yokken boş "Diğer" başlığı bölümsüz düzenin mevcut davranışı;
-      // bölüm varken başlıkların kendisi zaten görünür olduğu için tekrarlanmaz.
+      const loose = inSection.filter((s) => !s.categoryId || !knownCatIds.has(s.categoryId));
+      // Hiç grup yokken boş "Diğer" başlığı bölümsüz düzenin mevcut davranışı.
       const legacyEmptyFallback =
         sectionId === null && result.length === 0 && knownSectionIds.size === 0;
       if (loose.length > 0 || legacyEmptyFallback) {
         result.push({
-          key: `loose:${sectionId ?? GENERAL_SECTION_KEY}`,
+          key: `loose:${sectionKey}`,
           title: 'Diğer',
-          icon: undefined,
           catId: null,
           sectionId,
           data: loose,
@@ -610,42 +850,48 @@ export default function BusinessServicesScreen() {
     });
 
     return result;
-  }, [services, categories, businessSections, isOwner]);
+  }, [services, categories, allSections, isOwner, knownSectionIds, normalizeSectionId]);
 
   /**
-   * Ekrana basılan liste. Bölüm yoksa kategori gruplarının kendisidir —
-   * akordiyon yalnızca en az bir bölüm tanımlıyken ortaya çıkar.
+   * Ekrana basılan liste. Bölüm yoksa kategori gruplarının kendisidir.
+   * "Tümü" seçiliyken bölüm başlıkları görünür; bir bölümün içindeyken başlık
+   * tekrar edilmez, kategoriler doğrudan listelenir.
    */
-  const sections = useMemo<ServiceListSection[]>(() => {
-    const all = businessSections ?? [];
-    if (all.length === 0) return categoryGroups;
+  const listSections = useMemo<ServiceListSection[]>(() => {
+    if (!hasSections) return categoryGroups;
 
-    const headers = all.map((s) => ({
+    if (inSectionView) {
+      const target = contextSectionId;
+      return categoryGroups.filter((g) => g.sectionId === target);
+    }
+
+    const headers = allSections.map((s) => ({
       key: s.id,
       name: s.name,
       color: s.color ?? null,
-      icon: s.icon ?? null,
       isActive: s.isActive,
       sectionId: s.id as string | null,
     }));
 
-    const generalGroups = categoryGroups.filter((g) => g.sectionId === null);
-    if (generalGroups.length > 0) {
+    // "Genel" yalnızca içinde HİZMET varken çizilir. Grup sayısına bakmak
+    // hizmeti olmayan boş bir kategoriyi de başlık açmaya yetiyordu; web
+    // hizmet sayısına bakıyor, iki istemci aynı kuralda buluşuyor.
+    const generalServiceCount = categoryGroups
+      .filter((g) => g.sectionId === null)
+      .reduce((sum, g) => sum + g.data.length, 0);
+    if (generalServiceCount > 0) {
       headers.push({
         key: GENERAL_SECTION_KEY,
         name: 'Genel',
         color: null,
-        icon: null,
         isActive: true,
         sectionId: null,
       });
     }
 
     const result: ServiceListSection[] = [];
-    headers.forEach((header, index) => {
+    headers.forEach((header) => {
       const groups = categoryGroups.filter((g) => g.sectionId === header.sectionId);
-      // Varsayılan: yalnızca ilk başlık açık.
-      const open = openSections[header.key] ?? (index === 0);
       // data boş: SectionList boş bölümün başlığını yine de render eder.
       result.push({
         key: `head:${header.key}`,
@@ -657,14 +903,13 @@ export default function BusinessServicesScreen() {
           ...header,
           categoryCount: groups.filter((g) => g.catId !== null).length,
           serviceCount: groups.reduce((sum, g) => sum + g.data.length, 0),
-          open,
         },
       });
-      if (open) result.push(...groups);
+      result.push(...groups);
     });
 
     return result;
-  }, [categoryGroups, businessSections, openSections]);
+  }, [categoryGroups, allSections, hasSections, inSectionView, contextSectionId]);
 
   const presetSections = useMemo(() => {
     const query = presetSearch.trim().toLocaleLowerCase('tr');
@@ -679,13 +924,17 @@ export default function BusinessServicesScreen() {
       .filter((group) => group.services.length > 0);
   }, [presetGroups, presetSearch]);
 
+  /** İşletmede zaten var olan hazır bölüm adları — kart "eklendi" gösterir. */
+  const takenPresetNames = useMemo(() => {
+    return new Set(allSections.map((s) => s.name.trim().toLocaleLowerCase('tr')));
+  }, [allSections]);
+
   /**
    * Sıralama moduna girerken mevcut sıra taslağa kopyalanır.
    *
-   * Taslak anahtarı grubun benzersiz key'i: catId artık tek başına yetmiyor,
-   * çünkü bölüm varken her bölümün kendi "Diğer" grubu (catId = null) olabilir.
-   * Kaynak ekrandaki liste değil categoryGroups: kapalı akordiyonun içindeki
-   * hizmetler de sıralamaya girmeli, yoksa kaydederken listeden düşerlerdi.
+   * Kaynak ekrandaki liste değil categoryGroups: şeritte hangi bölüm seçili
+   * olursa olsun bütün hizmetler sıralamaya girmeli, yoksa kaydederken
+   * listeden düşerlerdi.
    */
   const startReorder = () => {
     const draft: Record<string, PanelService[]> = {};
@@ -725,30 +974,75 @@ export default function BusinessServicesScreen() {
     }
   };
 
-  const findSectionName = (id: string | null) =>
-    id ? (businessSections ?? []).find((s) => s.id === id)?.name ?? null : null;
-
   /**
-   * Sıralama modunda akordiyon yok; aynı adlı ("Diğer") gruplar ayrışsın diye
+   * Sıralama modunda şerit yok; aynı adlı ("Diğer") gruplar ayrışsın diye
    * başlığa bölüm adı eklenir. Bölüm yokken başlık aynen kalır.
    */
   const reorderGroupTitle = (group: ServiceListSection) => {
     const sectionName = findSectionName(group.sectionId);
     return sectionName ? `${sectionName} · ${group.title}` : group.title;
   };
-  const formSectionName = findSectionName(formSectionId);
+
+  const formSection = findSection(formSectionId);
+  // Ayırt edicilik etiketin solundaki renk noktasında; ad düz metin.
+  const formSectionLabel = formSection?.name ?? 'Genel';
   const catSectionName = findSectionName(catSectionId);
+
+  const dragging = drag.payload != null;
+  const canDrag = isOwner && hasSections && !reordering && !selectMode;
 
   if (isLoading) return <LoadingSpinner fullScreen />;
 
   return (
-    <View style={styles.container}>
+    <View
+      ref={rootRef}
+      style={styles.container}
+      // Hayalet satır bu kökün içinde mutlak konumlanıyor; parmak koordinatları
+      // pencere uzayında geldiği için kökün ofseti çıkarılmalı.
+      onLayout={() => {
+        rootRef.current?.measureInWindow((x, y) => drag.setOrigin(x, y));
+      }}
+    >
       <ScreenHeader title="Hizmetler" />
-      {isOwner && !reordering && (
+
+      {!reordering && hasSections && (
+        <SectionStrip
+          chips={sectionChips}
+          activeKey={activeKey}
+          onSelect={handleChipPress}
+          onAdd={isOwner ? openSectionPresets : undefined}
+          drag={drag}
+          moveMode={selectMode && selectedIds.length > 0}
+        />
+      )}
+
+      {isOwner && !reordering && !hasSections && (
+        <TouchableOpacity style={styles.sectionInvite} onPress={openSectionPresets} activeOpacity={0.8}>
+          <View style={styles.sectionInviteIcon}>
+            <Feather name="layers" size={18} color={colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.sectionInviteTitle}>Bölüm ekle</Text>
+            <Text style={styles.sectionInviteText}>
+              Hizmetlerinizi “Erkek” / “Kadın” gibi bölümlere ayırın. Hazır katalogdan
+              iki dokunuşta kurulur.
+            </Text>
+          </View>
+          <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+        </TouchableOpacity>
+      )}
+
+      {isOwner && !reordering && !selectMode && (
         <>
           <View style={styles.headerRow}>
             <Button
-              title="Hizmet Ekle"
+              // Bolum adi butonun yanina yazilir: kullanici hizmeti NEREYE
+              // ekledigini formu acmadan gorur. Uzun adlar butonu tasirmasin.
+              title={
+                inSectionView
+                  ? `Hizmet Ekle · ${clip(formatChipLabel(sectionChips, activeKey))}`
+                  : 'Hizmet Ekle'
+              }
               variant="outline"
               size="sm"
               onPress={() => openCreate()}
@@ -780,13 +1074,43 @@ export default function BusinessServicesScreen() {
               leftIcon={<Feather name="layers" size={14} color={colors.primary} />}
             />
           </View>
-          {(services ?? []).length > 1 && (
-            <TouchableOpacity style={styles.reorderCta} onPress={startReorder}>
-              <Feather name="menu" size={14} color={colors.primary} />
-              <Text style={styles.reorderCtaText}>Sıralamayı düzenle</Text>
-            </TouchableOpacity>
+          <View style={styles.ctaRow}>
+            {(services ?? []).length > 1 && (
+              <TouchableOpacity style={styles.inlineCta} onPress={startReorder}>
+                <Feather name="menu" size={14} color={colors.primary} />
+                <Text style={styles.inlineCtaText}>Sıralamayı düzenle</Text>
+              </TouchableOpacity>
+            )}
+            {hasSections && (services ?? []).length > 0 && (
+              <TouchableOpacity
+                style={styles.inlineCta}
+                onPress={() => {
+                  setSelectedIds([]);
+                  setSelectMode(true);
+                }}
+              >
+                <Feather name="check-square" size={14} color={colors.primary} />
+                <Text style={styles.inlineCtaText}>Seç ve taşı</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          {hasSections && (services ?? []).length > 0 && (
+            <Text style={styles.dragHint}>
+              İpucu: bir hizmete basılı tutup yukarıdaki bölüme sürükleyin.
+            </Text>
           )}
         </>
+      )}
+
+      {selectMode && (
+        <View style={styles.selectBar}>
+          <Text style={styles.selectBarText}>
+            {selectedIds.length === 0
+              ? 'Taşınacak hizmetleri seçin'
+              : `${selectedIds.length} hizmet seçildi · üstten bir bölüme dokunun`}
+          </Text>
+          <Button title="Vazgeç" variant="ghost" size="sm" onPress={exitSelectMode} />
+        </View>
       )}
 
       {reordering && (
@@ -810,9 +1134,7 @@ export default function BusinessServicesScreen() {
             return (
               <View key={key}>
                 <View style={styles.sectionHeader}>
-                  <Text style={styles.sectionHeaderText}>
-                    {section.icon ? `${section.icon} ` : ''}{reorderGroupTitle(section)}
-                  </Text>
+                  <Text style={styles.sectionHeaderText}>{reorderGroupTitle(section)}</Text>
                 </View>
                 <DraggableList
                   data={items}
@@ -835,43 +1157,53 @@ export default function BusinessServicesScreen() {
         </GestureScrollView>
       ) : (
       <SectionList
-        sections={sections}
+        sections={listSections}
         keyExtractor={(item) => item.id}
+        // Sürükleme sırasında liste kaymamalı; parmak satırı taşıyor.
+        scrollEnabled={!dragging}
         refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} />}
         contentContainerStyle={styles.list}
         ListEmptyComponent={
-          <EmptyState title="Hizmet yok" description="İlk hizmetinizi ekleyin." />
+          inSectionView ? (
+            <EmptyState
+              title="Bu bölüm boş"
+              description="Hizmet ekleyin ya da başka bir bölümdeki hizmete basılı tutup buraya sürükleyin."
+            />
+          ) : (
+            <EmptyState title="Hizmet yok" description="İlk hizmetinizi ekleyin." />
+          )
         }
         renderSectionHeader={({ section }) => {
           const header = section.header;
           if (header) {
             return (
               <View style={styles.bolumHeader}>
-                <TouchableOpacity
-                  style={styles.bolumHeaderRow}
-                  onPress={() => toggleSectionOpen(header.key, header.open)}
-                  activeOpacity={0.7}
-                >
+                <View style={styles.bolumHeaderRow}>
                   <View
                     style={[styles.bolumDot, { backgroundColor: header.color ?? colors.primary }]}
                   />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.bolumTitle} numberOfLines={1}>
-                      {header.icon ? `${header.icon} ` : ''}{header.name}
+                      {header.name}
                     </Text>
                     <Text style={styles.bolumMeta}>
                       {header.categoryCount} kategori · {header.serviceCount} hizmet
                     </Text>
                   </View>
                   {!header.isActive && <Badge label="Gizli" variant="neutral" />}
-                  <Feather
-                    name={header.open ? 'chevron-down' : 'chevron-right'}
-                    size={20}
-                    color={colors.textTertiary}
-                  />
-                </TouchableOpacity>
+                  {isOwner && !selectMode && (
+                    <TouchableOpacity
+                      style={styles.bolumOpen}
+                      onPress={() => setActiveSectionKey(header.key)}
+                      hitSlop={8}
+                    >
+                      <Text style={styles.bolumOpenText}>Aç</Text>
+                      <Feather name="chevron-right" size={14} color={colors.primary} />
+                    </TouchableOpacity>
+                  )}
+                </View>
 
-                {isOwner && header.open && (
+                {isOwner && !selectMode && (
                   <View style={styles.bolumActions}>
                     <TouchableOpacity
                       style={styles.bolumAction}
@@ -897,10 +1229,8 @@ export default function BusinessServicesScreen() {
 
           return (
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionHeaderText}>
-                {section.icon ? `${section.icon} ` : ''}{section.title}
-              </Text>
-              {isOwner && section.catId && (
+              <Text style={styles.sectionHeaderText}>{section.title}</Text>
+              {isOwner && !selectMode && section.catId && (
                 <TouchableOpacity onPress={() => handleDeleteCategory({ id: section.catId!, name: section.title, sortOrder: 0 })}>
                   <Feather name="trash-2" size={14} color={colors.textTertiary} />
                 </TouchableOpacity>
@@ -908,56 +1238,89 @@ export default function BusinessServicesScreen() {
             </View>
           );
         }}
-        renderItem={({ item }) => (
-          <Card padding="md" style={styles.card}>
-            <View style={styles.cardRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.name}>{item.name}</Text>
-                <Text style={styles.meta}>
-                  {item.durationMinutes} dk · ₺{item.price.toLocaleString('tr-TR')}
-                  {item.maxPrice != null && item.maxPrice !== item.price
-                    ? ` – ₺${item.maxPrice.toLocaleString('tr-TR')}`
-                    : ''}
-                </Text>
-              </View>
-              {isOwner && (
-                <>
-                  <Switch
-                    value={item.isActive}
-                    onValueChange={(v) => toggleActive(item, v)}
-                    trackColor={{ false: colors.border, true: colors.primaryLight }}
-                    thumbColor={item.isActive ? colors.primary : colors.outline}
-                  />
-                  <TouchableOpacity onPress={() => openEdit(item)} style={{ marginLeft: spacing[2] }}>
-                    <Feather name="edit-2" size={20} color={colors.primary} />
-                  </TouchableOpacity>
-                </>
-              )}
-            </View>
-            {isOwner && (
-              <View style={styles.cardActions}>
-                {item.isActive && (
-                  <Button
-                    title="Pasifleştir"
-                    variant="ghost"
-                    size="sm"
-                    onPress={() => handleDeactivate(item)}
+        renderItem={({ item }) => {
+          const card = (
+            <Card padding="md" style={styles.card}>
+              <View style={styles.cardRow}>
+                {selectMode && (
+                  <Feather
+                    name={selectedIds.includes(item.id) ? 'check-square' : 'square'}
+                    size={20}
+                    color={selectedIds.includes(item.id) ? colors.primary : colors.textTertiary}
+                    style={{ marginRight: spacing[3] }}
                   />
                 )}
-                <TouchableOpacity
-                  style={styles.deleteBtn}
-                  onPress={() => handleDelete(item)}
-                  hitSlop={8}
-                >
-                  <Feather name="trash-2" size={14} color={colors.error} />
-                  <Text style={styles.deleteBtnText}>Sil</Text>
-                </TouchableOpacity>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.name}>{item.name}</Text>
+                  <Text style={styles.meta}>
+                    {item.durationMinutes} dk · ₺{item.price.toLocaleString('tr-TR')}
+                    {item.maxPrice != null && item.maxPrice !== item.price
+                      ? ` – ₺${item.maxPrice.toLocaleString('tr-TR')}`
+                      : ''}
+                  </Text>
+                </View>
+                {isOwner && !selectMode && (
+                  <>
+                    <Switch
+                      value={item.isActive}
+                      onValueChange={(v) => toggleActive(item, v)}
+                      trackColor={{ false: colors.border, true: colors.primaryLight }}
+                      thumbColor={item.isActive ? colors.primary : colors.outline}
+                    />
+                    <TouchableOpacity onPress={() => openEdit(item)} style={{ marginLeft: spacing[2] }}>
+                      <Feather name="edit-2" size={20} color={colors.primary} />
+                    </TouchableOpacity>
+                  </>
+                )}
               </View>
-            )}
-          </Card>
-        )}
+              {isOwner && !selectMode && (
+                <View style={styles.cardActions}>
+                  {item.isActive && (
+                    <Button
+                      title="Pasifleştir"
+                      variant="ghost"
+                      size="sm"
+                      onPress={() => handleDeactivate(item)}
+                    />
+                  )}
+                  <TouchableOpacity
+                    style={styles.deleteBtn}
+                    onPress={() => handleDelete(item)}
+                    hitSlop={8}
+                  >
+                    <Feather name="trash-2" size={14} color={colors.error} />
+                    <Text style={styles.deleteBtnText}>Sil</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </Card>
+          );
+
+          if (selectMode) {
+            return (
+              <TouchableOpacity activeOpacity={0.8} onPress={() => toggleSelected(item.id)}>
+                {card}
+              </TouchableOpacity>
+            );
+          }
+
+          if (!canDrag) return card;
+
+          return (
+            <ServiceDragRow
+              drag={drag}
+              service={item}
+              enabled={!moving}
+              onDrop={handleDropOnSection}
+            >
+              {card}
+            </ServiceDragRow>
+          );
+        }}
       />
       )}
+
+      <SectionDragGhost drag={drag} />
 
       {/* ── Hizmet formu ── */}
       <AppBottomSheet
@@ -966,8 +1329,26 @@ export default function BusinessServicesScreen() {
         snapPoints={['80%']}
         dismissKeyboardOnBlankTap
       >
-        {formSectionName && (
-          <Text style={styles.sheetHint}>Bölüm: {formSectionName}</Text>
+        {/* Bölüm bir SEÇİCİ değil, sabit etiket: kullanıcı zaten o bölümün
+            içinde. Değiştirmenin yolu sürükleme/taşıma. */}
+        {hasSections && (
+          <View style={styles.formSectionTag}>
+            <View
+              style={[
+                styles.bolumDot,
+                { backgroundColor: formSection?.color ?? colors.outline },
+              ]}
+            />
+            <Text style={styles.formSectionTagText} numberOfLines={1}>
+              {formSectionLabel}
+            </Text>
+          </View>
+        )}
+        {hasSections && (
+          <Text style={styles.formSectionHint}>
+            Bölüm burada değişmez. Taşımak için listede hizmete basılı tutup bölüm
+            şeridine sürükleyin.
+          </Text>
         )}
         <Input label="İsim" value={name} onChangeText={setName} inputComponent={BottomSheetTextInput} />
         <Input
@@ -1024,7 +1405,7 @@ export default function BusinessServicesScreen() {
               {pendingCategory && (
                 <View style={[styles.catChip, styles.catChipActive]}>
                   <Text style={[styles.catChipText, styles.catChipTextActive]}>
-                    {pendingCategory.icon} {pendingCategory.name} (yeni)
+                    {pendingCategory.name} (yeni)
                   </Text>
                 </View>
               )}
@@ -1038,7 +1419,7 @@ export default function BusinessServicesScreen() {
                   }}
                 >
                   <Text style={[styles.catChipText, selectedCategoryId === c.id && styles.catChipTextActive]}>
-                    {c.icon ? `${c.icon} ` : ''}{c.name}
+                    {c.name}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -1067,17 +1448,106 @@ export default function BusinessServicesScreen() {
           placeholder="Saç Hizmetleri"
           inputComponent={BottomSheetTextInput}
         />
-        <Input
-          label="Emoji / İkon (isteğe bağlı)"
-          value={catIcon}
-          onChangeText={setCatIcon}
-          placeholder="✂️"
-          inputComponent={BottomSheetTextInput}
-        />
         <Button
           title="Kaydet"
           onPress={handleSaveCategory}
           loading={savingCat}
+          fullWidth
+          style={{ marginTop: spacing[4] }}
+        />
+      </AppBottomSheet>
+
+      {/* ── Hazır bölüm kataloğu ── */}
+      <AppBottomSheet
+        ref={sectionPresetSheetRef}
+        title="Bölüm Ekle"
+        snapPoints={['85%']}
+        keyboardBehavior="extend"
+        dismissKeyboardOnBlankTap
+      >
+        <Text style={styles.sectionIntro}>
+          Bölüm, hizmetlerinizi “Kadın” / “Erkek” gibi gruplara ayırır. Birden fazla
+          seçebilirsiniz.
+        </Text>
+
+        <View style={styles.presetGrid}>
+          {(sectionPresets ?? []).map((preset) => {
+            const taken = takenPresetNames.has(preset.name.trim().toLocaleLowerCase('tr'));
+            const picked = pickedPresets.includes(preset.name);
+            return (
+              <SheetTouchableOpacity
+                key={preset.name}
+                disabled={taken}
+                style={[
+                  styles.presetCard,
+                  picked && styles.presetCardPicked,
+                  taken && styles.presetCardTaken,
+                ]}
+                onPress={() =>
+                  setPickedPresets((prev) =>
+                    prev.includes(preset.name)
+                      ? prev.filter((n) => n !== preset.name)
+                      : [...prev, preset.name],
+                  )
+                }
+              >
+                {/* Ayırt edicilik yalnızca renkte: kartın solundaki şerit. */}
+                <View style={[styles.presetCardBar, { backgroundColor: preset.color }]} />
+                <Text style={styles.presetCardName} numberOfLines={2}>
+                  {preset.name}
+                </Text>
+                {taken ? (
+                  <Text style={styles.presetCardTag}>Eklendi</Text>
+                ) : (
+                  <Feather
+                    name={picked ? 'check-circle' : 'circle'}
+                    size={16}
+                    color={picked ? colors.primary : colors.outlineVariant}
+                  />
+                )}
+              </SheetTouchableOpacity>
+            );
+          })}
+        </View>
+
+        <SheetTouchableOpacity
+          style={styles.customToggle}
+          onPress={() => setCustomOpen((v) => !v)}
+        >
+          <Feather name={customOpen ? 'minus' : 'plus'} size={16} color={colors.primary} />
+          <Text style={styles.customToggleText}>Kendi bölümüm</Text>
+        </SheetTouchableOpacity>
+
+        {customOpen && (
+          <>
+            <Input
+              label="Bölüm Adı"
+              value={customName}
+              onChangeText={setCustomName}
+              placeholder="Gelin Odası"
+              inputComponent={BottomSheetTextInput}
+            />
+            <Text style={styles.fieldLabel}>Renk</Text>
+            <View style={styles.colorRow}>
+              {SECTION_COLORS.map((c) => (
+                <SheetTouchableOpacity
+                  key={c}
+                  style={[
+                    styles.colorSwatch,
+                    { backgroundColor: c },
+                    customColor === c && styles.colorSwatchActive,
+                  ]}
+                  onPress={() => setCustomColor(c)}
+                />
+              ))}
+            </View>
+          </>
+        )}
+
+        <Button
+          title="Kaydet"
+          onPress={handleSavePresetSections}
+          loading={savingPresets}
           fullWidth
           style={{ marginTop: spacing[4] }}
         />
@@ -1098,13 +1568,6 @@ export default function BusinessServicesScreen() {
               value={sectionName}
               onChangeText={setSectionName}
               placeholder="Kadın Bölümü"
-              inputComponent={BottomSheetTextInput}
-            />
-            <Input
-              label="Emoji / İkon (isteğe bağlı)"
-              value={sectionIcon}
-              onChangeText={setSectionIcon}
-              placeholder="💇"
               inputComponent={BottomSheetTextInput}
             />
             <Text style={styles.fieldLabel}>Renk</Text>
@@ -1143,16 +1606,16 @@ export default function BusinessServicesScreen() {
               tanımlamazsanız hizmet listesi bugünkü gibi kalır.
             </Text>
 
-            {(businessSections ?? []).length === 0 && (
+            {allSections.length === 0 && (
               <Text style={styles.presetEmpty}>Henüz bölüm eklemediniz.</Text>
             )}
 
-            {(businessSections ?? []).map((s) => (
+            {allSections.map((s) => (
               <View key={s.id} style={styles.sectionRow}>
                 <View style={[styles.bolumDot, { backgroundColor: s.color ?? colors.primary }]} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.name} numberOfLines={1}>
-                    {s.icon ? `${s.icon} ` : ''}{s.name}
+                    {s.name}
                   </Text>
                   <Text style={styles.meta}>
                     {s._count?.categories ?? 0} kategori · {s._count?.services ?? 0} hizmet
@@ -1188,12 +1651,23 @@ export default function BusinessServicesScreen() {
             ))}
 
             <Button
+              title="Hazır Bölümler"
+              variant="outline"
+              onPress={() => {
+                sectionSheetRef.current?.close();
+                openSectionPresets();
+              }}
+              fullWidth
+              leftIcon={<Feather name="grid" size={16} color={colors.primary} />}
+              style={{ marginTop: spacing[3] }}
+            />
+            <Button
               title="Yeni Bölüm"
               variant="outline"
               onPress={() => openSectionForm(null)}
               fullWidth
               leftIcon={<Feather name="plus" size={16} color={colors.primary} />}
-              style={{ marginTop: spacing[3] }}
+              style={{ marginTop: spacing[2] }}
             />
           </>
         )}
@@ -1206,6 +1680,11 @@ export default function BusinessServicesScreen() {
         snapPoints={['85%']}
         dismissKeyboardOnBlankTap
       >
+        {hasSections && (
+          <Text style={styles.sheetHint}>
+            Seçtiğiniz hizmetler {formatChipLabel(sectionChips, activeKey, 'Genel')} bölümüne eklenir.
+          </Text>
+        )}
         <Input
           value={presetSearch}
           onChangeText={setPresetSearch}
@@ -1236,9 +1715,7 @@ export default function BusinessServicesScreen() {
                 style={styles.presetGroupHeader}
                 onPress={() => setOpenPresetGroup(expanded ? null : group.name)}
               >
-                <Text style={styles.presetGroupTitle}>
-                  {group.icon} {group.name}
-                </Text>
+                <Text style={styles.presetGroupTitle}>{group.name}</Text>
                 <View style={styles.presetGroupRight}>
                   <Text style={styles.presetGroupCount}>{group.services.length}</Text>
                   <Feather
@@ -1271,6 +1748,51 @@ export default function BusinessServicesScreen() {
   );
 }
 
+/**
+ * Sürüklenebilir hizmet satırı.
+ *
+ * Ayrı bir bileşen olmasının tek sebebi payload'ı SABİTLEMEK: nesne satır
+ * içinde kurulduğunda her renderda kimliği değişiyor, bu da altındaki jest
+ * nesnelerini baştan yaratıyordu. Sürükleme sırasında ekran her karede render
+ * olduğu için maliyet listedeki bütün satırlarla çarpılıyordu.
+ */
+function ServiceDragRow({
+  drag,
+  service,
+  enabled,
+  onDrop,
+  children,
+}: {
+  drag: SectionDragState;
+  service: PanelService;
+  enabled: boolean;
+  onDrop: (serviceId: string, zoneKey: string) => void;
+  children: ReactNode;
+}) {
+  const payload = useMemo<DragPayload>(
+    () => ({ id: service.id, title: service.name, subtitle: 'Bir bölüme bırakın' }),
+    [service.id, service.name],
+  );
+
+  return (
+    <DraggableServiceRow drag={drag} payload={payload} enabled={enabled} onDrop={onDrop}>
+      {children}
+    </DraggableServiceRow>
+  );
+}
+
+/** Uzun bölüm adı buton/etiket genişliğini bozmasın. */
+function clip(text: string, max = 18) {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/** Şeritteki chip'in adı; "Tümü" seçiliyken yedek etiket döner. */
+function formatChipLabel(chips: SectionChip[], key: string, fallback = 'Genel') {
+  const chip = chips.find((c) => c.key === key);
+  if (!chip || chip.key === ALL_SECTION_KEY) return fallback;
+  return chip.label;
+}
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   // Üç buton dar ekranda alt satıra sarar; yatay ScrollView kullanılmıyor
@@ -1283,6 +1805,25 @@ const styles = StyleSheet.create({
     padding: spacing[4],
     paddingBottom: spacing[2],
     gap: spacing[2],
+  },
+  ctaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[4],
+    paddingHorizontal: spacing[4],
+  },
+  inlineCta: { flexDirection: 'row', alignItems: 'center', gap: spacing[1] },
+  inlineCtaText: {
+    fontSize: fontSize.sm,
+    color: colors.primary,
+    fontWeight: fontWeight.medium as any,
+  },
+  dragHint: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    paddingHorizontal: spacing[4],
+    paddingTop: spacing[1],
+    paddingBottom: spacing[2],
   },
   list: { padding: spacing[4], paddingBottom: spacing[10] },
   sectionHeader: {
@@ -1300,7 +1841,37 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.8,
   },
-  // Bölüm akordiyonu
+
+  // Bölüm daveti (hiç bölüm yokken)
+  sectionInvite: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    marginHorizontal: spacing[4],
+    marginTop: spacing[3],
+    padding: spacing[3],
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.primary,
+    backgroundColor: colors.primaryLight + '20',
+  },
+  sectionInviteIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primaryLight,
+  },
+  sectionInviteTitle: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.semibold as any,
+    color: colors.textPrimary,
+  },
+  sectionInviteText: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
+
+  // "Tümü" görünümündeki bölüm başlıkları
   bolumHeader: {
     backgroundColor: colors.surfaceContainer,
     borderRadius: radius.md,
@@ -1317,6 +1888,12 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   bolumMeta: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
+  bolumOpen: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  bolumOpenText: {
+    fontSize: fontSize.sm,
+    color: colors.primary,
+    fontWeight: fontWeight.medium as any,
+  },
   bolumActions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1352,6 +1929,60 @@ const styles = StyleSheet.create({
   },
   colorSwatchActive: { borderWidth: 2.5, borderColor: colors.textPrimary },
   sheetHint: { fontSize: fontSize.sm, color: colors.textSecondary },
+
+  // Hazır bölüm kataloğu
+  presetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] },
+  presetCard: {
+    width: '48%',
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+    paddingVertical: spacing[3],
+    paddingRight: spacing[3],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    overflow: 'hidden',
+  },
+  presetCardPicked: { borderColor: colors.primary, backgroundColor: colors.primaryLight + '40' },
+  presetCardTaken: { opacity: 0.6 },
+  presetCardBar: { width: 4, alignSelf: 'stretch', borderRadius: 2 },
+  presetCardName: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary },
+  presetCardTag: { fontSize: fontSize.xs, color: colors.textTertiary },
+  customToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+    paddingVertical: spacing[3],
+    marginTop: spacing[1],
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  customToggleText: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.semibold as any,
+    color: colors.primary,
+  },
+
+  // Hizmet formundaki sabit bölüm etiketi
+  formSectionTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: spacing[2],
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[2],
+    borderRadius: radius.full,
+    backgroundColor: colors.surfaceContainer,
+  },
+  formSectionTagText: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold as any,
+    color: colors.textPrimary,
+  },
+  formSectionHint: { fontSize: fontSize.xs, color: colors.textTertiary },
 
   card: { marginBottom: spacing[2] },
   cardRow: { flexDirection: 'row', alignItems: 'center' },
@@ -1390,16 +2021,20 @@ const styles = StyleSheet.create({
   catChipText: { fontSize: fontSize.sm, color: colors.textSecondary },
   catChipTextActive: { color: colors.primary, fontWeight: fontWeight.semibold as any },
 
-  // Sıralama modu
-  reorderCta: {
+  // Çoklu seçim
+  selectBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: spacing[1],
+    justifyContent: 'space-between',
     paddingHorizontal: spacing[4],
-    paddingBottom: spacing[2],
+    paddingVertical: spacing[2],
+    backgroundColor: colors.primaryLight + '30',
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
   },
-  reorderCtaText: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.medium as any },
+  selectBarText: { flex: 1, fontSize: fontSize.sm, color: colors.textSecondary },
+
+  // Sıralama modu
   reorderBar: {
     flexDirection: 'row',
     alignItems: 'center',

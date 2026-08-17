@@ -22,7 +22,6 @@ interface CategoryGroup {
 interface SectionGroup {
   key: string;
   name: string;
-  icon?: string | null;
   categories: CategoryGroup[];
 }
 
@@ -49,7 +48,7 @@ export function ServiceAccordion({ business, services }: Props) {
 
   const groups = useMemo<SectionGroup[]>(() => {
     if (sections.length === 0) {
-      return [{ key: GENERAL_KEY, name: '', icon: null, categories: groupByCategory(services, GENERAL_KEY) }];
+      return [{ key: GENERAL_KEY, name: '', categories: groupByCategory(services, GENERAL_KEY) }];
     }
 
     const result: SectionGroup[] = [];
@@ -60,7 +59,6 @@ export function ServiceAccordion({ business, services }: Props) {
       result.push({
         key: section.id,
         name: section.name,
-        icon: section.icon,
         categories: groupByCategory(own, section.id),
       });
     });
@@ -68,7 +66,7 @@ export function ServiceAccordion({ business, services }: Props) {
     const known = new Set(sections.map((s) => s.id));
     const rest = services.filter((s) => !s.sectionId || !known.has(s.sectionId));
     if (rest.length > 0) {
-      result.push({ key: GENERAL_KEY, name: 'Genel', icon: null, categories: groupByCategory(rest, GENERAL_KEY) });
+      result.push({ key: GENERAL_KEY, name: 'Genel', categories: groupByCategory(rest, GENERAL_KEY) });
     }
     return result;
   }, [services, sections]);
@@ -153,7 +151,7 @@ export function ServiceAccordion({ business, services }: Props) {
       {groups.map((section) => (
         <div key={section.key}>
           <h3 className="mb-2 px-1 text-sm font-bold uppercase tracking-wide text-ink-mid">
-            {section.icon ? `${section.icon} ` : ''}{section.name}
+            {section.name}
           </h3>
           <div className="space-y-3">{section.categories.map(renderCategory)}</div>
         </div>

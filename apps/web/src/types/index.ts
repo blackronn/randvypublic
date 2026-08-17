@@ -59,7 +59,7 @@ export interface ServiceCategory {
 export interface BusinessSection {
   id: string;
   name: string;
-  icon?: string | null;
+  /** Ayirt edicilik yalnizca renkle saglanir; emoji/ikon alani artik ne yazilir ne cizilir. */
   color?: string | null;
   sortOrder: number;
   /** Public liste yalnızca aktifleri döner; panel `includeInactive=true` ile pasifleri de alır. */
@@ -67,11 +67,19 @@ export interface BusinessSection {
   _count?: { categories: number; services: number; staff: number };
 }
 
+/**
+ * "Hazır Bölümler" katalogundaki kart. Statik sunucu verisi (GET
+ * /api/section-presets); işletme seçene kadar DB'de karşılığı yoktur.
+ */
+export interface SectionPreset {
+  name: string;
+  color: string;
+}
+
 /** İşletmenin kendi hizmet kategorisi — platform genelindeki `ServiceCategory` değil. */
 export interface BusinessServiceCategory {
   id: string;
   name: string;
-  icon?: string | null;
   sortOrder: number;
   /** Boş = "Genel": hiçbir bölüme bağlı değil. */
   sectionId?: string | null;

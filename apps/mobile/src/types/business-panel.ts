@@ -62,17 +62,27 @@ export interface PanelAppointment {
 export interface BusinessSection {
   id: string;
   name: string;
-  icon?: string | null;
   color?: string | null;
   sortOrder: number;
   isActive: boolean;
   _count?: { categories: number; services: number; staff: number };
 }
 
+/**
+ * Hazır bölüm kataloğu — /api/section-presets (statik, auth yok).
+ * İşletmede aynı adlı bölüm varsa sunucu ekleme isteğinde sessizce atlar.
+ *
+ * İKON YOK: sunucu yalnızca { name, color } döndürür. Ayırt edicilik renkle
+ * sağlanır; emoji ikon alanı hiç gönderilmediği için tipte de yer almaz.
+ */
+export interface SectionPreset {
+  name: string;
+  color: string;
+}
+
 export interface ServiceCategory {
   id: string;
   name: string;
-  icon?: string | null;
   sortOrder: number;
   sectionId?: string | null;
   _count?: { services: number };
@@ -89,9 +99,12 @@ export interface PanelService {
   isActive: boolean;
   sortOrder: number;
   categoryId?: string | null;
-  /** Kategori atanmışsa bölüm kategoriden türer; sunucu bu alanı kendisi yazar. */
+  /**
+   * Hizmetin KENDİ bölümü — hangi bölümde görüneceğinin tek kaynağı.
+   * Kategorinin bölümü yalnızca hiç bölüm belirtilmemişken varsayılan olur.
+   */
   sectionId?: string | null;
-  category?: { id: string; name: string; icon?: string | null } | null;
+  category?: { id: string; name: string } | null;
 }
 
 /** Hazır hizmetler kataloğu — /api/service-presets */
@@ -102,7 +115,6 @@ export interface ServicePreset {
 
 export interface ServicePresetGroup {
   name: string;
-  icon: string;
   services: ServicePreset[];
 }
 

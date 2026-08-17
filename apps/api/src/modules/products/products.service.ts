@@ -176,6 +176,28 @@ export class ProductsService {
     return prisma.product.findUniqueOrThrow({ where: { id: productId } });
   }
 
+  /**
+   * Barkoddan urun bulur — kameradan okunan kod buraya gelir.
+   *
+   * Barkod isletmeye ozeldir, evrensel degil: ayni EAN kodu iki isletmede
+   * farkli urune baglanmis olabilir, o yuzden arama her zaman businessId ile
+   * daraltilir (indeks: @@index([businessId, barcode])).
+   *
+   * Bulunamayan kodda 404 DEGIL, null doner. Kasada bilinmeyen bir kod
+   * okutmak bir hata degil, bir soru: "bu barkodu hangi urune baglayalim?"
+   * Arayuz bu soruyu sorup barkodu urune yazar; ikinci okutmada urun
+   * dogrudan gelir. Barkodun "aklinda tutulmasi" budur.
+   */
+  async findByBarcode(businessId: string, userId: string, role: string, barcode: string) {
+    await assertBusinessMember(businessId, userId, role);
+    const code = barcode.trim();
+    if (!code) return null;
+    return prisma.product.findFirst({
+      where: { businessId, barcode: code, isActive: true },
+      include: { supplier: { select: { id: true, name: true } } },
+    });
+  }
+
   async listMovements(
     businessId: string,
     userId: string,

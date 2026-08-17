@@ -122,6 +122,23 @@ export default function BusinessProfileScreen() {
     { enabled: !!businessId },
   );
 
+  /**
+   * Musteri tarafindaki isletme sayfasinin onbellegini de dusurur.
+   *
+   * Panel fotograflari AYRI uclardan okuyor (/images, /portfolio); musteri
+   * sayfasi ise hepsini isletme detayi yanitinin icinde ['business-detail',
+   * slug] anahtariyla aliyor. Yalnizca panel listesini tazelemek yetmiyordu:
+   * staleTime 60 saniye oldugu icin fotografi ekleyip hemen musteri sayfasina
+   * gecen kullanici bir dakika boyunca yukleme ONCESI yaniti goruyordu —
+   * portfolyo bos geldigi icin "Portfolyo" sekmesi hic olusmuyor ve ozellik
+   * bozuk gorunuyordu.
+   *
+   * Slug burada elimizde olmadigi icin anahtarin onekiyle dusuruluyor.
+   */
+  const invalidatePublicProfile = () => {
+    void queryClient.invalidateQueries({ queryKey: ['business-detail'] });
+  };
+
   // ── Profil tamamlama adımları ──────────────────────────────────────────────
   const steps = [
     { done: !!business?.coverUrl || (galleryImages?.length ?? 0) > 0 },
@@ -172,6 +189,7 @@ export default function BusinessProfileScreen() {
       await api.post(`/api/businesses/${businessId}/images`, { url });
       Toast.show({ type: 'success', text1: 'Fotoğraf eklendi' });
       void refetchImages();
+      invalidatePublicProfile();
     } catch {
       Toast.show({ type: 'error', text1: 'Fotoğraf eklenemedi' });
     } finally {
@@ -188,6 +206,7 @@ export default function BusinessProfileScreen() {
         onPress: async () => {
           await api.delete(`/api/businesses/${businessId}/images/${imageId}`);
           void refetchImages();
+          invalidatePublicProfile();
         },
       },
     ]);
@@ -224,6 +243,7 @@ export default function BusinessProfileScreen() {
       await api.post(`/api/businesses/${businessId}/portfolio`, { url });
       Toast.show({ type: 'success', text1: 'Portfolyo fotoğrafı eklendi' });
       void refetchPortfolio();
+      invalidatePublicProfile();
     } catch (error: any) {
       Toast.show({ type: 'error', text1: 'Portfolyo fotoğrafı eklenemedi', text2: error?.response?.data?.message });
     } finally {
@@ -240,6 +260,7 @@ export default function BusinessProfileScreen() {
         onPress: async () => {
           await api.delete(`/api/businesses/${businessId}/portfolio/${imageId}`);
           void refetchPortfolio();
+          invalidatePublicProfile();
         },
       },
     ]);

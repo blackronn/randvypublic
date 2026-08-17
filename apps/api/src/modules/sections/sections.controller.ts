@@ -36,6 +36,16 @@ export class SectionsController {
     sendSuccess(res, section, 200, 'Bölüm güncellendi');
   });
 
+  createFromPresets = asyncHandler(async (req: Request, res: Response) => {
+    const sections = await sectionsService.createFromPresets(
+      req.params.businessId,
+      req.user!.userId,
+      req.user!.role,
+      (req.body as { names: string[] }).names,
+    );
+    sendSuccess(res, sections, 201, 'Bölümler eklendi');
+  });
+
   reorder = asyncHandler(async (req: Request, res: Response) => {
     const sections = await sectionsService.reorder(
       req.params.businessId,

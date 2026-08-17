@@ -1,6 +1,7 @@
 import { prisma } from '@appointly/database';
 import { assertBusinessOwnerOrAdmin } from '../../lib/business-access.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { SECTION_PRESETS, type SectionPreset } from './section-presets.js';
 
 /**
  * BOLUM (Section) — hizmet ve kategorilerin ustunde opsiyonel bir organizasyon
@@ -80,6 +81,59 @@ export class SectionsService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Katalogdan toplu bolum olusturur.
+   *
+   * Kurulumun ilk adimi: kullanici "Erkek Bolumu" ve "Kadin Bolumu"nu isaretler,
+   * tek istekle ikisi de olusur. Tek tek POST atmak arayuzu yarim basarili bir
+   * duruma dusurebilirdi (biri olustu, digeri limite takildi).
+   *
+   * ZATEN VAR OLAN AD SESSIZCE ATLANIR — hata degil. Kullanici katalogdan
+   * secerken mevcut bolumlerini hatirlamak zorunda kalmasin; sonuc olarak
+   * istenen bolumlerin hepsi vardir, istenen de buydu.
+   */
+  async createFromPresets(businessId: string, userId: string, role: string, names: string[]) {
+    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+
+    const wanted = names
+      .map((n) => SECTION_PRESETS.find((p) => p.name === n))
+      .filter((p): p is SectionPreset => Boolean(p));
+
+    if (wanted.length === 0) {
+      throw new AppError('Geçerli bir hazır bölüm seçilmedi', 400, ErrorCodes.BAD_REQUEST);
+    }
+
+    const existing = await prisma.section.findMany({
+      where: { businessId },
+      select: { name: true, sortOrder: true },
+    });
+    const taken = new Set(existing.map((s) => s.name.trim().toLocaleLowerCase('tr')));
+    const fresh = wanted.filter((p) => !taken.has(p.name.trim().toLocaleLowerCase('tr')));
+
+    if (existing.length + fresh.length > MAX_SECTIONS_PER_BUSINESS) {
+      throw new AppError(
+        `En fazla ${MAX_SECTIONS_PER_BUSINESS} bölüm tanımlayabilirsiniz`,
+        409,
+        ErrorCodes.CONFLICT,
+      );
+    }
+
+    if (fresh.length > 0) {
+      const nextOrder = existing.reduce((max, s) => Math.max(max, s.sortOrder + 1), 0);
+      await prisma.section.createMany({
+        data: fresh.map((p, index) => ({
+          businessId,
+          name: p.name,
+          // icon bilincli olarak yazilmiyor: katalogda emoji yok.
+          color: p.color,
+          sortOrder: nextOrder + index,
+        })),
+      });
+    }
+
+    return this.list(businessId, true);
   }
 
   async update(

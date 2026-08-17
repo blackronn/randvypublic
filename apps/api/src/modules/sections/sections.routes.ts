@@ -39,6 +39,19 @@ sectionsRouter.post(
   sectionsController.create,
 );
 
+// Katalogdan toplu ekleme. Sabit yol, '/:sectionId'den ONCE.
+sectionsRouter.post(
+  '/from-presets',
+  authenticate,
+  [
+    param('businessId').isUUID(),
+    body('names').isArray({ min: 1, max: 20 }),
+    body('names.*').isString().isLength({ max: 100 }),
+  ],
+  validateRequest,
+  sectionsController.createFromPresets,
+);
+
 // Sabit yol, '/:sectionId' rotalarindan ONCE tanimlanmali.
 sectionsRouter.patch(
   '/reorder',

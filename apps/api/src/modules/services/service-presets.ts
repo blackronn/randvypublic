@@ -1,6 +1,10 @@
 /**
  * Isletme panelindeki "Hazir Hizmetler" katalogu.
  *
+ * IKON YOK. Emoji ikonlar panelde yapay duruyordu ve isletme sahibini her
+ * kategori eklerken bir emoji secmeye zorluyordu; hizmet adi zaten ayirt
+ * edici. Ayni gerekce SECTION_PRESETS icin de gecerli.
+ *
  * Statik veri: DB'de tutulmaz, isletmeye kopyalanana kadar bir kaydi yoktur.
  * Isletme bir preset sectiginde ayni isimde bir ServiceCategory yoksa olusturulur
  * ve hizmet o kategoriye baglanir.
@@ -16,14 +20,12 @@ export interface ServicePreset {
 export interface ServicePresetGroup {
   /** Kategori adi — isletmede ayni isimde kategori aranir/olusturulur. */
   name: string;
-  icon: string;
   services: ServicePreset[];
 }
 
 export const SERVICE_PRESET_GROUPS: ServicePresetGroup[] = [
   {
     name: 'Saç',
-    icon: '💇',
     services: [
       { name: 'Saç Kesimi', durationMinutes: 30 },
       { name: 'Saç Yıkama', durationMinutes: 15 },
@@ -44,7 +46,6 @@ export const SERVICE_PRESET_GROUPS: ServicePresetGroup[] = [
   },
   {
     name: 'Tırnak',
-    icon: '💅',
     services: [
       { name: 'Manikür', durationMinutes: 45 },
       { name: 'Pedikür', durationMinutes: 60 },
@@ -66,7 +67,6 @@ export const SERVICE_PRESET_GROUPS: ServicePresetGroup[] = [
   },
   {
     name: 'Cilt Bakımı',
-    icon: '🧖',
     services: [
       { name: 'Cilt Bakımı', durationMinutes: 60 },
       { name: 'Klasik Cilt Bakımı', durationMinutes: 60 },
@@ -110,7 +110,6 @@ export const SERVICE_PRESET_GROUPS: ServicePresetGroup[] = [
   },
   {
     name: 'Lazer Epilasyon',
-    icon: '✨',
     services: [
       { name: 'Lazer Epilasyon', durationMinutes: 30 },
       { name: 'Lazer Epilasyon (Tüm Vücut)', durationMinutes: 90 },
@@ -131,7 +130,6 @@ export const SERVICE_PRESET_GROUPS: ServicePresetGroup[] = [
   },
   {
     name: 'Masaj',
-    icon: '💆',
     services: [
       { name: 'Masaj', durationMinutes: 60 },
       { name: 'Klasik Masaj', durationMinutes: 60 },
@@ -170,7 +168,6 @@ export const SERVICE_PRESET_GROUPS: ServicePresetGroup[] = [
   },
   {
     name: 'Estetik ve Güzellik',
-    icon: '💉',
     services: [
       { name: 'Dudak Dolgusu', durationMinutes: 30 },
       { name: 'Bölgesel Dolgu', durationMinutes: 30 },
@@ -195,7 +192,6 @@ export const SERVICE_PRESET_GROUPS: ServicePresetGroup[] = [
   },
   {
     name: 'Makyaj',
-    icon: '💄',
     services: [
       { name: 'Kaş Alma', durationMinutes: 15 },
       { name: 'Kaş Şekillendirme', durationMinutes: 20 },
@@ -212,7 +208,6 @@ export const SERVICE_PRESET_GROUPS: ServicePresetGroup[] = [
   },
   {
     name: 'Solaryum',
-    icon: '🌞',
     services: [
       { name: 'Solaryum (5 dakika)', durationMinutes: 5 },
       { name: 'Solaryum (8 dakika)', durationMinutes: 8 },
@@ -229,7 +224,6 @@ export const SERVICE_PRESET_GROUPS: ServicePresetGroup[] = [
   },
   {
     name: 'Dövme & Piercing',
-    icon: '🖋️',
     services: [
       { name: 'Kalıcı Dövme', durationMinutes: 120 },
       { name: 'Geçici Dövme', durationMinutes: 45 },
@@ -240,7 +234,6 @@ export const SERVICE_PRESET_GROUPS: ServicePresetGroup[] = [
   },
   {
     name: 'Spor, Yoga, Pilates',
-    icon: '🧘',
     services: [
       { name: 'Fitness', durationMinutes: 60 },
       { name: 'Cardio', durationMinutes: 45 },
@@ -253,7 +246,6 @@ export const SERVICE_PRESET_GROUPS: ServicePresetGroup[] = [
   },
   {
     name: 'Beslenme Danışmanlığı',
-    icon: '🥗',
     services: [
       { name: 'Beslenme Danışmanlığı', durationMinutes: 45 },
       { name: 'Kilo Kontrolü', durationMinutes: 45 },
@@ -263,7 +255,6 @@ export const SERVICE_PRESET_GROUPS: ServicePresetGroup[] = [
   },
   {
     name: 'Diğer',
-    icon: '🛁',
     services: [
       { name: 'Hamam', durationMinutes: 60 },
       { name: 'Sauna', durationMinutes: 30 },

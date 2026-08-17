@@ -32,6 +32,17 @@ export const reorderServicesValidator = [
   body('serviceIds.*').isUUID().withMessage('Geçersiz hizmet ID'),
 ];
 
+/** Surukle-birak ve coklu secim ayni ucu kullanir; tek hizmet de bir dizidir. */
+export const moveServicesValidator = [
+  param('businessId').isUUID(),
+  body('serviceIds')
+    .isArray({ min: 1, max: 500 })
+    .withMessage('Taşınacak hizmet listesi gerekli'),
+  body('serviceIds.*').isUUID().withMessage('Geçersiz hizmet ID'),
+  // null = "Genel"e tasi (bolumden cikar).
+  body('sectionId').optional({ values: 'null' }).isUUID().withMessage('Geçersiz bölüm ID'),
+];
+
 export const updateServiceValidator = [
   param('businessId').isUUID(),
   param('serviceId').isUUID(),

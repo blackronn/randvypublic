@@ -27,15 +27,23 @@ function assertValidPriceRange(price: number, maxPrice?: number | null) {
 type DbClient = Pick<typeof prisma, 'serviceCategory' | 'section'>;
 
 /**
- * Hizmetin bolumunu belirler ve celiskiyi ONLER.
+ * Hizmetin bolumunu belirler.
  *
- * Bolum bilgisi hem kategoride hem hizmette duruyor, cunku hizmet kategorisiz
- * olarak dogrudan bir bolumun altinda da durabiliyor. Iki yerde durunca
- * celisebilirler ("hizmet Erkek'te ama kategorisi Kadin'da"), o yuzden tek
- * kural: KATEGORI VARSA BOLUM HER ZAMAN KATEGORININKIDIR; govdeden gelen
- * sectionId yok sayilir.
+ * KURAL: HIZMETIN KENDI BOLUMU ASILDIR. Kategori yalnizca hic bolum
+ * belirtilmemisken devreye giren bir VARSAYILANDIR.
  *
- * Ayrica hem kategori hem bolum kimliginin bu isletmeye ait oldugu burada
+ * Onceki kural bunun tersiydi (kategori her zaman ezerdi) ve arayuzu
+ * cikmaza sokuyordu: kullanici bir hizmeti bir bolume surukleyip
+ * biraktiginda hizmet birakildigi yere gitmiyor, kategorisinin bolumune
+ * geri kaciyordu. Kategoriyi de tasimak yanindaki butun hizmetleri
+ * suruklerdi; her birakista "kategoriyi de tasiyayim mi" diye sormak ise
+ * akisi bitiriyordu. Geriye tek tutarli secenek kaldi: bolum hizmetin
+ * kendi ozelligi, kategori onun icindeki bir gruplama etiketi.
+ *
+ * Bu degisiklik yapildiginda uretimde hic bolum tanimli degildi, yani
+ * eski kurala gore yerlesmis veri yoktu.
+ *
+ * Hem kategori hem bolum kimliginin bu isletmeye ait oldugu burada
  * dogrulanir. Onceden categoryId hic dogrulanmiyordu: baska bir isletmenin
  * kategori kimligi bir hizmete yazilabiliyordu.
  */
@@ -45,6 +53,8 @@ export async function resolveServiceSection(
   categoryId: string | null | undefined,
   requestedSectionId: string | null | undefined,
 ): Promise<string | null | undefined> {
+  // Kategori her durumda dogrulanir — gonderildiyse bu isletmenin olmali.
+  let categorySectionId: string | null | undefined;
   if (categoryId) {
     const category = await client.serviceCategory.findFirst({
       where: { id: categoryId, businessId },
@@ -53,24 +63,30 @@ export async function resolveServiceSection(
     if (!category) {
       throw new AppError('Kategori bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
     }
-    return category.sectionId;
+    categorySectionId = category.sectionId;
   }
 
-  // Kategori acikca kaldiriliyorsa veya hic yoksa, hizmet dogrudan bir bolume
-  // baglanabilir.
-  if (requestedSectionId === undefined) {
-    return categoryId === null ? null : undefined;
+  // Acikca bir bolum gonderildi: son soz onundur.
+  if (requestedSectionId) {
+    const section = await client.section.findFirst({
+      where: { id: requestedSectionId, businessId },
+      select: { id: true },
+    });
+    if (!section) {
+      throw new AppError('Bölüm bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+    }
+    return section.id;
   }
+
+  // Acikca "bolumsuz" istendi.
   if (requestedSectionId === null) return null;
 
-  const section = await client.section.findFirst({
-    where: { id: requestedSectionId, businessId },
-    select: { id: true },
-  });
-  if (!section) {
-    throw new AppError('Bölüm bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
-  }
-  return section.id;
+  // Bolum hic belirtilmedi. Yeni bir kategori seciliyorsa onun bolumu
+  // makul bir varsayilandir; hizmetin mevcut bolumu varsa cagiran taraf
+  // undefined alip alani hic yazmaz, yani bolum korunur.
+  if (categoryId) return categorySectionId ?? undefined;
+  if (categoryId === null) return null;
+  return undefined;
 }
 
 export interface ServiceDeleteBlockers {
@@ -371,6 +387,52 @@ export class ServicesService {
     await prisma.service.delete({ where: { id: existing.id } });
 
     return { id: existing.id, name: existing.name };
+  }
+
+  /**
+   * Hizmetleri toplu olarak bir bolume tasir.
+   *
+   * Surukle-birakin ve coklu secimin ortak ucu. Tek hizmet de tek elemanli
+   * bir dizidir — arayuzun iki ayri yol tutmasina gerek kalmasin.
+   *
+   * Hizmetin KATEGORISINE DOKUNULMAZ. Bolum artik hizmetin kendi ozelligi
+   * (bkz. resolveServiceSection); kategori bolumun icindeki bir gruplama
+   * etiketidir, o yuzden "Sac Kesimi"ni Erkek Bolumu'ne tasimak kategoriyi
+   * ve yanindaki hizmetleri yerinden oynatmaz.
+   */
+  async moveToSection(
+    businessId: string,
+    userId: string,
+    role: string,
+    serviceIds: string[],
+    sectionId: string | null,
+  ) {
+    await assertBusinessOwnerOrAdmin(businessId, userId, role);
+
+    const unique = [...new Set(serviceIds)];
+
+    if (sectionId) {
+      const section = await prisma.section.findFirst({
+        where: { id: sectionId, businessId },
+        select: { id: true },
+      });
+      if (!section) {
+        throw new AppError('Bölüm bu işletmeye ait değil', 404, ErrorCodes.NOT_FOUND);
+      }
+    }
+
+    // Baska bir isletmenin hizmeti listeye karistirilarak tasinamasin.
+    const owned = await prisma.service.count({ where: { id: { in: unique }, businessId } });
+    if (owned !== unique.length) {
+      throw new AppError('Taşınacak hizmetlerden bazıları bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    }
+
+    await prisma.service.updateMany({
+      where: { id: { in: unique }, businessId },
+      data: { sectionId },
+    });
+
+    return this.listAll(businessId, userId, role);
   }
 }
 

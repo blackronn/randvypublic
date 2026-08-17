@@ -48,6 +48,19 @@ export class ServicesController {
     sendSuccess(res, services, 200, 'Sıralama güncellendi');
   });
 
+  move = asyncHandler(async (req: Request, res: Response) => {
+    const services = await servicesService.moveToSection(
+      req.params.businessId,
+      req.user!.userId,
+      req.user!.role,
+      req.body.serviceIds,
+      // Alan hic gonderilmediyse de "Genel"e tasi: arayuzde bolumsuz birakma
+      // hedefi de bir birakma hedefidir.
+      (req.body.sectionId as string | null | undefined) ?? null,
+    );
+    sendSuccess(res, services, 200, 'Hizmetler taşındı');
+  });
+
   destroy = asyncHandler(async (req: Request, res: Response) => {
     const result = await servicesService.hardDelete(
       req.params.businessId,

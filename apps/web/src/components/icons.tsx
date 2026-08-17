@@ -206,3 +206,8 @@ export const Navigation = (p: Props) => (
 export const Copy = (p: Props) => (
   <Svg {...p}><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></Svg>
 );
+
+// ─── Surukle-birak tutamagi ───────────────────────────────────
+export const GripVertical = (p: Props) => (
+  <Svg {...p}><circle cx="9" cy="6" r="1" /><circle cx="9" cy="12" r="1" /><circle cx="9" cy="18" r="1" /><circle cx="15" cy="6" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="15" cy="18" r="1" /></Svg>
+);

@@ -87,7 +87,7 @@ interface BusinessDetail {
     } | null;
     currency: string;
     categoryId?: string | null;
-    category?: { id: string; name: string; icon?: string | null } | null;
+    category?: { id: string; name: string } | null;
   }>;
   staff: Array<{
     id: string;

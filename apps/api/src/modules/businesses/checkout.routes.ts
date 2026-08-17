@@ -237,6 +237,9 @@ checkoutRouter.post(
     body('items.*.quantity').optional().isInt({ min: 1, max: 99 }),
     body('items.*.discount').optional().isInt({ min: 0 }),
     body('items.*.serviceId').optional({ values: 'falsy' }).isUUID(),
+    // Urun satisi. itemType 'PRODUCT' olan satirlarda dolu; stok dusumu ve
+    // kar marji bu alana bagli.
+    body('items.*.productId').optional({ values: 'falsy' }).isUUID(),
     // Satiri kimin sattigi — cok personelli adisyonda prim matrahi bundan cikar.
     body('items.*.staffId').optional({ values: 'falsy' }).isUUID(),
     body('items.*.itemType').optional().isIn(['SERVICE', 'PRODUCT', 'PACKAGE']),
@@ -354,6 +357,36 @@ checkoutRouter.post(
           tx, appointmentId, 'CONSUME', { userId: req.user!.userId },
         );
       }
+      // URUN KALEMLERI — maliyet ve KDV SUNUCUDA damgalanir.
+      //
+      // unitCost istemciden ALINMAZ: kar marji ve kar-uzerinden prim bu alandan
+      // hesaplaniyor, yani istemciye birakilsa personel kendi primini
+      // sisirebilirdi. Satis fiyati (unitPrice) istemciden gelir cunku kasada
+      // pazarlik olabilir; alis maliyeti ise isletmenin kendi verisidir.
+      const productIds = [
+        ...new Set(
+          rawItems
+            .map((item) => (item as { productId?: string }).productId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ];
+      const productById = new Map<string, { purchasePrice: number; vatRate: number }>();
+      if (productIds.length > 0) {
+        const products = await tx.product.findMany({
+          where: { id: { in: productIds }, businessId },
+          select: { id: true, purchasePrice: true, vatRate: true },
+        });
+        if (products.length !== productIds.length) {
+          throw new AppError('Satılan ürünlerden bazıları bulunamadı', 404, ErrorCodes.NOT_FOUND);
+        }
+        for (const product of products) {
+          productById.set(product.id, {
+            purchasePrice: product.purchasePrice,
+            vatRate: product.vatRate,
+          });
+        }
+      }
+
       // KUPON — transaction icinde cozulur cunku kupon satiri kilitlenmeli:
       // es zamanli iki adisyon son kullanim hakkini paylasamaz.
       let couponId: string | null = null;
@@ -415,6 +448,11 @@ checkoutRouter.post(
               create: rawItems.map((item, index) => ({
                 itemType: (item as { itemType?: 'SERVICE' | 'PRODUCT' | 'PACKAGE' }).itemType ?? 'SERVICE',
                 serviceId: item.serviceId || null,
+                productId: (item as { productId?: string }).productId || null,
+                // Satis anindaki alis maliyeti ve KDV. Urun fiyati sonradan
+                // degisse de gecmis kar raporu ve prim matrahi bozulmaz.
+                unitCost: productById.get((item as { productId?: string }).productId ?? '')?.purchasePrice ?? null,
+                vatRate: productById.get((item as { productId?: string }).productId ?? '')?.vatRate ?? null,
                 staffId: (item as { staffId?: string }).staffId || staffId || null,
                 nameSnapshot: item.nameSnapshot,
                 unitPrice: Math.round(item.unitPrice),

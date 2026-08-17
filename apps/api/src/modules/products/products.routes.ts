@@ -58,6 +58,30 @@ productsRouter.post(
 );
 
 // Sabit yollar '/:productId' rotalarindan ONCE.
+// Sabit yol; '/:productId' rotalarindan ONCE tanimli olmali.
+productsRouter.get(
+  '/by-barcode/:barcode',
+  authenticate,
+  requireRole('BUSINESS_OWNER', 'STAFF', 'ADMIN'),
+  [
+    param('businessId').isUUID(),
+    // Barkod standartlari 8-14 hane; QR ve ic kodlar daha uzun olabildigi
+    // icin ust sinir urun alanindakiyle ayni (64).
+    param('barcode').isString().trim().isLength({ min: 1, max: 64 }),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const product = await productsService.findByBarcode(
+      req.params.businessId as string,
+      req.user!.userId,
+      req.user!.role,
+      req.params.barcode as string,
+    );
+    // Bulunamadi = null. Bkz. findByBarcode: bilinmeyen kod hata degil, soru.
+    sendSuccess(res, product);
+  }),
+);
+
 productsRouter.get(
   '/movements',
   authenticate,
