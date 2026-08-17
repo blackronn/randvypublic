@@ -23,6 +23,7 @@ import { DatePresetFilter } from '@/components/business/DatePresetFilter';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { DateField } from '@/components/ui/DateField';
 import { Modal } from '@/components/ui/Modal';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Pencil, Plus, Trash2, TrendingUp } from '@/components/icons';
@@ -896,15 +897,13 @@ function PayoutModal({
         />
 
         <div className="grid grid-cols-2 gap-3">
-          <Input
+          <DateField
             label="Dönem başlangıcı"
-            type="date"
             value={periodFrom}
             onChange={(event) => setPeriodFrom(event.target.value)}
           />
-          <Input
+          <DateField
             label="Dönem bitişi"
-            type="date"
             value={periodTo}
             onChange={(event) => setPeriodTo(event.target.value)}
           />

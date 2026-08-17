@@ -1,10 +1,25 @@
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { Router } from 'express';
 import { body, param } from 'express-validator';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { asyncHandler, sendSuccess } from '../../utils/errors.js';
-import { couponsService } from './coupons.service.js';
+import { couponsService, previewCoupon } from './coupons.service.js';
 
 export const couponsRouter = Router({ mergeParams: true });
+
+/**
+ * Token varsa cozer, yoksa misafir olarak devam eder.
+ *
+ * Randevu akisi girise zorlamiyor; misafir de kupon kodu sorabilmeli. Token
+ * varsa kisiye ozel kisitlar ("bu kuponu bir kez kullanabilirsiniz", "yalnizca
+ * ilk ziyarette") degerlendirilir, yoksa o kisitlar atlanir ve son soz yine
+ * adisyona kalir.
+ */
+const optionalAuthenticate: RequestHandler = (req: Request, res: Response, next: NextFunction) => {
+  void authenticate(req, res, () => {})
+    .then(() => next())
+    .catch(() => next());
+};
 
 const ruleValidators = [
   body('description').optional({ values: 'null' }).isString().isLength({ max: 300 }),
@@ -31,6 +46,35 @@ function parseDates(payload: Record<string, unknown>) {
     endsAt: payload.endsAt ? new Date(payload.endsAt as string) : (payload.endsAt as null | undefined),
   };
 }
+
+/**
+ * Musteri randevu alirken girdigi kodu sorar. Yazma yok, kilit yok, hak dusmez.
+ *
+ * Sabit yol; ':couponId' rotalarindan ONCE tanimli olmali.
+ */
+couponsRouter.post(
+  '/preview',
+  optionalAuthenticate,
+  [
+    param('businessId').isUUID(),
+    body('code').isString().trim().isLength({ min: 1, max: 40 }),
+    body('serviceIds').isArray({ min: 1, max: 5 }),
+    body('serviceIds.*').isUUID(),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const payload = req.body as { code: string; serviceIds: string[] };
+    const result = await previewCoupon({
+      businessId: req.params.businessId as string,
+      code: payload.code,
+      serviceIds: payload.serviceIds,
+      customerId: req.user?.userId ?? null,
+    });
+    // Gecersiz kupon bir HATA DEGIL: musteri yanlis yazmis olabilir, arayuz
+    // sebebi satir ici gostersin diye 200 ile donuyoruz.
+    sendSuccess(res, result);
+  }),
+);
 
 couponsRouter.get(
   '/',

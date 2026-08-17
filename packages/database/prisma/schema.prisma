@@ -1043,6 +1043,15 @@ model Appointment {
   endTime            DateTime          @map("end_time")
   status             AppointmentStatus @default(PENDING)
   notes              String?
+  /// Musterinin randevu alirken girdigi kupon kodu.
+  ///
+  /// ILISKI DEGIL, METIN: kupon sonradan silinse veya pasife alinsa bile
+  /// musteriye ne soz verildigi kayitta kalmali. Ayrica bu alan bir REZERVASYON
+  /// DEGIL — indirimi uygulayan ve kullanim hakkini dusuren tek yer adisyondur.
+  /// Randevu aninda para tahsil edilmedigi icin burada tutulan kod yalnizca
+  /// kasaya tasinan bir NIYETTIR; gecerlilik adisyon kesilirken yeniden
+  /// dogrulanir.
+  couponCode         String?           @map("coupon_code")
   walkInName         String?           @map("walk_in_name")
   isManual           Boolean           @default(false) @map("is_manual")
   cancellationReason String?           @map("cancellation_reason")

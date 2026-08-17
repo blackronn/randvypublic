@@ -11,6 +11,8 @@ export const createAppointmentValidator = [
   body('serviceIds.*').optional().isUUID().withMessage('Geçerli hizmet ID girin'),
   body('startTime').isISO8601().withMessage('startTime ISO 8601 formatında olmalıdır'),
   body('notes').optional({ values: 'null' }).isString().isLength({ max: 500 }),
+  // Musterinin girdigi kupon kodu. Randevuda dogrulanmaz, kasaya tasinir.
+  body('couponCode').optional({ values: 'falsy' }).isString().trim().isLength({ max: 40 }),
 ];
 
 export const listMyAppointmentsValidator = [

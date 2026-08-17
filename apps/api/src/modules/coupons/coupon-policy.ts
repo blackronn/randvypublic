@@ -125,5 +125,17 @@ export function resolveCouponDiscount(rules: CouponRules, context: CouponContext
  * dilbilimsel dogruluk degil iki tarafin ayni sonuca varmasi.
  */
 export function normalizeCouponCode(code: string): string {
-  return code.trim().toUpperCase().replace(/\s+/g, '');
+  return code
+    .trim()
+    // Turkce klavyede otomatik buyuk harf 'i' yerine 'İ' uretir ve ASCII
+    // toUpperCase bunu GERI KATLAYAMAZ ('İ'.toUpperCase() === 'İ'). Isletme
+    // "YENI20" tanimlayip musteri telefonundan "yeni20" yazdiginda kod
+    // "YENİ20"ye donusur ve hicbir zaman tutmazdi. Bu yuzden noktali harfler
+    // buyuk harfe cevirmeden ONCE ASCII karsiliklarina katlanir.
+    // Kod bir tanimlayici, metin degil: onemli olan dilbilimsel dogruluk degil
+    // iki tarafin ayni sonuca varmasi.
+    .replace(/İ/g, 'I')
+    .replace(/ı/g, 'i')
+    .toUpperCase()
+    .replace(/\s+/g, '');
 }

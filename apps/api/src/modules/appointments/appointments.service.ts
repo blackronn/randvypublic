@@ -13,6 +13,7 @@ import {
   getAppointmentOrThrow,
 } from '../../lib/appointment-access.js';
 import { assertBusinessMember, isBusinessCustomer } from '../../lib/business-access.js';
+import { normalizeCouponCode } from '../coupons/coupon-policy.js';
 import { deliverAppointmentConfirmation } from '../../utils/appointment-confirmation.js';
 import { deliverAppointmentCancellation } from '../../utils/appointment-cancellation.js';
 import {
@@ -275,6 +276,11 @@ export interface CreateAppointmentInput {
   serviceIds?: string[];
   startTime: string;
   notes?: string;
+  /**
+   * Musterinin girdigi kupon kodu. Burada DOGRULANMAZ ve hakki DUSMEZ —
+   * yalnizca kasaya tasinir; son soz adisyonundur.
+   */
+  couponCode?: string | null;
 }
 
 export interface CreateAppointmentOptions {
@@ -308,6 +314,7 @@ export interface CreateGuestAppointmentInput {
   phone: string;
   email?: string;
   notes?: string;
+  couponCode?: string | null;
   verificationToken?: string;
 }
 
@@ -734,6 +741,9 @@ export class AppointmentsService {
             startTime,
             endTime,
             notes: data.notes,
+            // Kod normalize edilerek saklanir; adisyon ayni normalizasyonla
+            // ariyor, aksi halde "yeni20" ile "YENI20" tutmazdi.
+            couponCode: data.couponCode ? normalizeCouponCode(data.couponCode) : null,
             totalPrice: snapshot.totalPrice,
             currency: primaryService.currency,
             status: autoConfirm ? AppointmentStatus.CONFIRMED : AppointmentStatus.PENDING,
@@ -1119,6 +1129,7 @@ export class AppointmentsService {
             startTime,
             endTime,
             notes: data.notes,
+            couponCode: data.couponCode ? normalizeCouponCode(data.couponCode) : null,
             walkInName: fullName,
             manualCustomerId: manualCustomer.id,
             isManual: false, // online kanaldan ama misafir

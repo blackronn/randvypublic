@@ -1,0 +1,19 @@
+{
+  "name": "@appointly/maps-business-exporter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Google Maps işletme sonuçlarını Chromium ile tarayıp Excel'e aktarır.",
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "install:chromium": "playwright install chromium",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "playwright": "^1.55.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { DateField } from '@/components/ui/DateField';
 import { cn } from '@/lib/utils';
 
 type DiscountType = 'PERCENTAGE' | 'FIXED_AMOUNT';
@@ -148,7 +149,7 @@ export default function CampaignsPage() {
           </div>
           <label className="flex items-center gap-2 text-sm font-medium text-ink"><input type="checkbox" checked={form.appliesToAllServices} onChange={(e) => update('appliesToAllServices', e.target.checked)} /> Tüm hizmetlerde geçerli</label>
           {!form.appliesToAllServices && <div className="max-h-44 overflow-y-auto rounded-lg border border-border-soft divide-y divide-border-soft">{activeServices.map((service) => <label key={service.id} className="flex items-center gap-2 p-3 text-sm"><input type="checkbox" checked={form.serviceIds.includes(service.id)} onChange={() => toggleService(service.id)} /> {service.name}</label>)}</div>}
-          <div className="grid grid-cols-2 gap-3"><Input label="Başlangıç" type="date" value={form.startDate} onChange={(e) => update('startDate', e.target.value)} /><Input label="Bitiş" type="date" value={form.endDate} onChange={(e) => update('endDate', e.target.value)} /></div>
+          <div className="grid grid-cols-2 gap-3"><DateField label="Başlangıç" value={form.startDate} onChange={(e) => update('startDate', e.target.value)} /><DateField label="Bitiş" value={form.endDate} onChange={(e) => update('endDate', e.target.value)} /></div>
           {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-danger">{error}</p>}
           <div className="flex gap-3 pt-1"><Button variant="ghost" onClick={() => setOpen(false)} className="flex-1">İptal</Button><Button onClick={() => void save()} loading={saving} className="flex-1">Kaydet</Button></div>
         </div>

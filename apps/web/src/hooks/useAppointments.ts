@@ -27,6 +27,8 @@ export function useCreateAppointment() {
       serviceIds?: string[];
       startTime: string; // ISO
       notes?: string;
+      // Kupon kodu randevuda METIN olarak saklanir; indirim adisyonda uygulanir.
+      couponCode?: string;
     }) => api.post('/api/appointments', payload).then((r) => r.data?.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['my-appointments'] });

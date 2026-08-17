@@ -21,7 +21,7 @@ import { useBookingStore } from '@/stores/booking.store';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Avatar } from '@/components/ui/Avatar';
-import { api } from '@/services/api';
+import { api, type ApiSuccessResponse } from '@/services/api';
 import { format, addDays, isBefore, startOfDay } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import Toast from 'react-native-toast-message';
@@ -71,6 +71,40 @@ const TIME_PERIODS: Array<{ key: TimePeriod; label: string }> = [
   { key: 'evening', label: 'Akşam' },
 ];
 
+/**
+ * Kupon onizleme yaniti. Gecersiz kupon HATA DEGIL: sunucu her zaman 200
+ * doner, sebep metni satir ici gosterilir.
+ */
+type CouponPreview =
+  | { valid: true; code: string; discount: number; eligibleTotal: number }
+  | { valid: false; reason: string };
+
+/**
+ * Kupon kodunu sunucuyla ayni sekilde normallestirir: kirp, BUYUK HARFe cevir,
+ * bosluklari at.
+ *
+ * DIKKAT: Turkce yerel ayar KULLANILMAZ. toLocaleUpperCase('tr') "i" harfini
+ * "İ" yapar ve kod sunucudaki kayitla tutmaz.
+ */
+function normalizeCouponCode(raw: string): string {
+  return raw
+    .trim()
+    // Telefon klavyesi otomatik buyuk harfte 'i' yerine 'İ' uretebilir ve ASCII
+    // toUpperCase bunu GERI KATLAYAMAZ ('İ'.toUpperCase() === 'İ'). Katlamazsak
+    // musteri gecerli kodu yazip "gecersiz" cevabi alir. Sunucudaki
+    // normalizeCouponCode ile birebir ayni kural.
+    .replace(/İ/g, 'I')
+    .replace(/ı/g, 'i')
+    .toUpperCase()
+    .replace(/\s+/g, '');
+}
+
+/** Kurus -> ekranda TL. Tam sayida ondalik gosterilmez. */
+function formatKurusAsTl(kurus: number): string {
+  const tl = kurus / 100;
+  return Number.isInteger(tl) ? String(tl) : tl.toFixed(2);
+}
+
 export default function BookAppointmentScreen() {
   const { id: businessId } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -101,6 +135,18 @@ export default function BookAppointmentScreen() {
   const [bookingSuccess, setBookingSuccess] = useState(false);
   const [createdAppointmentId, setCreatedAppointmentId] = useState<string | null>(null);
   const [extraServiceIds, setExtraServiceIds] = useState<string[]>([]);
+
+  // ── Kupon ────────────────────────────────────────────────────────────────
+  // BU BIR REZERVASYON DEGIL: randevu aninda para tahsil edilmiyor. Girilen
+  // kod burada hicbir indirim UYGULAMAZ ve kupon hakkini DUSURMEZ; yalnizca
+  // kasaya tasinan bir niyettir. Randevu ile adisyon arasinda kuponun hakki
+  // dolabilir, son soz adisyonundur. Bu yuzden ozet tutari asla degismez.
+  const [couponOpen, setCouponOpen] = useState(false);
+  const [couponCode, setCouponCode] = useState('');
+  const [couponPreview, setCouponPreview] = useState<CouponPreview | null>(null);
+  const [couponChecking, setCouponChecking] = useState(false);
+  /** Ag/sunucu hatasi. Gecersizlik DEGIL — kodu gecersiz isaretlemez. */
+  const [couponCheckError, setCouponCheckError] = useState<string | null>(null);
 
   // Fetch business details
   const { data: business, isLoading: businessLoading } = useApiQuery<BusinessDetail>(
@@ -224,6 +270,82 @@ export default function BookAppointmentScreen() {
     return { totalDuration, minPrice, maxPrice, originalMinPrice, originalMaxPrice, hasDiscount: originalMinPrice > minPrice };
   }, [selectedServices]);
 
+  // Kupon indirimi secili hizmetlere gore hesaplaniyor: hizmet listesi
+  // degisirse onceki yanit gecersizdir, temizlenir.
+  const selectedServiceIdsKey = useMemo(
+    () => selectedServices.map((service) => service.id).join(','),
+    [selectedServices],
+  );
+
+  useEffect(() => {
+    setCouponPreview(null);
+    setCouponCheckError(null);
+  }, [selectedServiceIdsKey]);
+
+  /**
+   * Kuponu sunucuya sorar. Yazma yok, kilit yok, hak dusmez.
+   * Ag hatasinda null doner — bu "gecersiz" demek DEGILDIR.
+   */
+  const requestCouponPreview = async (code: string): Promise<CouponPreview | null> => {
+    try {
+      const res = await api.post<ApiSuccessResponse<CouponPreview>>(
+        `/api/businesses/${businessId}/coupons/preview`,
+        {
+          code,
+          // Sunucu en fazla 5 hizmet kabul ediyor; ana hizmet + 4 ek hizmet.
+          serviceIds: selectedServices.slice(0, 5).map((service) => service.id),
+        },
+      );
+      return res.data.data;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleCouponCodeChange = (raw: string) => {
+    setCouponCode(normalizeCouponCode(raw));
+    // Kod degistiginde eski yanit artik o koda ait degil.
+    setCouponPreview(null);
+    setCouponCheckError(null);
+  };
+
+  const handleApplyCoupon = async () => {
+    const code = normalizeCouponCode(couponCode);
+    if (!code || couponChecking || selectedServices.length === 0) return;
+    setCouponCode(code);
+    setCouponChecking(true);
+    setCouponCheckError(null);
+    const preview = await requestCouponPreview(code);
+    if (preview) {
+      setCouponPreview(preview);
+    } else {
+      setCouponCheckError('Kupon kontrol edilemedi. Bağlantını kontrol edip tekrar dene.');
+    }
+    setCouponChecking(false);
+  };
+
+  /**
+   * Randevu govdesine eklenecek kupon kodunu belirler.
+   * - Gecerli dogrulandi          -> gonderilir
+   * - GECERSIZ dogrulandi         -> GONDERILMEZ (sebep ekranda kalir)
+   * - Yazildi ama sorulmadi       -> sessizce dusurmemek icin burada bir kez
+   *                                  sorulur; gecersiz cikarsa gonderilmez,
+   *                                  randevu yine olusur
+   * - Sorulamadi (ag hatasi)      -> niyet korunur, son soz kasada
+   */
+  const resolveCouponCodeForSubmit = async (): Promise<string | undefined> => {
+    const typed = normalizeCouponCode(couponCode);
+    if (!typed) return undefined;
+    if (couponPreview) return couponPreview.valid ? couponPreview.code : undefined;
+
+    setCouponChecking(true);
+    const preview = await requestCouponPreview(typed);
+    setCouponChecking(false);
+    if (!preview) return typed;
+    setCouponPreview(preview);
+    return preview.valid ? preview.code : undefined;
+  };
+
   const toggleExtraService = (serviceId: string) => {
     if (selectedService?.id === serviceId) return;
     setExtraServiceIds((prev) =>
@@ -315,6 +437,10 @@ export default function BookAppointmentScreen() {
     // farklı TZ'deki cihazlar aynı slotu farklı saate kaydeder.
     const startTimeIso = new Date(`${dateToBook}T${slotToBook.startTime}:00+03:00`).toISOString();
 
+    // Kod randevuda METIN olarak saklanir, adisyon kesilirken devralinir.
+    // Gecersiz dogrulanan kod gonderilmez.
+    const couponCodeToSend = await resolveCouponCodeForSubmit();
+
     try {
       const res = await createAppointmentMutation.mutateAsync({
         businessId: business.id,
@@ -323,6 +449,7 @@ export default function BookAppointmentScreen() {
         staffId: finalStaffId,
         startTime: startTimeIso,
         notes: notesToBook || undefined,
+        couponCode: couponCodeToSend,
       });
 
       setCreatedAppointmentId(res.appointment.id);
@@ -350,6 +477,9 @@ export default function BookAppointmentScreen() {
       router.replace({ pathname: '/(tabs)', params: { tab: 'appointments' } });
     }
   };
+
+  const couponValid = couponPreview?.valid ? couponPreview : null;
+  const couponInvalidReason = couponPreview && !couponPreview.valid ? couponPreview.reason : null;
 
   // SUCCESS ANIMATION VIEW
   if (bookingSuccess) {
@@ -685,6 +815,104 @@ export default function BookAppointmentScreen() {
               </View>
             </Card>
 
+            {/* ── Kupon (isteğe bağlı) ────────────────────────────────────
+                Randevu anında para tahsil edilmiyor: kod burada indirim
+                UYGULAMAZ, hakkı DÜŞÜRMEZ. Yalnızca kasaya taşınan bir
+                niyet. Bu yüzden yukarıdaki tutar değişmez, kupon ayrı bir
+                satır olarak durur. */}
+            <View style={styles.couponBox}>
+              <TouchableOpacity
+                style={styles.couponToggle}
+                onPress={() => setCouponOpen((open) => !open)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: couponOpen }}
+                activeOpacity={0.7}
+              >
+                <Feather name="tag" size={16} color={colors.primary} />
+                <Text style={styles.couponToggleText}>Kupon kodun var mı?</Text>
+                <Feather
+                  name={couponOpen ? 'chevron-up' : 'chevron-down'}
+                  size={18}
+                  color={colors.textTertiary}
+                />
+              </TouchableOpacity>
+
+              {couponOpen && (
+                <View style={styles.couponBody}>
+                  <View style={styles.couponRow}>
+                    <View style={styles.couponInputWrap}>
+                      <TextInput
+                        style={styles.couponInput}
+                        value={couponCode}
+                        onChangeText={handleCouponCodeChange}
+                        placeholder="Örn. YENI20"
+                        placeholderTextColor={colors.textTertiary}
+                        autoCapitalize="characters"
+                        autoCorrect={false}
+                        maxLength={40}
+                        returnKeyType="done"
+                        onSubmitEditing={() => void handleApplyCoupon()}
+                      />
+                      {couponCode.length > 0 && (
+                        <TouchableOpacity
+                          onPress={() => handleCouponCodeChange('')}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel="Kupon kodunu temizle"
+                        >
+                          <Feather name="x" size={16} color={colors.textTertiary} />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                    <TouchableOpacity
+                      style={[
+                        styles.couponApplyBtn,
+                        (couponCode.length === 0 || couponChecking) && styles.couponApplyBtnDisabled,
+                      ]}
+                      onPress={() => void handleApplyCoupon()}
+                      disabled={couponCode.length === 0 || couponChecking}
+                      accessibilityRole="button"
+                    >
+                      {couponChecking ? (
+                        <ActivityIndicator size="small" color={colors.white} />
+                      ) : (
+                        <Text style={styles.couponApplyText}>Uygula</Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+
+                  {couponValid && (
+                    <View style={styles.couponResultRow}>
+                      <Feather name="check-circle" size={14} color={colors.success} />
+                      <Text style={styles.couponValidText}>
+                        {`${couponValid.code} geçerli — kasada ${formatKurusAsTl(couponValid.discount)} TL indirim uygulanacak`}
+                      </Text>
+                    </View>
+                  )}
+
+                  {/* Sunucudan gelen sebep olduğu gibi gösterilir. */}
+                  {couponInvalidReason && (
+                    <View style={styles.couponResultRow}>
+                      <Feather name="alert-circle" size={14} color={colors.error} />
+                      <Text style={styles.couponInvalidText}>{couponInvalidReason}</Text>
+                    </View>
+                  )}
+
+                  {couponCheckError && (
+                    <View style={styles.couponResultRow}>
+                      <Feather name="wifi-off" size={14} color={colors.textSecondary} />
+                      <Text style={[styles.couponHint, { flex: 1 }]}>{couponCheckError}</Text>
+                    </View>
+                  )}
+
+                  <Text style={styles.couponHint}>
+                    Kupon şimdi düşülmez, indirim kasada uygulanır. Kodun olmasa da
+                    randevunu alabilirsin.
+                  </Text>
+                </View>
+              )}
+            </View>
+
             <Text style={[styles.stepTitle, { marginTop: spacing[6] }]}>Ek Hizmetler</Text>
             <Text style={styles.stepSubtitle}>Aynı personelin sunduğu hizmetleri randevunun peşine ekleyebilirsin.</Text>
             <View style={styles.extraServicesBox}>
@@ -752,7 +980,7 @@ export default function BookAppointmentScreen() {
             title={isAuthenticated ? 'Onayla ve Bitir' : 'Giriş Yap ve Onayla'}
             variant="primary"
             style={{ flex: 2 }}
-            loading={createAppointmentMutation.isPending}
+            loading={createAppointmentMutation.isPending || couponChecking}
             onPress={handleConfirmBooking}
           />
         )}
@@ -1125,6 +1353,98 @@ const styles = StyleSheet.create({
     fontSize: fontSize.lg,
     fontWeight: fontWeight.bold,
     color: colors.primary,
+  },
+  // ── Kupon alanı ──
+  couponBox: {
+    marginTop: spacing[3],
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    overflow: 'hidden',
+  },
+  couponToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[3],
+  },
+  couponToggleText: {
+    flex: 1,
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.textPrimary,
+  },
+  couponBody: {
+    paddingHorizontal: spacing[3],
+    paddingBottom: spacing[3],
+    gap: spacing[2],
+  },
+  couponRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+  },
+  couponInputWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+    height: 44,
+    paddingHorizontal: spacing[3],
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceContainerLowest,
+  },
+  couponInput: {
+    flex: 1,
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.textPrimary,
+    padding: 0,
+  },
+  couponApplyBtn: {
+    height: 44,
+    minWidth: 84,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing[4],
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+  },
+  couponApplyBtnDisabled: {
+    opacity: 0.5,
+  },
+  couponApplyText: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.white,
+  },
+  couponResultRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing[2],
+  },
+  couponValidText: {
+    flex: 1,
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.success,
+    lineHeight: fontSize.sm * 1.4,
+  },
+  couponInvalidText: {
+    flex: 1,
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.error,
+    lineHeight: fontSize.sm * 1.4,
+  },
+  couponHint: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    lineHeight: fontSize.xs * 1.4,
   },
   extraServicesBox: {
     borderWidth: 1,

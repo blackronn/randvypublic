@@ -15,6 +15,7 @@ import { PanelErrorBox } from '@/components/business/PanelErrorBox';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { DateField } from '@/components/ui/DateField';
 import { Modal } from '@/components/ui/Modal';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Clock, Plus, Search, Trash2 } from '@/components/icons';
@@ -557,8 +558,7 @@ function WaitlistFormModal({
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-medium text-ink-dim mb-1">Başlangıç tarihi</label>
-            <input
-              type="date"
+            <DateField
               value={fromDate}
               onChange={(event) => setFromDate(event.target.value)}
               className="w-full h-10 px-3 rounded-lg border border-border-soft bg-white text-sm focus:outline-none focus:border-primary"
@@ -566,8 +566,7 @@ function WaitlistFormModal({
           </div>
           <div>
             <label className="block text-xs font-medium text-ink-dim mb-1">Bitiş tarihi</label>
-            <input
-              type="date"
+            <DateField
               value={toDate}
               onChange={(event) => setToDate(event.target.value)}
               className="w-full h-10 px-3 rounded-lg border border-border-soft bg-white text-sm focus:outline-none focus:border-primary"

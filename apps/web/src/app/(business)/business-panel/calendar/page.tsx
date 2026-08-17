@@ -32,6 +32,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Modal } from '@/components/ui/Modal';
+import { DateField } from '@/components/ui/DateField';
 import { apiMessage, formatPrice, cn } from '@/lib/utils';
 import {
   combineIstanbulDateTime,
@@ -1289,8 +1290,7 @@ export default function CalendarPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-ink-dim mb-1">Yeni tarih</label>
-                <input
-                  type="date"
+                <DateField
                   value={rescheduleForm.date}
                   onChange={(e) => setReschedule('date', e.target.value)}
                   className="w-full h-10 px-3 rounded-lg border border-border-soft bg-white text-sm focus:outline-none focus:border-primary"
@@ -1373,8 +1373,7 @@ export default function CalendarPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-ink-dim mb-1">Tarih</label>
-              <input
-                type="date"
+              <DateField
                 value={form.date}
                 onChange={(e) => set('date', e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-border-soft bg-white text-sm focus:outline-none focus:border-primary"

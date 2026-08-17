@@ -50,6 +50,17 @@ describe('normalizeCouponCode', () => {
     // Iki taraf da ayni sonuca varmali: yazan da okuyan da.
     expect(normalizeCouponCode('YENI20')).toBe(normalizeCouponCode('yeni20'));
   });
+
+  it('folds the Turkish dotted I that a phone keyboard produces', () => {
+    // Telefon klavyesi otomatik buyuk harfte 'i' yerine 'İ' uretebilir ve
+    // ASCII toUpperCase bunu geri katlayamaz: 'İ'.toUpperCase() === 'İ'.
+    // Katlanmasaydi musteri gecerli kodu yazip "gecersiz" cevabi alirdi.
+    expect(normalizeCouponCode('YENİ20')).toBe('YENI20');
+    expect(normalizeCouponCode('yenı20')).toBe('YENI20');
+    // Dort yazim da tek bir kupona gitmeli.
+    const forms = ['YENI20', 'yeni20', 'YENİ20', 'yenı20'].map(normalizeCouponCode);
+    expect(new Set(forms).size).toBe(1);
+  });
 });
 
 describe('eligibleTotal', () => {

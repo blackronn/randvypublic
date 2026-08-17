@@ -15,6 +15,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { DatePresetFilter } from '@/components/business/DatePresetFilter';
 import { Modal } from '@/components/ui/Modal';
+import { DateField } from '@/components/ui/DateField';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
@@ -455,8 +456,7 @@ function ExpenseFormModal({
           </Field>
 
           <Field label="Tarih">
-            <input
-              type="date"
+            <DateField
               value={form.expenseDate}
               onChange={(e) => set('expenseDate', e.target.value)}
               className={inputClass}

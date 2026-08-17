@@ -43,6 +43,8 @@ appointmentsRouter.post(
     body('phone').trim().notEmpty().isString(),
     body('email').optional({ values: 'falsy' }).isEmail(),
     body('notes').optional({ values: 'falsy' }).isString().isLength({ max: 500 }),
+    // Kupon kodu misafir akisinda da girilebilir; kasaya tasinir.
+    body('couponCode').optional({ values: 'falsy' }).isString().trim().isLength({ max: 40 }),
     body('verificationToken').optional({ values: 'falsy' }).isString().isLength({ max: 2048 }),
   ],
   validateRequest,
@@ -75,6 +77,8 @@ appointmentsRouter.post(
     body('phone').trim().notEmpty().isString(),
     body('email').optional({ values: 'falsy' }).isEmail(),
     body('notes').optional({ values: 'falsy' }).isString().isLength({ max: 500 }),
+    // Kupon kodu misafir akisinda da girilebilir; kasaya tasinir.
+    body('couponCode').optional({ values: 'falsy' }).isString().trim().isLength({ max: 40 }),
     body('verificationToken').isString().isLength({ min: 20, max: 2048 }),
   ],
   validateRequest,

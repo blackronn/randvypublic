@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { DateField } from '@/components/ui/DateField';
 import type { BusinessStaff } from '@/types';
 
 interface TimeOff {
@@ -233,15 +234,13 @@ export default function TimeOffPage() {
         ) : (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
-              <Input
+              <DateField
                 label="Başlangıç"
-                type="date"
                 value={form.startDate}
                 onChange={(e) => set('startDate', e.target.value)}
               />
-              <Input
+              <DateField
                 label="Bitiş"
-                type="date"
                 value={form.endDate}
                 onChange={(e) => set('endDate', e.target.value)}
               />

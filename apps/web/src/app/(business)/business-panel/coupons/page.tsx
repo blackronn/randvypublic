@@ -18,6 +18,7 @@ import { PanelErrorBox } from '@/components/business/PanelErrorBox';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { DateField } from '@/components/ui/DateField';
 import { Modal } from '@/components/ui/Modal';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Pencil, Plus, Tag, Trash2 } from '@/components/icons';
@@ -601,15 +602,13 @@ function CouponFormModal({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Input
+          <DateField
             label="Başlangıç tarihi"
-            type="date"
             value={form.startsAt}
             onChange={(event) => set('startsAt', event.target.value)}
           />
-          <Input
+          <DateField
             label="Bitiş tarihi"
-            type="date"
             value={form.endsAt}
             onChange={(event) => set('endsAt', event.target.value)}
           />

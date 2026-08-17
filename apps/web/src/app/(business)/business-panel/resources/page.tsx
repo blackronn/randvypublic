@@ -14,6 +14,7 @@ import { PanelErrorBox } from '@/components/business/PanelErrorBox';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { DateField } from '@/components/ui/DateField';
 import { Modal } from '@/components/ui/Modal';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Armchair, Clock, Pencil, Plus, Trash2 } from '@/components/icons';
@@ -628,8 +629,7 @@ export default function ResourcesPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-ink-dim mb-1">Başlangıç tarihi</label>
-              <input
-                type="date"
+              <DateField
                 value={blackoutForm.startDate}
                 onChange={(e) => setBlackoutField('startDate', e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-border-soft bg-white text-sm focus:outline-none focus:border-primary"
@@ -646,8 +646,7 @@ export default function ResourcesPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-ink-dim mb-1">Bitiş tarihi</label>
-              <input
-                type="date"
+              <DateField
                 value={blackoutForm.endDate}
                 onChange={(e) => setBlackoutField('endDate', e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-border-soft bg-white text-sm focus:outline-none focus:border-primary"

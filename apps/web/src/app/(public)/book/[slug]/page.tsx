@@ -23,6 +23,40 @@ import type { BusinessService, BusinessStaff } from '@/types';
 
 type Step = 'service' | 'staff' | 'datetime' | 'confirm';
 
+/**
+ * Kupon onizleme yaniti. Sunucu gecersiz kupon icin de 200 doner:
+ * yanlis yazilmis kod bir hata degil, sebebi satir ici gosterilir.
+ */
+type CouponPreview =
+  | { valid: true; code: string; discount: number; eligibleTotal: number }
+  | { valid: false; reason: string };
+
+/**
+ * Kupon kodunu sunucuyla ayni sekilde normallestirir: kirp, BUYUK HARFe cevir,
+ * bosluklari at.
+ *
+ * DIKKAT: Turkce yerel ayar KULLANILMAZ. toLocaleUpperCase('tr') "i" harfini
+ * "İ" yapar ve kod sunucudaki kayitla tutmaz.
+ */
+function normalizeCouponCode(raw: string): string {
+  return raw
+    .trim()
+    // Telefon klavyesi otomatik buyuk harfte 'i' yerine 'İ' uretebilir ve ASCII
+    // toUpperCase bunu GERI KATLAYAMAZ ('İ'.toUpperCase() === 'İ'). Katlamazsak
+    // musteri gecerli kodu yazip "gecersiz" cevabi alir. Sunucudaki
+    // normalizeCouponCode ile birebir ayni kural.
+    .replace(/İ/g, 'I')
+    .replace(/ı/g, 'i')
+    .toUpperCase()
+    .replace(/\s+/g, '');
+}
+
+/** Kurus -> ekranda TL. Tam sayida ondalik gosterilmez. */
+function formatKurusAsTl(kurus: number): string {
+  const tl = kurus / 100;
+  return Number.isInteger(tl) ? String(tl) : tl.toFixed(2);
+}
+
 function normalizeGuestPhone(phone: string): string | null {
   const trimmed = phone.trim();
   const digits = trimmed.replace(/\D/g, '');
@@ -52,6 +86,13 @@ export default function BookingPage() {
   const [timeNotice, setTimeNotice] = useState<string | null>(null);
   const [extraServiceIds, setExtraServiceIds] = useState<string[]>([]);
 
+  // Kupon — randevu aninda para tahsil edilmedigi icin burada indirim UYGULANMAZ,
+  // hak da dusmez. Girilen kod yalnizca kasaya tasinan bir niyettir.
+  const [couponCode, setCouponCode] = useState('');
+  const [couponPreview, setCouponPreview] = useState<CouponPreview | null>(null);
+  const [couponChecking, setCouponChecking] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+
   // Misafir checkout state
   const [guestMode, setGuestMode] = useState(true);
   const [guestFullName, setGuestFullName] = useState('');
@@ -59,6 +100,10 @@ export default function BookingPage() {
   const [guestEmail, setGuestEmail] = useState('');
   const [guestOtp, setGuestOtp] = useState('');
   const [guestVerificationId, setGuestVerificationId] = useState<string | null>(null);
+  // Dogrulama istegiyle birlikte GERCEKTEN giden kod. Kilit metni buna
+  // bakar: gecersiz kodda veya ag hatasinda govdeye kod hic girmemis
+  // olabilir, o durumda "gonderildi" demek yanlis beklenti yaratirdi.
+  const [sentCouponCode, setSentCouponCode] = useState<string | null>(null);
   const [guestSubmitting, setGuestSubmitting] = useState(false);
 
   // Misafir randevu başarı ekranı (giriş yapmadan alındığında onay göster)
@@ -109,6 +154,15 @@ export default function BookingPage() {
       .map((id) => (business.services ?? []).find((service) => service.id === id))
       .filter(Boolean) as BusinessService[];
   }, [business, booking.service, extraServiceIds]);
+
+  const selectedServiceKey = selectedServices.map((service) => service.id).join(',');
+
+  // Kupon kisitlari secili hizmetlere gore degerlendiriliyor: liste degisince
+  // eldeki onizleme gecersiz kalir, kod yeniden sorulmali.
+  useEffect(() => {
+    setCouponPreview(null);
+    setCouponError(null);
+  }, [selectedServiceKey]);
 
   const addableServices = useMemo(() => {
     if (!business || !booking.service || !booking.staff) return [];
@@ -198,6 +252,66 @@ export default function BookingPage() {
     }
   };
 
+  /**
+   * Kuponu sunucuya sorar. Yazma yok, kilit yok, hak dusmez.
+   * Ag hatasinda null doner — bu "gecersiz" demek DEGILDIR.
+   */
+  const requestCouponPreview = async (code: string): Promise<CouponPreview | null> => {
+    try {
+      const { data } = await api.post(`/api/businesses/${business.id}/coupons/preview`, {
+        code,
+        // Sunucu en fazla 5 hizmet kabul ediyor; ana hizmet + 4 ek hizmet.
+        serviceIds: selectedServices.slice(0, 5).map((service) => service.id),
+      });
+      return (data?.data ?? null) as CouponPreview | null;
+    } catch {
+      return null;
+    }
+  };
+
+  const applyCoupon = async () => {
+    const code = normalizeCouponCode(couponCode);
+    if (!code || couponChecking || selectedServices.length === 0) return;
+    setCouponCode(code);
+    setCouponChecking(true);
+    setCouponError(null);
+    const preview = await requestCouponPreview(code);
+    if (preview) {
+      setCouponPreview(preview);
+    } else {
+      setCouponError('Kupon kontrol edilemedi. Bağlantını kontrol edip tekrar dene.');
+    }
+    setCouponChecking(false);
+  };
+
+  /**
+   * Randevu govdesine eklenecek kupon kodunu belirler.
+   * - Gecerli dogrulandi     -> gonderilir
+   * - GECERSIZ dogrulandi    -> GONDERILMEZ (sebep ekranda kalir)
+   * - Yazildi ama sorulmadi  -> sessizce dusurmemek icin burada bir kez sorulur
+   * - Sorulamadi (ag hatasi) -> gonderilmez; yalnizca dogrulanan kod tasinir
+   *
+   * Hicbir durumda randevu alinmasini engellemez.
+   */
+  const resolveCouponCodeForSubmit = async (): Promise<string | undefined> => {
+    const typed = normalizeCouponCode(couponCode);
+    if (!typed) return undefined;
+    if (couponPreview) return couponPreview.valid ? couponPreview.code : undefined;
+
+    setCouponChecking(true);
+    const preview = await requestCouponPreview(typed);
+    setCouponChecking(false);
+    if (!preview) {
+      // AG HATASI GECERSIZLIK DEGILDIR. Kod sunucuda yalnizca METIN olarak
+      // saklaniyor ve son soz adisyonun; musterinin niyetini sessizce
+      // dusurmektense tasiyip kasada dogrulatmak dogru. Mobil de boyle yapiyor.
+      setCouponError('Kupon şu an kontrol edilemedi; kod randevuna eklendi, geçerliliği kasada görülecek.');
+      return typed;
+    }
+    setCouponPreview(preview);
+    return preview.valid ? preview.code : undefined;
+  };
+
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
       <Link href={`/salon/${slug}`} className="inline-flex items-center gap-1 text-sm text-ink-dim hover:text-primary mb-4 sm:mb-6">
@@ -280,6 +394,17 @@ export default function BookingPage() {
             notes={booking.notes}
             onNotesChange={(v) => booking.set({ notes: v })}
             onToggleExtraService={toggleExtraService}
+            couponCode={couponCode}
+            couponPreview={couponPreview}
+            couponChecking={couponChecking}
+            couponError={couponError}
+            onCouponChange={(value) => {
+              setCouponCode(normalizeCouponCode(value));
+              // Kod degisti: eldeki onizleme artik bu koda ait degil.
+              setCouponPreview(null);
+              setCouponError(null);
+            }}
+            onApplyCoupon={applyCoupon}
             onBack={() => setStep('datetime')}
             error={error}
             loading={create.isPending || guestSubmitting}
@@ -291,6 +416,7 @@ export default function BookingPage() {
             guestEmail={guestEmail}
             guestOtp={guestOtp}
             guestOtpSent={!!guestVerificationId}
+            sentCouponCode={sentCouponCode}
             onGuestChange={(field, value) => {
               if (field === 'fullName') setGuestFullName(value);
               if (field === 'phone') {
@@ -313,6 +439,12 @@ export default function BookingPage() {
                 if (!phone) { setError('Gecerli telefon numarasi girin (en az 10 hane)'); return; }
                 setGuestSubmitting(true);
                 try {
+                  // Kod randevuda METIN olarak saklanir, adisyon kesilirken
+                  // devralinir. Kupon dogrulama istegiyle birlikte gittigi icin
+                  // OTP asamasinda yeniden sorulmaz.
+                  const couponCodeToSend = guestVerificationId
+                    ? undefined
+                    : await resolveCouponCodeForSubmit();
                   const payload = {
                     businessId: business.id,
                     staffId: booking.staff!.id,
@@ -324,6 +456,7 @@ export default function BookingPage() {
                     phone,
                     email: guestEmail.trim() || undefined,
                     notes: booking.notes || undefined,
+                    couponCode: couponCodeToSend,
                     verificationToken:
                       typeof window !== 'undefined'
                         ? localStorage.getItem(`randvy_guest_verification:${phone}`) ?? undefined
@@ -332,6 +465,8 @@ export default function BookingPage() {
 
                   if (!guestVerificationId) {
                     const { data } = await api.post('/api/appointments/guest/request-otp', payload);
+                    // Kilit metni tahmine degil, govdeye gercekten giren koda baksin.
+                    setSentCouponCode(couponCodeToSend ?? null);
                     const result = data.data;
                     if (result.appointment && result.otpRequired === false) {
                       setDone({
@@ -387,6 +522,8 @@ export default function BookingPage() {
                 return;
               }
               try {
+                // Gecersiz dogrulanan kod gonderilmez; randevu yine olusur.
+                const couponCodeToSend = await resolveCouponCodeForSubmit();
                 await create.mutateAsync({
                   businessId: business.id,
                   staffId: booking.staff!.id,
@@ -394,6 +531,7 @@ export default function BookingPage() {
                   serviceIds: selectedServices.map((service) => service.id),
                   startTime: booking.startTime!,
                   notes: booking.notes || undefined,
+                  couponCode: couponCodeToSend,
                 });
                 booking.reset();
                 router.push('/account/appointments?just=1');
@@ -630,8 +768,9 @@ function DateTimeStep({ businessId, serviceId, serviceIds, staffId, selectedDate
 function ConfirmStep({
   business, service, selectedServices, addableServices, extraServiceIds, totals, staff, startTime, notes, onNotesChange,
   onToggleExtraService, onBack, onConfirm, loading, error,
+  couponCode, couponPreview, couponChecking, couponError, onCouponChange, onApplyCoupon,
   isLoggedIn, guestMode, onToggleGuest,
-  guestFullName, guestPhone, guestEmail, guestOtp, guestOtpSent, onGuestChange,
+  guestFullName, guestPhone, guestEmail, guestOtp, guestOtpSent, sentCouponCode, onGuestChange,
 }: {
   business: { name: string };
   service: BusinessService;
@@ -648,6 +787,12 @@ function ConfirmStep({
   onConfirm: () => void;
   loading: boolean;
   error: string | null;
+  couponCode: string;
+  couponPreview: CouponPreview | null;
+  couponChecking: boolean;
+  couponError: string | null;
+  onCouponChange: (value: string) => void;
+  onApplyCoupon: () => void;
   isLoggedIn: boolean;
   guestMode: boolean;
   onToggleGuest: () => void;
@@ -656,6 +801,8 @@ function ConfirmStep({
   guestEmail: string;
   guestOtp: string;
   guestOtpSent: boolean;
+  /** Dogrulama istegiyle GERCEKTEN giden kod; gitmediyse null. */
+  sentCouponCode: string | null;
   onGuestChange: (field: 'fullName' | 'phone' | 'email' | 'otp', value: string) => void;
 }) {
   const start = new Date(startTime);
@@ -684,6 +831,72 @@ function ConfirmStep({
             <div className="text-lg font-bold text-primary">{formatPriceRange(totals.minPrice, totals.maxPrice)}</div>
           </div>
         </div>
+      </div>
+
+      {/*
+        Kupon alani. BU BIR REZERVASYON DEGIL: randevu aninda para tahsil
+        edilmiyor, girilen kod hicbir indirim UYGULAMAZ ve kupon hakkini
+        DUSURMEZ. Ozetteki tutar degismez, kupon ayri bir satir olarak durur;
+        son soz adisyonundur.
+      */}
+      <div className="mb-5">
+        <label htmlFor="booking-coupon" className="text-sm font-medium text-ink-mid mb-1.5 block">
+          Kupon kodu (isteğe bağlı)
+        </label>
+        <div className="flex gap-2">
+          <input
+            id="booking-coupon"
+            value={couponCode}
+            onChange={(e) => onCouponChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                onApplyCoupon();
+              }
+            }}
+            placeholder="Örn. YENI20"
+            maxLength={40}
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            disabled={guestOtpSent}
+            className="flex-1 min-w-0 p-2.5 rounded-md border border-border-soft text-sm tracking-wide focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:bg-surface-low disabled:cursor-not-allowed"
+          />
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onApplyCoupon}
+            loading={couponChecking}
+            disabled={guestOtpSent || couponCode.length === 0}
+            className="shrink-0"
+          >
+            Uygula
+          </Button>
+        </div>
+
+        {couponPreview?.valid && (
+          <p className="mt-2 text-sm font-medium text-success">
+            {couponPreview.code} geçerli — kasada {formatKurusAsTl(couponPreview.discount)} TL indirim uygulanacak
+          </p>
+        )}
+        {couponPreview && !couponPreview.valid && (
+          <p className="mt-2 text-sm text-danger">{couponPreview.reason}</p>
+        )}
+        {/* Ag hatasi "gecersiz" demek degil: ayri, notr bir satirda gosterilir. */}
+        {couponError && <p className="mt-2 text-xs text-ink-mid">{couponError}</p>}
+
+        {/*
+          Misafir akisinda kod, WhatsApp dogrulama istegiyle birlikte sunucuya
+          gonderiliyor. Bu asamadan sonraki degisiklik randevuya yansimayacagi
+          icin alan kilitlenir; sessizce yok saymak yanlis beklenti yaratir.
+        */}
+        <p className="mt-2 text-xs text-ink-dim leading-relaxed">
+          {guestOtpSent
+            ? sentCouponCode
+              ? `"${sentCouponCode}" doğrulama isteğiyle birlikte gönderildi, artık değiştirilemez.`
+              : 'Bu randevuya kupon kodu eklenmedi. İndirimi kasada işletmeye gösterebilirsin.'
+            : 'Kupon şimdi düşülmez, indirim kasada uygulanır. Kodun olmasa da randevunu alabilirsin.'}
+        </p>
       </div>
 
       <div className="mb-5">

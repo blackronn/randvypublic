@@ -346,12 +346,24 @@ checkoutRouter.post(
     }
 
     const checkout = await prisma.$transaction(async (tx) => {
+      // Randevuda musterinin girdigi kod varsa ve kasiyer elle bir kod
+      // yazmadiysa o devralinir. Transaction'a ozel yerel degisken: Serializable
+      // yeniden denemede dis kapsamdaki bir degeri mutasyona ugratmak,
+      // ikinci denemede ilk denemenin kalintisiyla calismak demek olurdu.
+      let effectiveCouponCode = couponCode;
+
       if (appointmentId) {
         const appt = await tx.appointment.findFirst({
           where: { id: appointmentId, businessId },
-          select: { id: true },
+          select: { id: true, couponCode: true },
         });
         if (!appt) throw new AppError('Randevu bulunamadı', 404, ErrorCodes.NOT_FOUND);
+        // Kupon kalem gerektirir; kalemsiz adisyonda randevudaki kod sessizce
+        // yok sayilir (kasiyerin elle yazdigi kodda 400 donuluyor, cunku o
+        // bilincli bir istek).
+        if (!effectiveCouponCode && appt.couponCode && hasItems) {
+          effectiveCouponCode = appt.couponCode;
+        }
         await tx.appointment.update({ where: { id: appointmentId }, data: { status: 'COMPLETED' } });
         await packagesService.settleAppointmentInTransaction(
           tx, appointmentId, 'CONSUME', { userId: req.user!.userId },
@@ -391,7 +403,7 @@ checkoutRouter.post(
       // es zamanli iki adisyon son kullanim hakkini paylasamaz.
       let couponId: string | null = null;
       let couponDiscount = 0;
-      if (couponCode) {
+      if (effectiveCouponCode) {
         // Kupon kisitlari kategori bazli da olabildigi icin hizmetlerin
         // kategorileri cekilir.
         const serviceIds = rawItems.map((item) => item.serviceId).filter(Boolean) as string[];
@@ -405,7 +417,7 @@ checkoutRouter.post(
 
         const applied = await applyCouponInTransaction(tx, {
           businessId,
-          code: couponCode,
+          code: effectiveCouponCode,
           customerId,
           manualCustomerId,
           items: rawItems.map((item) => ({

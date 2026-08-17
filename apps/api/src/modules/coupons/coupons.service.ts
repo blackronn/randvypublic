@@ -119,6 +119,89 @@ export async function applyCouponInTransaction(
   return { couponId: coupon.id, discount: result.discount };
 }
 
+/**
+ * Musteri randevu alirken girdigi kodu SORAR — hicbir sey yazmaz.
+ *
+ * Neden ayri bir fonksiyon: applyCouponInTransaction kupon satirini FOR UPDATE
+ * ile kilitler ve gecersizlikte HATA FIRLATIR. Ikisi de burada yanlis olurdu —
+ * musteri kod yazarken satiri kilitlemek es zamanli adisyonlari bekletir,
+ * gecersiz kodda 500 benzeri bir hata yerine "neden gecersiz" cevabi gerekir.
+ *
+ * BU BIR REZERVASYON DEGIL. Randevu aninda para tahsil edilmedigi icin kupon
+ * hakki burada dusmez; son soz adisyonundur. Randevu ile adisyon arasinda
+ * kuponun hakki dolabilir, o yuzden arayuz "indirim uygulandi" degil
+ * "kasada uygulanacak" demeli.
+ */
+export async function previewCoupon(input: {
+  businessId: string;
+  code: string;
+  serviceIds: string[];
+  customerId?: string | null;
+}): Promise<
+  | { valid: true; code: string; discount: number; eligibleTotal: number }
+  | { valid: false; reason: string }
+> {
+  const code = normalizeCouponCode(input.code);
+  if (!code) return { valid: false, reason: 'Kupon kodu girin' };
+
+  const coupon = await prisma.coupon.findFirst({
+    where: { businessId: input.businessId, code },
+  });
+  // Kodun var olup olmadigini ayirt etmiyoruz — gecersiz kod ile yanlis yazilmis
+  // kod musteri icin ayni sey.
+  if (!coupon) return { valid: false, reason: 'Bu kupon kodu geçersiz' };
+
+  const services = await prisma.service.findMany({
+    where: { id: { in: input.serviceIds }, businessId: input.businessId, isActive: true },
+    select: { id: true, categoryId: true, price: true },
+  });
+
+  const items = services.map((service) => ({
+    serviceId: service.id,
+    categoryId: service.categoryId,
+    itemType: 'SERVICE' as const,
+    // Service.price TL cinsinden Decimal; kupon matematiginin tamami KURUS.
+    // Cevirmezsek indirim 100 kat yanlis cikar.
+    lineTotal: Math.round(Number(service.price) * 100),
+  }));
+
+  const [totalUses, customerUses, returning] = await Promise.all([
+    prisma.couponRedemption.count({ where: { couponId: coupon.id, isCancelled: false } }),
+    input.customerId
+      ? prisma.couponRedemption.count({
+          where: { couponId: coupon.id, isCancelled: false, customerId: input.customerId },
+        })
+      : Promise.resolve(0),
+    isReturningCustomer(prisma as never, input.businessId, { customerId: input.customerId }),
+  ]);
+
+  const result = resolveCouponDiscount(
+    {
+      discountType: coupon.discountType,
+      discountValue: coupon.discountValue,
+      maxDiscount: coupon.maxDiscount,
+      minSubtotal: coupon.minSubtotal,
+      usageLimit: coupon.usageLimit,
+      perCustomerLimit: coupon.perCustomerLimit,
+      startsAt: coupon.startsAt,
+      endsAt: coupon.endsAt,
+      firstTimeOnly: coupon.firstTimeOnly,
+      serviceIds: coupon.serviceIds,
+      categoryIds: coupon.categoryIds,
+      isActive: coupon.isActive,
+    },
+    { now: new Date(), items, totalUses, customerUses, isReturningCustomer: returning },
+  );
+
+  if (!result.ok) return { valid: false, reason: result.reason };
+  return {
+    valid: true,
+    code,
+    discount: result.discount,
+    eligibleTotal: result.eligibleTotal,
+  };
+}
+
 /** Adisyon iptalinde kupon kullanimini geri verir. */
 export async function revertCouponInTransaction(
   tx: Prisma.TransactionClient,

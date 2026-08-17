@@ -15,6 +15,7 @@ import { PanelErrorBox } from '@/components/business/PanelErrorBox';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { DateField } from '@/components/ui/DateField';
 import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { apiMessage, cn } from '@/lib/utils';
@@ -1071,9 +1072,8 @@ function SellPackageModal({
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <Input
+          <DateField
             label="Başlangıç tarihi"
-            type="date"
             value={startsOn}
             onChange={(event) => setStartsOn(event.target.value)}
           />
