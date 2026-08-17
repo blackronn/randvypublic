@@ -458,8 +458,8 @@ model StaffCommissionRule {
   /// Kural neye uygulanir.
   basis       CommissionBasis     @default(SERVICE)
   /// Matrah: satir neti mi, brut kar mi.
-  basisAmount CommissionBasisAmount @default(LINE_NET)
-  rateType    CommissionRateType  @default(PERCENTAGE)
+  basisAmount CommissionBasisAmount @default(LINE_NET) @map("basis_amount")
+  rateType    CommissionRateType  @default(PERCENTAGE) @map("rate_type")
   /// Yuzde ise 1-100, sabit ise kurus.
   rateValue   Int                 @map("rate_value")
   /// Kademeli kural: donem cirosu bu esigi asinca gecerli olur (kurus).
@@ -534,7 +534,7 @@ model Coupon {
   /// Buyuk harfe normalize edilmis kod. Musteri kucuk harf yazsa da tutar.
   code          String
   description   String?
-  discountType  CouponDiscountType @default(PERCENTAGE)
+  discountType  CouponDiscountType @default(PERCENTAGE) @map("discount_type")
   /// Yuzde ise 1-100, sabit tutar ise kurus.
   discountValue Int                @map("discount_value")
   /// Yuzde indirimde ust sinir (kurus). Bos = sinirsiz.
