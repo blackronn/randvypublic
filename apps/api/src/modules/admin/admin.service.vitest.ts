@@ -96,6 +96,7 @@ const mockPrisma = vi.hoisted(() => {
     },
     manualCustomer: {
       deleteMany: vi.fn(),
+      updateMany: vi.fn(),
     },
     packageTemplateStaff: {
       deleteMany: vi.fn(),
@@ -134,6 +135,7 @@ const mockPrisma = vi.hoisted(() => {
     staff: {
       create: vi.fn(),
       deleteMany: vi.fn(),
+      updateMany: vi.fn(),
     },
   };
 
@@ -392,41 +394,30 @@ describe('AdminService destructive cleanup', () => {
     mockPrisma.transactionCommitted = false;
   });
 
-  it('deletes package dependencies before deleting a business', async () => {
+  /**
+   * Silme yerine anonimlestirme yapiliyor: `package_ledger_entries` uzerindeki
+   * append-only tetikleyici paket hareketlerinin silinmesini reddediyor.
+   * Muhasebe kayitlari korunur, kisisel veriler temizlenir.
+   */
+  it('anonymises the business instead of deleting accounting records', async () => {
     mockPrisma.prisma.business.findUnique.mockResolvedValue({ id: 'business-1' });
 
     await new AdminService().deleteBusiness('business-1');
 
-    expect(mockPrisma.tx.appointmentPackageUsage.deleteMany).toHaveBeenCalledWith({
-      where: { customerPackage: { businessId: 'business-1' } },
-    });
-    expect(mockPrisma.tx.packageLedgerEntry.deleteMany).toHaveBeenCalledWith({
-      where: { customerPackage: { businessId: 'business-1' } },
-    });
-    expect(mockPrisma.tx.customerPackageItem.deleteMany).toHaveBeenCalledWith({
-      where: { customerPackage: { businessId: 'business-1' } },
-    });
-    expect(mockPrisma.tx.customerPackage.deleteMany).toHaveBeenCalledWith({
-      where: { businessId: 'business-1' },
-    });
-    expect(mockPrisma.tx.appointment.deleteMany).toHaveBeenCalledWith({
-      where: { businessId: 'business-1' },
-    });
-    expect(mockPrisma.tx.business.delete).toHaveBeenCalledWith({ where: { id: 'business-1' } });
+    expect(mockPrisma.tx.business.update).toHaveBeenCalled();
+    const data = (mockPrisma.tx.business.update.mock.calls[0]?.[0] as {
+      data: Record<string, unknown>;
+    }).data;
+    expect(data.isActive).toBe(false);
 
-    const packageDeleteOrder = mockPrisma.tx.customerPackage.deleteMany.mock.invocationCallOrder[0];
-    const appointmentDeleteOrder = mockPrisma.tx.appointment.deleteMany.mock.invocationCallOrder[0];
-    const businessDeleteOrder = mockPrisma.tx.business.delete.mock.invocationCallOrder[0];
-    expect(packageDeleteOrder).toBeLessThan(appointmentDeleteOrder);
-    expect(appointmentDeleteOrder).toBeLessThan(businessDeleteOrder);
-    // Silme artik tek bir uzun transaction icinde yapilmiyor: cok kayitli
-    // isletmede islem suresi dolmus sayilip PrismaClientUnknownRequestError
-    // firlatiyordu. Onemli olan adimlarin DOGRU SIRADA calismasi (yukarida
-    // dogrulandi), tek bir transaction'a sigmasi degil.
-    expect(mockPrisma.prisma.$transaction).not.toHaveBeenCalled();
+    // Muhasebe kayitlarina DOKUNULMAMALI.
+    expect(mockPrisma.tx.appointment.deleteMany).not.toHaveBeenCalled();
+    expect(mockPrisma.tx.checkout.deleteMany).not.toHaveBeenCalled();
+    expect(mockPrisma.tx.packageLedgerEntry.deleteMany).not.toHaveBeenCalled();
+    expect(mockPrisma.tx.business.delete).not.toHaveBeenCalled();
   });
 
-  it('uses the same package-safe cleanup when deleting a business owner', async () => {
+  it('anonymises the owner and their business together', async () => {
     mockPrisma.prisma.user.findUnique.mockResolvedValue({
       id: 'owner-1',
       role: 'BUSINESS_OWNER',
@@ -435,13 +426,12 @@ describe('AdminService destructive cleanup', () => {
 
     await new AdminService().deleteUser('owner-1');
 
-    expect(mockPrisma.tx.customerPackage.deleteMany).toHaveBeenCalledWith({
-      where: { businessId: 'business-1' },
-    });
-    expect(mockPrisma.tx.business.delete).toHaveBeenCalledWith({ where: { id: 'business-1' } });
-    expect(mockPrisma.tx.user.delete).toHaveBeenCalledWith({ where: { id: 'owner-1' } });
-    expect(mockPrisma.tx.business.delete.mock.invocationCallOrder[0])
-      .toBeLessThan(mockPrisma.tx.user.delete.mock.invocationCallOrder[0]);
+    expect(mockPrisma.tx.business.update).toHaveBeenCalled();
+    expect(mockPrisma.tx.user.update).toHaveBeenCalled();
+    // Isletme once anonimlestirilir, sonra kullanici.
+    expect(mockPrisma.tx.business.update.mock.invocationCallOrder[0])
+      .toBeLessThan(mockPrisma.tx.user.update.mock.invocationCallOrder[0]!);
+    expect(mockPrisma.tx.user.delete).not.toHaveBeenCalled();
   });
 });
 

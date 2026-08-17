@@ -15,7 +15,7 @@ import {
 } from '@prisma/client';
 import type { AppointmentStatus, PaymentMethod, Prisma, SupportTicketPriority } from '@prisma/client';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
-import { deleteBusinessRecords, deleteUserAccount } from '../../lib/account-deletion.js';
+import { anonymizeBusinessRecords, anonymizeUserAccount } from '../../lib/account-deletion.js';
 import { authService } from '../auth/auth.service.js';
 import { hashPassword } from '../../utils/hash.js';
 import { generateUniqueSlug } from '../../utils/slug.js';
@@ -927,10 +927,10 @@ export class AdminService {
     const biz = await prisma.business.findUnique({ where: { id }, select: { id: true } });
     if (!biz) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
     try {
-      // Uzun interaktif transaction kaldirildi: cok kayitli isletmede
-      // islem suresi dolmus sayilip PrismaClientUnknownRequestError
-      // firlatiyordu. Adimlar sirayla, kendi ifadeleri olarak calisir.
-      await deleteBusinessRecords(prisma, id);
+      // Silme degil anonimlestirme: `package_ledger_entries` uzerindeki
+      // append-only tetikleyici paket hareketlerinin silinmesini reddediyor
+      // (P0001). Kisisel veriler temizlenir, muhasebe izi korunur.
+      await anonymizeBusinessRecords(prisma, id);
     } catch (error) {
       // Tam hata sunucu loguna: AppError'a sarilinca yigin kayboluyor.
       console.error('[silme] islem basarisiz', error);
@@ -950,9 +950,10 @@ export class AdminService {
   }
 
   /**
-   * Kullanıcıyı güvenli sil: önce sahip olduğu işletme (Business.owner FK kısıtı),
-   * sonra kullanıcı. Müşteri randevularında customerId SetNull olur. Silme sonrası
-   * email + telefon (unique) serbest kalır → aynı bilgilerle tekrar kayıt olunabilir.
+   * Kullanıcıyı kapat: önce sahip olduğu işletme, sonra kullanıcının kendisi
+   * anonimleştirilir. Randevu ve tahsilat kayıtları muhasebe izi olduğu için
+   * korunur. İşlem sonrası email + telefon (unique) serbest kalır → aynı
+   * bilgilerle tekrar kayıt olunabilir.
    */
   async deleteUser(id: string) {
     const user = await prisma.user.findUnique({
@@ -964,10 +965,10 @@ export class AdminService {
       throw new AppError('Admin kullanıcı silinemez', 400, ErrorCodes.BAD_REQUEST);
     }
     try {
-      // Uzun interaktif transaction kaldirildi: cok kayitli isletmede
-      // islem suresi dolmus sayilip PrismaClientUnknownRequestError
-      // firlatiyordu. Adimlar sirayla, kendi ifadeleri olarak calisir.
-      await deleteUserAccount(prisma, id, user.ownedBusiness?.id);
+      // Silme degil anonimlestirme: `package_ledger_entries` uzerindeki
+      // append-only tetikleyici paket hareketlerinin silinmesini reddediyor
+      // (P0001). Kisisel veriler temizlenir, muhasebe izi korunur.
+      await anonymizeUserAccount(prisma, id, user.ownedBusiness?.id);
     } catch (error) {
       // Tam hata sunucu loguna: AppError'a sarilinca yigin kayboluyor.
       console.error('[silme] islem basarisiz', error);

@@ -10,7 +10,7 @@ import {
 import { sendVerificationCodeWhatsApp } from '../../utils/whatsapp.service.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { comparePassword, hashPassword } from '../../utils/hash.js';
-import { deleteUserAccount } from '../../lib/account-deletion.js';
+import { anonymizeUserAccount } from '../../lib/account-deletion.js';
 import { generateTokens, revokeRefreshToken, revokeSession, verifyRefreshToken } from '../../utils/jwt.js';
 import {
   registrationDocumentForRole,
@@ -339,11 +339,12 @@ export class AuthService {
    * Kullanicinin KENDI hesabini silmesi.
    *
    * Geri alinamaz oldugu icin sifre dogrulamasi zorunlu: oturumu ele geciren
-   * biri tek istekle hesabi silememeli. Kullanici bir isletmenin sahibiyse
-   * isletme ve ona bagli tum kayitlar da ayni islemde silinir.
+   * biri tek istekle hesabi kapatamamali. Kullanici bir isletmenin sahibiyse
+   * isletme de ayni islemde anonimlestirilir.
    *
-   * Personel (STAFF) hesaplarinda isletme silinmez; yalnizca kisinin kendi
-   * kullanici kaydi gider, personel satiri isletmede `userId: null` kalir.
+   * Personel (STAFF) hesaplarinda isletmeye dokunulmaz; yalnizca kisinin kendi
+   * kaydi anonimlesir. Kisisel veriler temizlenir, e-posta ve telefon serbest
+   * kalir; randevu/tahsilat kayitlari muhasebe izi olarak korunur.
    */
   async deleteOwnAccount(userId: string, password: string) {
     const user = await prisma.user.findUnique({
@@ -368,10 +369,10 @@ export class AuthService {
     }
 
     try {
-      // Uzun interaktif transaction kaldirildi: cok kayitli isletmede
-      // islem suresi dolmus sayilip PrismaClientUnknownRequestError
-      // firlatiyordu. Adimlar sirayla, kendi ifadeleri olarak calisir.
-      await deleteUserAccount(prisma, userId, user.ownedBusiness?.id);
+      // Silme degil anonimlestirme: `package_ledger_entries` uzerindeki
+      // append-only tetikleyici paket hareketlerinin silinmesini reddediyor
+      // (P0001). Kisisel veriler temizlenir, muhasebe izi korunur.
+      await anonymizeUserAccount(prisma, userId, user.ownedBusiness?.id);
     } catch (error) {
       // Tam hata sunucu loguna: AppError'a sarilinca yigin kayboluyor.
       console.error('[silme] islem basarisiz', error);

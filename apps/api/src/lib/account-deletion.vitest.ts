@@ -1,110 +1,90 @@
 import { describe, expect, it, vi } from 'vitest';
-import { deleteUserAccount } from './account-deletion.js';
+import { anonymizeBusinessRecords, anonymizeUserAccount } from './account-deletion.js';
 
 /**
- * Hesap silme, `users` tablosuna RESTRICT ile bagli kolonlar yuzunden foreign
- * key hatasi veriyordu. Bu testler o baglantilarin DOGRU SIRADA temizlendigini
- * sabitler: yorumlar silinir, randevu-musteri bagi koparilir (randevu silinmez),
- * kullanici en son gider.
+ * Hesap kapatma SILME degil ANONIMLESTIRME ile yapiliyor: veritabaninda
+ * `package_ledger_entries` uzerinde append-only tetikleyici var, paket
+ * hareketleri silinemiyor. Bu testler anonimlestirmenin uc sartini sabitler:
+ *  1. Muhasebe kayitlari (randevu, adisyon, paket hareketi) SILINMEZ.
+ *  2. E-posta ve telefon serbest kalir; ayni bilgilerle yeniden kayit olunur.
+ *  3. Hesap giris yapamaz hale gelir.
  */
-function makeTx() {
-  const calls: string[] = [];
-  const tx = {
-    review: {
-      deleteMany: vi.fn(async () => { calls.push('review.deleteMany'); return { count: 0 }; }),
-    },
-    appointment: {
-      updateMany: vi.fn(async () => { calls.push('appointment.updateMany'); return { count: 0 }; }),
-      deleteMany: vi.fn(async () => { calls.push('appointment.deleteMany'); return { count: 0 }; }),
-    },
-    user: {
-      delete: vi.fn(async () => { calls.push('user.delete'); return {}; }),
-    },
-    business: {
-      delete: vi.fn(async () => { calls.push('business.delete'); return {}; }),
-    },
-    abuseReport: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    adminNote: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    appointmentPackageUsage: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    businessAddress: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    businessHour: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+/** Mock cagrisindan `data` govdesini tip guvenli cikarir. */
+function dataOf(fn: { mock: { calls: unknown[][] } }): Record<string, unknown> {
+  const [arg] = fn.mock.calls[0] ?? [];
+  return (arg as { data: Record<string, unknown> }).data;
+}
+
+function makeDb() {
+  return {
+    business: { update: vi.fn(async () => ({})) },
+    staff: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    manualCustomer: { updateMany: vi.fn(async () => ({ count: 0 })) },
     businessImage: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     businessPortfolioImage: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     businessSocialLink: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    campaign: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    campaignService: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    checkout: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    checkoutItem: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    checkoutPayment: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    customerFavorite: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    customerPackage: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    customerPackageItem: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    expense: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    expenseCategory: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    businessAddress: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     googleCalendarConnection: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    googleCalendarEvent: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     googleCalendarOAuthState: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    manualCustomer: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    packageLedgerEntry: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    packageTemplate: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    packageTemplateItem: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    packageTemplateStaff: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    payment: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    paymentAttempt: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    service: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    serviceCategory: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    staff: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    staffService: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    staffWorkHour: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    subscription: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    timeOff: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    user: { update: vi.fn(async () => ({})) },
+    // Muhasebe tablolari: cagrilirlarsa test patlasin diye bilerek eklenmedi.
   };
-  return { tx, calls };
 }
 
-describe('account deletion', () => {
-  it('clears the review and appointment links that block user deletion', async () => {
-    const { tx, calls } = makeTx();
+describe('account anonymisation', () => {
+  it('frees the email and phone so the person can register again', async () => {
+    const db = makeDb();
 
-    await deleteUserAccount(tx as never, 'user-1');
+    await anonymizeUserAccount(db as never, 'user-1');
 
-    expect(tx.review.deleteMany).toHaveBeenCalledWith({ where: { customerId: 'user-1' } });
-    // Randevu SILINMEZ: baska bir isletmenin gecmisi; yalnizca musteri bagi kopar.
-    expect(tx.appointment.updateMany).toHaveBeenCalledWith({
-      where: { customerId: 'user-1' },
-      data: { customerId: null },
-    });
-    expect(calls.indexOf('user.delete')).toBe(calls.length - 1);
+    const data = dataOf(db.user.update);
+    expect(data.phone).toBeNull();
+    expect(data.email).toMatch(/^silinmis-[0-9a-f]+@randvy\.invalid$/);
   });
 
-  it('deletes the owned business before the user', async () => {
-    const { tx, calls } = makeTx();
+  it('makes the account unusable for login', async () => {
+    const db = makeDb();
 
-    await deleteUserAccount(tx as never, 'user-1', 'biz-1');
+    await anonymizeUserAccount(db as never, 'user-1');
 
-    expect(tx.business.delete).toHaveBeenCalledWith({ where: { id: 'biz-1' } });
-    expect(calls.indexOf('business.delete')).toBeLessThan(calls.indexOf('user.delete'));
+    const data = dataOf(db.user.update);
+    expect(data.isActive).toBe(false);
+    expect(data.refreshToken).toBeNull();
+    // Sifre dogrulanamayacak bir degere cevrilir; eski sifre calismaz.
+    expect(data.passwordHash).toMatch(/^deleted:/);
   });
 
-  it('clears package templates before the business, so service deletion is not blocked', async () => {
-    const { tx } = makeTx();
+  it('clears personal data but keeps the business row', async () => {
+    const db = makeDb();
 
-    await deleteUserAccount(tx as never, 'user-1', 'biz-1');
+    await anonymizeBusinessRecords(db as never, 'biz-1');
 
-    // package_template_items.service_id RESTRICT: sablon kalemi silinmeden
-    // hizmet silinemiyor, isletme silme "Sunucu hatasi" ile dusuyordu.
-    expect(tx.packageTemplateItem.deleteMany).toHaveBeenCalledWith({
-      where: { template: { businessId: 'biz-1' } },
-    });
-    expect(tx.packageTemplate.deleteMany).toHaveBeenCalledWith({ where: { businessId: 'biz-1' } });
+    const data = dataOf(db.business.update);
+    expect(data.isActive).toBe(false);
+    expect(data.isApproved).toBe(false);
+    expect(data.email).toBeNull();
+    // Slug benzersiz; degistirilmezse eski adres serbest kalmaz.
+    expect(data.slug).toMatch(/^silinmis-[0-9a-f]+$/);
+    expect(db.staff.updateMany).toHaveBeenCalled();
+    expect(db.manualCustomer.updateMany).toHaveBeenCalled();
   });
 
-  it('skips business cleanup when the user owns none', async () => {
-    const { tx } = makeTx();
+  it('never touches accounting records', async () => {
+    const db = makeDb() as Record<string, unknown>;
+    // Muhasebe tablolari cagrilirsa TypeError firlar; cagrilmadigini boyle dogruluyoruz.
+    await anonymizeUserAccount(db as never, 'user-1', 'biz-1');
 
-    await deleteUserAccount(tx as never, 'user-1', null);
+    expect(db.appointment).toBeUndefined();
+    expect(db.checkout).toBeUndefined();
+    expect(db.packageLedgerEntry).toBeUndefined();
+  });
 
-    expect(tx.business.delete).not.toHaveBeenCalled();
-    expect(tx.user.delete).toHaveBeenCalledWith({ where: { id: 'user-1' } });
+  it('skips business anonymisation when the user owns none', async () => {
+    const db = makeDb();
+
+    await anonymizeUserAccount(db as never, 'user-1', null);
+
+    expect(db.business.update).not.toHaveBeenCalled();
+    expect(db.user.update).toHaveBeenCalled();
   });
 });
