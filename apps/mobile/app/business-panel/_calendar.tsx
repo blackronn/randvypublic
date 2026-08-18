@@ -314,6 +314,10 @@ export default function BusinessCalendarScreen({
   // herkes ciroyu bir baskasinin uzerine tasiyamamali (sunucudaki kuralin
   // aynisi, bkz. appointments.service.ts reschedule).
   const canTransfer = perm.has(PERM.APPOINTMENTS_TRANSFER);
+  // Dolu saate zorla randevu yazmak da ayri bir anahtar. Sunucu zaten
+  // istiyordu; arayuzde YALNIZCA 409 sonrasi cikan onayin arkasinda gizliydi,
+  // yani ozellik "hata" gibi gorunuyordu. Artik acikca secilebiliyor.
+  const canOverlap = perm.has(PERM.APPOINTMENTS_OVERLAP);
   const insets = useSafeAreaInsets();
 
   const manualSheetRef = useRef<GorhomBottomSheet>(null);
@@ -409,6 +413,13 @@ export default function BusinessCalendarScreen({
   const [rescheduleAppt, setRescheduleAppt] = useState<PanelAppointment | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState(new Date());
   const [rescheduleTime, setRescheduleTime] = useState('09:00');
+  /**
+   * "Cakismaya izin ver" anahtari. Acikken istek dogrudan allowOverlap ile
+   * gider; kapaliyken sunucu 409 doner ve eski onay akisi calisir.
+   * Sheet her acilista sifirlanir: bir kez izin verilmis olmasi sonraki
+   * randevunun da sessizce ustune yazmasini saglamamali.
+   */
+  const [manualAllowOverlap, setManualAllowOverlap] = useState(false);
   const [rescheduleStaffId, setRescheduleStaffId] = useState('');
   /**
    * Ayni sheet iki isi goruyor.
@@ -728,10 +739,19 @@ export default function BusinessCalendarScreen({
     partialBlocks.filter((b) => b.staffId === null || b.staffId === id);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
-  const openManualSheet = (prefillTime?: string) => {
-    setManualStaffId('');
+  /**
+   * Manuel randevu formunu acar.
+   *
+   * `prefillStaffId` DOLU randevunun uzerine yazmak icin: takvimde bir saat
+   * kartla kapliysa o bolgeye dokunmak randevunun DETAYINI aciyor, bos alan
+   * kalmadigi icin oraya yeni randevu eklemenin yolu yoktu. Detaydaki
+   * "Bu saate randevu ekle" bu yolu aciyor.
+   */
+  const openManualSheet = (prefillTime?: string, prefillStaffId?: string) => {
+    setManualStaffId(prefillStaffId ?? '');
     setManualServiceId('');
     setManualTime(prefillTime ?? '09:00');
+    setManualAllowOverlap(false);
     setShowManualTimePicker(false);
     setManualWalkInName('');
     setManualCustomerId(null);
@@ -769,11 +789,13 @@ export default function BusinessCalendarScreen({
     detailSheetRef.current?.expand();
   };
 
-  const handleCreateManual = async (allowOverlap = false) => {
+  const handleCreateManual = async (forceOverlap = false) => {
     if (!businessId || !manualStaffId || !manualServiceId) {
       Toast.show({ type: 'error', text1: 'Personel ve hizmet seçin' });
       return;
     }
+    // Ya formdaki anahtar acik, ya da 409 sonrasi onaydan geliyoruz.
+    const allowOverlap = forceOverlap || (canOverlap && manualAllowOverlap);
     if (!/^\d{2}:\d{2}$/.test(manualTime)) {
       Toast.show({ type: 'error', text1: 'Saat formatı HH:mm olmalı' });
       return;
@@ -795,6 +817,16 @@ export default function BusinessCalendarScreen({
     } catch (e: any) {
       // Çakışma (409) → işletme/staff bilerek üst üste randevu ekleyebilir; onay iste, tekrar dene
       if (e?.response?.status === 409 && !allowOverlap) {
+        // Anahtari acabilecek biri degilse "yine de ekle" diyemez; sunucu
+        // 403 dondurur. Onay yerine sebebi soyle.
+        if (!canOverlap) {
+          Toast.show({
+            type: 'error',
+            text1: 'Saat dolu',
+            text2: 'Çakışan saate randevu ekleme yetkin yok.',
+          });
+          return;
+        }
         Alert.alert(
           'Saat dolu',
           'Bu saatte çakışan bir randevu var. Yine de bu randevuyu eklemek istiyor musun?',
@@ -1195,6 +1227,7 @@ export default function BusinessCalendarScreen({
                           setManualStaffId(s.id);
                           setManualServiceId('');
                           setManualTime(`${hh}:${mm}`);
+                          setManualAllowOverlap(false);
                           setShowManualTimePicker(false);
                           setManualWalkInName('');
                           setManualCustomerId(null);
@@ -1449,6 +1482,30 @@ export default function BusinessCalendarScreen({
           })}
         </ScrollView>
 
+        {/* ÇAKIŞMAYA İZİN — yetkiye bağlı. Açıkken dolu saat engel değil:
+            9:30–10:00 doluyken 9:45'e ikinci randevu yazılabilir. */}
+        {canOverlap && (
+          // Sheet icinde RN'in TouchableOpacity'si ilk dokunusu yutabiliyor;
+          // kutucukta bu "bastim ama olmadi" gibi gorunurdu.
+          <SheetTouchableOpacity
+            style={styles.overlapRow}
+            onPress={() => setManualAllowOverlap((v) => !v)}
+            activeOpacity={0.7}
+          >
+            <View
+              style={[styles.overlapCheck, manualAllowOverlap && styles.overlapCheckOn]}
+            >
+              {manualAllowOverlap && <Feather name="check" size={13} color={colors.white} />}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.overlapTitle}>Çakışmaya izin ver</Text>
+              <Text style={styles.overlapHint}>
+                Dolu saate ikinci randevu yazılır. Oda/ekipman kontrolü de atlanır.
+              </Text>
+            </View>
+          </SheetTouchableOpacity>
+        )}
+
         <Button
           title="Randevu Oluştur"
           onPress={() => void handleCreateManual()}
@@ -1517,7 +1574,7 @@ export default function BusinessCalendarScreen({
                 <View style={styles.detailActions}>
                   {appt.status === 'PENDING' && (
                     <TouchableOpacity
-                      style={[styles.actionBtn, { backgroundColor: '#10b981' }]}
+                      style={[styles.actionBtn, styles.actionBtnOutline, { borderColor: '#10b981' }]}
                       onPress={async () => {
                         try {
                           await api.put(`/api/appointments/${appt.id}/confirm`);
@@ -1529,12 +1586,12 @@ export default function BusinessCalendarScreen({
                         }
                       }}
                     >
-                      <Text style={styles.actionBtnText}>✓ Onayla</Text>
+                      <Text style={[styles.actionBtnText, { color: '#10b981' }]}>✓ Onayla</Text>
                     </TouchableOpacity>
                   )}
                   {appt.status === 'CONFIRMED' && (
                     <TouchableOpacity
-                      style={[styles.actionBtn, { backgroundColor: '#6366f1' }]}
+                      style={[styles.actionBtn, styles.actionBtnOutline, { borderColor: '#6366f1' }]}
                       onPress={async () => {
                         try {
                           await api.put(`/api/appointments/${appt.id}/complete`);
@@ -1546,15 +1603,15 @@ export default function BusinessCalendarScreen({
                         }
                       }}
                     >
-                      <Text style={styles.actionBtnText}>✓ Tamamlandı</Text>
+                      <Text style={[styles.actionBtnText, { color: '#6366f1' }]}>✓ Tamamlandı</Text>
                     </TouchableOpacity>
                   )}
                   {(appt.status === 'PENDING' || appt.status === 'CONFIRMED') && (
                     <SheetTouchableOpacity
-                      style={[styles.actionBtn, { backgroundColor: colors.warning }]}
+                      style={[styles.actionBtn, styles.actionBtnOutline, { borderColor: colors.warning }]}
                       onPress={() => openRescheduleSheet(appt)}
                     >
-                      <Text style={styles.actionBtnText}>Ertele</Text>
+                      <Text style={[styles.actionBtnText, { color: colors.warning }]}>Ertele</Text>
                     </SheetTouchableOpacity>
                   )}
                   {/* Aktarma erteleme ucunu kullaniyor ve o uc gecmis bir saati
@@ -1564,15 +1621,15 @@ export default function BusinessCalendarScreen({
                     (appt.status === 'PENDING' || appt.status === 'CONFIRMED') &&
                     start.getTime() > Date.now() && (
                       <SheetTouchableOpacity
-                        style={[styles.actionBtn, { backgroundColor: '#7c3aed' }]}
+                        style={[styles.actionBtn, styles.actionBtnOutline, { borderColor: '#7c3aed' }]}
                         onPress={() => openRescheduleSheet(appt, 'transfer')}
                       >
-                        <Text style={styles.actionBtnText}>Aktar</Text>
+                        <Text style={[styles.actionBtnText, { color: '#7c3aed' }]}>Aktar</Text>
                       </SheetTouchableOpacity>
                     )}
                   {appt.status === 'CONFIRMED' && start.getTime() <= Date.now() && (
                     <TouchableOpacity
-                      style={[styles.actionBtn, { backgroundColor: '#dc2626' }]}
+                      style={[styles.actionBtn, styles.actionBtnOutline, { borderColor: '#dc2626' }]}
                       onPress={() => {
                         Alert.alert(
                           'Müşteri gelmedi',
@@ -1601,7 +1658,7 @@ export default function BusinessCalendarScreen({
                         );
                       }}
                     >
-                      <Text style={styles.actionBtnText}>Gelmedi</Text>
+                      <Text style={[styles.actionBtnText, { color: '#dc2626' }]}>Gelmedi</Text>
                     </TouchableOpacity>
                   )}
                   {appt.status !== 'COMPLETED' && (
@@ -1638,6 +1695,30 @@ export default function BusinessCalendarScreen({
                   )}
                 </View>
               )}
+
+              {/* AYNI SAATE İKİNCİ RANDEVU
+                  Takvimde bu saat kartla kaplı olduğu için oraya dokunmak hep
+                  bu detayı açıyor; boş alan kalmadığından yeni randevu
+                  eklenemiyordu. Buradan form o personel ve o saatle,
+                  çakışma izni açık olarak doğrudan açılır — saat sheet
+                  içinden 9:45 gibi bir ara saate de çekilebilir. */}
+              {canOverlap && canCreateAppointment &&
+                !['CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_BUSINESS'].includes(appt.status) && (
+                  <SheetTouchableOpacity
+                    style={styles.addOverlapBtn}
+                    onPress={() => {
+                      detailSheetRef.current?.close();
+                      setTimeout(() => {
+                        openManualSheet(format(start, 'HH:mm'), appt.staff.id);
+                        setManualAllowOverlap(true);
+                      }, 250);
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <Feather name="plus" size={15} color={colors.primary} />
+                    <Text style={styles.addOverlapText}>Bu saate randevu ekle</Text>
+                  </SheetTouchableOpacity>
+                )}
 
               {/* Ödeme Al / Checkout butonu — her durumda göster (iptal hariç) */}
               {!['CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_BUSINESS', 'NO_SHOW'].includes(appt.status) && (
@@ -2618,6 +2699,46 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   detailNoteText: { fontSize: fontSize.sm, color: colors.textPrimary, lineHeight: 20 },
+  // Çakışma anahtarı: kutucuk + açıklama. Switch yerine dokunulabilir satır,
+  // sheet içinde Switch'in ilk dokunuşu yutulabiliyor.
+  overlapRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing[3],
+    marginTop: spacing[4],
+    padding: spacing[3],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  overlapCheck: {
+    width: 20,
+    height: 20,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: colors.outline,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  overlapCheckOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  overlapTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold as any, color: colors.textPrimary },
+  overlapHint: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2, lineHeight: 16 },
+
+  addOverlapBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing[2],
+    paddingVertical: 12,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    marginTop: spacing[3],
+  },
+  addOverlapText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold as any, color: colors.primary },
+
   detailBadgeRow: { marginBottom: spacing[4] },
   detailActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[3] },
   actionBtn: {
@@ -2627,6 +2748,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     alignItems: 'center',
   },
+  // Cerceve stili artik TUM eylem butonlarinda: dolgu yok, kimlik kenarlik ve
+  // yazi renginde. Rengi cagiran veriyor, varsayilan iptalin kirmizisi.
   actionBtnOutline: {
     backgroundColor: 'transparent',
     borderWidth: 1.5,
@@ -2635,7 +2758,9 @@ const styles = StyleSheet.create({
   actionBtnText: {
     fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold as any,
-    color: colors.white,
+    // Rengi her buton kendi kenarligiyla ayni veriyor; dolgu kalmadigi icin
+    // beyaz yazi gorunmez olurdu.
+    color: colors.textPrimary,
   },
   checkoutBtn: {
     flexDirection: 'row',
