@@ -111,8 +111,21 @@ export function SetupProgressCard({ businessId }: { businessId: string }) {
 
   // Sunucu yaniti ve cihaz tercihi gelmeden cizilmez: once "personel bekliyor"
   // gosterip sonra atlanmis'a cevirmek, ya da her sey bittiyse karti bir an
-  // gosterip kaldirmak goz kirpmasi olurdu. Hata durumunda da sessizce yok:
-  // menude bir hatirlatma karti icin hata mesaji gostermeye degmez.
+  // gosterip kaldirmak goz kirpmasi olurdu.
+  //
+  // HATA DURUMU: uretimde sessiz — menude bir hatirlatma karti icin hata
+  // mesaji gostermeye degmez. Ama GELISTIRMEDE gorunur: kart hata alinca
+  // kaybolunca "kurulum bitti" ile "uc yok / sunucu eski" ayirt edilemiyordu
+  // ve tam bu yuzden bir kez "calismiyor" sanildi.
+  if (isError && __DEV__) {
+    return (
+      <View style={cp.devError}>
+        <Text style={cp.devErrorText}>
+          Kurulum kartı yüklenemedi (setup-status ucu yanıt vermedi). Sunucu güncel mi?
+        </Text>
+      </View>
+    );
+  }
   if (isLoading || isError || !data || skipped === null) return null;
   if (data.allDone) return null;
 
@@ -218,6 +231,15 @@ export function SetupProgressCard({ businessId }: { businessId: string }) {
 // Kart/ust satir/cubuk stilleri profile.tsx'teki eski CompletionCard'dan
 // tasindi; altina adim listesi eklendi.
 const cp = StyleSheet.create({
+  // Yalnizca __DEV__: sunucu ucu eskiyken kart neden gorunmuyor, anlasilsin.
+  devError: {
+    marginHorizontal: spacing[4],
+    marginTop: spacing[3],
+    padding: spacing[3],
+    borderRadius: radius.md,
+    backgroundColor: colors.warning + '18',
+  },
+  devErrorText: { fontSize: fontSize.xs, color: colors.warning },
   card: {
     backgroundColor: colors.white,
     borderRadius: radius.lg,
