@@ -26,7 +26,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { PERM } from '@/constants/permissions';
 import { LoadingSpinner } from '@/components/ui';
-import { api } from '@/services/api';
+import { api, type ApiSuccessResponse } from '@/services/api';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 
 interface Customer {
@@ -248,6 +248,7 @@ export default function MusterilerScreen() {
       <CustomerDetailModal
         customer={selected}
         businessId={businessId}
+        canEdit={perm.has(PERM.CUSTOMERS_MANAGE)}
         canBlock={perm.has(PERM.CUSTOMERS_BLOCK)}
         canManageNotes={perm.has(PERM.CUSTOMERS_NOTES_MANAGE)}
         onClose={() => setSelected(null)}
@@ -317,11 +318,32 @@ function contactDisplayName(contact: Contacts.ExistingContact): string {
   ).trim();
 }
 
+/**
+ * Rehber kaydini ad + soyada ayirir.
+ *
+ * Onceki surumde ad ile soyad ayni metni alabiliyordu: kisi rehberde tum
+ * adiyla tek alana ("Ahmet Yilmaz" firstName'de, lastName bos) kayitliysa,
+ * ad alani firstName'den geliyor ama soyad, `contact.name`in bolunmus hali
+ * uzerinden HIC shift edilmeden join ediliyordu -> "Ahmet Yilmaz" /
+ * "Ahmet Yilmaz". Iki dal birbirinden habersizdi.
+ *
+ * Kural: rehber ad ve soyadi AYRI AYRI vermisse aynen kullan; vermemisse
+ * gorunen adi bosluktan bol — ilk kelime ad, gerisi soyad. Iki kaynak
+ * karistirilmaz.
+ */
 function contactNameParts(contact: Contacts.ExistingContact): { firstName: string; lastName: string } {
-  const fallbackParts = contactDisplayName(contact).split(/\s+/).filter(Boolean);
-  const firstName = contact.firstName?.trim() || fallbackParts.shift() || 'İsimsiz';
-  const lastName = contact.lastName?.trim() || fallbackParts.join(' ');
-  return { firstName, lastName };
+  const first = contact.firstName?.trim() ?? '';
+  const last = contact.lastName?.trim() ?? '';
+
+  // Ikisi de dolu: rehber zaten ayirmis.
+  if (first && last) return { firstName: first, lastName: last };
+
+  // Yalnizca biri dolu ya da hicbiri: elimizdeki tek metni bol. Tek alana
+  // "Ahmet Yilmaz" yazilmissa buradan ad=Ahmet, soyad=Yilmaz cikar.
+  const tekMetin = (first || last || contactDisplayName(contact)).trim();
+  const parcalar = tekMetin.split(/\s+/).filter(Boolean);
+  const firstName = parcalar.shift() || 'İsimsiz';
+  return { firstName, lastName: parcalar.join(' ') };
 }
 
 function AddCustomerModal({ visible, businessId, onClose, onCreated, autoOpenContacts }: AddProps) {
@@ -991,9 +1013,22 @@ function Field({
 }
 
 // ─── Müşteri Detay Modal ─────────────────────────────────────────────────────
+type DetailMode = 'view' | 'edit';
+
+/** Duzenleme formunun taslagi — hepsi metin, kaydederken kirpilir. */
+interface CustomerDraft {
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email: string;
+}
+
+const EMPTY_DRAFT: CustomerDraft = { firstName: '', lastName: '', phone: '', email: '' };
+
 function CustomerDetailModal({
   customer,
   businessId,
+  canEdit,
   canBlock,
   canManageNotes,
   onClose,
@@ -1001,6 +1036,8 @@ function CustomerDetailModal({
 }: {
   customer: Customer | null;
   businessId: string | null;
+  /** `customers.manage` — ad/telefon/e-posta duzenleme dugmesi bu yetkiyle cikar. */
+  canEdit: boolean;
   /** `customers.block` — engelleme dugmesi bu yetkiyle cikar. */
   canBlock: boolean;
   /** `customers.notes.manage` — not alani yetkisizde salt okunur olur. */
@@ -1008,49 +1045,132 @@ function CustomerDetailModal({
   onClose: () => void;
   onUpdated: (customer: Customer) => void;
 }) {
+  const insets = useSafeAreaInsets();
   const [note, setNote] = useState('');
   const [savingNote, setSavingNote] = useState(false);
-  // İsim düzenleme — elle düzeltilen isim backend'de kilitlenir (nameSource),
-  // sonraki web randevuları üzerine yazamaz.
-  const [editingName, setEditingName] = useState(false);
-  const [firstNameDraft, setFirstNameDraft] = useState('');
-  const [lastNameDraft, setLastNameDraft] = useState('');
-  const [savingName, setSavingName] = useState(false);
-
-  const saveName = async () => {
-    if (!customer || !businessId || !firstNameDraft.trim()) return;
-    setSavingName(true);
-    try {
-      await api.patch(`/api/businesses/${businessId}/customers/${customer.id}`, {
-        firstName: firstNameDraft.trim(),
-        lastName: lastNameDraft.trim() || undefined,
-      });
-      setEditingName(false);
-      onUpdated({
-        ...customer,
-        firstName: firstNameDraft.trim(),
-        lastName: lastNameDraft.trim(),
-      });
-      Toast.show({ type: 'success', text1: 'Müşteri adı güncellendi' });
-    } catch (e: any) {
-      Toast.show({
-        type: 'error',
-        text1: 'İsim güncellenemedi',
-        text2: apiErrorMessage(e, 'Lütfen tekrar deneyin.'),
-      });
-    } finally {
-      setSavingName(false);
-    }
-  };
   const [updatingBlock, setUpdatingBlock] = useState(false);
+  // Duzenleme ayri bir Modal degil, ayni sheet icinde ikinci bir gorunum:
+  // RN'de ust uste iki Modal (ozellikle iOS'ta) kapanista dokunuslari
+  // kilitleyebiliyor. 'edit' modunda baslik + form + Vazgec/Kaydet gorunur.
+  const [mode, setMode] = useState<DetailMode>('view');
+  const [draft, setDraft] = useState<CustomerDraft>(EMPTY_DRAFT);
+  const [savingCustomer, setSavingCustomer] = useState(false);
 
   useEffect(() => {
     setNote(customer?.notes ?? '');
   }, [customer?.id, customer?.notes]);
 
+  // Baska bir musteri acildiginda ya da sheet kapandiginda yarim kalan
+  // duzenleme goruntusu bir sonraki acilisa tasinmasin.
+  useEffect(() => {
+    setMode('view');
+  }, [customer?.id]);
+
   if (!customer) return null;
   const color = avatarColor(customer.id);
   const cleanPhone = customer.phone?.replace(/[^\d+]/g, '') ?? '';
+
+  const close = () => {
+    Keyboard.dismiss();
+    setMode('view');
+    onClose();
+  };
+  const startEdit = () => {
+    setDraft({
+      firstName: customer.firstName,
+      lastName: customer.lastName ?? '',
+      phone: customer.phone ?? '',
+      email: customer.email ?? '',
+    });
+    setMode('edit');
+  };
+  const cancelEdit = () => {
+    Keyboard.dismiss();
+    setMode('view');
+  };
+  const setDraftField = (key: keyof CustomerDraft, value: string) =>
+    setDraft((prev) => ({ ...prev, [key]: value }));
+
+  /**
+   * Ad / soyad / telefon / e-posta tek PATCH ile kaydedilir; yalnizca DEGISEN
+   * alanlar gider. Sunucu her alani kendi yetkisiyle degerlendirdigi ve telefonu
+   * yeniden normalize ettigi icin degismeyeni gondermek gereksiz. Elle
+   * duzeltilen isim sunucuda kilitlenir (nameSource), sonraki web randevulari
+   * uzerine yazamaz.
+   */
+  const saveCustomer = async () => {
+    if (!businessId) return;
+    const firstName = draft.firstName.trim();
+    const lastName = draft.lastName.trim();
+    const phone = draft.phone.trim();
+    const email = draft.email.trim();
+    if (!firstName) {
+      Toast.show({ type: 'error', text1: 'Eksik bilgi', text2: 'Ad zorunludur.' });
+      return;
+    }
+
+    const patch: { firstName?: string; lastName?: string | null; phone?: string; email?: string | null } = {};
+    if (firstName !== customer.firstName) patch.firstName = firstName;
+    // Bosaltilan soyad/e-posta null gider: sunucu optional({ values: 'falsy' })
+    // ile dogrulamayi atlar ve alani bosaltir; POST'ta hic verilmemis alanla
+    // ayni (NULL) durumda kalir.
+    if (lastName !== (customer.lastName ?? '')) patch.lastName = lastName || null;
+    if (phone !== (customer.phone ?? '')) {
+      // Sunucu bos telefonu "degistirme" sayar; kayitli numara bu ekrandan
+      // silinemez, yalnizca degistirilir. Uzunluk kurali AddCustomerModal ile ayni.
+      const phoneDigits = phone.replace(/\D/g, '');
+      if (!phoneDigits) {
+        Toast.show({ type: 'error', text1: 'Eksik bilgi', text2: 'Telefon numarası boş bırakılamaz.' });
+        return;
+      }
+      if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+        Toast.show({ type: 'error', text1: 'Eksik bilgi', text2: 'Geçerli bir telefon numarası girin.' });
+        return;
+      }
+      patch.phone = phone;
+    }
+    if (email !== (customer.email ?? '')) {
+      if (email && !/^\S+@\S+\.\S+$/.test(email)) {
+        Toast.show({ type: 'error', text1: 'Eksik bilgi', text2: 'Geçerli bir e-posta adresi girin.' });
+        return;
+      }
+      patch.email = email || null;
+    }
+    if (Object.keys(patch).length === 0) {
+      cancelEdit();
+      return;
+    }
+
+    setSavingCustomer(true);
+    try {
+      const res = await api.patch<ApiSuccessResponse<Partial<Customer> | null>>(
+        `/api/businesses/${businessId}/customers/${customer.id}`,
+        patch,
+      );
+      const saved = res.data?.data;
+      onUpdated({
+        ...customer,
+        firstName,
+        lastName,
+        // Sunucu telefonu +90... bicimine normalize eder; yanittaki degeri tercih et.
+        phone: patch.phone === undefined ? customer.phone : (saved?.phone || phone),
+        email: patch.email === undefined ? customer.email : (email || null),
+      });
+      Keyboard.dismiss();
+      setMode('view');
+      Toast.show({ type: 'success', text1: 'Müşteri bilgileri güncellendi' });
+    } catch (error: unknown) {
+      // Telefon cakismasinda (409) sunucu hangi musteriyle cakistigini soyler.
+      Toast.show({
+        type: 'error',
+        text1: 'Kaydedilemedi',
+        text2: apiErrorMessage(error, 'Lütfen tekrar deneyin.'),
+      });
+    } finally {
+      setSavingCustomer(false);
+    }
+  };
+
   const call = () => {
     if (!cleanPhone) {
       Alert.alert('Telefon yok', 'Bu müşterinin kayıtlı telefon numarası yok.');
@@ -1113,221 +1233,282 @@ function CustomerDetailModal({
   };
 
   return (
-    <Modal visible={!!customer} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={!!customer}
+      transparent
+      animationType="slide"
+      // Android geri tusu: duzenlemedeyken once forma vazgec, sheet acik kalsin.
+      onRequestClose={() => (mode === 'edit' ? cancelEdit() : close())}
+    >
+      {/*
+        Klavye davranisi:
+        - iOS: 'padding' — KAV, sheet'i klavye kadar degil (klavye - alt guvenli
+          alan) kadar kaldirir (negatif keyboardVerticalOffset). Alt seritteki
+          insets.bottom dolgusu klavyenin arkasinda kalir; butonlar klavyenin
+          hemen ustunde durur, klavye kapaliyken ayni dolgu home gostergesini acar.
+          Sheet yuksekligi yuzde oldugu icin kalan alana gore kuculur, serit
+          icerigi ezmez; ScrollView flexShrink ile daralir.
+        - Android: app.json softwareKeyboardLayoutMode=resize, RN Modal penceresi
+          de adjustResize; pencere kendisi daralir, ek kaydirma gerekmez.
+      */}
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? -insets.bottom : 0}
         style={m.overlay}
       >
-        <TouchableOpacity
-          style={m.backdrop}
-          activeOpacity={1}
-          onPress={() => { Keyboard.dismiss(); onClose(); }}
-        />
+        <TouchableOpacity style={m.backdrop} activeOpacity={1} onPress={close} />
         <View style={[m.sheet, d.detailSheet]}>
           <View style={m.handleBar} />
-          <View style={d.head}>
-            <View style={[s.avatar, { width: 58, height: 58, borderRadius: 29, backgroundColor: color + '22' }]}>
-              <Text style={[s.avatarText, { color, fontSize: 22 }]}>{initials(customer)}</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              {editingName ? (
-                <View style={d.nameEditRow}>
-                  <TextInput
-                    style={d.nameInput}
-                    value={firstNameDraft}
-                    onChangeText={setFirstNameDraft}
-                    placeholder="Ad"
-                    placeholderTextColor={colors.textTertiary}
-                    autoCapitalize="words"
-                    autoFocus
-                  />
-                  <TextInput
-                    style={d.nameInput}
-                    value={lastNameDraft}
-                    onChangeText={setLastNameDraft}
-                    placeholder="Soyad"
-                    placeholderTextColor={colors.textTertiary}
-                    autoCapitalize="words"
-                  />
-                </View>
-              ) : (
-                <TouchableOpacity
-                  style={d.nameRow}
-                  activeOpacity={0.7}
-                  onPress={() => {
-                    setFirstNameDraft(customer.firstName);
-                    setLastNameDraft(customer.lastName ?? '');
-                    setEditingName(true);
-                  }}
-                >
-                  <Text style={d.name}>{customer.firstName} {customer.lastName ?? ''}</Text>
-                  <Feather name="edit-2" size={14} color={colors.textTertiary} />
-                </TouchableOpacity>
-              )}
-              {editingName && (
-                <View style={d.nameActions}>
-                  <TouchableOpacity onPress={() => setEditingName(false)} disabled={savingName}>
-                    <Text style={d.nameCancel}>Vazgeç</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => void saveName()}
-                    disabled={savingName || !firstNameDraft.trim()}
-                  >
-                    <Text style={[d.nameSave, (savingName || !firstNameDraft.trim()) && { opacity: 0.5 }]}>
-                      {savingName ? 'Kaydediliyor...' : 'Kaydet'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-              {customer.isBlocked ? (
-                <View style={d.blockedStatus}>
-                  <Feather name="slash" size={11} color={colors.error} />
-                  <Text style={d.blockedStatusText}>Online randevu engelli</Text>
-                </View>
-              ) : null}
-              {(customer.totalSpent ?? 0) > 0 ? (
-                <Text style={d.metaSmall}>₺{(customer.totalSpent ?? 0).toLocaleString('tr-TR')} toplam harcama</Text>
-              ) : null}
-            </View>
-            <TouchableOpacity onPress={onClose} style={m.closeBtn}>
-              <Feather name="x" size={20} color={colors.textTertiary} />
+
+          {/* Ust cubuk: kapat solda (44pt), Duzenle sagda — ikisi de ad
+              satirindan ayri bir satirda ve birbirinden uzakta. */}
+          <View style={d.topBar}>
+            <TouchableOpacity
+              onPress={close}
+              style={d.closeBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Kapat"
+            >
+              <Feather name="x" size={22} color={colors.textSecondary} />
             </TouchableOpacity>
+            <Text style={d.topTitle} numberOfLines={1}>
+              {mode === 'edit' ? 'Müşteriyi Düzenle' : 'Müşteri Detayı'}
+            </Text>
+            {mode === 'view' && canEdit ? (
+              <TouchableOpacity
+                onPress={startEdit}
+                style={d.editBtn}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                hitSlop={{ top: 4, bottom: 4 }}
+              >
+                <Feather name="edit-2" size={14} color={colors.primary} />
+                <Text style={d.editBtnText}>Düzenle</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
+
+          {mode === 'view' ? (
+            <View style={d.head}>
+              <View style={[s.avatar, { width: 58, height: 58, borderRadius: 29, backgroundColor: color + '22' }]}>
+                <Text style={[s.avatarText, { color, fontSize: 22 }]}>{initials(customer)}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={d.name} numberOfLines={2}>
+                  {customer.firstName} {customer.lastName ?? ''}
+                </Text>
+                {customer.isBlocked ? (
+                  <View style={d.blockedStatus}>
+                    <Feather name="slash" size={11} color={colors.error} />
+                    <Text style={d.blockedStatusText}>Online randevu engelli</Text>
+                  </View>
+                ) : null}
+                {(customer.totalSpent ?? 0) > 0 ? (
+                  <Text style={d.metaSmall}>₺{(customer.totalSpent ?? 0).toLocaleString('tr-TR')} toplam harcama</Text>
+                ) : null}
+              </View>
+            </View>
+          ) : null}
 
           <ScrollView
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={d.detailBody}
           >
-          {/* Telefon — tıkla → ara */}
-          {customer.phone ? (
-            <TouchableOpacity style={d.row} activeOpacity={0.7} onPress={call}>
-              <View style={[d.rowIcon, { backgroundColor: colors.primary + '15' }]}>
-                <Feather name="phone" size={18} color={colors.primary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={d.rowLabel}>Telefon</Text>
-                <Text style={d.rowValue}>{customer.phone}</Text>
-              </View>
-              <Feather name="phone-call" size={18} color={colors.primary} />
-            </TouchableOpacity>
-          ) : (
-            <View style={d.row}>
-              <View style={[d.rowIcon, { backgroundColor: colors.border + '40' }]}>
-                <Feather name="phone-off" size={18} color={colors.textTertiary} />
-              </View>
-              <Text style={[d.rowValue, { color: colors.textTertiary }]}>Telefon kayıtlı değil</Text>
-            </View>
-          )}
-
-          {/* E-posta */}
-          {customer.email ? (
-            <TouchableOpacity
-              style={d.row}
-              activeOpacity={0.7}
-              onPress={() => void Linking.openURL(`mailto:${customer.email}`)}
-            >
-              <View style={[d.rowIcon, { backgroundColor: colors.secondary + '15' }]}>
-                <Feather name="mail" size={18} color={colors.secondary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={d.rowLabel}>E-posta</Text>
-                <Text style={d.rowValue}>{customer.email}</Text>
-              </View>
-            </TouchableOpacity>
-          ) : null}
-
-          {/* Son randevu */}
-          {customer.lastAppointmentAt ? (
-            <View style={d.row}>
-              <View style={[d.rowIcon, { backgroundColor: colors.border + '40' }]}>
-                <Feather name="clock" size={18} color={colors.textSecondary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={d.rowLabel}>Son randevu</Text>
-                <Text style={d.rowValue}>
-                  {format(new Date(customer.lastAppointmentAt), 'd MMMM yyyy', { locale: tr })}
-                </Text>
-              </View>
-            </View>
-          ) : null}
-
-          <View style={d.noteSection}>
-            <View style={d.noteTitleRow}>
-              <Feather name="file-text" size={16} color={colors.primary} />
-              <Text style={d.noteTitle}>İşletme Notu</Text>
-            </View>
-            <TextInput
-              value={note}
-              onChangeText={setNote}
-              editable={canManageNotes}
-              placeholder={
-                canManageNotes ? 'Bu müşteriye özel not ekle...' : 'Not yazma yetkiniz yok'
-              }
-              placeholderTextColor={colors.textTertiary}
-              multiline
-              maxLength={1000}
-              style={d.noteInput}
-              textAlignVertical="top"
-            />
-            {canManageNotes && (
-              <View style={d.noteFooter}>
-                <Text style={d.noteCount}>{note.length}/1000</Text>
-                <TouchableOpacity
-                  style={[d.noteSave, savingNote && { opacity: 0.55 }]}
-                  onPress={() => void saveNote()}
-                  disabled={savingNote || note.trim() === (customer.notes ?? '').trim()}
-                >
-                  <Text style={d.noteSaveText}>{savingNote ? 'Kaydediliyor...' : 'Notu Kaydet'}</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-          </View>
-
-          {canBlock ? (
-            <TouchableOpacity
-              style={[d.blockButton, customer.isBlocked && d.unblockButton, updatingBlock && { opacity: 0.55 }]}
-              activeOpacity={0.75}
-              onPress={confirmBlockChange}
-              disabled={updatingBlock}
-            >
-              <Feather
-                name={customer.isBlocked ? 'check-circle' : 'slash'}
-                size={16}
-                color={customer.isBlocked ? colors.primary : colors.error}
+          {mode === 'edit' ? (
+            <>
+              {/* AddCustomerModal ile ayni alan gorunumu (Field). */}
+              <Field
+                label="Ad *"
+                value={draft.firstName}
+                onChangeText={(v) => setDraftField('firstName', v)}
+                placeholder="Adı"
+                autoCapitalize="words"
               />
-              <Text style={[d.blockButtonText, customer.isBlocked && d.unblockButtonText]}>
-                {updatingBlock
-                  ? 'Güncelleniyor...'
-                  : customer.isBlocked
-                    ? 'Müşteri Engelini Kaldır'
-                    : 'Müşteriyi Engelle'}
-              </Text>
-            </TouchableOpacity>
-          ) : null}
+              <Field
+                label="Soyad"
+                value={draft.lastName}
+                onChangeText={(v) => setDraftField('lastName', v)}
+                placeholder="Soyadı"
+                autoCapitalize="words"
+              />
+              <Field
+                label="Telefon"
+                value={draft.phone}
+                onChangeText={(v) => setDraftField('phone', v)}
+                placeholder="+90 5XX XXX XX XX"
+                keyboardType="phone-pad"
+              />
+              <Field
+                label="E-posta"
+                value={draft.email}
+                onChangeText={(v) => setDraftField('email', v)}
+                placeholder="ornek@mail.com"
+                keyboardType="email-address"
+                autoCapitalize="none"
+              />
+            </>
+          ) : (
+            <>
+              {/* Telefon — tıkla → ara */}
+              {customer.phone ? (
+                <TouchableOpacity style={d.row} activeOpacity={0.7} onPress={call}>
+                  <View style={[d.rowIcon, { backgroundColor: colors.primary + '15' }]}>
+                    <Feather name="phone" size={18} color={colors.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={d.rowLabel}>Telefon</Text>
+                    <Text style={d.rowValue}>{customer.phone}</Text>
+                  </View>
+                  <Feather name="phone-call" size={18} color={colors.primary} />
+                </TouchableOpacity>
+              ) : (
+                <View style={d.row}>
+                  <View style={[d.rowIcon, { backgroundColor: colors.border + '40' }]}>
+                    <Feather name="phone-off" size={18} color={colors.textTertiary} />
+                  </View>
+                  <Text style={[d.rowValue, { color: colors.textTertiary }]}>Telefon kayıtlı değil</Text>
+                </View>
+              )}
+
+              {/* E-posta */}
+              {customer.email ? (
+                <TouchableOpacity
+                  style={d.row}
+                  activeOpacity={0.7}
+                  onPress={() => void Linking.openURL(`mailto:${customer.email}`)}
+                >
+                  <View style={[d.rowIcon, { backgroundColor: colors.secondary + '15' }]}>
+                    <Feather name="mail" size={18} color={colors.secondary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={d.rowLabel}>E-posta</Text>
+                    <Text style={d.rowValue}>{customer.email}</Text>
+                  </View>
+                </TouchableOpacity>
+              ) : null}
+
+              {/* Son randevu */}
+              {customer.lastAppointmentAt ? (
+                <View style={d.row}>
+                  <View style={[d.rowIcon, { backgroundColor: colors.border + '40' }]}>
+                    <Feather name="clock" size={18} color={colors.textSecondary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={d.rowLabel}>Son randevu</Text>
+                    <Text style={d.rowValue}>
+                      {format(new Date(customer.lastAppointmentAt), 'd MMMM yyyy', { locale: tr })}
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
+
+              <View style={d.noteSection}>
+                <View style={d.noteTitleRow}>
+                  <Feather name="file-text" size={16} color={colors.primary} />
+                  <Text style={d.noteTitle}>İşletme Notu</Text>
+                </View>
+                <TextInput
+                  value={note}
+                  onChangeText={setNote}
+                  editable={canManageNotes}
+                  placeholder={
+                    canManageNotes ? 'Bu müşteriye özel not ekle...' : 'Not yazma yetkiniz yok'
+                  }
+                  placeholderTextColor={colors.textTertiary}
+                  multiline
+                  maxLength={1000}
+                  style={d.noteInput}
+                  textAlignVertical="top"
+                />
+                {canManageNotes && (
+                  <View style={d.noteFooter}>
+                    <Text style={d.noteCount}>{note.length}/1000</Text>
+                    <TouchableOpacity
+                      style={[d.noteSave, savingNote && { opacity: 0.55 }]}
+                      onPress={() => void saveNote()}
+                      disabled={savingNote || note.trim() === (customer.notes ?? '').trim()}
+                    >
+                      <Text style={d.noteSaveText}>{savingNote ? 'Kaydediliyor...' : 'Notu Kaydet'}</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+
+              {canBlock ? (
+                <TouchableOpacity
+                  style={[d.blockButton, customer.isBlocked && d.unblockButton, updatingBlock && { opacity: 0.55 }]}
+                  activeOpacity={0.75}
+                  onPress={confirmBlockChange}
+                  disabled={updatingBlock}
+                >
+                  <Feather
+                    name={customer.isBlocked ? 'check-circle' : 'slash'}
+                    size={16}
+                    color={customer.isBlocked ? colors.primary : colors.error}
+                  />
+                  <Text style={[d.blockButtonText, customer.isBlocked && d.unblockButtonText]}>
+                    {updatingBlock
+                      ? 'Güncelleniyor...'
+                      : customer.isBlocked
+                        ? 'Müşteri Engelini Kaldır'
+                        : 'Müşteriyi Engelle'}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </>
+          )}
           </ScrollView>
 
-          {/* Aksiyonlar */}
-          <View style={m.actions}>
-            <TouchableOpacity
-              style={[m.btn, m.btnGhost, d.btnRow, !cleanPhone && { opacity: 0.5 }]}
-              onPress={sms}
-              disabled={!cleanPhone}
-            >
-              <Feather name="message-circle" size={16} color={colors.textSecondary} />
-              <Text style={m.btnGhostText}>SMS</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[m.btn, m.btnPrimary, d.btnRow, !cleanPhone && { opacity: 0.5 }]}
-              onPress={call}
-              disabled={!cleanPhone}
-            >
-              <Feather name="phone" size={16} color={colors.white} />
-              <Text style={m.btnPrimaryText}>Ara</Text>
-            </TouchableOpacity>
+          {/* Alt aksiyon seridi: ScrollView'in DISINDA, sheet'in en altinda sabit.
+              Guvenli alan dolgusu burada (m.sheet'in sabit paddingBottom'u bu
+              sheet'te sifirlanir). Duzenlemede ayni yerde/yukseklikte
+              Vazgec/Kaydet'e donusur; her iki cift de m.btn ile ayni yuksekliktedir. */}
+          <View style={[m.actions, d.footer, { paddingBottom: insets.bottom + spacing[3] }]}>
+            {mode === 'edit' ? (
+              <>
+                <TouchableOpacity
+                  style={[m.btn, m.btnGhost]}
+                  onPress={cancelEdit}
+                  disabled={savingCustomer}
+                >
+                  <Text style={m.btnGhostText}>Vazgeç</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[m.btn, m.btnPrimary, savingCustomer && { opacity: 0.6 }]}
+                  onPress={() => void saveCustomer()}
+                  disabled={savingCustomer}
+                >
+                  <Text style={m.btnPrimaryText}>{savingCustomer ? 'Kaydediliyor...' : 'Kaydet'}</Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={[m.btn, m.btnGhost, d.btnRow, !cleanPhone && { opacity: 0.5 }]}
+                  onPress={sms}
+                  disabled={!cleanPhone}
+                >
+                  <Feather name="message-circle" size={16} color={colors.textSecondary} />
+                  <Text style={m.btnGhostText}>SMS</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[m.btn, m.btnPrimary, d.btnRow, !cleanPhone && { opacity: 0.5 }]}
+                  onPress={call}
+                  disabled={!cleanPhone}
+                >
+                  <Feather name="phone" size={16} color={colors.white} />
+                  <Text style={m.btnPrimaryText}>Ara</Text>
+                </TouchableOpacity>
+              </>
+            )}
           </View>
         </View>
       </KeyboardAvoidingView>
+      {/* Kok'teki Toast, acik Modal'in arkasinda (karartilmis) kalir; kutuphane
+          Modal icinde ikinci bir ornegi destekler ve en son baglanani kullanir.
+          Kaydet/hata bildirimleri boylece sheet'in ustunde gorunur. */}
+      <Toast topOffset={insets.top + 8} />
     </Modal>
   );
 }
@@ -1336,19 +1517,27 @@ function CustomerDetailModal({
 const d = StyleSheet.create({
   // Sabit yükseklik: içerik az olsa da yarım açılmasın, not alanı klavyenin
   // altında kalmasın. Üstte kalan şerit backdrop olarak dokunulabilir kalır.
-  detailSheet: { height: '92%' },
+  // Alt dolgu m.sheet'ten degil, guvenli alana gore alt seritten (d.footer) gelir.
+  detailSheet: { height: '92%', paddingBottom: 0 },
   detailBody: { paddingBottom: spacing[4] },
-  head: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], marginBottom: spacing[3] },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2] },
-  nameEditRow: { flexDirection: 'row', gap: spacing[2] },
-  nameInput: {
-    flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
-    paddingHorizontal: spacing[2], paddingVertical: 6,
-    fontSize: fontSize.sm, color: colors.textPrimary,
+  topBar: { flexDirection: 'row', alignItems: 'center', height: 44, marginBottom: spacing[2] },
+  // 44pt dokunma kutusu; negatif sol bosluk ikonu icerik kenarina hizalar,
+  // kutu ise sheet dolgusuna tasar.
+  closeBtn: {
+    width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
+    marginLeft: -spacing[3],
   },
-  nameActions: { flexDirection: 'row', gap: spacing[4], marginTop: spacing[2] },
-  nameCancel: { fontSize: fontSize.sm, color: colors.textSecondary },
-  nameSave: { fontSize: fontSize.sm, color: colors.primary, fontWeight: fontWeight.semibold },
+  topTitle: {
+    flex: 1, marginLeft: spacing[1],
+    fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.textPrimary,
+  },
+  editBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: spacing[3], minHeight: 36,
+    borderRadius: radius.full, backgroundColor: colors.primary + '12',
+  },
+  editBtnText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.primary },
+  head: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], marginBottom: spacing[3] },
   name: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textPrimary },
   metaSmall: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 3 },
   row: {
@@ -1358,7 +1547,13 @@ const d = StyleSheet.create({
   rowIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   rowLabel: { fontSize: fontSize.xs, color: colors.textTertiary },
   rowValue: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: fontWeight.medium, marginTop: 1 },
-  btnRow: { flexDirection: 'row', gap: 6 },
+  // m.btn sutun ekseninde ortalar; satir ekseninde justifyContent olmadan ikon +
+  // metin sola yaslaniyordu ("kayik" gorunumun sebebi).
+  btnRow: { flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  footer: {
+    marginTop: 0, paddingTop: spacing[3],
+    borderTopWidth: 1, borderTopColor: colors.border + '30',
+  },
   noteSection: {
     borderTopWidth: 1,
     borderTopColor: colors.border + '30',

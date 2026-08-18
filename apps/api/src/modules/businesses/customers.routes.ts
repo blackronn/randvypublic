@@ -402,10 +402,38 @@ customersRouter.patch(
     if (body.tags !== undefined) data.tags = body.tags;
     if (body.isBlocked !== undefined) data.isBlocked = body.isBlocked;
 
-    // Telefon normalize edilerek kaydedilir
+    // Telefon normalize edilerek kaydedilir. Kural POST ile ayni: 10-15 hane,
+    // ayni isletmede baska bir aktif musteride kayitli numaraya gecis 409.
+    // (Onceden gecersiz numara sessizce yok sayiliyor, cakisma hic
+    // denetlenmiyordu; mobil duzenleme formu telefonu da degistirebildigi icin
+    // eklendi.) Uygulama kullanicisiyla cakisma burada engellenmez: numara
+    // duzeltildiginde linkManualToExistingUser kaydi o kullaniciya baglar,
+    // istenen davranis budur.
     let normalizedPhone: string | undefined;
     if (typeof body.phone === 'string' && body.phone.trim()) {
       normalizedPhone = normalizePhone(body.phone) ?? undefined;
+      const phoneDigits = normalizedPhone?.replace(/\D/g, '') ?? '';
+      if (!normalizedPhone || phoneDigits.length < 10 || phoneDigits.length > 15) {
+        throw new AppError('Geçerli bir telefon numarası girin', 422, ErrorCodes.VALIDATION_ERROR);
+      }
+      if (normalizedPhone !== customer.phone) {
+        const existing = await prisma.manualCustomer.findFirst({
+          where: {
+            businessId,
+            isActive: true,
+            id: { not: customerId },
+            phone: { in: phoneVariants(normalizedPhone) },
+          },
+          select: { firstName: true, lastName: true },
+        });
+        if (existing) {
+          throw new AppError(
+            `Bu telefon numarasıyla ${existing.firstName} ${existing.lastName ?? ''} adlı müşteri zaten mevcut`,
+            409,
+            ErrorCodes.CONFLICT,
+          );
+        }
+      }
       data.phone = normalizedPhone;
     }
 
