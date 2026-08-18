@@ -194,6 +194,9 @@ function AppointmentCard({
   const isCompleted = appt.status === 'COMPLETED' || appt.status === 'CHECKED_OUT';
   const isNoShow = appt.status === 'NO_SHOW';
   const cancelledBy = appt.status === 'CANCELLED_BY_CUSTOMER' ? 'Müşteri iptal' : 'İşletme iptal';
+  // Notun kendisi karta sigmaz; karta yalnizca "not var" isareti konur,
+  // metin detay sheet'inde okunur.
+  const hasNote = !!appt.notes?.trim();
 
   const leftPx = colWidth * leftPct + 4;
   const widthPx = colWidth * widthPct - 8;
@@ -246,6 +249,18 @@ function AppointmentCard({
         </View>
       )}
 
+      {/* Not işareti — durum rozeti varsa onun soluna kayar, üst üste binmesin */}
+      {hasNote && !isCancelled && (
+        <View
+          style={[
+            styles.apptCardNoteBadge,
+            (isCompleted || isNoShow) && { right: 20 },
+          ]}
+        >
+          <Feather name="message-square" size={8} color={colors.white} />
+        </View>
+      )}
+
       <Text
         style={[
           styles.apptCardName,
@@ -295,6 +310,10 @@ export default function BusinessCalendarScreen({
   // Randevu ACMA ayri bir yetki: takvimi gorebilen herkes randevu yazamaz.
   const perm = useMyPermissions();
   const canCreateAppointment = perm.has(PERM.APPOINTMENTS_CREATE_OWN);
+  // Randevuyu BASKA personele aktarmak ayri bir anahtar: erteleme yetkisi olan
+  // herkes ciroyu bir baskasinin uzerine tasiyamamali (sunucudaki kuralin
+  // aynisi, bkz. appointments.service.ts reschedule).
+  const canTransfer = perm.has(PERM.APPOINTMENTS_TRANSFER);
   const insets = useSafeAreaInsets();
 
   const manualSheetRef = useRef<GorhomBottomSheet>(null);
@@ -391,6 +410,14 @@ export default function BusinessCalendarScreen({
   const [rescheduleDate, setRescheduleDate] = useState(new Date());
   const [rescheduleTime, setRescheduleTime] = useState('09:00');
   const [rescheduleStaffId, setRescheduleStaffId] = useState('');
+  /**
+   * Ayni sheet iki isi goruyor.
+   *  - 'reschedule': saat degisir, personel istege bagli.
+   *  - 'transfer'  : saat AYNEN kalir, yalnizca personel degisir.
+   * Aktarma ayri bir eylem olarak gorunmezse kimse onu "Ertele"nin icinde
+   * aramiyor — yetki listesinde duran ozellik arayuzde yok saniliyordu.
+   */
+  const [rescheduleMode, setRescheduleMode] = useState<'reschedule' | 'transfer'>('reschedule');
   const [showRescheduleDatePicker, setShowRescheduleDatePicker] = useState(false);
   const [showRescheduleTimePicker, setShowRescheduleTimePicker] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
@@ -797,8 +824,12 @@ export default function BusinessCalendarScreen({
     if (picked) setRescheduleTime(dateToTimeValue(picked));
   };
 
-  const openRescheduleSheet = (appt: PanelAppointment) => {
+  const openRescheduleSheet = (
+    appt: PanelAppointment,
+    mode: 'reschedule' | 'transfer' = 'reschedule',
+  ) => {
     const start = new Date(appt.startTime);
+    setRescheduleMode(mode);
     setRescheduleAppt(appt);
     setRescheduleDate(start);
     setRescheduleTime(dateToTimeValue(start));
@@ -818,6 +849,25 @@ export default function BusinessCalendarScreen({
       Toast.show({ type: 'error', text1: 'Saat formatı HH:mm olmalı' });
       return;
     }
+    const transferring = rescheduleMode === 'transfer';
+    // Aktarmada saat degismiyor; personel de ayni kalirsa istek hicbir sey
+    // yapmaz. Sessizce basarili gostermek yerine nedenini soyle.
+    if (transferring && rescheduleStaffId === appt.staff.id) {
+      Toast.show({ type: 'info', text1: 'Farklı bir personel seçin' });
+      return;
+    }
+    // Aktarma erteleme ucundan geciyor ve o uc gecmis saati reddediyor.
+    // Sunucunun "Gecmis bir saate erteleyemezsiniz" cevabi aktarmada anlamsiz
+    // duruyor; sebebi burada dogru kelimelerle soyleniyor. (Sheet acikken
+    // saatin gecmesi de mumkun, o yuzden dugme gizlemek tek basina yetmez.)
+    if (transferring && new Date(appt.startTime).getTime() <= Date.now()) {
+      Toast.show({
+        type: 'error',
+        text1: 'Başlamış randevu aktarılamaz',
+        text2: 'Randevu saati geçtiği için personel değiştirilemiyor.',
+      });
+      return;
+    }
     setRescheduling(true);
     try {
       const targetDateStr = format(rescheduleDate, 'yyyy-MM-dd');
@@ -829,7 +879,7 @@ export default function BusinessCalendarScreen({
         staffId: rescheduleStaffId && rescheduleStaffId !== appt.staff.id ? rescheduleStaffId : undefined,
         allowOverlap,
       });
-      Toast.show({ type: 'success', text1: 'Randevu ertelendi' });
+      Toast.show({ type: 'success', text1: transferring ? 'Randevu aktarıldı' : 'Randevu ertelendi' });
       rescheduleSheetRef.current?.close();
       setSelectedAppt(null);
       // Baska bir gune tasindiysa takvim o gunde acilsin; yoksa randevu
@@ -842,15 +892,25 @@ export default function BusinessCalendarScreen({
       if (status === 409 && !allowOverlap) {
         Alert.alert(
           'Saat dolu',
-          `${message}\n\nYine de bu saate ertelemek istiyor musun?`,
+          transferring
+            ? `${message}\n\nYine de bu personele aktarmak istiyor musun?`
+            : `${message}\n\nYine de bu saate ertelemek istiyor musun?`,
           [
             { text: 'Vazgeç', style: 'cancel' },
-            { text: 'Yine de Ertele', style: 'destructive', onPress: () => void handleReschedule(true) },
+            {
+              text: transferring ? 'Yine de Aktar' : 'Yine de Ertele',
+              style: 'destructive',
+              onPress: () => void handleReschedule(true),
+            },
           ],
         );
         return;
       }
-      Toast.show({ type: 'error', text1: 'Randevu ertelenemedi', text2: message });
+      Toast.show({
+        type: 'error',
+        text1: transferring ? 'Randevu aktarılamadı' : 'Randevu ertelenemedi',
+        text2: message,
+      });
     } finally {
       setRescheduling(false);
     }
@@ -1438,6 +1498,18 @@ export default function BusinessCalendarScreen({
                   </View>
                 )}
               </View>
+              {/* MÜŞTERİ NOTU — randevu alınırken yazılan not. Sunucu bunu
+                  hep gönderiyordu ama panel hiçbir yerde çizmiyordu; müşteri
+                  "kısa keselim" yazsa da salon göremiyordu. */}
+              {!!appt.notes?.trim() && (
+                <View style={styles.detailNote}>
+                  <Feather name="message-square" size={14} color={colors.textSecondary} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.detailNoteLabel}>Müşteri notu</Text>
+                    <Text style={styles.detailNoteText}>{appt.notes.trim()}</Text>
+                  </View>
+                </View>
+              )}
               <View style={styles.detailBadgeRow}>
                 <Badge label={statusLabel(appt.status)} variant={statusVariant(appt.status)} />
               </View>
@@ -1485,6 +1557,19 @@ export default function BusinessCalendarScreen({
                       <Text style={styles.actionBtnText}>Ertele</Text>
                     </SheetTouchableOpacity>
                   )}
+                  {/* Aktarma erteleme ucunu kullaniyor ve o uc gecmis bir saati
+                      reddediyor; basladigi saati gecmis randevuda dugmeyi
+                      gostermek 400 uretirdi. */}
+                  {canTransfer &&
+                    (appt.status === 'PENDING' || appt.status === 'CONFIRMED') &&
+                    start.getTime() > Date.now() && (
+                      <SheetTouchableOpacity
+                        style={[styles.actionBtn, { backgroundColor: '#7c3aed' }]}
+                        onPress={() => openRescheduleSheet(appt, 'transfer')}
+                      >
+                        <Text style={styles.actionBtnText}>Aktar</Text>
+                      </SheetTouchableOpacity>
+                    )}
                   {appt.status === 'CONFIRMED' && start.getTime() <= Date.now() && (
                     <TouchableOpacity
                       style={[styles.actionBtn, { backgroundColor: '#dc2626' }]}
@@ -1583,10 +1668,10 @@ export default function BusinessCalendarScreen({
         })()}
       </AppBottomSheet>
 
-      {/* ── Randevu Erteleme Sheet ── */}
+      {/* ── Randevu Erteleme / Aktarma Sheet ── */}
       <AppBottomSheet
         ref={rescheduleSheetRef}
-        title="Randevuyu Ertele"
+        title={rescheduleMode === 'transfer' ? 'Personele Aktar' : 'Randevuyu Ertele'}
         snapPoints={['80%']}
         enablePanDownToClose={!reschedulePickerOpen}
         enableContentPanningGesture={!reschedulePickerOpen}
@@ -1600,9 +1685,15 @@ export default function BusinessCalendarScreen({
               {format(new Date(rescheduleAppt.startTime), 'd MMMM, HH:mm', { locale: tr })}
             </Text>
             <Text style={styles.rescheduleHint}>
-              Hizmet ve ücret değişmez; yalnızca zaman ve personel güncellenir.
+              {rescheduleMode === 'transfer'
+                ? 'Saat, hizmet ve ücret değişmez; randevu yalnızca seçtiğin personelin üzerine geçer.'
+                : 'Hizmet ve ücret değişmez; yalnızca zaman ve personel güncellenir.'}
             </Text>
 
+            {/* Aktarmada tarih/saat DEĞİŞMEZ — alanlar hiç gösterilmez, form
+                yine de randevunun kendi saatiyle dolu gider. */}
+            {rescheduleMode === 'reschedule' && (
+            <>
             <Text style={styles.fieldLabel}>Yeni Tarih</Text>
             <SheetTouchableOpacity
               style={styles.timePickerButton}
@@ -1693,7 +1784,13 @@ export default function BusinessCalendarScreen({
                 onChange={onRescheduleTimePickerChange}
               />
             )}
+            </>
+            )}
 
+            {/* Personel seçimi yetkiye bağlı: yetkisi olmayan biri şeridi
+                görmemeli, sunucu zaten 403 dönerdi. */}
+            {(canTransfer || rescheduleMode === 'transfer') && (
+            <>
             <Text style={styles.fieldLabel}>Personel</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.selectorStrip}>
               {(staffList ?? []).map((s) => {
@@ -1718,9 +1815,11 @@ export default function BusinessCalendarScreen({
                 );
               })}
             </ScrollView>
+            </>
+            )}
 
             <Button
-              title="Randevuyu Ertele"
+              title={rescheduleMode === 'transfer' ? 'Personele Aktar' : 'Randevuyu Ertele'}
               onPress={() => void handleReschedule()}
               loading={rescheduling}
               fullWidth
@@ -2128,6 +2227,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     zIndex: 2,
   },
+  apptCardNoteBadge: {
+    position: 'absolute',
+    top: 3,
+    right: 3,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: colors.textSecondary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   apptCardName: {
     fontSize: 10,
     fontWeight: fontWeight.semibold as any,
@@ -2489,6 +2599,25 @@ const styles = StyleSheet.create({
   detailRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2] },
   detailIcon: { fontSize: 14, width: 20 },
   detailText: { fontSize: fontSize.sm, color: colors.textPrimary },
+  // Müşteri notu: bilgi kutusundan ayrı dursun, gözden kaçmasın.
+  detailNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing[2],
+    backgroundColor: colors.primaryLight + '55',
+    borderLeftWidth: 3,
+    borderLeftColor: colors.primary,
+    borderRadius: radius.md,
+    padding: spacing[3],
+    marginBottom: spacing[3],
+  },
+  detailNoteLabel: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+    fontWeight: fontWeight.semibold as any,
+    marginBottom: 2,
+  },
+  detailNoteText: { fontSize: fontSize.sm, color: colors.textPrimary, lineHeight: 20 },
   detailBadgeRow: { marginBottom: spacing[4] },
   detailActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[3] },
   actionBtn: {
