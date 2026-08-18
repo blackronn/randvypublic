@@ -206,9 +206,11 @@ export default function RegisterBusinessPage() {
     api.get('/api/auth/me')
       .then((r) => {
         if (r.data?.data?.ownedBusiness) router.replace('/business-panel');
-        else setStep((current) => (current === 1 ? 3 : current));
+        // Isletmen (2) adimindan girer; 3 artik kategori. Eski numara 5
+        // adima gecilirken guncellenmemisti ve isletme adi hic sorulmuyordu.
+        else setStep((current) => (current === 1 ? 2 : current));
       })
-      .catch(() => setStep((current) => (current === 1 ? 3 : current)));
+      .catch(() => setStep((current) => (current === 1 ? 2 : current)));
     // Yalnızca ilk yüklemede; adım değişimleri bu kontrolü tetiklememeli.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -290,7 +292,17 @@ export default function RegisterBusinessPage() {
    * olarak dönüyordu.
    */
   const startVerification = async () => {
-    if (!accountData || !validateContact()) return;
+    if (!validateContact()) return;
+    // Giris yapmis kullanicinin olusturulacak hesabi ve dogrulanacak kodu yok:
+    // iletisim son adimdir, isletme dogrudan olusturulur. Onceden `!accountData`
+    // ile SESSIZCE cikiyordu — dugme hicbir sey yapmiyor, hata da gostermiyordu.
+    if (user && !accountData) {
+      setApiError('');
+      setSubmitting(true);
+      await createBusiness();
+      return;
+    }
+    if (!accountData) return;
     setApiError('');
     setSubmitting(true);
     try {

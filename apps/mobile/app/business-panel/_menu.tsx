@@ -22,6 +22,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { PERM, type PermissionKey } from '@/constants/permissions';
 import { api } from '@/services/api';
+import { SetupProgressCard } from '@/components/panel/SetupProgressCard';
 
 interface MenuItem {
   icon: keyof typeof Feather.glyphMap;
@@ -150,7 +151,7 @@ export default function MenuScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const qc = useQueryClient();
-  const { business } = useOwnedBusiness();
+  const { business, businessId } = useOwnedBusiness();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   // ROL DEGIL YETKI. "Isletme Yonetimi" bolumu eskiden role gore gizleniyordu;
@@ -408,6 +409,13 @@ export default function MenuScreen() {
       {/* ── Otomatik Onay Switch (kompakt — raporların üstünde) ── */}
       {/* Otomatik onay ayari Entegrasyonlar ekranina tasindi; burada ikinci
           bir kopyasi tutulmuyor. */}
+
+      {/* ── Kurulum karti: "Isletmeni tamamla" — Raporlar'in hemen ustunde ──
+          Hizmet/personel/saat/fotograf adimlarini sayar; hepsi bitince kendini
+          gizler. Adimlar ayar ekranlarina gittigi icin settings.view ister. */}
+      {businessId && perm.has(PERM.SETTINGS_VIEW) && (
+        <SetupProgressCard businessId={businessId} />
+      )}
 
       {/* ── Menü Bölümleri ── */}
       {sections.map((section) => (

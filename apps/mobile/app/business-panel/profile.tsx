@@ -43,57 +43,10 @@ interface PortfolioImage {
   sortOrder: number;
 }
 
-// ─── Profil Tamamlama ─────────────────────────────────────────────────────────
-function CompletionCard({
-  completed,
-  total,
-  onPress,
-}: {
-  completed: number;
-  total: number;
-  onPress: () => void;
-}) {
-  const pct = total > 0 ? completed / total : 0;
-  const label =
-    pct === 1 ? 'Uzman' : pct >= 0.6 ? 'Gelişmiş' : pct >= 0.3 ? 'Orta' : 'Başlangıç';
-
-  return (
-    <TouchableOpacity style={cp.card} activeOpacity={0.75} onPress={onPress}>
-      <View style={cp.top}>
-        <Text style={cp.level}>{label}</Text>
-        <View style={cp.right}>
-          <Text style={cp.count}>{completed}/{total} tamamlandı</Text>
-          <Feather name="chevron-right" size={16} color={colors.textTertiary} />
-        </View>
-      </View>
-      <View style={cp.track}>
-        <View style={[cp.fill, { width: `${pct * 100}%` }]} />
-      </View>
-    </TouchableOpacity>
-  );
-}
-
-const cp = StyleSheet.create({
-  card: {
-    backgroundColor: colors.white,
-    borderRadius: radius.lg,
-    padding: spacing[4],
-    marginHorizontal: spacing[4],
-    marginTop: spacing[3],
-    borderWidth: 1,
-    borderColor: colors.border + '33',
-    ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 6 },
-      android: { elevation: 2 },
-    }),
-  },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing[3] },
-  level: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
-  right: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  count: { fontSize: fontSize.sm, color: colors.textTertiary },
-  track: { height: 6, backgroundColor: colors.border + '44', borderRadius: 3, overflow: 'hidden' },
-  fill: { height: '100%', backgroundColor: colors.primary, borderRadius: 3 },
-});
+// Profil tamamlama karti buradan panel menusune tasindi
+// (components/panel/SetupProgressCard): kart artik gercek kurulum adimlarini
+// (hizmet, personel, saat, fotograf) sayiyor ve iki yerde birden "2/5"
+// gostermiyor.
 
 // ─── Ana ekran ────────────────────────────────────────────────────────────────
 function BusinessProfileScreen() {
@@ -148,15 +101,12 @@ function BusinessProfileScreen() {
     void queryClient.invalidateQueries({ queryKey: ['business-detail'] });
   };
 
-  // ── Profil tamamlama adımları ──────────────────────────────────────────────
-  const steps = [
-    { done: !!business?.coverUrl || (galleryImages?.length ?? 0) > 0 },
-    { done: !!business?.avatarUrl },
-    { done: !!business?.description },
-    { done: !!business?.address },
-    { done: !!business?.category },
-  ];
-  const completedCount = steps.filter((s) => s.done).length;
+  // Menudeki "Isletmeni tamamla" karti fotograf adimini galeriden sayiyor;
+  // ekleme/silme sonrasi dusurulmezse kullanici menuye dondugunde eski
+  // sayaci gorur (staleTime 60 sn).
+  const invalidateSetupStatus = () => {
+    void queryClient.invalidateQueries({ queryKey: ['business-setup-status', businessId] });
+  };
 
   useEffect(() => {
     // WhatsApp tercihleri Entegrasyonlar ekranindan yonetiliyor.
@@ -199,6 +149,7 @@ function BusinessProfileScreen() {
       Toast.show({ type: 'success', text1: 'Fotoğraf eklendi' });
       void refetchImages();
       invalidatePublicProfile();
+      invalidateSetupStatus();
     } catch {
       Toast.show({ type: 'error', text1: 'Fotoğraf eklenemedi' });
     } finally {
@@ -216,6 +167,7 @@ function BusinessProfileScreen() {
           await api.delete(`/api/businesses/${businessId}/images/${imageId}`);
           void refetchImages();
           invalidatePublicProfile();
+          invalidateSetupStatus();
         },
       },
     ]);
@@ -382,15 +334,6 @@ function BusinessProfileScreen() {
             </View>
           ) : null}
         </View>
-
-        {/* ── Tamamlama kartı ── */}
-        {canEditSettings && (
-          <CompletionCard
-            completed={completedCount}
-            total={steps.length}
-            onPress={() => router.push('/business-panel/ayarlar' as any)}
-          />
-        )}
 
         {/* ── Galeri ── */}
         {(canManageGallery || (galleryImages && galleryImages.length > 0)) && (

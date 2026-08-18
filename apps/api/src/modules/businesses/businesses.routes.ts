@@ -175,6 +175,15 @@ businessesRouter.get(
   businessesController.getReports,
 );
 
+// Menudeki "Isletmeni tamamla" karti — hizmet/personel/saat/fotograf adimlari.
+businessesRouter.get(
+  '/:id/setup-status',
+  authenticate,
+  [param('id').isUUID()],
+  validateRequest,
+  businessesController.getSetupStatus,
+);
+
 // '/:id/reports' ile cakismamasi icin ayri, daha uzun yol.
 businessesRouter.get(
   '/:id/reports/export',

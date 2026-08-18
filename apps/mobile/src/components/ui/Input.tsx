@@ -15,6 +15,8 @@ export interface InputProps extends TextInputProps {
   label?: string;
   error?: string;
   leftIcon?: ReactNode;
+  /** Alanin sag ucuna oturan ek: temizle dugmesi, yukleniyor gostergesi vb. */
+  rightIcon?: ReactNode;
   /** Bottom sheet içindeki alanlar için keyboard-aware input bileşeni. */
   inputComponent?: ComponentType<TextInputProps>;
 }
@@ -23,6 +25,7 @@ export function Input({
   label,
   error,
   leftIcon,
+  rightIcon,
   secureTextEntry,
   style,
   onFocus,
@@ -74,6 +77,7 @@ export function Input({
             />
           </Pressable>
         ) : null}
+        {rightIcon ? <View style={styles.rightIcon}>{rightIcon}</View> : null}
       </View>
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>
@@ -110,6 +114,7 @@ const styles = StyleSheet.create({
     borderColor: colors.error,
   },
   leftIcon: { marginRight: spacing[1] },
+  rightIcon: { marginLeft: spacing[1], flexDirection: 'row', alignItems: 'center', gap: spacing[2] },
   input: {
     flex: 1,
     fontSize: fontSize.md, // body-md (16px)

@@ -3,6 +3,8 @@ import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { prisma } from '@appointly/database';
 import { businessesService } from './businesses.service.js';
 import { buildReportCsv, reportFileName } from './report-export.js';
+import { getBusinessSetupStatus } from './setup-status.js';
+import { assertBusinessMember } from '../../lib/business-access.js';
 import {
   STAFF_PERMISSIONS,
   assertPermission,
@@ -90,6 +92,22 @@ export class BusinessesController {
       { mine },
     );
     sendSuccess(res, stats);
+  });
+
+  /**
+   * Menudeki "Isletmeni tamamla" kartinin verisi.
+   *
+   * Kurulum durumu ayar ekranlarinin (hizmet, personel, saat, fotograf) bir
+   * ozeti; o yuzden gorme anahtari settings.view — karti gorup adimlara
+   * dokunan kisi ilgili ekrani da acabiliyor olmali.
+   */
+  getSetupStatus = asyncHandler(async (req: Request, res: Response) => {
+    const businessId = req.params.id;
+    const business = await assertBusinessMember(businessId, req.user!.userId, req.user!.role);
+    const scope = await resolveViewerScope(businessId, req.user!.userId, req.user!.role);
+    assertPermission(scope, STAFF_PERMISSIONS.SETTINGS_VIEW);
+
+    sendSuccess(res, await getBusinessSetupStatus(business));
   });
 
   getCustomers = asyncHandler(async (req: Request, res: Response) => {

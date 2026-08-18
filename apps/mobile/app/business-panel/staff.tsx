@@ -304,6 +304,9 @@ export default function BusinessStaffScreen() {
                 await api.delete(`/api/businesses/${businessId}/staff/${member.id}`);
                 Toast.show({ type: 'success', text1: 'Personel kaldırıldı' });
                 void queryClient.invalidateQueries({ queryKey: ['business-staff-manage', businessId] });
+                // Menudeki "Isletmeni tamamla" karti sahip disindaki aktif
+                // personeli sayar; son personel kaldirilinca adim geri acilir.
+                void queryClient.invalidateQueries({ queryKey: ['business-setup-status', businessId] });
               } catch (e: any) {
                 const msg = e?.response?.data?.message ?? 'Personel kaldırılamadı';
                 const appointments = e?.response?.data?.details?.appointments;

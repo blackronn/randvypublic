@@ -272,6 +272,9 @@ function BusinessSettingsScreen() {
       }
       setHours(verifiedHours);
       queryClient.setQueryData(['work-hours', businessId, staffId], verifiedHours);
+      // Menudeki "Isletmeni tamamla" karti "calisma saati" adimini bu kayittan
+      // sayar; dusurulmezse menuye donen kullanici eski sayaci gorur.
+      void queryClient.invalidateQueries({ queryKey: ['business-setup-status', businessId] });
       Toast.show({ type: 'success', text1: 'Çalışma saatleri kaydedildi' });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Çalışma saatleri kaydedilemedi';
