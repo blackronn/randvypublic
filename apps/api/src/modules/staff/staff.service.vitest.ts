@@ -1,0 +1,123 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * YETKI EKRANININ KAYDETME KAPISI
+ *
+ * Yasanan hata: isletme sahibi kendinden "personel yonetir"i (staff.manage)
+ * kapatti ve yetki ekranini bir daha kaydedemedi — bos ekranda kaldi. Kilit
+ * listesi (OWNER_ALWAYS_ALLOWED) yetki ekranina donus yolunu koruyordu ama
+ * yolun kendisi, yani PUT /staff/:id, staff.manage istiyordu. Kilit bir
+ * varsayima dayaniyordu; hicbir test "bu dort yetkiyle gercekten
+ * kaydedebilir misin" diye sormuyordu.
+ *
+ * Bu dosya tam olarak onu soruyor.
+ */
+
+const db = vi.hoisted(() => ({
+  business: { findUnique: vi.fn() },
+  staff: { findFirst: vi.fn(), update: vi.fn(), findUniqueOrThrow: vi.fn() },
+  staffService: { deleteMany: vi.fn(), createMany: vi.fn() },
+  service: { findMany: vi.fn() },
+  section: { findFirst: vi.fn() },
+  $transaction: vi.fn(),
+}));
+
+vi.mock('@appointly/database', () => ({ prisma: db }));
+vi.mock('../../lib/business-access.js', () => ({
+  assertBusinessMember: vi.fn(async () => undefined),
+  assertBusinessOwnerOrAdmin: vi.fn(async () => undefined),
+}));
+
+import {
+  OWNER_ALWAYS_ALLOWED,
+  STAFF_PERMISSIONS,
+} from '../../lib/staff-permissions.js';
+import { staffService } from './staff.service.js';
+
+const BIZ = 'biz-1';
+const OWNER_USER = 'user-sahip';
+const OWNER_STAFF = 'staff-sahip';
+
+function sahipKaydi(permissions: string[]) {
+  db.business.findUnique.mockResolvedValue({ ownerId: OWNER_USER });
+  // resolveViewerScope ve update icindeki findFirst ayni mock'tan besleniyor.
+  db.staff.findFirst.mockResolvedValue({
+    id: OWNER_STAFF,
+    businessId: BIZ,
+    userId: OWNER_USER,
+    permissions,
+    isActive: true,
+  });
+  db.$transaction.mockImplementation(async (fn: (tx: typeof db) => unknown) => fn(db));
+  db.staff.update.mockResolvedValue({ id: OWNER_STAFF });
+  db.staff.findUniqueOrThrow.mockResolvedValue({
+    id: OWNER_STAFF, firstName: 'Sahip', lastName: 'Kisi', permissions, staffServices: [],
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('isletme sahibi yetki ekranini her zaman kaydedebilir', () => {
+  it('saves permissions when the owner holds ONLY the locked keys', async () => {
+    // Sahip "personel yonetir" dahil her seyi kapatti, geriye yalnizca kilitli
+    // dortlu kaldi. Bu, kilidin var olma sebebi olan durum: buradan geri
+    // donebilmeli.
+    sahipKaydi([...OWNER_ALWAYS_ALLOWED]);
+
+    await expect(
+      staffService.update(BIZ, OWNER_STAFF, OWNER_USER, 'BUSINESS_OWNER', {
+        permissions: [],
+      }),
+    ).resolves.toBeDefined();
+
+    expect(db.staff.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('does NOT require staff.manage for a permissions-only update', async () => {
+    // Personel de ayni yoldan geciyor: yalnizca yetki dagitma yetkisi olan
+    // resepsiyonist "personel yonetir" olmadan da yetki kaydedebilmeli.
+    db.business.findUnique.mockResolvedValue({ ownerId: 'baska-biri' });
+    db.staff.findFirst.mockResolvedValue({
+      id: 'staff-resepsiyon',
+      businessId: BIZ,
+      userId: 'user-resepsiyon',
+      permissions: [
+        STAFF_PERMISSIONS.STAFF_PERMISSIONS_MANAGE,
+        STAFF_PERMISSIONS.CUSTOMERS_VIEW,
+      ],
+      isActive: true,
+    });
+    db.$transaction.mockImplementation(async (fn: (tx: typeof db) => unknown) => fn(db));
+    db.staff.update.mockResolvedValue({ id: 'staff-hedef' });
+    db.staff.findUniqueOrThrow.mockResolvedValue({
+      id: 'staff-hedef', firstName: 'Hedef', lastName: 'Kisi', permissions: [], staffServices: [],
+    });
+
+    await expect(
+      staffService.update(BIZ, 'staff-hedef', 'user-resepsiyon', 'STAFF', {
+        permissions: [STAFF_PERMISSIONS.CUSTOMERS_VIEW],
+      }),
+    ).resolves.toBeDefined();
+  });
+
+  it('still requires staff.manage when record fields are being edited', async () => {
+    // Kapiyi yalnizca yetki icin actik; ad/bolum/aktiflik hala staff.manage ister.
+    sahipKaydi([...OWNER_ALWAYS_ALLOWED]);
+
+    await expect(
+      staffService.update(BIZ, OWNER_STAFF, OWNER_USER, 'BUSINESS_OWNER', {
+        firstName: 'Yeni Ad',
+      }),
+    ).rejects.toThrow(/Personel yönetir/);
+  });
+
+  it('every locked key is enough to reach the permissions screen end-to-end', () => {
+    // Kilit listesi ile kaydetme kapisinin gerektirdikleri BIRBIRINI TUTMALI.
+    // Kapi artik yalnizca STAFF_PERMISSIONS_MANAGE istiyor; o da kilitte.
+    expect(OWNER_ALWAYS_ALLOWED).toContain(STAFF_PERMISSIONS.STAFF_PERMISSIONS_MANAGE);
+    expect(OWNER_ALWAYS_ALLOWED).toContain(STAFF_PERMISSIONS.STAFF_PERMISSIONS_VIEW);
+    expect(OWNER_ALWAYS_ALLOWED).toContain(STAFF_PERMISSIONS.STAFF_VIEW);
+  });
+});

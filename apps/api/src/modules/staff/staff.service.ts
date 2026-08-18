@@ -384,9 +384,23 @@ export class StaffService {
   ) {
     await assertBusinessMember(businessId, userId, role);
     const scope = await resolveViewerScope(businessId, userId, role);
-    // Personel kaydinin tamami (ad, bolum, hizmet, aktiflik) tek yetkiye bagli;
-    // kaydi tumden pasife alabilen kisi icindeki alanlari da duzenleyebilir.
-    assertPermission(scope, STAFF_PERMISSIONS.STAFF_MANAGE);
+
+    // YALNIZCA YETKI DEGISIYORSA staff.manage ARANMAZ.
+    //
+    // Yetki ekrani da bu ucu kullaniyor (govdede yalnizca `permissions`).
+    // Onceden her cagri staff.manage istiyordu; sonucu iki kilitti:
+    //  - isletme sahibi kendinden "personel yonetir"i kapatinca yetki
+    //    kaydetme kapisi da kapandi, geri donus yolu (OWNER_ALWAYS_ALLOWED)
+    //    ulasilamaz hale geldi — sahip bos ekranda kaldi;
+    //  - yalnizca yetki dagitma yetkisi verilen personel (resepsiyonist) ucu
+    //    hic kullanamiyordu.
+    // Kayit alanlari (ad, bolum, hizmet, aktiflik) hala staff.manage ister.
+    const yalnizcaYetki =
+      data.permissions !== undefined &&
+      Object.entries(data).every(([anahtar, deger]) => anahtar === 'permissions' || deger === undefined);
+    if (!yalnizcaYetki) {
+      assertPermission(scope, STAFF_PERMISSIONS.STAFF_MANAGE);
+    }
 
     const existing = await prisma.staff.findFirst({
       where: { id: staffId, businessId },
