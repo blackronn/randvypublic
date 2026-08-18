@@ -5,6 +5,7 @@ import { ScreenShell } from '@/components/ScreenShell';
 import { Avatar, Button, Card } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { resetToAfterLogout } from '@/lib/session-exit';
 
 interface MenuItem {
   icon: keyof typeof Feather.glyphMap;
@@ -43,7 +44,7 @@ export default function ProfileScreen() {
 
   const handleLogout = async () => {
     await logout();
-    router.replace('/(tabs)');
+    resetToAfterLogout('/(tabs)');
   };
 
   if (!isAuthenticated || !user) {

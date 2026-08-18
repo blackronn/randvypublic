@@ -23,6 +23,7 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { PERM, type PermissionKey } from '@/constants/permissions';
 import { api } from '@/services/api';
 import { SetupProgressCard } from '@/components/panel/SetupProgressCard';
+import { resetToAfterLogout } from '@/lib/session-exit';
 
 interface MenuItem {
   icon: keyof typeof Feather.glyphMap;
@@ -215,7 +216,7 @@ export default function MenuScreen() {
       await logout();
       qc.clear();
       Toast.show({ type: 'success', text1: 'Hesabın silindi' });
-      router.replace('/(auth)/login');
+      resetToAfterLogout('/(auth)/login');
     } catch (e: any) {
       // Sunucu bazen `message` yerine dogrulama `details`i donuyor; ikisi de
       // yoksa en azindan HTTP kodunu goster — "tekrar deneyin" demek sebebi
@@ -242,7 +243,7 @@ export default function MenuScreen() {
         onPress: async () => {
           await logout();
           qc.clear();
-          router.replace('/(auth)/login');
+          resetToAfterLogout('/(auth)/login');
         },
       },
     ]);

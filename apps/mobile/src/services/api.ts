@@ -1,10 +1,10 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
-import { router } from 'expo-router';
 import { useAuthStore } from '@/stores/auth.store';
 import { getSecureItem } from '@/utils/secure-storage';
 import { resolveApiBaseUrl } from '@/utils/api-config';
 import { getAppRequestHeaders, getNativeAppInfo } from '@/services/app-update.service';
 import { useAppUpdateStore } from '@/stores/app-update.store';
+import { resetToAfterLogout } from '@/lib/session-exit';
 
 export const API_URL = resolveApiBaseUrl();
 
@@ -135,7 +135,9 @@ api.interceptors.response.use(
         await useAuthStore.getState().logout();
         // Oturum süresi dolduğunda kullanıcıyı login duvarına çarpma —
         // misafir olarak Keşfet'e düşür; istediğinde Profil > Giriş'ten girer.
-        router.replace('/(tabs)');
+        // Yığın da temizlenir: aksi halde geri tuşu, oturumu düşmüş
+        // kullanıcıyı panelin içindeki eski ekranlara geri sokuyordu.
+        resetToAfterLogout('/(tabs)');
         return Promise.reject(error);
       } finally {
         isRefreshing = false;

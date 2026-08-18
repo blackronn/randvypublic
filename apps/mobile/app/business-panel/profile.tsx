@@ -28,6 +28,7 @@ import type { BusinessImage } from '@/types/business-panel';
 import { withPermission } from '@/components/PermissionGate';
 import { PERM } from '@/constants/permissions';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { resetToAfterLogout } from '@/lib/session-exit';
 
 const COVER_HEIGHT = 200;
 
@@ -247,7 +248,7 @@ function BusinessProfileScreen() {
         onPress: async () => {
           await logout();
           queryClient.clear();
-          router.replace('/(auth)/login');
+          resetToAfterLogout('/(auth)/login');
         },
       },
     ]);
