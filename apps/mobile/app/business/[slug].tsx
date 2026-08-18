@@ -36,6 +36,14 @@ import { useBookingStore } from '@/stores/booking.store';
 import { Button } from '@/components/ui/Button';
 import { Avatar } from '@/components/ui/Avatar';
 import { StarRating } from '@/components/ui/StarRating';
+import { SectionTabs } from '@/components/business/SectionTabs';
+import {
+  ALL_SECTIONS_KEY,
+  buildSectionTabs,
+  filterBySection,
+  groupByCategory,
+  resolveActiveKey,
+} from '@/lib/service-sections';
 
 const { width: W, height: H } = Dimensions.get('window');
 const GALLERY_H = 260;
@@ -57,6 +65,11 @@ interface BusinessDetail {
   avgRating: number;
   reviewCount: number;
   category?: { id: string; name: string; slug: string } | null;
+  /**
+   * İşletmenin tanımladığı bölümler ("Erkek Bölümü", "Kadın Bölümü"…).
+   * Sunucu yalnızca AKTİF olanları döner; gizlenen bölüm listede yoktur.
+   */
+  sections?: Array<{ id: string; name: string; color?: string | null }>;
   address?: {
     street: string;
     city: string;
@@ -88,6 +101,8 @@ interface BusinessDetail {
     currency: string;
     categoryId?: string | null;
     category?: { id: string; name: string } | null;
+    /** Bağlı olduğu bölüm; null = bölümsüz ("Genel"). */
+    sectionId?: string | null;
   }>;
   staff: Array<{
     id: string;
@@ -163,41 +178,56 @@ const lb = StyleSheet.create({
 
 // ─── Services Tab ─────────────────────────────────────────────────────────────
 type ServiceItem = BusinessDetail['services'][number];
+type SectionSummary = NonNullable<BusinessDetail['sections']>[number];
+/** Sabit kimlik: her render'da yeni [] üretmek useMemo'ları boşa düşürüyordu. */
+const NO_SECTIONS: SectionSummary[] = [];
 
-function ServicesTab({ services, onSelect }: { services: ServiceItem[]; onSelect: (s: ServiceItem) => void }) {
+function ServicesTab({
+  services,
+  sections,
+  onSelect,
+}: {
+  services: ServiceItem[];
+  sections: SectionSummary[];
+  onSelect: (s: ServiceItem) => void;
+}) {
   const [search, setSearch] = useState('');
-  const [openCats, setOpenCats] = useState<string[]>([]);
-  const [initialized, setInitialized] = useState(false);
+  /**
+   * KAPALI kategoriler tutulur, açık olanlar değil. Kategoriler varsayılan
+   * olarak AÇIK: bölüm değiştirince listeye yeni kategoriler giriyor ve
+   * "açıklar" listesi tutulsaydı bunlar kapalı doğardı — kullanıcı bölüme
+   * geçtiğinde boş başlıklar görürdü.
+   */
+  const [closedCats, setClosedCats] = useState<string[]>([]);
+  const [sectionKey, setSectionKey] = useState<string>(ALL_SECTIONS_KEY);
 
-  const groups = useMemo(() => {
-    const map = new Map<string, { name: string; items: ServiceItem[] }>();
-    services.forEach(s => {
-      const key = s.categoryId ?? '__other__';
-      const label = s.category?.name ?? 'Diğer';
-      if (!map.has(key)) map.set(key, { name: label, items: [] });
-      map.get(key)!.items.push(s);
-    });
-    return Array.from(map.entries());
-  }, [services]);
+  const sectionTabs = useMemo(
+    () => buildSectionTabs(sections, services),
+    [sections, services],
+  );
+  const activeSection = resolveActiveKey(sectionTabs, sectionKey);
 
-  // İlk render'da tüm kategorileri aç
-  if (!initialized && groups.length > 0) {
-    setOpenCats(groups.map(([k]) => k));
-    setInitialized(true);
-  }
+  const groups = useMemo(
+    () => groupByCategory(filterBySection(services, sections, activeSection)),
+    [services, sections, activeSection],
+  );
 
   const toggle = (key: string) =>
-    setOpenCats(cur => cur.includes(key) ? cur.filter(x => x !== key) : [...cur, key]);
+    setClosedCats(cur => cur.includes(key) ? cur.filter(x => x !== key) : [...cur, key]);
 
   const q = search.toLowerCase().trim();
   const filtered = q
-    ? groups.map(([k, g]) => [k, { ...g, items: g.items.filter(s => s.name.toLowerCase().includes(q) || s.description?.toLowerCase().includes(q)) }] as [string, typeof g])
-        .filter(([, g]) => g.items.length > 0)
+    ? groups
+        .map(g => ({ ...g, items: g.items.filter(s => s.name.toLowerCase().includes(q) || s.description?.toLowerCase().includes(q)) }))
+        .filter(g => g.items.length > 0)
     : groups;
 
   return (
     <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
       <View>
+        {/* Bölüm şeridi — tek kovalı listelerde hiç çizilmez */}
+        <SectionTabs tabs={sectionTabs} activeKey={activeSection} onSelect={setSectionKey} />
+
         {/* Search */}
         <View style={st.searchBox}>
           <Feather name="search" size={15} color={colors.textTertiary} />
@@ -221,8 +251,9 @@ function ServicesTab({ services, onSelect }: { services: ServiceItem[]; onSelect
           <Text style={st.empty}>Sonuç bulunamadı</Text>
         )}
 
-        {filtered.map(([key, group]) => {
-          const isOpen = openCats.includes(key);
+        {filtered.map(group => {
+          const key = group.key;
+          const isOpen = !closedCats.includes(key);
           return (
             <View key={key} style={st.catGroup}>
               <TouchableOpacity style={st.catHeader} onPress={() => toggle(key)} activeOpacity={0.7}>
@@ -665,7 +696,11 @@ export default function BusinessProfileScreen() {
           {/* ── Tab Content ───────────────────────────────────────── */}
           <View style={s.tabContent}>
             {tab === 'services' && (
-              <ServicesTab services={business.services} onSelect={handleSelectService} />
+              <ServicesTab
+                services={business.services}
+                sections={business.sections ?? NO_SECTIONS}
+                onSelect={handleSelectService}
+              />
             )}
             {tab === 'reviews' && (
               <ReviewsTab reviews={business.reviews} avgRating={business.avgRating} reviewCount={business.reviewCount} />

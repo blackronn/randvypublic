@@ -21,6 +21,14 @@ import { useBookingStore } from '@/stores/booking.store';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Avatar } from '@/components/ui/Avatar';
+import { SectionTabs } from '@/components/business/SectionTabs';
+import {
+  ALL_SECTIONS_KEY,
+  buildSectionTabs,
+  filterBySection,
+  groupByCategory,
+  resolveActiveKey,
+} from '@/lib/service-sections';
 import { api, type ApiSuccessResponse } from '@/services/api';
 import { format, addDays, isBefore, startOfDay } from 'date-fns';
 import { tr } from 'date-fns/locale';
@@ -38,6 +46,8 @@ interface BusinessDetail {
   id: string;
   name: string;
   slug: string;
+  /** İşletmenin aktif bölümleri; hizmet seçimini bölüme göre süzmek için. */
+  sections?: Array<{ id: string; name: string; color?: string | null }>;
   services: Array<{
     id: string;
     name: string;
@@ -53,6 +63,9 @@ interface BusinessDetail {
       discountValue: number;
     } | null;
     currency: string;
+    categoryId?: string | null;
+    category?: { id: string; name: string } | null;
+    sectionId?: string | null;
   }>;
   staff: Staff[];
 }
@@ -152,6 +165,26 @@ export default function BookAppointmentScreen() {
   const { data: business, isLoading: businessLoading } = useApiQuery<BusinessDetail>(
     ['business-detail-booking', businessId],
     `/api/businesses/${businessId}`
+  );
+
+  /**
+   * Hizmet seçimi ekranının bölüm filtresi. İşletme sayfasındaki şeritle aynı
+   * kuralları kullanır (bkz. lib/service-sections): tek kovalı listede şerit
+   * hiç çizilmez, bölüm tanımlamamış işletmelerde ekran eskisi gibi kalır.
+   */
+  const [serviceSectionKey, setServiceSectionKey] = useState<string>(ALL_SECTIONS_KEY);
+
+  const serviceSectionTabs = useMemo(
+    () => buildSectionTabs(business?.sections ?? [], business?.services ?? []),
+    [business]
+  );
+  const activeServiceSection = resolveActiveKey(serviceSectionTabs, serviceSectionKey);
+  const serviceGroups = useMemo(
+    () =>
+      groupByCategory(
+        filterBySection(business?.services ?? [], business?.sections ?? [], activeServiceSection)
+      ),
+    [business, activeServiceSection]
   );
 
   // Fetch slots when date and staff/service selected
@@ -579,37 +612,60 @@ export default function BookAppointmentScreen() {
             ) : (
               <>
                 <Text style={styles.stepTitle}>Hizmet Seçimi</Text>
-                {business.services.map((item) => (
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    key={item.id}
-                    style={styles.serviceCard}
-                    onPress={() => {
-                      setService(item);
-                      setStaff(null);
-                    }}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.serviceName}>{item.name}</Text>
-                      <Text style={styles.serviceDuration}>{`${item.durationMinutes} dakika`}</Text>
-                      {item.campaign && <Text style={styles.campaignText}>{item.campaign.name}</Text>}
-                    </View>
-                    <View style={{ alignItems: 'flex-end' }}>
-                      {item.originalPrice != null && (
-                        <Text style={styles.originalPrice}>
-                          {item.originalMaxPrice != null && item.originalMaxPrice !== item.originalPrice
-                            ? `${item.originalPrice} – ${item.originalMaxPrice} TL`
-                            : `${item.originalPrice} TL`}
-                        </Text>
-                      )}
-                      <Text style={styles.servicePrice}>
-                        {item.maxPrice != null && item.maxPrice !== item.price
-                          ? `${item.price} – ${item.maxPrice} TL`
-                          : `${item.price} TL`}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
+
+                {/* Bölüm şeridi: "Erkek Bölümü" / "Kadın Bölümü" */}
+                <SectionTabs
+                  tabs={serviceSectionTabs}
+                  activeKey={activeServiceSection}
+                  onSelect={setServiceSectionKey}
+                />
+
+                {serviceGroups.map((group) => (
+                  <View key={group.key}>
+                    {/* Kategori başlığı yalnızca AYRIM varsa: tek grupta gürültüdür. */}
+                    {serviceGroups.length > 1 && (
+                      <View style={styles.serviceCatHeader}>
+                        <Text style={styles.serviceCatName}>{group.name}</Text>
+                        <Text style={styles.serviceCatCount}>{group.items.length}</Text>
+                      </View>
+                    )}
+                    {group.items.map((item) => (
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        key={item.id}
+                        style={styles.serviceCard}
+                        onPress={() => {
+                          setService(item);
+                          setStaff(null);
+                        }}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.serviceName}>{item.name}</Text>
+                          <Text style={styles.serviceDuration}>{`${item.durationMinutes} dakika`}</Text>
+                          {item.campaign && <Text style={styles.campaignText}>{item.campaign.name}</Text>}
+                        </View>
+                        <View style={{ alignItems: 'flex-end' }}>
+                          {item.originalPrice != null && (
+                            <Text style={styles.originalPrice}>
+                              {item.originalMaxPrice != null && item.originalMaxPrice !== item.originalPrice
+                                ? `${item.originalPrice} – ${item.originalMaxPrice} TL`
+                                : `${item.originalPrice} TL`}
+                            </Text>
+                          )}
+                          <Text style={styles.servicePrice}>
+                            {item.maxPrice != null && item.maxPrice !== item.price
+                              ? `${item.price} – ${item.maxPrice} TL`
+                              : `${item.price} TL`}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
                 ))}
+
+                {serviceGroups.length === 0 && (
+                  <Text style={styles.serviceEmpty}>Bu bölümde hizmet bulunmuyor.</Text>
+                )}
               </>
             )}
 
@@ -1069,6 +1125,30 @@ const styles = StyleSheet.create({
     fontWeight: fontWeight.bold,
     color: colors.textPrimary,
     marginBottom: spacing[3],
+  },
+  // Kategori başlığı: kart değil, listeyi ikiye ayıran hafif bir ayraç.
+  serviceCatHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing[2],
+    marginTop: spacing[1],
+  },
+  serviceCatName: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.textSecondary,
+  },
+  serviceCatCount: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+  },
+  serviceEmpty: {
+    fontSize: fontSize.sm,
+    color: colors.textTertiary,
+    fontStyle: 'italic',
+    textAlign: 'center',
+    paddingVertical: spacing[4],
   },
   serviceCard: {
     flexDirection: 'row',
