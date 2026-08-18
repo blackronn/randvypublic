@@ -51,6 +51,14 @@ export interface CategoryGroup<T> {
   items: T[];
 }
 
+export interface SectionGroup<T> {
+  /** Bolum kimligi ya da bolumsuzler icin NO_SECTION_KEY. */
+  key: string;
+  name: string;
+  color: string | null;
+  items: T[];
+}
+
 /**
  * Hizmetin MUSTERIYE GORUNEN bolumu.
  *
@@ -121,6 +129,54 @@ export function filterBySection<T extends GroupableService>(
     return services.filter((s) => visibleSectionId(s, known) === null);
   }
   return services.filter((s) => visibleSectionId(s, known) === key);
+}
+
+/**
+ * "Tumu" gorunumu icin hizmetleri BOLUME gore gruplar.
+ *
+ * NEDEN GEREKLI: kategori bolume aittir, yani ayni ad iki bolumde birden
+ * bulunabilir ("Sac Kesim" hem Erkek hem Kadin altinda). Bunlar ayri
+ * kayitlar oldugu icin "Tumu"de yan yana IKI "Sac Kesim" basligi cikiyor ve
+ * musteri hangisinin hangi bolum oldugunu anlayamiyordu. Bolum akordeonu bu
+ * belirsizligi kaldirir: kategori her zaman bir bolumun ICINDE gorunur.
+ *
+ * BOS DIZI = bolum ayrimi yok; cagiran dogrudan kategoriye gecmeli. Olcut
+ * `buildSectionTabs` ile ayni: dolu kova sayisi ikiden azsa ayrim yoktur.
+ */
+export function groupBySection<T extends GroupableService>(
+  sections: PublicSection[],
+  services: T[],
+): SectionGroup<T>[] {
+  const known = new Set(sections.map((s) => s.id));
+  const buckets = new Map<string, T[]>();
+  const general: T[] = [];
+
+  services.forEach((service) => {
+    const id = visibleSectionId(service, known);
+    if (!id) {
+      general.push(service);
+      return;
+    }
+    const list = buckets.get(id);
+    if (list) list.push(service);
+    else buckets.set(id, [service]);
+  });
+
+  // Bolum sirasi sunucudan gelir (sortOrder); bos bolum listelenmez.
+  const groups: SectionGroup<T>[] = sections
+    .filter((s) => (buckets.get(s.id)?.length ?? 0) > 0)
+    .map((s) => ({
+      key: s.id,
+      name: s.name,
+      color: s.color ?? null,
+      items: buckets.get(s.id) ?? [],
+    }));
+
+  if (general.length > 0) {
+    groups.push({ key: NO_SECTION_KEY, name: 'Genel', color: null, items: general });
+  }
+
+  return groups.length < 2 ? [] : groups;
 }
 
 /**

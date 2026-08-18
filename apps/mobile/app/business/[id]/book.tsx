@@ -27,7 +27,9 @@ import {
   buildSectionTabs,
   filterBySection,
   groupByCategory,
+  groupBySection,
   resolveActiveKey,
+  type CategoryGroup,
 } from '@/lib/service-sections';
 import { api, type ApiSuccessResponse } from '@/services/api';
 import { format, addDays, isBefore, startOfDay } from 'date-fns';
@@ -173,19 +175,87 @@ export default function BookAppointmentScreen() {
    * hiç çizilmez, bölüm tanımlamamış işletmelerde ekran eskisi gibi kalır.
    */
   const [serviceSectionKey, setServiceSectionKey] = useState<string>(ALL_SECTIONS_KEY);
+  /** AÇIK bölümler. Varsayılan boş: bölümler kapalı gelir, dokununca açılır. */
+  const [openServiceSections, setOpenServiceSections] = useState<string[]>([]);
 
   const serviceSectionTabs = useMemo(
     () => buildSectionTabs(business?.sections ?? [], business?.services ?? []),
     [business]
   );
   const activeServiceSection = resolveActiveKey(serviceSectionTabs, serviceSectionKey);
-  const serviceGroups = useMemo(
-    () =>
-      groupByCategory(
-        filterBySection(business?.services ?? [], business?.sections ?? [], activeServiceSection)
-      ),
-    [business, activeServiceSection]
-  );
+
+  /**
+   * "Tümü" görünümü: bölümler kapalı akordeon. Bölüm seçiliyken zaten onun
+   * içindeyiz, doğrudan kategoriler çizilir (serviceCategoryView).
+   */
+  const serviceSectionView = useMemo(() => {
+    if (activeServiceSection !== ALL_SECTIONS_KEY) return [];
+    return groupBySection(business?.sections ?? [], business?.services ?? []).map((sec) => ({
+      ...sec,
+      groups: groupByCategory(sec.items),
+    }));
+  }, [business, activeServiceSection]);
+
+  const serviceCategoryView = useMemo(() => {
+    if (serviceSectionView.length > 0) return [];
+    return groupByCategory(
+      filterBySection(business?.services ?? [], business?.sections ?? [], activeServiceSection)
+    );
+  }, [serviceSectionView, business, activeServiceSection]);
+
+  const toggleServiceSection = (key: string) =>
+    setOpenServiceSections((cur) =>
+      cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key]
+    );
+
+  /**
+   * Kategori grupları + hizmet kartları. Hem "Tümü"deki bölüm akordeonunun
+   * içinde hem de bölüm seçiliyken doğrudan çizilir; iki yerde de aynı kart
+   * görünsün diye tek yerde duruyor.
+   */
+  const renderCategoryGroups = (groups: CategoryGroup<BusinessDetail['services'][number]>[]) =>
+    groups.map((group) => (
+      <View key={group.key}>
+        {/* Kategori başlığı yalnızca AYRIM varsa: tek grupta gürültüdür. */}
+        {groups.length > 1 && (
+          <View style={styles.serviceCatHeader}>
+            <Text style={styles.serviceCatName}>{group.name}</Text>
+            <Text style={styles.serviceCatCount}>{group.items.length}</Text>
+          </View>
+        )}
+        {group.items.map((item) => (
+          <TouchableOpacity
+            activeOpacity={0.8}
+            key={item.id}
+            style={styles.serviceCard}
+            onPress={() => {
+              setService(item);
+              setStaff(null);
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={styles.serviceName}>{item.name}</Text>
+              <Text style={styles.serviceDuration}>{`${item.durationMinutes} dakika`}</Text>
+              {item.campaign && <Text style={styles.campaignText}>{item.campaign.name}</Text>}
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              {item.originalPrice != null && (
+                <Text style={styles.originalPrice}>
+                  {item.originalMaxPrice != null && item.originalMaxPrice !== item.originalPrice
+                    ? `${item.originalPrice} – ${item.originalMaxPrice} TL`
+                    : `${item.originalPrice} TL`}
+                </Text>
+              )}
+              <Text style={styles.servicePrice}>
+                {item.maxPrice != null && item.maxPrice !== item.price
+                  ? `${item.price} – ${item.maxPrice} TL`
+                  : `${item.price} TL`}
+              </Text>
+            </View>
+          </TouchableOpacity>
+        ))}
+      </View>
+    ));
 
   // Fetch slots when date and staff/service selected
   const [slots, setSlots] = useState<Slot[]>([]);
@@ -620,50 +690,46 @@ export default function BookAppointmentScreen() {
                   onSelect={setServiceSectionKey}
                 />
 
-                {serviceGroups.map((group) => (
-                  <View key={group.key}>
-                    {/* Kategori başlığı yalnızca AYRIM varsa: tek grupta gürültüdür. */}
-                    {serviceGroups.length > 1 && (
-                      <View style={styles.serviceCatHeader}>
-                        <Text style={styles.serviceCatName}>{group.name}</Text>
-                        <Text style={styles.serviceCatCount}>{group.items.length}</Text>
-                      </View>
-                    )}
-                    {group.items.map((item) => (
+                {/* "Tümü": bölümler kapalı akordeon olarak listelenir */}
+                {serviceSectionView.map((sec) => {
+                  const open = openServiceSections.includes(sec.key);
+                  return (
+                    <View key={sec.key} style={styles.serviceSecGroup}>
                       <TouchableOpacity
-                        activeOpacity={0.8}
-                        key={item.id}
-                        style={styles.serviceCard}
-                        onPress={() => {
-                          setService(item);
-                          setStaff(null);
-                        }}
+                        style={styles.serviceSecHeader}
+                        onPress={() => toggleServiceSection(sec.key)}
+                        activeOpacity={0.7}
                       >
+                        <View
+                          style={[
+                            styles.serviceSecDot,
+                            { backgroundColor: sec.color ?? colors.outline },
+                          ]}
+                        />
                         <View style={{ flex: 1 }}>
-                          <Text style={styles.serviceName}>{item.name}</Text>
-                          <Text style={styles.serviceDuration}>{`${item.durationMinutes} dakika`}</Text>
-                          {item.campaign && <Text style={styles.campaignText}>{item.campaign.name}</Text>}
+                          <Text style={styles.serviceSecName}>{sec.name}</Text>
+                          <Text style={styles.serviceSecSub}>{sec.items.length} hizmet</Text>
                         </View>
-                        <View style={{ alignItems: 'flex-end' }}>
-                          {item.originalPrice != null && (
-                            <Text style={styles.originalPrice}>
-                              {item.originalMaxPrice != null && item.originalMaxPrice !== item.originalPrice
-                                ? `${item.originalPrice} – ${item.originalMaxPrice} TL`
-                                : `${item.originalPrice} TL`}
-                            </Text>
-                          )}
-                          <Text style={styles.servicePrice}>
-                            {item.maxPrice != null && item.maxPrice !== item.price
-                              ? `${item.price} – ${item.maxPrice} TL`
-                              : `${item.price} TL`}
-                          </Text>
-                        </View>
+                        <Feather
+                          name={open ? 'chevron-up' : 'chevron-down'}
+                          size={20}
+                          color={colors.textSecondary}
+                        />
                       </TouchableOpacity>
-                    ))}
-                  </View>
-                ))}
 
-                {serviceGroups.length === 0 && (
+                      {open && (
+                        <View style={styles.serviceSecBody}>
+                          {renderCategoryGroups(sec.groups)}
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+
+                {/* Bölüm seçili ya da bölüm yok: doğrudan kategoriler */}
+                {renderCategoryGroups(serviceCategoryView)}
+
+                {serviceSectionView.length === 0 && serviceCategoryView.length === 0 && (
                   <Text style={styles.serviceEmpty}>Bu bölümde hizmet bulunmuyor.</Text>
                 )}
               </>
@@ -1126,6 +1192,30 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     marginBottom: spacing[3],
   },
+  // Bölüm akordeonu: hizmet kartından bir kademe baskın dursun diye dolgulu
+  // zemin + renk noktası. İkon/emoji yok, ayırt edicilik renkte.
+  serviceSecGroup: { marginBottom: spacing[3] },
+  serviceSecHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[3],
+  },
+  serviceSecDot: { width: 10, height: 10, borderRadius: 5 },
+  serviceSecName: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+  },
+  serviceSecSub: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
+  // Açılan bölümün içeriği: sola girinti, hangi bölüme ait olduğu görünsün.
+  serviceSecBody: { paddingLeft: spacing[3], paddingTop: spacing[3] },
+
   // Kategori başlığı: kart değil, listeyi ikiye ayıran hafif bir ayraç.
   serviceCatHeader: {
     flexDirection: 'row',

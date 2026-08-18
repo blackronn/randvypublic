@@ -42,7 +42,9 @@ import {
   buildSectionTabs,
   filterBySection,
   groupByCategory,
+  groupBySection,
   resolveActiveKey,
+  type CategoryGroup,
 } from '@/lib/service-sections';
 
 const { width: W, height: H } = Dimensions.get('window');
@@ -199,6 +201,8 @@ function ServicesTab({
    * geçtiğinde boş başlıklar görürdü.
    */
   const [closedCats, setClosedCats] = useState<string[]>([]);
+  /** AÇIK bölümler. Varsayılan boş: bölümler kapalı gelir, dokununca açılır. */
+  const [openSections, setOpenSections] = useState<string[]>([]);
   const [sectionKey, setSectionKey] = useState<string>(ALL_SECTIONS_KEY);
 
   const sectionTabs = useMemo(
@@ -207,20 +211,39 @@ function ServicesTab({
   );
   const activeSection = resolveActiveKey(sectionTabs, sectionKey);
 
-  const groups = useMemo(
-    () => groupByCategory(filterBySection(services, sections, activeSection)),
-    [services, sections, activeSection],
-  );
+  const q = search.toLowerCase().trim();
+
+  /**
+   * "Tümü" görünümü: bölümler kapalı akordeon. Belirli bir bölüm seçiliyken
+   * zaten onun içindeyiz — orada bölüm başlığı tekrar olurdu, doğrudan
+   * kategoriler çizilir (aşağıdaki categoryView).
+   */
+  const sectionView = useMemo(() => {
+    if (activeSection !== ALL_SECTIONS_KEY) return [];
+    return groupBySection(sections, services)
+      .map(sec => {
+        const groups = groupByCategory(sec.items.filter(s => matchesQuery(s, q)));
+        return {
+          ...sec,
+          groups,
+          // Aramada sayı EŞLEŞENİ gösterir; arama yokken toplamla aynıdır.
+          count: groups.reduce((n, g) => n + g.items.length, 0),
+        };
+      })
+      .filter(sec => sec.groups.length > 0);
+  }, [activeSection, sections, services, q]);
+
+  const categoryView = useMemo(() => {
+    if (sectionView.length > 0) return [];
+    return groupByCategory(
+      filterBySection(services, sections, activeSection).filter(s => matchesQuery(s, q)),
+    );
+  }, [sectionView, services, sections, activeSection, q]);
 
   const toggle = (key: string) =>
     setClosedCats(cur => cur.includes(key) ? cur.filter(x => x !== key) : [...cur, key]);
-
-  const q = search.toLowerCase().trim();
-  const filtered = q
-    ? groups
-        .map(g => ({ ...g, items: g.items.filter(s => s.name.toLowerCase().includes(q) || s.description?.toLowerCase().includes(q)) }))
-        .filter(g => g.items.length > 0)
-    : groups;
+  const toggleSection = (key: string) =>
+    setOpenSections(cur => cur.includes(key) ? cur.filter(x => x !== key) : [...cur, key]);
 
   return (
     <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
@@ -247,59 +270,133 @@ function ServicesTab({
           )}
         </View>
 
-        {filtered.length === 0 && (
+        {sectionView.length === 0 && categoryView.length === 0 && (
           <Text style={st.empty}>Sonuç bulunamadı</Text>
         )}
 
-        {filtered.map(group => {
-          const key = group.key;
-          const isOpen = !closedCats.includes(key);
+        {/* "Tümü": bölümler kapalı akordeon olarak listelenir */}
+        {sectionView.map(sec => {
+          // Aramada akordeon zorla açılır: kullanıcı sonucu görmek için
+          // ayrıca bölüme dokunmak zorunda kalmasın.
+          const open = q.length > 0 || openSections.includes(sec.key);
           return (
-            <View key={key} style={st.catGroup}>
-              <TouchableOpacity style={st.catHeader} onPress={() => toggle(key)} activeOpacity={0.7}>
+            <View key={sec.key} style={st.secGroup}>
+              <TouchableOpacity
+                style={st.secHeader}
+                onPress={() => toggleSection(sec.key)}
+                activeOpacity={0.7}
+              >
+                <View style={[st.secDot, { backgroundColor: sec.color ?? colors.outline }]} />
                 <View style={{ flex: 1 }}>
-                  <Text style={st.catName}>{group.name}</Text>
-                  {!isOpen && <Text style={st.catSub}>{group.items.length} hizmet</Text>}
+                  <Text style={st.secName}>{sec.name}</Text>
+                  <Text style={st.secSub}>{sec.count} hizmet</Text>
                 </View>
-                <Feather name={isOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textTertiary} />
+                <Feather
+                  name={open ? 'chevron-up' : 'chevron-down'}
+                  size={20}
+                  color={colors.textSecondary}
+                />
               </TouchableOpacity>
 
-              {isOpen && group.items.map(svc => (
-                <View key={svc.id} style={st.serviceRow}>
-                  <View style={{ flex: 1, marginRight: spacing[3] }}>
-                    <Text style={st.svcName}>{svc.name}</Text>
-                    {svc.description ? (
-                      <Text style={st.svcDesc} numberOfLines={2}>{svc.description}</Text>
-                    ) : null}
-                    <Text style={st.svcMeta}>{svc.durationMinutes} dk</Text>
-                  </View>
-                  <View style={{ alignItems: 'flex-end' }}>
-                    {svc.originalPrice != null && (
-                      <Text style={st.svcOriginalPrice}>
-                        {svc.originalMaxPrice != null && svc.originalMaxPrice !== svc.originalPrice
-                          ? `${svc.originalPrice} – ${svc.originalMaxPrice}`
-                          : svc.originalPrice}{' '}
-                        {svc.currency === 'TRY' ? '₺' : svc.currency}
-                      </Text>
-                    )}
-                    <Text style={st.svcPrice}>
-                      {svc.maxPrice != null && svc.maxPrice !== svc.price
-                        ? `${svc.price} – ${svc.maxPrice}`
-                        : svc.price}{' '}
-                      {svc.currency === 'TRY' ? '₺' : svc.currency}
-                    </Text>
-                    {svc.campaign && <Text style={st.campaignBadge}>{svc.campaign.name}</Text>}
-                    <TouchableOpacity style={st.selectBtn} onPress={() => onSelect(svc)} activeOpacity={0.8}>
-                      <Text style={st.selectBtnText}>Seç</Text>
-                    </TouchableOpacity>
-                  </View>
+              {open && (
+                <View style={st.secBody}>
+                  {sec.groups.map(group => (
+                    <CategoryBlock
+                      key={group.key}
+                      group={group}
+                      isOpen={!closedCats.includes(group.key)}
+                      onToggle={() => toggle(group.key)}
+                      onSelect={onSelect}
+                    />
+                  ))}
                 </View>
-              ))}
+              )}
             </View>
           );
         })}
+
+        {/* Bölüm seçili ya da bölüm yok: doğrudan kategoriler */}
+        {categoryView.map(group => (
+          <CategoryBlock
+            key={group.key}
+            group={group}
+            isOpen={!closedCats.includes(group.key)}
+            onToggle={() => toggle(group.key)}
+            onSelect={onSelect}
+          />
+        ))}
       </View>
     </TouchableWithoutFeedback>
+  );
+}
+
+/** Arama süzgeci. Boş sorgu her hizmeti geçirir. */
+function matchesQuery(service: ServiceItem, q: string): boolean {
+  if (!q) return true;
+  return (
+    service.name.toLowerCase().includes(q) ||
+    (service.description?.toLowerCase().includes(q) ?? false)
+  );
+}
+
+/**
+ * Açılır kapanır kategori kartı. Hem "Tümü"deki bölüm akordeonunun içinde hem
+ * de bölüm seçiliyken doğrudan kullanılır — iki yerde de aynı kart görünsün
+ * diye ayrı bileşen.
+ */
+function CategoryBlock({
+  group,
+  isOpen,
+  onToggle,
+  onSelect,
+}: {
+  group: CategoryGroup<ServiceItem>;
+  isOpen: boolean;
+  onToggle: () => void;
+  onSelect: (s: ServiceItem) => void;
+}) {
+  return (
+    <View style={st.catGroup}>
+      <TouchableOpacity style={st.catHeader} onPress={onToggle} activeOpacity={0.7}>
+        <View style={{ flex: 1 }}>
+          <Text style={st.catName}>{group.name}</Text>
+          {!isOpen && <Text style={st.catSub}>{group.items.length} hizmet</Text>}
+        </View>
+        <Feather name={isOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textTertiary} />
+      </TouchableOpacity>
+
+      {isOpen && group.items.map(svc => (
+        <View key={svc.id} style={st.serviceRow}>
+          <View style={{ flex: 1, marginRight: spacing[3] }}>
+            <Text style={st.svcName}>{svc.name}</Text>
+            {svc.description ? (
+              <Text style={st.svcDesc} numberOfLines={2}>{svc.description}</Text>
+            ) : null}
+            <Text style={st.svcMeta}>{svc.durationMinutes} dk</Text>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            {svc.originalPrice != null && (
+              <Text style={st.svcOriginalPrice}>
+                {svc.originalMaxPrice != null && svc.originalMaxPrice !== svc.originalPrice
+                  ? `${svc.originalPrice} – ${svc.originalMaxPrice}`
+                  : svc.originalPrice}{' '}
+                {svc.currency === 'TRY' ? '₺' : svc.currency}
+              </Text>
+            )}
+            <Text style={st.svcPrice}>
+              {svc.maxPrice != null && svc.maxPrice !== svc.price
+                ? `${svc.price} – ${svc.maxPrice}`
+                : svc.price}{' '}
+              {svc.currency === 'TRY' ? '₺' : svc.currency}
+            </Text>
+            {svc.campaign && <Text style={st.campaignBadge}>{svc.campaign.name}</Text>}
+            <TouchableOpacity style={st.selectBtn} onPress={() => onSelect(svc)} activeOpacity={0.8}>
+              <Text style={st.selectBtnText}>Seç</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -809,6 +906,21 @@ const st = StyleSheet.create({
   },
   searchInput: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary, paddingVertical: 0 },
   empty: { fontSize: fontSize.sm, color: colors.textTertiary, fontStyle: 'italic', paddingVertical: spacing[4], textAlign: 'center' },
+
+  // Bölüm akordeonu: kategori kartından bir kademe daha baskın dursun diye
+  // dolgulu zemin + renk noktası. İkon/emoji yok, ayırt edicilik renkte.
+  secGroup: { marginBottom: spacing[2] },
+  secHeader: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing[3],
+    backgroundColor: colors.surface, borderRadius: radius.lg,
+    borderWidth: 1, borderColor: colors.border + '60',
+    paddingHorizontal: spacing[3], paddingVertical: spacing[3],
+  },
+  secDot: { width: 10, height: 10, borderRadius: 5 },
+  secName: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
+  secSub: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
+  // Açılan bölümün içeriği: sola girinti, hangi bölüme ait olduğu görünsün.
+  secBody: { paddingLeft: spacing[3], paddingTop: spacing[2] },
 
   catGroup: { backgroundColor: '#fff', borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border + '40', marginBottom: spacing[2], overflow: 'hidden' },
   catHeader: { flexDirection: 'row', alignItems: 'center', padding: spacing[3] },
