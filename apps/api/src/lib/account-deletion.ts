@@ -77,7 +77,10 @@ export async function anonymizeBusinessRecords(db: DbClient, businessId: string)
       },
     })],
 
-    // Musteri defterindeki kisisel veriler.
+    // Musteri defterindeki kisisel veriler. Kayit ayrica PASIFE alinir:
+    // onceden yalnizca anonimlesiyordu ve "Silinmis" adiyla aktif, aranabilir
+    // bir satir olarak defterde duruyordu. Silinmis bir isletmenin defteri
+    // zaten kimseye gorunmemeli; gorunurse de bu satirlarin listede isi yok.
     ['musteri defteri', () => db.manualCustomer.updateMany({
       where: { businessId },
       data: {
@@ -87,6 +90,7 @@ export async function anonymizeBusinessRecords(db: DbClient, businessId: string)
         email: null,
         notes: null,
         linkedUserId: null,
+        isActive: false,
       },
     })],
 
@@ -157,6 +161,17 @@ export async function anonymizeUserAccount(
   const suffix = uniqueSuffix();
 
   await runSteps([
+    // Musterinin hesabi silinince, isletmelerin defterinde ona bagli duran
+    // kayitlar PASIFE ALINIR — isletmenin kendi silmesiyle ayni yol.
+    // Onceden dokunulmuyordu: kayit defterde kaliyor, adi "Silinmis
+    // Kullanici" olmus bir kisiyi gosteriyordu. Aranamaz, ulasilamaz, randevu
+    // alamaz bir satirin listede durmasinin kimseye faydasi yok.
+    // Gecmis randevu ve adisyon baglari korunur (kayit silinmiyor, gizleniyor);
+    // muhasebe gecmisi bozulmaz.
+    ['bagli defter kayitlari', () => db.manualCustomer.updateMany({
+      where: { linkedUserId: userId },
+      data: { isActive: false, linkedUserId: null },
+    })],
     ['kullanici bilgileri', () => db.user.update({
       where: { id: userId },
       data: {

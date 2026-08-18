@@ -103,6 +103,26 @@ describe('account anonymisation', () => {
     expect(db.stockMovement).toBeUndefined();
   });
 
+  it('hides the customer from every business ledger they were linked to', async () => {
+    // Musteri kendi hesabini silince isletmelerin defterinde ona bagli kayit
+    // KALIYORDU — adi "Silinmis Kullanici" olmus, aranamaz, ulasilamaz bir
+    // satir olarak. Kayit silinmez (randevu/adisyon baglari korunur), pasife
+    // alinir; isletmenin kendi silmesiyle ayni yol.
+    const db = makeDb();
+
+    await anonymizeUserAccount(db as never, 'user-1');
+
+    // Mock cagrilari tip olarak bos tuple; unknown uzerinden okunur (dataOf ile
+    // ayni gerekce).
+    const cagrilar = db.manualCustomer.updateMany.mock.calls as unknown as Array<
+      [{ where: { linkedUserId?: string }; data: Record<string, unknown> }]
+    >;
+    const cagri = cagrilar.find(([arg]) => arg.where.linkedUserId === 'user-1');
+    expect(cagri).toBeDefined();
+    expect(cagri![0].data.isActive).toBe(false);
+    expect(cagri![0].data.linkedUserId).toBeNull();
+  });
+
   it('skips business anonymisation when the user owns none', async () => {
     const db = makeDb();
 
