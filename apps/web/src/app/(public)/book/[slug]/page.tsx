@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Check, Calendar, Clock, User as UserIcon } from '@/components/icons';
+import { ArrowLeft, Check, Calendar, ChevronDown, Clock, User as UserIcon } from '@/components/icons';
 import { useBusiness, useAvailability } from '@/hooks/useBusinesses';
 import { useCreateAppointment } from '@/hooks/useAppointments';
 import { useBookingStore } from '@/stores/booking.store';
@@ -13,13 +13,24 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { formatPriceRange, formatDuration, cn } from '@/lib/utils';
 import { getBookingEntryMode } from '@/lib/booking-entry';
+import { SectionTabs } from '@/components/business/SectionTabs';
+import {
+  ALL_SECTIONS_KEY,
+  buildSectionTabs,
+  filterBySection,
+  groupByCategory,
+  groupBySection,
+  NO_SECTION_KEY,
+  resolveActiveKey,
+  type CategoryGroup,
+} from '@/lib/service-sections';
 import {
   combineIstanbulDateTime,
   formatIstanbulDate,
   formatIstanbulTime,
   formatLocalDate,
 } from '@/lib/local-date';
-import type { BusinessService, BusinessStaff } from '@/types';
+import type { BusinessSection, BusinessService, BusinessStaff } from '@/types';
 
 type Step = 'service' | 'staff' | 'datetime' | 'confirm';
 
@@ -338,6 +349,7 @@ export default function BookingPage() {
         {step === 'service' && (
           <ServiceStep
             services={business.services ?? []}
+            sections={business.sections ?? NO_SECTIONS}
             selectedId={booking.service?.id}
             onPick={(s) => {
               booking.set({
@@ -576,32 +588,174 @@ function Stepper({ current }: { current: Step }) {
   );
 }
 
-function ServiceStep({ services, selectedId, onPick }: { services: BusinessService[]; selectedId?: string; onPick: (s: BusinessService) => void }) {
+/**
+ * Modul seviyesinde sabit bos dizi. Cagri yerinde `business.sections ?? []`
+ * yazmak her render'da YENI bir dizi uretir ve asagidaki useMemo'lari bosa
+ * dusurur; sabit referans bunu engeller.
+ */
+const NO_SECTIONS: BusinessSection[] = [];
+
+/**
+ * Hizmet secimi adimi.
+ *
+ * Isletmenin panelde kurdugu Bolum -> Kategori -> Hizmet hiyerarsisi burada da
+ * gorunur; kurallar isletme sayfasiyla ORTAK dosyadan gelir (lib/service-sections)
+ * ki iki ekran zamanla ayrismasin. Bolum tanimlamamis isletmede serit de
+ * akordeon da cizilmez, liste eskisi gibi duz kalir.
+ */
+function ServiceStep({
+  services,
+  sections,
+  selectedId,
+  onPick,
+}: {
+  services: BusinessService[];
+  sections: BusinessSection[];
+  selectedId?: string;
+  onPick: (s: BusinessService) => void;
+}) {
+  /** Secili bolum sekmesi. Varsayilan "Tümü": filtre kapali baslar. */
+  const [sectionKey, setSectionKey] = useState<string>(ALL_SECTIONS_KEY);
+  /**
+   * ACIK bolumler. Varsayilan bos: bolumler kapali gelir, tiklayinca acilir —
+   * mobil ikizle (app/business/[id]/book.tsx) ayni davranis.
+   *
+   * TEK ISTISNA SECILI HIZMET: bu adim `step === 'service'` kosuluyla cizildigi
+   * icin personel adimindan "Geri" ile donuldugunde bilesen YENIDEN MOUNT olur
+   * ve state sifirlanir. Secili hizmet kapali bir bolumun icinde kalirsa musteri
+   * `border-primary` ile isaretlenmis karti hic goremez; degistirmek icin once
+   * hangi bolumde oldugunu hatirlayip o bolumu acmak zorunda kalir. Bu yuzden
+   * SECILI hizmetin bolumu acik dogar. Yeni gelen musteride (QR) secim olmadigi
+   * icin davranis degismez: bolumler yine kapali baslar.
+   */
+  const [openSections, setOpenSections] = useState<string[]>(() => {
+    const picked = selectedId ? services.find((s) => s.id === selectedId) : undefined;
+    if (!picked) return [];
+    // Gizlenmis bolume bagli hizmet "Genel" akordeonunda cizilir; anahtari da o.
+    const known = new Set(sections.map((s) => s.id));
+    const id = picked.sectionId ?? null;
+    return [id && known.has(id) ? id : NO_SECTION_KEY];
+  });
+
+  const sectionTabs = useMemo(() => buildSectionTabs(sections, services), [sections, services]);
+  // Secili bolum kaybolduysa (pasife alindi/silindi) sessizce "Tümü"ye doner.
+  const activeSection = resolveActiveKey(sectionTabs, sectionKey);
+
+  /**
+   * "Tümü" gorunumu: bolumler kapali akordeon olarak listelenir. Belirli bir
+   * bolum seciliyken zaten onun icindeyiz, bolum basligi tekrarlanmaz.
+   */
+  const sectionView = useMemo(() => {
+    if (activeSection !== ALL_SECTIONS_KEY) return [];
+    return groupBySection(sections, services).map((sec) => ({
+      ...sec,
+      groups: groupByCategory(sec.items),
+    }));
+  }, [sections, services, activeSection]);
+
+  /**
+   * sectionView bossa devreye girer ve uc durumu birden kapsar: bolum secili /
+   * bolum ayrimi yok / isletmenin hic bolumu yok.
+   */
+  const categoryView = useMemo(() => {
+    if (sectionView.length > 0) return [];
+    return groupByCategory(filterBySection(services, sections, activeSection));
+  }, [sectionView, services, sections, activeSection]);
+
+  const toggleSection = (key: string) =>
+    setOpenSections((cur) => (cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key]));
+
+  /** Hizmet karti. Secim davranisi degismedi: tiklama dogrudan `onPick`. */
+  const renderService = (s: BusinessService) => (
+    <button
+      key={s.id}
+      onClick={() => onPick(s)}
+      className={cn(
+        'w-full flex items-center justify-between p-3 sm:p-4 rounded-lg border text-left transition-colors',
+        selectedId === s.id ? 'border-primary bg-primary-100/30' : 'border-border-soft hover:border-primary',
+      )}
+    >
+      <div className="min-w-0 flex-1 mr-3">
+        <div className="font-medium truncate">{s.name}</div>
+        <div className="text-xs text-ink-dim mt-1">{formatDuration(s.durationMinutes)}</div>
+      </div>
+      <div className="text-right shrink-0">
+        {s.originalPrice != null && <div className="text-xs text-ink-dim line-through">{formatPriceRange(s.originalPrice, s.originalMaxPrice)}</div>}
+        <span className="font-semibold text-primary">{formatPriceRange(s.price, s.maxPrice)}</span>
+        {s.campaign && <div className="text-[11px] font-semibold text-rose-600">{s.campaign.name}</div>}
+      </div>
+    </button>
+  );
+
+  /**
+   * Kategori gruplari. Akordeonun ICINDE ve DISINDA ayni kart cizilsin diye
+   * tek yerde duruyor; iki ayri kopya zamanla ayrisirdi.
+   */
+  const renderCategoryGroups = (groups: CategoryGroup<BusinessService>[]) =>
+    groups.map((group) => (
+      <div key={group.key}>
+        {/* Kategori basligi yalnizca AYRIM varsa: tek grupta gurultudur. */}
+        {groups.length > 1 && (
+          <div className="text-xs uppercase font-semibold text-ink-dim mb-2 tracking-wide">{group.name}</div>
+        )}
+        <div className="space-y-2">{group.items.map(renderService)}</div>
+      </div>
+    ));
+
   return (
     <div>
       <h2 className="text-lg sm:text-xl font-semibold mb-4">Hizmet seç</h2>
-      <div className="space-y-2">
-        {services.map((s) => (
-          <button
-            key={s.id}
-            onClick={() => onPick(s)}
-            className={cn(
-              'w-full flex items-center justify-between p-3 sm:p-4 rounded-lg border text-left transition-colors',
-              selectedId === s.id ? 'border-primary bg-primary-100/30' : 'border-border-soft hover:border-primary',
-            )}
-          >
-            <div className="min-w-0 flex-1 mr-3">
-              <div className="font-medium truncate">{s.name}</div>
-              <div className="text-xs text-ink-dim mt-1">{formatDuration(s.durationMinutes)}</div>
+
+      {/* Bolum seridi: "Erkek Bölümü" / "Kadın Bölümü". Ayrim yoksa cizilmez. */}
+      <SectionTabs tabs={sectionTabs} activeKey={activeSection} onSelect={setSectionKey} />
+
+      <div className="space-y-4">
+        {/* "Tümü": bolumler kapali akordeon */}
+        {sectionView.map((sec) => {
+          const open = openSections.includes(sec.key);
+          return (
+            <div key={sec.key} className="rounded-xl border border-border-soft overflow-hidden">
+              <button
+                type="button"
+                onClick={() => toggleSection(sec.key)}
+                aria-expanded={open}
+                className="w-full flex items-center gap-3 p-3 sm:p-4 text-left transition-colors hover:bg-surface-low"
+              >
+                <span
+                  className={cn('h-2.5 w-2.5 shrink-0 rounded-full', !sec.color && 'bg-border-soft')}
+                  style={sec.color ? { backgroundColor: sec.color } : undefined}
+                  aria-hidden
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold truncate">{sec.name}</span>
+                  <span className="block text-xs text-ink-dim mt-0.5">{sec.items.length} hizmet</span>
+                </span>
+                <ChevronDown
+                  size={18}
+                  className={cn('shrink-0 text-ink-dim transition-transform', open && 'rotate-180')}
+                />
+              </button>
+              {open && (
+                <div className="border-t border-border-soft p-3 sm:p-4 space-y-4">
+                  {renderCategoryGroups(sec.groups)}
+                </div>
+              )}
             </div>
-            <div className="text-right shrink-0">
-              {s.originalPrice != null && <div className="text-xs text-ink-dim line-through">{formatPriceRange(s.originalPrice, s.originalMaxPrice)}</div>}
-              <span className="font-semibold text-primary">{formatPriceRange(s.price, s.maxPrice)}</span>
-              {s.campaign && <div className="text-[11px] font-semibold text-rose-600">{s.campaign.name}</div>}
-            </div>
-          </button>
-        ))}
+          );
+        })}
+
+        {/* Bolum secili ya da bolum ayrimi yok: dogrudan kategoriler */}
+        {renderCategoryGroups(categoryView)}
       </div>
+
+      {sectionView.length === 0 && categoryView.length === 0 && (
+        <div className="text-center py-10 text-ink-dim">
+          {/* Hic hizmeti olmayan isletmede ekranda BOLUM SERIDI DE YOKTUR:
+              "bu bolumde" demek olmayan bir filtreye atif olur ve isletme
+              sayfasindaki metinle celisir. */}
+          {services.length === 0 ? 'Henüz hizmet eklenmemiş.' : 'Bu bölümde hizmet bulunmuyor.'}
+        </div>
+      )}
     </div>
   );
 }

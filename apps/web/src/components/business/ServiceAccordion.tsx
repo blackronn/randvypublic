@@ -6,6 +6,11 @@ import { Button } from '@/components/ui/Button';
 import { formatPriceRange, formatDuration } from '@/lib/utils';
 import { useBookingStore } from '@/stores/booking.store';
 import { cn } from '@/lib/utils';
+import {
+  groupByCategory,
+  groupBySection,
+  type CategoryGroup,
+} from '@/lib/service-sections';
 import type { BusinessService, BusinessDetail } from '@/types';
 
 interface Props {
@@ -13,69 +18,51 @@ interface Props {
   services: BusinessService[];
 }
 
-interface CategoryGroup {
-  key: string;
-  name: string;
-  services: BusinessService[];
-}
-
-interface SectionGroup {
-  key: string;
-  name: string;
-  categories: CategoryGroup[];
-}
-
-/** Bölüme bağlı olmayan hizmetlerin toplandığı sanal bölüm. */
-const GENERAL_KEY = 'general';
-
-function groupByCategory(services: BusinessService[], keyPrefix: string): CategoryGroup[] {
-  const map = new Map<string, CategoryGroup>();
-  services.forEach((s) => {
-    const cid = s.categoryId ?? 'uncategorized';
-    const cname = s.category?.name ?? 'Diğer';
-    if (!map.has(cid)) map.set(cid, { key: `${keyPrefix}:${cid}`, name: cname, services: [] });
-    map.get(cid)!.services.push(s);
-  });
-  return Array.from(map.values());
-}
+/** Bölümsüz hizmetlerin toplandığı sanal bölüm anahtarı. */
+const FLAT_KEY = 'flat';
 
 export function ServiceAccordion({ business, services }: Props) {
   const router = useRouter();
   const startBooking = useBookingStore((s) => s.startBooking);
 
   const sections = useMemo(() => business.sections ?? [], [business.sections]);
-  const hasSections = sections.length > 0;
 
-  const groups = useMemo<SectionGroup[]>(() => {
-    if (sections.length === 0) {
-      return [{ key: GENERAL_KEY, name: '', categories: groupByCategory(services, GENERAL_KEY) }];
-    }
-
-    const result: SectionGroup[] = [];
-    sections.forEach((section) => {
-      const own = services.filter((s) => s.sectionId === section.id);
-      // Boş bölüm müşteriye gösterilmez; arama sonucu daraldığında da geçerli.
-      if (own.length === 0) return;
-      result.push({
-        key: section.id,
-        name: section.name,
-        categories: groupByCategory(own, section.id),
-      });
-    });
-
-    const known = new Set(sections.map((s) => s.id));
-    const rest = services.filter((s) => !s.sectionId || !known.has(s.sectionId));
-    if (rest.length > 0) {
-      result.push({ key: GENERAL_KEY, name: 'Genel', categories: groupByCategory(rest, GENERAL_KEY) });
-    }
-    return result;
-  }, [services, sections]);
-
-  const [open, setOpen] = useState<string[]>(() =>
-    groups.flatMap((g) => g.categories.map((c) => c.key)),
+  /**
+   * Gruplama kuralları randevu akışıyla ORTAK dosyadan gelir
+   * (`lib/service-sections`): bölüm ayrımı yoksa `groupBySection` boş döner,
+   * gizlenmiş bölüme bağlı hizmet listeden düşmez "Genel"e alınır. Kurallar
+   * burada tekrar yazılırsa iki ekran zamanla ayrışır ve salonda görünen bir
+   * hizmet randevu ekranında kaybolabilir.
+   */
+  const sectionGroups = useMemo(
+    () => groupBySection(sections, services).map((sec) => ({
+      ...sec,
+      // Kategori anahtarı bölümle öneklenir: aynı ad iki bölümde birden
+      // bulunabildiği için açık/kapalı durumu karışmasın.
+      categories: groupByCategory(sec.items).map((c) => ({ ...c, key: `${sec.key}:${c.key}` })),
+    })),
+    [sections, services],
   );
+
+  /** Bölüm ayrımı yokken (ya da hiç bölüm yokken) doğrudan kategoriler. */
+  const flatCategories = useMemo(
+    () =>
+      sectionGroups.length > 0
+        ? []
+        : groupByCategory(services).map((c) => ({ ...c, key: `${FLAT_KEY}:${c.key}` })),
+    [sectionGroups, services],
+  );
+
+  /**
+   * KAPALI kategoriler tutulur, açık olanlar değil.
+   *
+   * NEDEN TERS: kategoriler açık doğmalı. Açık listesi tutulsaydı ilk render'da
+   * bir kez doldurulur, arama listeyi daralttıktan sonra listeye giren yeni
+   * kategoriler o listede olmadığı için kapalı görünürdü.
+   */
+  const [closed, setClosed] = useState<string[]>([]);
   const toggle = (id: string) =>
-    setOpen((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+    setClosed((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
 
   const handleBook = (service: BusinessService) => {
     startBooking({
@@ -91,8 +78,8 @@ export function ServiceAccordion({ business, services }: Props) {
     return <div className="text-center py-12 text-ink-dim">Henüz hizmet eklenmemiş.</div>;
   }
 
-  const renderCategory = (group: CategoryGroup) => {
-    const isOpen = open.includes(group.key);
+  const renderCategory = (group: CategoryGroup<BusinessService>) => {
+    const isOpen = !closed.includes(group.key);
     return (
       <div key={group.key} className="rounded-xl border border-border-soft bg-white overflow-hidden">
         <button
@@ -101,7 +88,7 @@ export function ServiceAccordion({ business, services }: Props) {
         >
           <div className="text-left">
             <h3 className="font-semibold">{group.name}</h3>
-            <p className="text-xs text-ink-dim">{group.services.length} hizmet</p>
+            <p className="text-xs text-ink-dim">{group.items.length} hizmet</p>
           </div>
           <ChevronDown
             size={18}
@@ -110,7 +97,7 @@ export function ServiceAccordion({ business, services }: Props) {
         </button>
         {isOpen && (
           <div className="divide-y divide-border-soft">
-            {group.services.map((s) => (
+            {group.items.map((s) => (
               <div key={s.id} className="p-4 flex items-start justify-between gap-4 hover:bg-surface-low/40">
                 <div className="flex-1 min-w-0">
                   <h4 className="font-medium">{s.name}</h4>
@@ -141,14 +128,14 @@ export function ServiceAccordion({ business, services }: Props) {
     );
   };
 
-  // Bölüm tanımlamamış işletmede katman hiç çizilmez: liste bugünkü haliyle kalır.
-  if (!hasSections) {
-    return <div className="space-y-3">{(groups[0]?.categories ?? []).map(renderCategory)}</div>;
+  // Bölüm ayrımı yoksa katman hiç çizilmez: liste bugünkü haliyle kalır.
+  if (sectionGroups.length === 0) {
+    return <div className="space-y-3">{flatCategories.map(renderCategory)}</div>;
   }
 
   return (
     <div className="space-y-6">
-      {groups.map((section) => (
+      {sectionGroups.map((section) => (
         <div key={section.key}>
           <h3 className="mb-2 px-1 text-sm font-bold uppercase tracking-wide text-ink-mid">
             {section.name}
