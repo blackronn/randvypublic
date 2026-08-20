@@ -23,14 +23,24 @@ import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme
 import { withPermission } from '@/components/PermissionGate';
 import { PERM } from '@/constants/permissions';
 
+/**
+ * Gün anahtarları API/DB ile BİREBİR aynı olmak zorunda: JS `getDay()` düzeni,
+ * yani 0=Pazar, 1=Pazartesi ... 6=Cumartesi. Sunucu `getLocalDayOfWeek()` ile
+ * bu düzeni kullanıyor, web paneli ve public profil de öyle.
+ *
+ * Dizinin SIRASI ayrı bir şey: hafta ekranda Pazartesi'den başlasın diye Pazar
+ * sona alınmıştır. Sıra serbest, `key` değerleri değildir — buraya 0'dan artan
+ * bir numaralandırma yazılırsa her gün bir kayar (Pazar kapatınca Cumartesi
+ * kapanır) ve site yanlış gün gösterir.
+ */
 const DAYS = [
-  { key: 0, label: 'Pazartesi' },
-  { key: 1, label: 'Salı' },
-  { key: 2, label: 'Çarşamba' },
-  { key: 3, label: 'Perşembe' },
-  { key: 4, label: 'Cuma' },
-  { key: 5, label: 'Cumartesi' },
-  { key: 6, label: 'Pazar' },
+  { key: 1, label: 'Pazartesi' },
+  { key: 2, label: 'Salı' },
+  { key: 3, label: 'Çarşamba' },
+  { key: 4, label: 'Perşembe' },
+  { key: 5, label: 'Cuma' },
+  { key: 6, label: 'Cumartesi' },
+  { key: 0, label: 'Pazar' },
 ];
 
 interface WorkHour {
@@ -44,8 +54,20 @@ const DEFAULT_HOURS: WorkHour[] = DAYS.map((d) => ({
   dayOfWeek: d.key,
   openTime: '09:00',
   closeTime: '18:00',
-  isClosed: d.key === 6, // Sunday closed by default
+  isClosed: d.key === 0, // Pazar varsayılan olarak kapalı
 }));
+
+/**
+ * Varsayılanı gün NUMARASINA göre verir. Dizi sırası artık gün numarasıyla
+ * aynı değil (hafta Pazartesi'den başlıyor, Pazar=0 sonda), bu yüzden
+ * `DEFAULT_HOURS[dayOfWeek]` ile indekslemek yanlış günü döndürür.
+ */
+function defaultHourFor(dayOfWeek: number): WorkHour {
+  return (
+    DEFAULT_HOURS.find((h) => h.dayOfWeek === dayOfWeek)
+    ?? { dayOfWeek, openTime: '09:00', closeTime: '18:00', isClosed: true }
+  );
+}
 
 type TimeField = 'openTime' | 'closeTime';
 
@@ -81,7 +103,12 @@ function WorkHourRow({
   return (
     <View style={styles.dayRow}>
       <View style={styles.dayLabelContainer}>
-        <Text style={[styles.dayLabel, hour.isClosed && styles.dayLabelClosed]}>{day.label}</Text>
+        <Text
+          numberOfLines={1}
+          style={[styles.dayLabel, hour.isClosed && styles.dayLabelClosed]}
+        >
+          {day.label}
+        </Text>
       </View>
 
       <Switch
@@ -95,14 +122,14 @@ function WorkHourRow({
         <View style={styles.timeRow}>
           <View style={styles.timeInputWrap}>
             <TouchableOpacity style={styles.timeButton} onPress={() => onSelectTime('openTime')}>
-              <Text style={styles.timeButtonText}>{hour.openTime}</Text>
+              <Text numberOfLines={1} style={styles.timeButtonText}>{hour.openTime}</Text>
               <Feather name="chevron-down" size={14} color={colors.textTertiary} />
             </TouchableOpacity>
           </View>
           <Text style={styles.timeSep}>–</Text>
           <View style={styles.timeInputWrap}>
             <TouchableOpacity style={styles.timeButton} onPress={() => onSelectTime('closeTime')}>
-              <Text style={styles.timeButtonText}>{hour.closeTime}</Text>
+              <Text numberOfLines={1} style={styles.timeButtonText}>{hour.closeTime}</Text>
               <Feather name="chevron-down" size={14} color={colors.textTertiary} />
             </TouchableOpacity>
           </View>
@@ -179,15 +206,26 @@ function BusinessSettingsScreen() {
     return updated;
   };
 
+  /**
+   * Seçilen günün saatini diğer günlere kopyalar.
+   *
+   * `isClosed` KORUNUR: kapalı gün kapalı kalır. Eskiden burası tüm günleri
+   * `isClosed: false` yapıyordu; Pazar'ı kapatıp bu düğmeye basan kullanıcının
+   * Pazar'ı sessizce yeniden açılıyor ve sitede "açık" görünüyordu.
+   */
   const applyHoursToAllDays = (source: WorkHour) => {
     setHours((prev) => prev.map((hour) => ({
       ...hour,
       openTime: source.openTime,
       closeTime: source.closeTime,
-      isClosed: false,
     })));
     setApplyPromptSource(null);
-    Toast.show({ type: 'success', text1: 'Saatler tüm günlere uygulandı' });
+    const closedCount = hours.filter((hour) => hour.isClosed).length;
+    Toast.show({
+      type: 'success',
+      text1: 'Saatler tüm günlere uygulandı',
+      text2: closedCount > 0 ? `${closedCount} kapalı gün kapalı bırakıldı` : undefined,
+    });
   };
 
   const showAutofillPrompt = (source: WorkHour) => {
@@ -257,7 +295,7 @@ function BusinessSettingsScreen() {
       const verifiedResponse = await api.get<ApiSuccessResponse<WorkHour[]>>(url);
       const verifiedHours = DAYS.map((day) => (
         verifiedResponse.data.data.find((hour) => hour.dayOfWeek === day.key)
-        ?? DEFAULT_HOURS[day.key]
+        ?? defaultHourFor(day.key)
       ));
       const requestedSignature = hours
         .map((hour) => `${hour.dayOfWeek}:${hour.openTime}:${hour.closeTime}:${hour.isClosed}`)
@@ -291,6 +329,13 @@ function BusinessSettingsScreen() {
     ? 'Müsait olduğunuz günleri ve saatleri ayarlayın'
     : 'Müşterilerin randevu alabileceği saatleri ayarlayın';
 
+  // Haftanın ilk açık ve geçerli günü — "tüm günlere uygula" için kaynak.
+  // DAYS sırası Pazartesi ile başladığı için pratikte Pazartesi seçilir.
+  const copySourceHour = DAYS
+    .map((day) => hours.find((hour) => hour.dayOfWeek === day.key))
+    .find((hour): hour is WorkHour => !!hour && !hour.isClosed && hour.openTime < hour.closeTime)
+    ?? null;
+
   const applyPromptCard = applyPromptSource ? (
     <View style={styles.applyPromptCard}>
       <View style={styles.applyPromptIcon}>
@@ -300,6 +345,7 @@ function BusinessSettingsScreen() {
       <Text style={styles.applyPromptText}>
         {DAYS.find((day) => day.key === applyPromptSource.dayOfWeek)?.label}{' '}
         için {applyPromptSource.openTime}–{applyPromptSource.closeTime} seçildi.
+        {'\n'}Tümüne uygularsan kapalı günler kapalı kalır.
       </Text>
       <Button
         title="Tümüne Uygula"
@@ -323,9 +369,26 @@ function BusinessSettingsScreen() {
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.subtitle}>{pageSubtitle}</Text>
 
+      {/* Otomatik soru yalnızca kapanış saati seçilince çıkıyor; bir kez
+          kapatıldığında geri getirmenin yolu yoktu. Bu satır aynı seçimi
+          her zaman erişilebilir kılar. Kaynak: haftanın ilk AÇIK günü. */}
+      {copySourceHour ? (
+        <TouchableOpacity
+          style={styles.copyAllRow}
+          onPress={() => setApplyPromptSource(copySourceHour)}
+          activeOpacity={0.7}
+        >
+          <Feather name="copy" size={14} color={colors.primary} />
+          <Text style={styles.copyAllText}>
+            {DAYS.find((d) => d.key === copySourceHour.dayOfWeek)?.label} saatini
+            ({copySourceHour.openTime}–{copySourceHour.closeTime}) tüm günlere uygula
+          </Text>
+        </TouchableOpacity>
+      ) : null}
+
       <View style={styles.card}>
         {DAYS.map((day) => {
-          const hour = hours.find((h) => h.dayOfWeek === day.key) ?? DEFAULT_HOURS[day.key];
+          const hour = hours.find((h) => h.dayOfWeek === day.key) ?? defaultHourFor(day.key);
           return (
             <WorkHourRow
               key={day.key}
@@ -453,6 +516,20 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
 
+  copyAllRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+    paddingVertical: spacing[2],
+    marginBottom: spacing[2],
+  },
+  copyAllText: {
+    flex: 1,
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.medium,
+    color: colors.primary,
+  },
+
   dayRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -462,7 +539,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
     gap: spacing[2],
   },
-  dayLabelContainer: { width: 64 },
+  dayLabelContainer: { width: 68, flexShrink: 0 },
   dayLabel: {
     fontSize: fontSize.sm,
     fontWeight: fontWeight.medium,
@@ -476,7 +553,12 @@ const styles = StyleSheet.create({
     gap: spacing[2],
     flex: 1,
   },
-  timeInputWrap: { width: 86, minWidth: 76 },
+  // Sabit genişlik değil: React Native'de `flexShrink` varsayılanı 0 olduğu için
+  // `width: 86` verilen iki buton dar ekranda (360dp Android, 375pt iPhone SE)
+  // küçülmüyor, satırdan taşıyor ve kapanış saatinin son hanesi kırpılıyordu.
+  // `flex: 1` ile ikisi kalan alanı eşit paylaşır, `minWidth: 0` da taşma yerine
+  // küçülmelerine izin verir.
+  timeInputWrap: { flex: 1, minWidth: 0 },
   timeButton: {
     minHeight: 42,
     flexDirection: 'row',
@@ -487,7 +569,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
-    paddingHorizontal: spacing[2],
+    paddingHorizontal: spacing[1],
   },
   timeButtonText: {
     fontSize: fontSize.sm,

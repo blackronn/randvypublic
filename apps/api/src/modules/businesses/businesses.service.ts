@@ -585,6 +585,18 @@ export class BusinessesService {
       throw new AppError('7 farklı gün (0-6) gönderilmelidir', 422, ErrorCodes.VALIDATION_ERROR);
     }
 
+    // Ters aralik (ornegin 20:00-09:00) kaydedilebiliyordu; o gun musaitlik
+    // hesabi hic slot uretmedigi icin isletme "acik" gorunup randevu alamiyordu.
+    // Validator sadece HH:mm bicimine bakiyor, siralamaya bakmiyordu.
+    const reversed = hours.find((h) => !h.isClosed && h.openTime >= h.closeTime);
+    if (reversed) {
+      throw new AppError(
+        `Açılış saati kapanış saatinden önce olmalı (gün ${reversed.dayOfWeek}: ${reversed.openTime}-${reversed.closeTime})`,
+        422,
+        ErrorCodes.VALIDATION_ERROR,
+      );
+    }
+
     await prisma.$transaction(
       hours.map((hour) =>
         prisma.businessHour.upsert({
