@@ -612,7 +612,8 @@ export async function sendAppointmentRescheduledWhatsApp(
       `Merhaba ${params.customerName}, ${params.businessName} işletmesindeki ${params.serviceName} randevunuz işletme tarafından ertelendi.`,
       `Önceki randevu: ${params.oldDateStr}, saat ${params.oldTimeStr}.`,
       `Yeni randevu: ${params.newDateStr}, saat ${params.newTimeStr}.`,
-      'Yeni saat size uygun değilse randevunuzu Randvy üzerinden iptal edebilirsiniz.',
+      // Meta'daki onayli sablonla ayni cumle — iki kanal farkli konusmasin.
+      'Yeni saat size uygun değilse randevunuzu işletmeyi arayarak iptal edebilirsiniz.',
     ].join('\n\n'),
   );
 }
