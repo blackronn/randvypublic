@@ -820,9 +820,12 @@ export default function BusinessProfileScreen() {
 
       {/* ── Sticky Bottom ─────────────────────────────────────────── */}
       <View style={[s.bottom, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <View>
+        {/* flex:1 + minWidth:0 şart: RN'de flexShrink varsayılanı 0 olduğu için
+            uzun işletme adı kutuyu büyütüp Randevu Al butonunu ekran dışına
+            itiyordu. Ad tek satırda üç noktayla kırpılır, buton hep görünür. */}
+        <View style={s.bottomInfo}>
           <Text style={s.bottomLabel}>Hemen randevu al</Text>
-          <Text style={s.bottomSub}>{business.name}</Text>
+          <Text style={s.bottomSub} numberOfLines={1}>{business.name}</Text>
         </View>
         <Button
           title="Randevu Al"
@@ -890,9 +893,10 @@ const s = StyleSheet.create({
       android: { elevation: 8 },
     }),
   },
+  bottomInfo: { flex: 1, minWidth: 0, marginRight: spacing[3] },
   bottomLabel: { fontSize: fontSize.xs, color: colors.textTertiary },
   bottomSub: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-  bottomBtn: { minWidth: 140 },
+  bottomBtn: { minWidth: 140, flexShrink: 0 },
 });
 
 // ─── Service tab styles ───────────────────────────────────────────────────────
