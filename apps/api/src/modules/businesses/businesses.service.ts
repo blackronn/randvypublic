@@ -725,6 +725,7 @@ export class BusinessesService {
         ...appointments.map((appointment: { startTime: Date; endTime: Date }) => ({
           startMinute: getLocalMinutesFromDate(appointment.startTime),
           endMinute: getLocalMinutesFromDate(appointment.endTime),
+          reason: 'booked' as const,
         })),
         ...timeOffs.map((timeOff) => ({
           startMinute: timeOff.startDate <= dayStart
@@ -733,9 +734,13 @@ export class BusinessesService {
           endMinute: timeOff.endDate > dayEnd
             ? 24 * 60
             : Math.ceil((timeOff.endDate.getTime() - dayStart.getTime()) / 60_000),
+          reason: 'time_off' as const,
         })),
       ],
       earliestStartMinute: isToday ? getLocalMinutesFromDate(now) : undefined,
+      // Dolu saatler de donsun ki istemci gridde "Dolu" gosterebilsin.
+      // Geriye uyumlu: eski web/mobil istemciler `isAvailable !== false` filtresi uyguluyor.
+      includeUnavailable: true,
     });
   }
 
@@ -1084,6 +1089,10 @@ export class BusinessesService {
         color: string | null;
         customerIds: Set<string>;
         customerCounts: Map<string, number>;
+        // Personel x hizmet kirilimi: Excel disa aktarimi "bu personel hangi
+        // hizmetten ne kazandi" satirlarini ister; ayri sorgu yerine ayni
+        // donguden toplanir.
+        services: Map<string, { name: string; revenue: number; count: number }>;
       }
     >();
     for (const a of appointments) {
@@ -1096,11 +1105,17 @@ export class BusinessesService {
           color: a.staff.color ?? null,
           customerIds: new Set<string>(),
           customerCounts: new Map<string, number>(),
+          services: new Map(),
         });
       }
       const entry = staffMap.get(sid)!;
-      entry.revenue += decimalToNumber(a.totalPrice as { toNumber(): number });
+      const lineRevenue = decimalToNumber(a.totalPrice as { toNumber(): number });
+      entry.revenue += lineRevenue;
       entry.count += 1;
+      const svc = entry.services.get(a.service.id) ?? { name: a.service.name, revenue: 0, count: 0 };
+      svc.revenue += lineRevenue;
+      svc.count += 1;
+      entry.services.set(a.service.id, svc);
       if (a.customerId) {
         entry.customerIds.add(a.customerId);
         entry.customerCounts.set(a.customerId, (entry.customerCounts.get(a.customerId) ?? 0) + 1);
@@ -1125,7 +1140,7 @@ export class BusinessesService {
     }
 
     const byStaff = Array.from(staffMap.entries())
-      .map(([staffId, { name, revenue, count, color, customerIds, customerCounts }]) => {
+      .map(([staffId, { name, revenue, count, color, customerIds, customerCounts, services }]) => {
         const uniqueCustomers = customerIds.size;
         const repeatCustomers = Array.from(customerCounts.values()).filter((c) => c > 1).length;
         const repeatRate = uniqueCustomers > 0 ? Math.round((repeatCustomers / uniqueCustomers) * 100) : 0;
@@ -1143,6 +1158,9 @@ export class BusinessesService {
           avgTicket,
           avgRating: rating && rating.count > 0 ? Number((rating.sum / rating.count).toFixed(2)) : null,
           reviewCount: rating?.count ?? 0,
+          services: Array.from(services.entries())
+            .map(([serviceId, s]) => ({ serviceId, name: s.name, revenue: Math.round(s.revenue), count: s.count }))
+            .sort((a, b) => b.revenue - a.revenue),
         };
       })
       .sort((a, b) => b.revenue - a.revenue);

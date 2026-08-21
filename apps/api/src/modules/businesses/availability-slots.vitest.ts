@@ -89,3 +89,46 @@ describe('generateAvailableSlots', () => {
     expect(slots[0]?.startTime).toBe('09:45');
   });
 });
+
+describe('generateAvailableSlots (includeUnavailable)', () => {
+  it('keeps busy starts in the list with isAvailable:false and a reason', () => {
+    const slots = generateAvailableSlots({
+      openMinute: at(9),
+      closeMinute: at(11),
+      durationMinutes: 30,
+      occupiedRanges: [
+        { startMinute: at(10), endMinute: at(10, 30), reason: 'booked' },
+        { startMinute: at(9), endMinute: at(9, 15), reason: 'time_off' },
+      ],
+      earliestStartMinute: at(8, 45),
+      includeUnavailable: true,
+    });
+
+    // Calisma saatindeki TUM baslangiclar listede: 09:00..10:30 (15 dk adim, 30 dk sure)
+    expect(slots.map((slot) => slot.startTime)).toEqual([
+      '09:00', '09:15', '09:30', '09:45', '10:00', '10:15', '10:30',
+    ]);
+    expect(slots.find((slot) => slot.startTime === '09:00')).toMatchObject({ isAvailable: false, reason: 'time_off' });
+    expect(slots.find((slot) => slot.startTime === '09:45')).toMatchObject({ isAvailable: false, reason: 'booked' });
+    expect(slots.find((slot) => slot.startTime === '10:15')).toMatchObject({ isAvailable: false, reason: 'booked' });
+    expect(slots.find((slot) => slot.startTime === '09:15')).toMatchObject({ isAvailable: true });
+    expect(slots.find((slot) => slot.startTime === '09:15')?.reason).toBeUndefined();
+    expect(slots.find((slot) => slot.startTime === '10:30')).toMatchObject({ isAvailable: true });
+  });
+
+  it('drops current-day starts at or before the cutoff instead of marking them past', () => {
+    const slots = generateAvailableSlots({
+      openMinute: at(9),
+      closeMinute: at(10),
+      durationMinutes: 30,
+      occupiedRanges: [{ startMinute: at(9), endMinute: at(9, 30) }],
+      earliestStartMinute: at(9, 15),
+      includeUnavailable: true,
+    });
+
+    // Gecmis saat "dolu" degildir: randevuyla cakissa bile listeye girmez, "Dolu" gorunmez
+    expect(slots.map((slot) => [slot.startTime, slot.isAvailable, slot.reason])).toEqual([
+      ['09:30', true, undefined],
+    ]);
+  });
+});

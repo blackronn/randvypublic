@@ -157,6 +157,8 @@ export interface TimeSlot {
   startTime: string;
   endTime: string;
   isAvailable: boolean;
+  // Yalnızca isAvailable=false iken gelir — saat neden dolu (randevu / izin / geçmiş)
+  reason?: 'booked' | 'time_off' | 'past';
 }
 
 export interface Appointment {

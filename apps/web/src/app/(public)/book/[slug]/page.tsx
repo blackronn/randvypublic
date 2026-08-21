@@ -817,15 +817,22 @@ function DateTimeStep({ businessId, serviceId, serviceIds, staffId, selectedDate
 
   const { data: slots, isLoading } = useAvailability({ businessId, serviceId, serviceIds, staffId, date });
 
-  // Backend "HH:mm" döner — date ile birleştir, gruplara ayır
+  // Backend "HH:mm" döner — date ile birleştir, gruplara ayır.
+  // Dolu slotlar (isAvailable:false) da listede kalır: gridde üstü çizili "Dolu" olarak gösterilir.
+  // Geçmiş saat (reason:'past') "dolu" değildir; eski API dönerse bile gridden ve sayımdan düşülür,
+  // yoksa mesai sonrası bugüne bakınca "tüm saatler dolu" gibi yanlış bir not çıkar.
+  const visibleSlots = useMemo(
+    () => (slots ?? []).filter((s) => s.reason !== 'past'),
+    [slots],
+  );
   const grouped = useMemo(() => {
-    const list = (slots ?? []).filter((s) => s.isAvailable !== false);
+    const list = visibleSlots;
     return {
       morning: list.filter((s) => s.startTime < '12:00'),
       afternoon: list.filter((s) => s.startTime >= '12:00' && s.startTime < '17:00'),
       evening: list.filter((s) => s.startTime >= '17:00'),
     };
-  }, [slots]);
+  }, [visibleSlots]);
 
   const renderGroup = (label: string, items: typeof grouped.morning) => {
     if (items.length === 0) return null;
@@ -836,10 +843,28 @@ function DateTimeStep({ businessId, serviceId, serviceIds, staffId, selectedDate
           {items.map((s) => {
             // İstanbul duvar saatini browser timezone'undan bağımsız doğru UTC instant'ına çevir.
             const isoStart = combineIstanbulDateTime(date, s.startTime);
-            const isSelected = selectedTime === isoStart;
+            const isFull = s.isAvailable === false;
+            // Dolu slot seçili olamaz (ör. seçimden sonra başkası aldıysa vurgu kalkmalı)
+            const isSelected = !isFull && selectedTime === isoStart;
+            if (isFull) {
+              return (
+                <button
+                  key={s.startTime}
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  title={s.reason === 'past' ? 'Geçmiş saat' : 'Dolu'}
+                  className="h-10 rounded-md border border-dashed border-border-soft bg-surface-low/60 text-ink-dim cursor-not-allowed flex flex-col items-center justify-center leading-none"
+                >
+                  <span className="text-sm font-medium line-through">{s.startTime}</span>
+                  <span className="text-[9px] uppercase tracking-wide mt-0.5">Dolu</span>
+                </button>
+              );
+            }
             return (
               <button
                 key={s.startTime}
+                type="button"
                 onClick={() => onPick(date, isoStart)}
                 className={cn(
                   'h-10 rounded-md border text-sm font-medium transition-colors',
@@ -855,7 +880,9 @@ function DateTimeStep({ businessId, serviceId, serviceIds, staffId, selectedDate
     );
   };
 
-  const totalAvailable = grouped.morning.length + grouped.afternoon.length + grouped.evening.length;
+  // Sayaç yalnızca boş saatleri sayar; boş-durum ise hiç slot üretilmediğinde (gün kapalı vb.) görünür
+  const totalSlots = grouped.morning.length + grouped.afternoon.length + grouped.evening.length;
+  const totalAvailable = visibleSlots.filter((s) => s.isAvailable !== false).length;
 
   return (
     <div>
@@ -902,7 +929,7 @@ function DateTimeStep({ businessId, serviceId, serviceIds, staffId, selectedDate
         <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2">
           {[...Array(12)].map((_, i) => <Skeleton key={i} className="h-10" />)}
         </div>
-      ) : totalAvailable === 0 ? (
+      ) : totalSlots === 0 ? (
         <div className="text-center py-10 text-ink-dim border border-dashed border-border-soft rounded-lg">
           <Clock size={28} className="mx-auto mb-2 text-ink-dim" />
           <p className="text-sm">Bu gün için uygun saat yok</p>
@@ -910,6 +937,9 @@ function DateTimeStep({ businessId, serviceId, serviceIds, staffId, selectedDate
         </div>
       ) : (
         <>
+          {totalAvailable === 0 && (
+            <p className="mb-3 text-xs text-ink-dim">Bu gün için tüm saatler dolu — farklı bir tarih dene</p>
+          )}
           {renderGroup('Sabah', grouped.morning)}
           {renderGroup('Öğleden Sonra', grouped.afternoon)}
           {renderGroup('Akşam', grouped.evening)}

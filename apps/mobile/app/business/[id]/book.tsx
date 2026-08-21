@@ -76,6 +76,8 @@ interface Slot {
   startTime: string;
   endTime: string;
   isAvailable: boolean;
+  // Yalnizca isAvailable=false iken gelir (randevu / izin / gecmis saat)
+  reason?: 'booked' | 'time_off' | 'past';
 }
 
 type TimePeriod = 'morning' | 'afternoon' | 'evening';
@@ -299,13 +301,17 @@ export default function BookAppointmentScreen() {
         const res = await api.get<{ data: Slot[] }>(
           `/api/businesses/${businessId}/availability?${params.toString()}`
         );
-        const nextSlots = res.data.data.filter((slot) => slot.isAvailable !== false);
+        // Dolu slotlar da listede kalir; gridde ustu cizili "Dolu" olarak gosterilir.
+        // Gecmis saat (reason:'past') "dolu" degildir: eski API donerse bile listeye alinmaz,
+        // yoksa mesai sonrasi bugune bakinca "tum saatler dolu" gibi yanlis bir not cikar.
+        const nextSlots = res.data.data.filter((slot) => slot.reason !== 'past');
         setSlots(nextSlots);
 
         const currentSlot = useBookingStore.getState().timeSlot;
         if (currentSlot) {
           const updatedSlot = nextSlots.find((slot) => slot.startTime === currentSlot.startTime);
-          if (updatedSlot) {
+          // Secili saat bu arada dolduysa (isAvailable:false) secim temizlenmeli
+          if (updatedSlot && updatedSlot.isAvailable !== false) {
             if (updatedSlot.endTime !== currentSlot.endTime) {
               setTimeSlot(updatedSlot);
             }
@@ -823,6 +829,12 @@ export default function BookAppointmentScreen() {
                   </View>
                 ) : (
                   <View style={styles.slotsContainer}>
+                    {/* Slot var ama hepsi dolu: bos-durum yerine grid + kisa not */}
+                    {slots.every((slot) => slot.isAvailable === false) && (
+                      <Text style={styles.allSlotsFullText}>
+                        Bu tarihte tüm saatler dolu — farklı bir tarih deneyin.
+                      </Text>
+                    )}
                     {availablePeriods.length > 1 && (
                       <View style={styles.periodControl}>
                         {availablePeriods.map((period) => {
@@ -851,22 +863,37 @@ export default function BookAppointmentScreen() {
 
                     <View style={styles.slotGrid}>
                       {groupedSlots[activePeriod].map((slot) => {
-                        const isSelected =
-                          selectedSlot?.startTime === slot.startTime;
+                        const isFull = slot.isAvailable === false;
+                        // Dolu slot secili olamaz
+                        const isSelected = !isFull && selectedSlot?.startTime === slot.startTime;
                         return (
                           <TouchableOpacity
                             key={slot.startTime}
                             accessibilityRole="button"
-                            accessibilityState={{ selected: isSelected }}
-                            accessibilityLabel={`${slot.startTime} randevu saati`}
-                            style={[styles.slotChip, isSelected && styles.slotChipSelected]}
+                            accessibilityState={{ selected: isSelected, disabled: isFull }}
+                            accessibilityLabel={
+                              isFull ? `${slot.startTime} dolu` : `${slot.startTime} randevu saati`
+                            }
+                            disabled={isFull}
+                            style={[
+                              styles.slotChip,
+                              isSelected && styles.slotChipSelected,
+                              isFull && styles.slotChipFull,
+                            ]}
                             onPress={() =>
                               setTimeSlot({ startTime: slot.startTime, endTime: slot.endTime })
                             }
                           >
-                            <Text style={[styles.slotText, isSelected && styles.slotTextSelected]}>
+                            <Text
+                              style={[
+                                styles.slotText,
+                                isSelected && styles.slotTextSelected,
+                                isFull && styles.slotTextFull,
+                              ]}
+                            >
                               {slot.startTime}
                             </Text>
+                            {isFull && <Text style={styles.slotFullLabel}>Dolu</Text>}
                           </TouchableOpacity>
                         );
                       })}
@@ -1479,6 +1506,26 @@ const styles = StyleSheet.create({
   },
   slotTextSelected: {
     color: colors.white,
+  },
+  allSlotsFullText: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    marginBottom: spacing[2],
+  },
+  // Dolu slot: soluk, kesikli cerceve, tiklanamaz
+  slotChipFull: {
+    backgroundColor: colors.surfaceContainer,
+    borderStyle: 'dashed',
+    opacity: 0.7,
+  },
+  slotTextFull: {
+    color: colors.textTertiary,
+    textDecorationLine: 'line-through',
+  },
+  slotFullLabel: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    lineHeight: 12,
   },
   selectedTimeSummary: {
     minHeight: 40,
