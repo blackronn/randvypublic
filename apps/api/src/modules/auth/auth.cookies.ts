@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { isProductionRuntime } from '../../utils/runtime-env.js';
 
 const PROD_ACCESS_COOKIE = '__Host-randvy_access';
 const PROD_REFRESH_COOKIE = '__Secure-randvy_refresh';
@@ -8,9 +9,9 @@ const DEV_REFRESH_COOKIE = 'randvy_refresh';
 // Gecis doneminde hem dogrudan API hem de ayni-origin /backend proxy akisini destekler.
 const REFRESH_COOKIE_PATH = '/';
 
-const isProduction = process.env.NODE_ENV === 'production'
-  || process.env.RAILWAY_ENVIRONMENT_NAME === 'production'
-  || Boolean(process.env.RAILWAY_PROJECT_ID);
+// Railway tespiti artik tek yerde (runtime-env.ts); burada ayri bir kopya
+// tutulmuyordu diye odeme/hata/allowlist kodlari ayni tuzaga dusmustu.
+const isProduction = isProductionRuntime();
 export const ACCESS_COOKIE = isProduction ? PROD_ACCESS_COOKIE : DEV_ACCESS_COOKIE;
 export const REFRESH_COOKIE = isProduction ? PROD_REFRESH_COOKIE : DEV_REFRESH_COOKIE;
 

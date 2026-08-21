@@ -1,3 +1,4 @@
+import { isProductionRuntime } from './runtime-env.js';
 function configuredOrigin(value: string | undefined): URL | null {
   if (!value?.trim()) return null;
   try {
@@ -30,7 +31,7 @@ export function isAllowedStoredImageUrl(value: unknown): boolean {
     return true;
   }
 
-  return process.env.NODE_ENV !== 'production'
+  return !isProductionRuntime()
     && candidate.protocol === 'http:'
     && (candidate.hostname === 'localhost' || candidate.hostname === '127.0.0.1')
     && candidate.pathname.startsWith('/uploads/');

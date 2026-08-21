@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { createPrivateKey } from 'node:crypto';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { isProductionRuntime as detectProductionRuntime } from '../../utils/runtime-env.js';
 
 const PRODUCT_TO_PLAN = {
   'com.randvy.business.monthly': 'MONTHLY',
@@ -128,7 +129,7 @@ export function applePlanForProduct(productId: string): AppleSubscriptionPlan {
 
 export async function verifyAppleSubscriptionTransaction(transactionId: string) {
   const mode = (process.env.APPLE_APP_STORE_ENV ?? 'auto').trim().toLowerCase();
-  const isProductionRuntime = process.env.NODE_ENV?.trim().toLowerCase() === 'production';
+  const isProductionRuntime = detectProductionRuntime();
   const productionUrl = 'https://api.storekit.itunes.apple.com';
   const sandboxUrl = 'https://api.storekit-sandbox.itunes.apple.com';
 

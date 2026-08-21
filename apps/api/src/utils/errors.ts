@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { ValidationError } from 'express-validator';
+import { isProductionRuntime } from './runtime-env.js';
 
 export const ErrorCodes = {
   UNAUTHORIZED: 'UNAUTHORIZED',
@@ -118,7 +119,9 @@ export function globalErrorHandler(
     success: false,
     data: null,
     error: ErrorCodes.INTERNAL_ERROR,
-    message: process.env.NODE_ENV === 'production' ? 'Sunucu hatası' : err.message,
+    // Ham hata mesaji yalnizca gelistirmede disari cikar; uretim karari
+    // runtime-env'den gelir ki yanlis NODE_ENV ile ic detay sizmasin.
+    message: isProductionRuntime() ? 'Sunucu hatası' : err.message,
   });
 }
 

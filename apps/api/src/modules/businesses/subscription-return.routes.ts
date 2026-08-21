@@ -22,6 +22,7 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { buildSubscriptionPurchaseService } from '../subscriptions/subscription-purchase.routes.js';
 import { verifySubscriptionReturnState } from '../subscriptions/subscription-return-state.js';
+import { isProductionRuntime } from '../../utils/runtime-env.js';
 
 export const subscriptionReturnRouter = Router();
 
@@ -34,7 +35,7 @@ function isAllowedAppUrl(raw: string): boolean {
   const lower = url.toLowerCase();
   if (ALLOWED_SCHEME_PREFIXES.some((p) => lower.startsWith(p))) return true;
   if (
-    process.env.NODE_ENV !== 'production'
+    !isProductionRuntime()
     && (lower.startsWith('exp://') || lower.startsWith('exp+'))
   ) return true;
   // HTTPS yalnızca randvy.com (ve alt alan adları) için; localhost dev'e izin.
@@ -47,7 +48,7 @@ function isAllowedAppUrl(raw: string): boolean {
       return true;
     }
     if (
-      process.env.NODE_ENV !== 'production' &&
+      !isProductionRuntime() &&
       parsed.protocol === 'http:' &&
       (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
     ) {

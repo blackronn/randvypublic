@@ -1,4 +1,5 @@
 import { AppError, ErrorCodes } from './errors.js';
+import { PRODUCTION_API_URL, isProductionRuntime, isRailwayRuntime } from './runtime-env.js';
 
 function railwayPublicApiUrl(): string | null {
   const domain = process.env.RAILWAY_PUBLIC_DOMAIN?.trim().toLowerCase();
@@ -7,6 +8,7 @@ function railwayPublicApiUrl(): string | null {
 }
 
 export function getTrustedApiBaseUrl(): string {
+  const production = isProductionRuntime();
   const explicit = process.env.API_URL?.trim();
   let configured = explicit;
 
@@ -17,13 +19,20 @@ export function getTrustedApiBaseUrl(): string {
     const explicitUrl = explicit ? new URL(explicit) : null;
     const isLocalhost = explicitUrl
       && (explicitUrl.hostname === 'localhost' || explicitUrl.hostname === '127.0.0.1');
-    if (!explicit || isLocalhost) configured = railwayPublicApiUrl() ?? explicit;
+    if (!explicit || isLocalhost) {
+      // Railway'de localhost'a ASLA dusme: domain degiskeni okunamazsa bilinen
+      // uretim adresine don. Bu satir olmadan NODE_ENV yanlis ayarlaninca
+      // iyzico checkout http://localhost:4000'e yonlendiriyordu. Railway
+      // disinda (CI, baska bir host) eski davranis korunur: uretimde API_URL
+      // eksikse yuksek sesle 503 — sessizce yanlis adrese gitmekten iyidir.
+      configured = railwayPublicApiUrl() ?? (isRailwayRuntime() ? PRODUCTION_API_URL : explicit);
+    }
   } catch {
     // Gecersiz explicit deger asagidaki ana dogrulamada reddedilir.
   }
 
   if (!configured) {
-    if (process.env.NODE_ENV === 'production') {
+    if (production) {
       throw new AppError('API_URL ayari eksik', 503, ErrorCodes.SERVICE_UNAVAILABLE);
     }
     return 'http://localhost:4000';
@@ -31,7 +40,7 @@ export function getTrustedApiBaseUrl(): string {
 
   try {
     const url = new URL(configured);
-    const protocolAllowed = process.env.NODE_ENV === 'production'
+    const protocolAllowed = production
       ? url.protocol === 'https:'
       : url.protocol === 'https:' || url.protocol === 'http:';
     if (
@@ -51,7 +60,7 @@ export function getTrustedWebBaseUrl(): string {
   const configured = process.env.APP_URL?.trim() || 'https://randvy.com';
   try {
     const url = new URL(configured);
-    const isLocalDev = process.env.NODE_ENV !== 'production'
+    const isLocalDev = !isProductionRuntime()
       && url.protocol === 'http:'
       && (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
     if (

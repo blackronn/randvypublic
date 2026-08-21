@@ -10,6 +10,7 @@ import {
 } from '@prisma/client';
 import { applePlanForProduct } from '../../lib/payment/apple-app-store.js';
 import { timingSafeEqual } from 'node:crypto';
+import { isProductionRuntime as detectProductionRuntime } from '../../utils/runtime-env.js';
 
 export const revenueCatWebhookRouter = Router();
 
@@ -118,7 +119,7 @@ revenueCatWebhookRouter.post('/', async (req, res) => {
     return;
   }
 
-  const isProductionRuntime = process.env.NODE_ENV?.trim().toLowerCase() === 'production';
+  const isProductionRuntime = detectProductionRuntime();
   const eventEnvironment = event.environment?.trim().toUpperCase();
   if (isProductionRuntime && eventEnvironment !== 'PRODUCTION') {
     // Production'da yalnizca acikca PRODUCTION olarak isaretlenen olaylar state

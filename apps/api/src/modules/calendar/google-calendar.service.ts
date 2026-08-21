@@ -2,6 +2,7 @@ import { randomBytes } from 'crypto';
 import { prisma } from '@appointly/database';
 import { AppointmentStatus } from '@prisma/client';
 import { assertBusinessMember } from '../../lib/business-access.js';
+import { isProductionRuntime } from '../../utils/runtime-env.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { needsSecretReseal, openSecret, sealSecret } from '../../utils/secret-box.js';
 import { getTrustedWebBaseUrl } from '../../utils/public-url.js';
@@ -94,7 +95,7 @@ export function isAllowedGoogleCalendarReturnUrl(returnUrl: string): boolean {
   const allowed = [
     'appointly://',
     'randvy://',
-    ...(process.env.NODE_ENV === 'production'
+    ...(isProductionRuntime()
       ? []
       : ['exp://', 'http://localhost/', 'http://127.0.0.1/']),
     ...[webPanelReturnPrefix()].filter((value): value is string => value !== null),

@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { isProductionRuntime } from '../../utils/runtime-env.js';
 
 function requireJwtSecret() {
   const secret = process.env.JWT_SECRET;
@@ -15,7 +16,7 @@ export function isAllowedReturnTarget(raw: string) {
   if (
     lower.startsWith('randvy://') ||
     lower.startsWith('appointly://') ||
-    (process.env.NODE_ENV !== 'production'
+    (!isProductionRuntime()
       && (lower.startsWith('exp://') || lower.startsWith('exp+')))
   ) {
     return true;
@@ -27,7 +28,7 @@ export function isAllowedReturnTarget(raw: string) {
       return true;
     }
     if (
-      process.env.NODE_ENV !== 'production'
+      !isProductionRuntime()
       && url.protocol === 'http:'
       && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
     ) {
