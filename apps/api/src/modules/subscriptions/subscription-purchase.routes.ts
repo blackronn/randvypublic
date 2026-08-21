@@ -203,6 +203,27 @@ export function buildSubscriptionPurchaseService() {
   });
 }
 
+/**
+ * Abonelik sozlesmesi kabulunu dogrular; uyusmazlikta plain Error yerine 422
+ * AppError firlatir (aksi halde genel handler 500 donuyor ve istemci mesaji
+ * "sunucu hatasi" gibi gosteriyordu).
+ */
+function requireLegalAcceptanceOr422(body: { agreementAccepted?: unknown; agreementVersion?: unknown }) {
+  try {
+    return requireCurrentLegalAcceptance({
+      documentKey: 'BUSINESS_SUBSCRIPTION',
+      accepted: body.agreementAccepted === true,
+      version: body.agreementVersion as string,
+    });
+  } catch (error) {
+    throw new AppError(
+      error instanceof Error ? error.message : 'Güncel sözleşmenin kabul edilmesi zorunludur',
+      422,
+      ErrorCodes.VALIDATION_ERROR,
+    );
+  }
+}
+
 export const subscriptionPurchaseRouter: Router = Router({ mergeParams: true });
 
 subscriptionPurchaseRouter.get(
@@ -250,11 +271,9 @@ subscriptionPurchaseRouter.post(
       throw new AppError('Bu odeme saglayicisinda otomatik yenileme desteklenmiyor', 422, ErrorCodes.VALIDATION_ERROR);
     }
 
-    const legalAcceptance = requireCurrentLegalAcceptance({
-      documentKey: 'BUSINESS_SUBSCRIPTION',
-      accepted: req.body.agreementAccepted === true,
-      version: req.body.agreementVersion,
-    });
+    // Surum uyusmazligi sunucu hatasi degil; 500 yerine 422 + mesaj donsun ki
+    // web/mobil kullaniciya ne yapacagini soyleyebilsin.
+    const legalAcceptance = requireLegalAcceptanceOr422(req.body);
 
     const purchaseService = buildSubscriptionPurchaseService();
     const result = await purchaseService.startCheckout({
@@ -357,11 +376,9 @@ subscriptionPurchaseRouter.post(
     const businessId = req.params.id as string;
     await assertBusinessOwnerOrAdmin(businessId, req.user!.userId, req.user!.role);
 
-    const legalAcceptance = requireCurrentLegalAcceptance({
-      documentKey: 'BUSINESS_SUBSCRIPTION',
-      accepted: req.body.agreementAccepted === true,
-      version: req.body.agreementVersion,
-    });
+    // Surum uyusmazligi sunucu hatasi degil; 500 yerine 422 + mesaj donsun ki
+    // web/mobil kullaniciya ne yapacagini soyleyebilsin.
+    const legalAcceptance = requireLegalAcceptanceOr422(req.body);
 
     const verification = await verifyAppleSubscriptionTransaction(req.body.transactionId as string);
     const planDef = await subscriptionsService.getPlanConfig(verification.plan);

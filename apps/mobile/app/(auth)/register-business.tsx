@@ -493,7 +493,7 @@ export default function RegisterBusinessScreen() {
         phone: normalizedPhone,
         role: 'BUSINESS_OWNER',
         termsAccepted: true,
-        termsVersion: '2026-07-10',
+        termsVersion: '2026-08-14', // API BUSINESS_MEMBERSHIP surumu ile ayni olmali
       });
       setResendCountdown(60);
       setStep(5);

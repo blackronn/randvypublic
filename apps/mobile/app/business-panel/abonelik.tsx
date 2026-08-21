@@ -23,7 +23,8 @@ import { RandvyLogo } from '@/components/brand/RandvyLogo';
 type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIALING';
 type PlanKey   = 'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL' | 'CUSTOM';
 type SubscriptionSource = 'APPLE' | 'GOOGLE_PLAY' | 'IYZICO' | 'ADMIN_GRANT' | 'STRIPE' | 'TAMI';
-const BUSINESS_SUBSCRIPTION_VERSION = '2026-07-10';
+// API legal-policy.ts BUSINESS_SUBSCRIPTION ile ayni olmali (14 Agustos 2026 KVKK guncellemesi).
+const BUSINESS_SUBSCRIPTION_VERSION = '2026-08-14';
 const APP_STORE_PLAN_PRICES_KURUS: Record<'MONTHLY' | 'QUARTERLY' | 'BIANNUAL' | 'ANNUAL', number> = {
   MONTHLY: 115900,
   QUARTERLY: 329900,

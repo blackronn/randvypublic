@@ -297,11 +297,18 @@ export default function SubscriptionPage() {
       window.location.assign(res.data.data.checkoutUrl);
     } catch (error: unknown) {
       const apiError = error as { response?: { data?: { message?: string } } };
+      const apiMessage = apiError.response?.data?.message;
+      // API sozlesme surumunu reddettiyse kullanici kutuyu zaten isaretlemis demektir;
+      // cipla "kabul edin" demek yerine sayfayi yenileyip guncel metni onaylamasini soyle.
+      const agreementRejected = apiMessage?.includes('sözleşme') ?? false;
       setPaymentNotice({
         kind: 'error',
         title: 'Ödeme başlatılamadı',
-        message: apiError.response?.data?.message ?? 'Ödeme sayfası açılırken bir sorun oluştu. Lütfen tekrar deneyin.',
+        message: agreementRejected
+          ? 'Abonelik sözleşmesi güncellenmiş. Lütfen sayfayı yenileyin, güncel sözleşmeyi okuyup kutuyu tekrar işaretleyin ve ödemeyi yeniden deneyin. Sorun sürerse destek@randvy.com adresine yazın.'
+          : (apiMessage ?? 'Ödeme sayfası açılırken bir sorun oluştu. Lütfen tekrar deneyin.'),
       });
+      if (agreementRejected) setAgreementAccepted(false);
       setPaying(false);
     }
   };
