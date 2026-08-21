@@ -39,6 +39,8 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
       keyboardBlurBehavior = 'restore',
       contentScrollEnabled = true,
       dismissKeyboardOnBlankTap = false,
+      onAnimate,
+      onChange,
       ...props
     },
     ref,
@@ -54,11 +56,65 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
       if (h !== footerHeight) setFooterHeight(h);
     }, [footerHeight]);
 
+    /**
+     * Backdrop yalnızca sheet AÇIKKEN mount edilir.
+     *
+     * gorhom'un `BottomSheetBackdrop`'ı kapalıyken de mount kalıyor ve ilk
+     * render'da `StyleSheet.absoluteFill` + `backgroundColor: 'black'` +
+     * `pointerEvents: 'auto'` ile doğuyor (BottomSheetBackdrop.tsx:63 —
+     * `useState(enableTouchThrough ? 'none' : 'auto')`). Saydamlaşması
+     * `useAnimatedStyle`, dokunuşu bırakması `useAnimatedReaction` -> `runOnJS`
+     * ile, yani ikisi de UI thread'den JS thread'e geçtikten SONRA oluyor.
+     *
+     * Hızlı cihazda bu aynı karede biter, hiç görünmez. Yavaş cihazda pencere
+     * gözle görülür: ekran kararır ve hiçbir şeye tıklanmaz. Tek ekranda birden
+     * fazla sheet mount edildiğinde (hizmetler 5, personel 3) karartma katlanır
+     * ve en üstteki backdrop tüm dokunuşları yutar.
+     *
+     * `onAnimate` animasyonun BAŞINDA tetiklendiği için backdrop açılma
+     * animasyonuna yetişir; `onChange` de son durumu sabitler.
+     */
+    const [backdropVisible, setBackdropVisible] = useState(false);
+
+    // Argümanlar rest ile geçirilir: gorhom'un imzası sürümler arasında
+    // değişebiliyor (v5'te onAnimate 4 argüman alıyor), burada sayıya bağlanmayalım.
+    // AÇILIŞTA mount et: onAnimate animasyonun başında tetiklenir, backdrop
+    // açılma animasyonuna yetişir. Burada SÖNDÜRME yapılmaz — kapanış da
+    // animasyonun başında haber verildiği için backdrop, sheet daha aşağı
+    // kayarken kaybolur ve karartma bir anda kesilirdi.
+    const handleAnimate = useCallback<NonNullable<GorhomProps['onAnimate']>>(
+      (...args) => {
+        if (args[1] >= 0) setBackdropVisible(true); // toIndex
+        onAnimate?.(...args);
+      },
+      [onAnimate],
+    );
+
+    // KAPANIŞTA unmount et: onChange animasyon oturduktan sonra tetiklenir,
+    // yani karartma sheet'le birlikte sönmesini tamamlamış olur.
+    const handleChange = useCallback<NonNullable<GorhomProps['onChange']>>(
+      (...args) => {
+        setBackdropVisible(args[0] >= 0); // index
+        onChange?.(...args);
+      },
+      [onChange],
+    );
+
     const renderBackdrop = useCallback(
-      (backdropProps: BottomSheetBackdropProps) => (
-        <BottomSheetBackdrop {...backdropProps} disappearsOnIndex={-1} appearsOnIndex={0} />
-      ),
-      [],
+      (backdropProps: BottomSheetBackdropProps) => {
+        if (!backdropVisible) return null;
+        return (
+          <BottomSheetBackdrop
+            {...backdropProps}
+            disappearsOnIndex={-1}
+            appearsOnIndex={0}
+            // Animasyonlu opaklık işlenene kadar geçerli olan güvenli başlangıç:
+            // aksi halde ilk kare tam siyah yanıp söner.
+            style={[backdropProps.style, styles.backdropInitial]}
+          />
+        );
+      },
+      [backdropVisible],
     );
 
     const renderFooter = useCallback(
@@ -92,6 +148,10 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
         keyboardBlurBehavior={keyboardBlurBehavior}
         android_keyboardInputMode="adjustResize"
         {...props}
+        // props'tan SONRA: backdrop'ın mount kararı bu iki geri çağrıya bağlı,
+        // çağıranın kendi onAnimate/onChange'i yukarıda zaten sarmalanıyor.
+        onAnimate={handleAnimate}
+        onChange={handleChange}
       >
         <BottomSheetScrollView
           scrollEnabled={contentScrollEnabled}
@@ -118,6 +178,9 @@ export const AppBottomSheet = forwardRef<GorhomBottomSheet, AppBottomSheetProps>
 );
 
 const styles = StyleSheet.create({
+  // gorhom'un backdrop'u siyah zeminle doğuyor; animasyonlu opaklık işlenene
+  // kadar bu değer geçerli olur ve ilk karedeki siyah yanıp sönmeyi engeller.
+  backdropInitial: { opacity: 0 },
   background: { backgroundColor: colors.background, borderRadius: 20 },
   indicator: { backgroundColor: colors.border, width: 40 },
   content: { padding: spacing[4], gap: spacing[3] },
