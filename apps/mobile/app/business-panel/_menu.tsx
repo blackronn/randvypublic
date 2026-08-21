@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Feather } from '@expo/vector-icons';
+import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
@@ -27,6 +27,12 @@ import { resetToAfterLogout } from '@/lib/session-exit';
 
 interface MenuItem {
   icon: keyof typeof Feather.glyphMap;
+  /**
+   * Feather'da olmayan glyph'ler icin (ornegin QR kodu) MaterialCommunityIcons
+   * ikonu; verilirse `icon` yerine bu cizilir. Ayni @expo/vector-icons
+   * paketinden geldigi icin yeni native bagimlilik gerektirmez.
+   */
+  mciIcon?: keyof typeof MaterialCommunityIcons.glyphMap;
   iconBg?: string;
   label: string;
   subtitle?: string;
@@ -69,7 +75,11 @@ function Row({ item }: { item: MenuItem }) {
   return (
     <TouchableOpacity style={s.row} activeOpacity={0.65} onPress={handlePress}>
       <View style={[s.rowIcon, { backgroundColor: bgColor }]}>
-        <Feather name={item.icon} size={18} color={iconColor} />
+        {item.mciIcon ? (
+          <MaterialCommunityIcons name={item.mciIcon} size={18} color={iconColor} />
+        ) : (
+          <Feather name={item.icon} size={18} color={iconColor} />
+        )}
       </View>
       <View style={s.rowTexts}>
         <Text style={[s.rowLabel, item.danger && { color: colors.error }]}>{item.label}</Text>
@@ -292,7 +302,7 @@ export default function MenuScreen() {
         { icon: 'award', iconBg: '#6366f1', label: 'Prim', subtitle: 'Prim kurallarını belirle, hakediş ve ödemeleri takip et', href: '/business-panel/prim', perm: [PERM.COMMISSIONS_RULES_VIEW, PERM.COMMISSIONS_VIEW_ALL, PERM.COMMISSIONS_PAYOUT] },
         { icon: 'umbrella', iconBg: '#ef4444', label: 'İzinler & Tatiller', subtitle: 'Tatil günlerini işaretle, randevu alınmasını engelle', href: '/business-panel/time-off', perm: [PERM.TIMEOFF_VIEW] },
         { icon: 'briefcase', iconBg: '#3b82f6', label: 'İşletme Bilgileri & Galeri', subtitle: 'İşletme adı, adres, iletişim ve fotoğraflar', href: '/business-panel/profile', perm: [PERM.SETTINGS_VIEW] },
-        { icon: 'grid', iconBg: '#0ea5e9', label: 'Online Randevu Sistemi', subtitle: 'QR kodun ve randevu linkin — kopyala, paylaş', href: '/business-panel/online-randevu', perm: [PERM.SETTINGS_VIEW] },
+        { icon: 'grid', mciIcon: 'qrcode', iconBg: '#0ea5e9', label: 'QR Kod & Url', subtitle: 'QR kodun ve randevu linkin — kopyala, paylaş', href: '/business-panel/online-randevu', perm: [PERM.SETTINGS_VIEW] },
         { icon: 'share-2', iconBg: '#ec4899', label: 'Sosyal Medya', subtitle: 'Instagram, TikTok, Facebook ve diğer hesaplar', href: '/business-panel/social-media', perm: [PERM.SOCIAL_MANAGE] },
       ],
     },

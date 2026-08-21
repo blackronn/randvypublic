@@ -1,7 +1,7 @@
 /**
  * QR Kod + Online Randevu Linki — ortak gövde.
  *
- * Hem alttan açılan `QRShareSheet` hem de menüdeki "Online Randevu Sistemi"
+ * Hem alttan açılan `QRShareSheet` hem de menüdeki "QR Kod & Url"
  * ekranı bunu kullanır; ikisi de aynı QR'ı, linki ve paylaşım seçeneklerini
  * göstersin diye içerik tek yerde tutulur.
  *

@@ -1,5 +1,5 @@
 /**
- * Online Randevu Sistemi
+ * QR Kod & Url (eski adi: Online Randevu Sistemi; route adi degismedi)
  *
  * İşletmenin online randevu adresini ve QR kodunu gösterir; link kopyalanabilir,
  * paylaşılabilir ve sayfa doğrudan açılabilir.
@@ -23,7 +23,7 @@ function OnlineRandevuScreen() {
 
   return (
     <View style={s.container}>
-      <ScreenHeader title="Online Randevu Sistemi" />
+      <ScreenHeader title="QR Kod & Url" />
 
       <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
         {business?.slug ? (

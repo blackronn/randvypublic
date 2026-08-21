@@ -2,7 +2,7 @@
  * QR Kod + Online Randevu Linki Paylaşım Sheet'i
  *
  * İçerik `QRSharePanel`'de; burada yalnızca alttan açılan kabuk var. Aynı panel
- * menüdeki "Online Randevu Sistemi" ekranında da kullanılıyor.
+ * menüdeki "QR Kod & Url" ekranında da kullanılıyor.
  */
 import { Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
