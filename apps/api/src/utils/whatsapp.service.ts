@@ -33,6 +33,17 @@ export interface WhatsAppCancellationParams {
   cancellationReason: string;
 }
 
+export interface WhatsAppRescheduleParams {
+  toPhoneE164: string;
+  customerName: string;
+  businessName: string;
+  serviceName: string;
+  oldDateStr: string;
+  oldTimeStr: string;
+  newDateStr: string;
+  newTimeStr: string;
+}
+
 function cleanBaseUrl(url: string): string {
   return url.replace(/\/+$/, '');
 }
@@ -572,6 +583,36 @@ export async function sendAppointmentCancellationWhatsApp(
       `Randevu tarihi: ${params.dateStr}, saat ${params.timeStr}.`,
       `İptal nedeni: ${params.cancellationReason}.`,
       'Yeni randevunuzu Randvy üzerinden oluşturabilirsiniz.',
+    ].join('\n\n'),
+  );
+}
+
+export async function sendAppointmentRescheduledWhatsApp(
+  params: WhatsAppRescheduleParams,
+): Promise<boolean> {
+  if (getWhatsAppProvider() === 'meta') {
+    return sendMetaTemplateMessage(
+      params.toPhoneE164,
+      process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_RESCHEDULED,
+      [
+        params.customerName,
+        params.businessName,
+        params.serviceName,
+        params.oldDateStr,
+        params.oldTimeStr,
+        params.newDateStr,
+        params.newTimeStr,
+      ],
+    );
+  }
+
+  return sendWhatsAppText(
+    params.toPhoneE164,
+    [
+      `Merhaba ${params.customerName}, ${params.businessName} işletmesindeki ${params.serviceName} randevunuz işletme tarafından ertelendi.`,
+      `Önceki randevu: ${params.oldDateStr}, saat ${params.oldTimeStr}.`,
+      `Yeni randevu: ${params.newDateStr}, saat ${params.newTimeStr}.`,
+      'Yeni saat size uygun değilse randevunuzu Randvy üzerinden iptal edebilirsiniz.',
     ].join('\n\n'),
   );
 }

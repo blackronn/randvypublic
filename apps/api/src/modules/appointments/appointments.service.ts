@@ -25,6 +25,7 @@ import { normalizeCouponCode } from '../coupons/coupon-policy.js';
 import { canViewCustomerContact, stripCustomerContact } from '../../lib/customer-visibility.js';
 import { deliverAppointmentConfirmation } from '../../utils/appointment-confirmation.js';
 import { deliverAppointmentCancellation } from '../../utils/appointment-cancellation.js';
+import { deliverAppointmentReschedule } from '../../utils/appointment-reschedule.js';
 import {
   dispatchInAppNotification,
   notifyAppointmentCancelled,
@@ -1994,6 +1995,30 @@ export class AppointmentsService {
         data: { appointmentId, action: 'RESCHEDULED' },
       });
     }
+
+    // WhatsApp bildirimi: misafir ve manuel musterinin push'u yok, onlara
+    // ulasan tek kanal bu. Uygulama musterisinde push varsa ucretli kanal
+    // atlanir (iptal teslimatiyla ayni kural). Eski saat, transaction oncesi
+    // `appointment` kaydindan gelir; `updated` yeni saati tasir.
+    setImmediate(() => {
+      void (async () => {
+        const contact = updated.customer ?? updated.manualCustomer;
+        if (!contact?.phone) return;
+        await deliverAppointmentReschedule({
+          businessId: updated.businessId,
+          businessName: updated.business.name,
+          customerId: updated.customerId,
+          customerPhone: contact.phone,
+          customerName: `${contact.firstName} ${contact.lastName ?? ''}`.trim(),
+          serviceName: appointmentServiceNames(updated as unknown as Record<string, unknown>),
+          oldStartTime: appointment.startTime,
+          newStartTime: updated.startTime,
+          sendWhatsAppAlongsidePush: updated.isManual,
+        });
+      })().catch((error) => {
+        console.error('[reschedule] WhatsApp bildirimi gonderilemedi:', error);
+      });
+    });
 
     return formatAppointment(updated as Appointment & Record<string, unknown>);
   }
