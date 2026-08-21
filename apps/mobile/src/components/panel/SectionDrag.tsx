@@ -176,13 +176,35 @@ export function DraggableServiceRow({
       runOnJS(clear)();
     });
 
+  // Pan'in kendini FAIL edecegi kaydirma esigi. LongPress.maxDistance(16) ile
+  // ayni: parmak bu mesafeyi asarsa basili tutma zaten iptal oluyor, yani
+  // surukleme kipi hicbir zaman acilamayacak bir dokunusu rehin tutmayalim.
+  const touchStart = useSharedValue({ x: 0, y: 0 });
+
   const pan = Gesture.Pan()
     .enabled(enabled)
-    // Manuel aktivasyon: kip acilmadan parmak listeye ait kalir, boylece
-    // normal kaydirma bozulmaz.
+    // Manuel aktivasyon: kip acilmadan pan aktive olmaz.
     .manualActivation(true)
-    .onTouchesMove((_event, stateManager) => {
-      if (armed.value) stateManager.activate();
+    .onTouchesDown((event) => {
+      const touch = event.allTouches[0];
+      if (touch) touchStart.value = { x: touch.absoluteX, y: touch.absoluteY };
+    })
+    .onTouchesMove((event, stateManager) => {
+      if (armed.value) {
+        stateManager.activate();
+        return;
+      }
+      // Kip acilmadan belirgin hareket = bu bir KAYDIRMA. Pan'i acikca FAIL
+      // etmezsek Android'de dokunus BEGAN durumunda rehin kaliyor ve saran
+      // SectionList kaydirmayi hic devralamiyor: liste hizmet kartlarindan
+      // kaydirilamiyor, yalnizca jestsiz alanlardan (bolum/kategori basligi)
+      // kaydirilabiliyordu. iOS'ta zararsiz; kaydirmayi native taraf zaten
+      // devraliyor.
+      const touch = event.allTouches[0];
+      if (!touch) return;
+      const dx = touch.absoluteX - touchStart.value.x;
+      const dy = touch.absoluteY - touchStart.value.y;
+      if (dx * dx + dy * dy > 16 * 16) stateManager.fail();
     })
     .onStart(() => {
       panActive.value = true;
