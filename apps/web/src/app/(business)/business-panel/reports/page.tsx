@@ -6,6 +6,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { PERMISSIONS } from '@/lib/permissions';
 import { PanelHeader } from '@/components/business/PanelHeader';
+import { ReportPreviewModal } from '@/components/business/ReportPreviewModal';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { formatPrice, cn } from '@/lib/utils';
 
@@ -36,6 +37,8 @@ interface ReportData {
     avgTicket?: number;
     avgRating?: number | null;
     reviewCount?: number;
+    /** Personel x hizmet kirilimi (onizleme ve Excel icin). */
+    services?: { serviceId: string; name: string; revenue: number; count: number }[];
   }[];
   from: string;
   to: string;
@@ -68,7 +71,7 @@ export default function ReportsPage() {
   // Raporu gormek ile disa aktarmak ayri anahtarlar.
   const canExport = can(PERMISSIONS.REPORTS_EXPORT);
   const [period, setPeriod] = useState<Period>('month');
-  const [downloading, setDownloading] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const range = useMemo(() => dateRange(period), [period]);
 
   const { data, isLoading } = useQuery({
@@ -81,36 +84,6 @@ export default function ReportsPage() {
         .then(unwrap),
     enabled: !!business,
   });
-
-  /**
-   * Raporu Excel'de açılabilen CSV olarak indirir.
-   *
-   * Doğrudan <a href> kullanılmıyor: uç kimlik doğrulaması istiyor ve dosya adı
-   * sunucudan Content-Disposition ile geliyor. Yanıtı blob olarak alıp geçici
-   * bir bağlantıyla indiriyoruz.
-   */
-  const downloadCsv = async () => {
-    if (!business || downloading) return;
-    setDownloading(true);
-    try {
-      const res = await api.get(`/api/businesses/${business.id}/reports/export`, {
-        params: { from: range.from, to: range.to },
-        responseType: 'blob',
-      });
-      const disposition = String(res.headers['content-disposition'] ?? '');
-      const match = disposition.match(/filename="([^"]+)"/);
-      const url = URL.createObjectURL(res.data as Blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = match?.[1] ?? 'gelir-raporu.csv';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-    } finally {
-      setDownloading(false);
-    }
-  };
 
   return (
     <div className="p-6 sm:p-8 max-w-6xl">
@@ -132,16 +105,27 @@ export default function ReportsPage() {
         ))}
       </div>
 
+        {/* Indir dogrudan dosya vermez: once onizleme; Excel/yazdir/paylas orada. */}
         {canExport && (
           <button
-            onClick={() => void downloadCsv()}
-            disabled={!business || downloading}
+            onClick={() => setPreviewOpen(true)}
+            disabled={!business || !data}
             className="h-9 px-4 rounded-md border border-border-soft text-sm font-medium text-ink-mid hover:text-ink disabled:opacity-50"
           >
-            {downloading ? 'Hazırlanıyor…' : 'Excel olarak indir'}
+            İndir
           </button>
         )}
       </div>
+
+      {business && data && (
+        <ReportPreviewModal
+          open={previewOpen}
+          onClose={() => setPreviewOpen(false)}
+          businessId={business.id}
+          businessName={business.name}
+          data={data}
+        />
+      )}
 
       {isLoading ? (
         <div className="space-y-4">

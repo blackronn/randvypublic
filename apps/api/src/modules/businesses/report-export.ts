@@ -85,12 +85,12 @@ export function buildReportCsv(input: ReportExportInput): string {
 }
 
 /** Dosya adi: bosluk ve Turkce karakterler indirme sirasinda sorun cikarmasin. */
-export function reportFileName(businessName: string, from: string, to: string): string {
+export function reportFileName(businessName: string, from: string, to: string, ext: 'csv' | 'xlsx' = 'csv'): string {
   const slug = businessName
     .toLocaleLowerCase('tr-TR')
     .replace(/ı/g, 'i').replace(/ğ/g, 'g').replace(/ü/g, 'u')
     .replace(/ş/g, 's').replace(/ö/g, 'o').replace(/ç/g, 'c')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'isletme';
-  return `${slug}-gelir-raporu-${from}_${to}.csv`;
+  return `${slug}-gelir-raporu-${from}_${to}.${ext}`;
 }

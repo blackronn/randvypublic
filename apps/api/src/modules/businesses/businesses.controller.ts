@@ -3,6 +3,7 @@ import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { prisma } from '@appointly/database';
 import { businessesService } from './businesses.service.js';
 import { buildReportCsv, reportFileName } from './report-export.js';
+import { buildReportWorkbook } from './report-export-xlsx.js';
 import { getBusinessSetupStatus } from './setup-status.js';
 import { assertBusinessMember } from '../../lib/business-access.js';
 import {
@@ -131,7 +132,7 @@ export class BusinessesController {
     sendSuccess(res, report);
   });
 
-  /** Gelir raporunu Excel'de acilabilen CSV olarak indirir. */
+  /** Gelir raporunu CSV (varsayilan) ya da ?format=xlsx ile Excel olarak indirir. */
   exportReports = asyncHandler(async (req: Request, res: Response) => {
     const businessId = req.params.id;
     // Disa aktarim ayri bir yetki: raporu ekranda gorebilen herkes onu dosya
@@ -153,7 +154,7 @@ export class BusinessesController {
       select: { name: true },
     });
 
-    const csv = buildReportCsv({
+    const base = {
       businessName: business?.name ?? 'İşletme',
       from: report.from,
       to: report.to,
@@ -162,7 +163,35 @@ export class BusinessesController {
       byService: report.byService,
       bySection: report.bySection,
       byStaff: report.byStaff,
-    });
+    };
+
+    // ?format=xlsx: renkli personel sayfali gercek Excel. Varsayilan CSV kalir;
+    // eski istemciler (ve CSV testleri) ayni yolu kullanmaya devam eder.
+    if (req.query.format === 'xlsx') {
+      // Calisma tipi (komisyon/ucret) icin yalnizca aktif kurallar gerekir.
+      // Prim TUTARI bilerek yazilmiyor: REPORTS_EXPORT olan kisinin
+      // COMMISSIONS_VIEW_ALL yetkisi olmayabilir.
+      const commissionRules = await prisma.staffCommissionRule.findMany({
+        where: { businessId, isActive: true },
+        select: {
+          staffId: true,
+          serviceId: true,
+          rateType: true,
+          rateValue: true,
+          isActive: true,
+          basis: true,
+          thresholdAmount: true,
+        },
+      });
+      const buffer = await buildReportWorkbook({ ...base, commissionRules });
+      const fileName = reportFileName(business?.name ?? 'isletme', report.from, report.to, 'xlsx');
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      res.send(buffer);
+      return;
+    }
+
+    const csv = buildReportCsv(base);
 
     const fileName = reportFileName(business?.name ?? 'isletme', report.from, report.to);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
