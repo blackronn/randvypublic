@@ -1944,8 +1944,16 @@ const styles = StyleSheet.create({
   // Hazır bölüm kataloğu
   presetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] },
   presetCard: {
-    width: '48%',
+    // `width: '48%'` TEK BASINA GUVENILMEZ: cihazda yuzde beklendigi gibi
+    // cozulmeyip kartlar icerige gore buzuluyordu — satira 4 kart siginiyor,
+    // bolum adi harf harf alt alta sariyor, kart uzuyor ve `alignSelf: 'stretch'`
+    // olan renk seridi boyunca uzayarak karti renkli bir cubuga cevriyordu.
+    // `minWidth` yuzdeden BAGIMSIZ bir taban verir: satira en fazla iki kart
+    // sigar (360dp'de ~160, 320dp'de ~140) ve metin her durumda yer bulur.
+    minWidth: 140,
+    flexBasis: '48%',
     flexGrow: 1,
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing[2],
@@ -1960,8 +1968,9 @@ const styles = StyleSheet.create({
   presetCardPicked: { borderColor: colors.primary, backgroundColor: colors.primaryLight + '40' },
   presetCardTaken: { opacity: 0.6 },
   presetCardBar: { width: 4, alignSelf: 'stretch', borderRadius: 2 },
-  presetCardName: { flex: 1, fontSize: fontSize.sm, color: colors.textPrimary },
-  presetCardTag: { fontSize: fontSize.xs, color: colors.textTertiary },
+  presetCardName: { flex: 1, flexShrink: 1, fontSize: fontSize.sm, color: colors.textPrimary },
+  // Kart daralsa bile "Eklendi" tek satır kalsın; sarınca kartı uzatıyordu.
+  presetCardTag: { flexShrink: 0, fontSize: fontSize.xs, color: colors.textTertiary },
   customToggle: {
     flexDirection: 'row',
     alignItems: 'center',
