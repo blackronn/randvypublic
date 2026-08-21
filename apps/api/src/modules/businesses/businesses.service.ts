@@ -280,7 +280,11 @@ export class BusinessesService {
         },
         services: {
           where: { isActive: true },
-          orderBy: { name: 'asc' },
+          // Panelde surukle-birak ile belirlenen sira musteriye de aynen
+          // yansimali; ada gore siralamak isletmenin kurdugu duzeni bozuyordu.
+          // Ad ikincil anahtar: sortOrder'i esit olan (hic siralanmamis) eski
+          // kayitlar icin kararli bir sira saglar.
+          orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
           include: { category: { select: { id: true, name: true, icon: true } } },
         },
         staff: {
