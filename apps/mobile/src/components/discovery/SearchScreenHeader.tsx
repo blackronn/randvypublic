@@ -1,3 +1,4 @@
+import type { RefObject } from 'react';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,6 +9,8 @@ interface SearchScreenHeaderProps {
   onSearchChange: (text: string) => void;
   onFilterPress: () => void;
   activeFilterCount: number;
+  /** Ekran dışından (Keşfet → Ara) odak verebilmek için; ref olmadan klavye açılamıyor. */
+  inputRef?: RefObject<TextInput | null>;
 }
 
 export function SearchScreenHeader({
@@ -15,6 +18,7 @@ export function SearchScreenHeader({
   onSearchChange,
   onFilterPress,
   activeFilterCount,
+  inputRef,
 }: SearchScreenHeaderProps) {
   const insets = useSafeAreaInsets();
 
@@ -24,6 +28,7 @@ export function SearchScreenHeader({
         <View style={styles.searchInputWrap}>
           <Feather name="search" size={19} color={colors.textSecondary} />
           <TextInput
+            ref={inputRef}
             placeholder="Salon, hizmet, şehir"
             placeholderTextColor={colors.textTertiary}
             style={styles.searchInput}

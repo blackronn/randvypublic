@@ -211,7 +211,10 @@ export default function ExploreScreen() {
   const forYou = forYouData?.items ?? [];
   const apiFailed = nearbyError || forYouError || categoriesError;
 
-  const goSearch = () => router.push({ pathname: '/(tabs)', params: { tab: 'search' } });
+  // focusSearch token'ı: Ara sekmesi açılınca arama kutusu odaklanıp klavye
+  // açılsın (tek dokunuş). Date.now ile her basışta efekt yeniden tetiklenir.
+  const goSearch = () =>
+    router.push({ pathname: '/(tabs)', params: { tab: 'search', focusSearch: String(Date.now()) } });
   const goFilteredSearch = () => router.push({
     pathname: '/(tabs)',
     params: {

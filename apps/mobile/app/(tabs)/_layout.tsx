@@ -181,7 +181,13 @@ export default function TabsLayout() {
                 key={t.key}
                 activeOpacity={0.7}
                 style={styles.tabItem}
-                onPress={() => goTo(t.key)}
+                onPress={() => {
+                  goTo(t.key);
+                  // Sekme çubuğundan Ara'ya basınca da arama kutusu odaklansın;
+                  // token'ı search.tsx dinler. goTo içine koymadık: programatik
+                  // geçişlerin (geri tuşu vb.) hepsi klavye açmamalı.
+                  if (t.key === 'search') router.setParams({ focusSearch: String(Date.now()) });
+                }}
               >
                 <View>
                   <Feather

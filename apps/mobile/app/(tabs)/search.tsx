@@ -9,6 +9,7 @@ import {
   ScrollView,
   ActivityIndicator,
   Platform,
+  TextInput,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import MapView, { Marker, Callout, PROVIDER_DEFAULT } from 'react-native-maps';
@@ -87,14 +88,17 @@ export default function SearchScreen() {
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
 
   const bottomSheetRef = useRef<GorhomBottomSheet>(null);
+  const searchInputRef = useRef<TextInput>(null);
 
   // Anasayfadaki konum satırına tıklanınca (openLocation param'ı) → şehir/ilçe seçicisini aç
   const {
     openLocation,
     category: categoryParam,
     categoryFilterToken,
+    focusSearch,
   } = useLocalSearchParams<{
     openLocation?: string;
+    focusSearch?: string;
     category?: string;
     categoryFilterToken?: string;
   }>();
@@ -103,6 +107,16 @@ export default function SearchScreen() {
     const t = setTimeout(() => bottomSheetRef.current?.expand(), 350);
     return () => clearTimeout(t);
   }, [openLocation]);
+
+  // Keşfet'teki arama çubuğu / sekme çubuğundaki Ara (focusSearch token'ı) →
+  // arama kutusunu odakla. Ekran pager'da kalıcı mount olduğundan autoFocus işe
+  // yaramaz; pager animasyonu bitmeden focus() Android'de klavyeyi açmıyor,
+  // openLocation ile aynı gecikme kullanılıyor.
+  useEffect(() => {
+    if (!focusSearch) return;
+    const t = setTimeout(() => searchInputRef.current?.focus(), 350);
+    return () => clearTimeout(t);
+  }, [focusSearch]);
 
   // Keşfet ekranındaki filtrelenmiş bölümden "Tümü"ne basıldığında aynı
   // kategoriyle Ara ekranını aç. Token, aynı kategoriye tekrar basıldığında da
@@ -302,6 +316,7 @@ export default function SearchScreen() {
   return (
     <View style={styles.container}>
       <SearchScreenHeader
+        inputRef={searchInputRef}
         searchText={searchText}
         onSearchChange={(t) => {
           setSearchText(t);
