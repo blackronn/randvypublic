@@ -4,6 +4,25 @@ import { notifyAppointmentConfirmed } from './notify.helpers.js';
 import { sendSMS, appointmentConfirmedSMS } from './sms.service.js';
 import { formatIstanbulDateTR, formatIstanbulTimeTR } from './time.js';
 import { canUseBusinessWhatsApp } from '../modules/businesses/business-whatsapp-settings.js';
+import { createAppointmentCancelToken } from './appointment-cancel-token.js';
+import { getTrustedWebBaseUrl } from './public-url.js';
+
+/**
+ * Misafir/web musterisine giden onay kanallarina konacak iptal baglantisi.
+ * Token uretimi JWT_SECRET'a bagli; eksikse onay mesaji yine gitsin diye
+ * null doner (baglantisiz onay > hic onay yok).
+ */
+export function buildAppointmentCancelLink(
+  appointmentId: string,
+  startTime: Date,
+): { token: string; url: string } | null {
+  try {
+    const token = createAppointmentCancelToken(appointmentId, startTime);
+    return { token, url: `${getTrustedWebBaseUrl()}/randevu-iptal/${token}` };
+  } catch {
+    return null;
+  }
+}
 
 /**
  * "Güvenli C" teslim kararı: WhatsApp kabul edilirse yalnızca WhatsApp; aksi
@@ -106,6 +125,17 @@ export async function deliverAppointmentConfirmation(
   // E-posta yedeği korunur: ücretsiz, .ics takvim dosyası taşıyor ve kalıcı kayıt sağlıyor.
   const canPush = await customerCanReceivePush(input.customerId);
 
+  // Iptal baglantisi HER ZAMAN uretilir (JWT_SECRET varsa). Neden canPush'a
+  // bagli degil: butonlu WhatsApp sablonu (META_..._CANCEL_BUTTON=true) dinamik
+  // URL butonunu ZORUNLU parametre sayar; manuel/takvimden eklenen randevuda
+  // (sendWhatsAppAlongsidePush) push alabilen musteriye de WhatsApp gider ve
+  // token yoksa Meta mesaji "eksik buton parametresi" ile reddeder. Bayrak
+  // kapaliyken token'i whatsapp.service zaten kullanmaz.
+  // Push alabilen kullanici uygulamadan iptal ettigi icin e-posta/SMS metnine
+  // URL yalnizca push'suz (misafir/web) musteride konur.
+  const cancelLink = buildAppointmentCancelLink(input.appointmentId, input.startTime);
+  const fallbackCancelUrl = canPush ? undefined : cancelLink?.url;
+
   const trySendWhatsApp = async (): Promise<boolean> => {
     if (!whatsappAllowed) return false;
     if ((canPush && !input.sendWhatsAppAlongsidePush) || input.suppressPaidCustomerChannels) return false;
@@ -123,6 +153,7 @@ export async function deliverAppointmentConfirmation(
       businessPhone: input.businessPhone ?? '',
       latitude: address?.latitude ?? undefined,
       longitude: address?.longitude ?? undefined,
+      cancelToken: cancelLink?.token,
     });
   };
 
@@ -141,6 +172,7 @@ export async function deliverAppointmentConfirmation(
         appointmentId: input.appointmentId,
         // Push alabilen veya mobil uygulamadan gelen kullanıcıya ücretli SMS gönderme
         skipSms: canPush || input.suppressPaidCustomerChannels || !whatsappAllowed,
+        cancelUrl: fallbackCancelUrl,
       });
     } else if (
       whatsappAllowed
@@ -150,7 +182,7 @@ export async function deliverAppointmentConfirmation(
     ) {
       await sendSMS(
         input.customerPhone,
-        appointmentConfirmedSMS(input.businessName, dateStr, timeStr, input.serviceName),
+        appointmentConfirmedSMS(input.businessName, dateStr, timeStr, input.serviceName, fallbackCancelUrl),
       );
     }
   };

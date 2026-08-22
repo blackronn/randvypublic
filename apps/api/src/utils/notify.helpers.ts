@@ -72,6 +72,8 @@ export async function notifyAppointmentConfirmed(params: {
    * gönderilir ama SMS'e gerek yok.
    */
   skipSms?: boolean;
+  /** Web/misafir musterisi icin imzali iptal baglantisi (e-posta butonu + SMS). */
+  cancelUrl?: string;
 }): Promise<void> {
   const dateStr = formatIstanbulDateTR(params.startTime, {});
   const timeStr = formatIstanbulTimeTR(params.startTime);
@@ -93,6 +95,7 @@ export async function notifyAppointmentConfirmed(params: {
     dateStr,
     timeStr,
     ics,
+    params.cancelUrl,
   );
 
   void sendEmail({
@@ -105,7 +108,7 @@ export async function notifyAppointmentConfirmed(params: {
   if (params.customerPhone && !params.skipSms) {
     void sendSMS(
       params.customerPhone,
-      appointmentConfirmedSMS(params.businessName, dateStr, timeStr),
+      appointmentConfirmedSMS(params.businessName, dateStr, timeStr, undefined, params.cancelUrl),
     );
   }
 }

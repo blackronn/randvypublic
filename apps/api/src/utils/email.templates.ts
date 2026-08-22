@@ -202,6 +202,7 @@ export function appointmentConfirmedEmail(
   appointmentDate: string,
   appointmentTime: string,
   icsContent: string,
+  cancelUrl?: string,
 ): { subject: string; html: string; icsAttachment?: { filename: string; content: string } } {
   return {
     subject: safeSubject(`Randevun onaylandı — ${businessName}`),
@@ -216,7 +217,11 @@ export function appointmentConfirmedEmail(
          ['Tarih', appointmentDate],
          ['Saat', appointmentTime],
        ])}
-       ${muted('Takvimine eklemek için ekteki .ics dosyasını kullanabilirsin.')}`,
+       ${muted('Takvimine eklemek için ekteki .ics dosyasını kullanabilirsin.')}
+       ${cancelUrl
+         ? `${button(cancelUrl, 'Randevuyu iptal et')}
+            ${muted('İptal, randevu saatinden en az 2 saat önce yapılabilir.')}`
+         : ''}`,
     ),
     icsAttachment: { filename: 'randevu.ics', content: icsContent },
   };

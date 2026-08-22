@@ -11,6 +11,26 @@ export interface WhatsAppConfirmationParams {
   businessPhone: string;
   latitude?: number;
   longitude?: number;
+  /**
+   * Misafir iptal baglantisi token'i. Sablonun URL butonuna son ek olarak
+   * gider (https://randvy.com/randevu-iptal/{{1}}). Yalnizca
+   * isCancelButtonTemplateEnabled() acikken gonderilir; bkz. o fonksiyon.
+   */
+  cancelToken?: string;
+}
+
+/**
+ * Onay sablonunda iptal butonu var mi?
+ *
+ * NEDEN ayri bir anahtar: Meta, sablonda OLMAYAN bir buton bileseni
+ * gonderilirse mesaji tumuyle REDDEDER → onay mesajlari kesilir. Eski sablon
+ * (randvy_randevu_onaylandi) butonsuz; yeni sablon (randvy_randevu_onay)
+ * butonlu. Kullanici Meta onayindan sonra sablon adini ve bu anahtari
+ * BIRLIKTE acar. Varsayilan KAPALI.
+ */
+export function isCancelButtonTemplateEnabled(): boolean {
+  const raw = process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_CONFIRMATION_CANCEL_BUTTON?.trim().toLowerCase();
+  return raw === 'true' || raw === '1';
 }
 
 export interface WhatsAppReminderParams {
@@ -174,7 +194,12 @@ async function sendMetaTemplateMessage(
   toPhoneE164: string,
   templateName: string | undefined,
   bodyValues: string[],
-  options: { authenticationCode?: string; headerLocation?: MetaLocationParameter['location'] } = {},
+  options: {
+    authenticationCode?: string;
+    headerLocation?: MetaLocationParameter['location'];
+    /** Dinamik URL butonunun {{1}} son eki (Meta yalnizca son eki alir). */
+    urlButtonSuffix?: string;
+  } = {},
 ): Promise<boolean> {
   const config = getMetaConfig();
   const number = normalizeWhatsAppNumber(toPhoneE164);
@@ -199,12 +224,15 @@ async function sendMetaTemplateMessage(
     });
   }
 
-  if (options.authenticationCode) {
+  // Her iki kullanim da sablondaki TEK dinamik URL butonu (index 0) icindir:
+  // dogrulama sablonunda "kodu kopyala", onay sablonunda "randevuyu iptal et".
+  const urlButtonText = options.authenticationCode ?? options.urlButtonSuffix;
+  if (urlButtonText) {
     components.push({
       type: 'button',
       sub_type: 'url',
       index: '0',
-      parameters: [{ type: 'text', text: options.authenticationCode }],
+      parameters: [{ type: 'text', text: urlButtonText }],
     });
   }
 
@@ -496,6 +524,19 @@ export async function sendAppointmentConfirmationWhatsApp(
   params: WhatsAppConfirmationParams,
 ): Promise<boolean> {
   if (getWhatsAppProvider() === 'meta') {
+    const options: Parameters<typeof sendMetaTemplateMessage>[3] = {};
+    if (typeof params.latitude === 'number' && typeof params.longitude === 'number') {
+      options.headerLocation = {
+        latitude: params.latitude,
+        longitude: params.longitude,
+        name: params.businessName,
+        address: params.addressText || params.businessName,
+      };
+    }
+    // Buton yalnizca butonlu sablon aktifken; aksi halde Meta mesaji reddeder.
+    if (params.cancelToken && isCancelButtonTemplateEnabled()) {
+      options.urlButtonSuffix = params.cancelToken;
+    }
     return sendMetaTemplateMessage(
       params.toPhoneE164,
       process.env.META_WHATSAPP_TEMPLATE_APPOINTMENT_CONFIRMATION,
@@ -509,16 +550,7 @@ export async function sendAppointmentConfirmationWhatsApp(
         params.mapsUrl,
         params.businessPhone,
       ],
-      typeof params.latitude === 'number' && typeof params.longitude === 'number'
-        ? {
-            headerLocation: {
-              latitude: params.latitude,
-              longitude: params.longitude,
-              name: params.businessName,
-              address: params.addressText || params.businessName,
-            },
-          }
-        : {},
+      options,
     );
   }
 

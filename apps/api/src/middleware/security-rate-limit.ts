@@ -115,3 +115,16 @@ export const qrScanRateLimiter = rateLimit({
   message: jsonMessage('Çok fazla QR isteği gönderildi.'),
   keyGenerator: ipKey,
 });
+
+// Misafir iptal baglantisi (GET ozet + POST iptal) — oturumsuz, token ile
+// acik. IP basina siki limit: token tahmin/brute-force denemesi ve otomatik
+// tarama burada durmali; gercek kullanici bir randevu icin 2-3 istek yapar.
+export const appointmentCancelLinkRateLimiter = rateLimit({
+  store: createRateLimitStore('appointment-cancel-link'),
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: jsonMessage('Çok fazla istek gönderildi. Lütfen birkaç dakika sonra tekrar deneyin.'),
+  keyGenerator: ipKey,
+});

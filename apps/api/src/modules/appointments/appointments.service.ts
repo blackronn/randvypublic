@@ -15,6 +15,7 @@ import {
   resolveBusinessScopeOrNull,
 } from '../../lib/appointment-access.js';
 import { assertBusinessMember, isBusinessCustomer } from '../../lib/business-access.js';
+import { recordBusinessChange } from '../../lib/business-audit.js';
 import {
   STAFF_PERMISSIONS,
   assertPermission,
@@ -1698,23 +1699,97 @@ export class AppointmentsService {
       ? AppointmentStatus.CANCELLED_BY_CUSTOMER
       : AppointmentStatus.CANCELLED_BY_BUSINESS;
 
-    const updated = await prisma.$transaction(async (tx) => {
-      const value = await tx.appointment.update({
-        where: { id: appointmentId },
-        data: { status, cancellationReason },
-        include: appointmentInclude,
-      });
-      await packagesService.settleAppointmentInTransaction(tx, appointmentId, 'RELEASE', { userId });
-      return value;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    syncGoogleCalendarAsync(updated.id);
-
     // Manuel/kapıdan randevularda customerId null olabilir → null'a bildirim gönderilmez
     // Müşteri iptal ettiyse → işletmeye (atanan staff veya owner) bildir
     // İşletme iptal ettiyse → müşteriye bildir
     const notifyUserId = isCustomer
       ? (appointment.staff.userId ?? appointment.business.ownerId)
       : appointment.customerId;
+
+    return this.finalizeCancellation({
+      appointmentId,
+      status,
+      cancellationReason,
+      notifyUserId,
+      packageActor: { userId },
+    });
+  }
+
+  /**
+   * Misafir iptal baglantisindan (imzali token) gelen iptal.
+   *
+   * Oturum yok; yetki token'in kendisi (appointment id'yi kanitliyor). Kural
+   * kontrolu (aktif durum + 2 saat) TOKEN'DA DEGIL burada: erteleme
+   * startTime'i degistirebilir, token'a bakmak yetmez. Yan etkiler uygulama
+   * ici musteri iptaliyle AYNI (finalizeCancellation): paket iadesi, takvim
+   * senkronu, isletmeye bildirim. Ek olarak denetim kaydi: isletme "bu
+   * randevuyu kim iptal etti?" diye bakinca "musteri, baglantidan" gorsun.
+   */
+  async cancelByCancelLink(appointmentId: string, cancellationReason: string, customerLabel: string) {
+    const appointment = await getAppointmentOrThrow(appointmentId);
+
+    if (!ACTIVE_STATUSES.includes(appointment.status)) {
+      throw new AppError('Bu randevu iptal edilemez', 400, ErrorCodes.BAD_REQUEST);
+    }
+    const hoursUntil = (appointment.startTime.getTime() - Date.now()) / (1000 * 60 * 60);
+    if (hoursUntil < CANCELLATION_MIN_HOURS) {
+      throw new AppError(
+        `Randevuya ${CANCELLATION_MIN_HOURS} saatten az kaldığı için iptal edilemez`,
+        409,
+        ErrorCodes.CONFLICT,
+      );
+    }
+
+    const result = await this.finalizeCancellation({
+      appointmentId,
+      status: AppointmentStatus.CANCELLED_BY_CUSTOMER,
+      cancellationReason,
+      notifyUserId: appointment.staff.userId ?? appointment.business.ownerId,
+      // Misafirin kullanici hesabi yok; paket zaten olamaz ama RELEASE yine
+      // de calisir (actor'suz). Hesapli musteri baglantidan iptal ederse de
+      // hesabi defterde "aktor" olarak gorunur.
+      packageActor: appointment.customerId ? { userId: appointment.customerId } : undefined,
+    });
+
+    void recordBusinessChange({
+      businessId: appointment.businessId,
+      actor: { userId: null, role: 'SYSTEM' },
+      action: 'appointment.cancelled_by_link',
+      entityType: 'appointment',
+      entityId: appointmentId,
+      entityLabel: customerLabel || 'Musteri',
+      before: { status: appointment.status },
+      after: { status: AppointmentStatus.CANCELLED_BY_CUSTOMER, cancellationReason },
+    });
+
+    return result;
+  }
+
+  /**
+   * Iptal kararindan SONRAKI ortak govde: durum yazimi + paket iadesi (tek
+   * Serializable islem), takvim senkronu, uygulama ici + e-posta/SMS bildirimi.
+   * Hem oturumlu cancel() hem baglantidan cancelByCancelLink() buradan gecer;
+   * yan etkiler iki yolda ayrismasin diye tek yerde.
+   */
+  private async finalizeCancellation(input: {
+    appointmentId: string;
+    status: typeof AppointmentStatus.CANCELLED_BY_CUSTOMER | typeof AppointmentStatus.CANCELLED_BY_BUSINESS;
+    cancellationReason: string;
+    notifyUserId: string | null;
+    packageActor?: { userId: string };
+  }) {
+    const { appointmentId, status, cancellationReason, notifyUserId } = input;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const value = await tx.appointment.update({
+        where: { id: appointmentId },
+        data: { status, cancellationReason },
+        include: appointmentInclude,
+      });
+      await packagesService.settleAppointmentInTransaction(tx, appointmentId, 'RELEASE', input.packageActor);
+      return value;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    syncGoogleCalendarAsync(updated.id);
 
     if (notifyUserId) {
       dispatchInAppNotification({

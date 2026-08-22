@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { body } from 'express-validator';
 import { authenticate, validateRequest } from '../auth/auth.middleware.js';
 import { appointmentsController } from './appointments.controller.js';
+import { guestCancelRouter } from './guest-cancel.routes.js';
 import {
   appointmentIdParamValidator,
   cancelAppointmentValidator,
@@ -17,6 +18,10 @@ import {
 } from '../../middleware/security-rate-limit.js';
 
 export const appointmentsRouter = Router();
+
+// Misafir iptal baglantisi — oturumsuz; `/:id/...` yollarindan ONCE baglanir
+// ki "cancel-link" bir randevu id'si gibi yakalanmasin.
+appointmentsRouter.use('/cancel-link', guestCancelRouter);
 
 appointmentsRouter.post(
   '/',

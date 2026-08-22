@@ -66,9 +66,12 @@ export function appointmentConfirmedSMS(
   date: string,
   time: string,
   serviceName?: string,
+  cancelUrl?: string,
 ): string {
   const svc = serviceName ? ` (${serviceName})` : '';
-  return `Randvy: ${businessName} randevunuz onaylandi.${svc} Tarih: ${date} ${time}. Iptal icin uygulamayi kullanin.`;
+  // Misafirin uygulamasi yok; baglanti verildiyse "uygulamayi kullanin" yerine o gider.
+  const cancelHint = cancelUrl ? `Iptal: ${cancelUrl}` : 'Iptal icin uygulamayi kullanin.';
+  return `Randvy: ${businessName} randevunuz onaylandi.${svc} Tarih: ${date} ${time}. ${cancelHint}`;
 }
 
 /** New appointment waiting for manual approval - for businesses with auto-confirm OFF. */
