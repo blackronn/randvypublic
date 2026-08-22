@@ -4,8 +4,9 @@ import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
-
-const APP_VERSION = '0.1.0';
+// Sabit surum yazisi kaldirildi: Profil sekmesiyle ayni kaynaktan okunur; aksi
+// halde ayni akista "v1.0.4" ve "Sürüm 0.1.0" gibi iki farkli surum gorunuyordu.
+import { APP_VERSION } from '@/constants/app-version';
 
 export default function AboutScreen() {
   const insets = useSafeAreaInsets();

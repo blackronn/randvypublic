@@ -1,4 +1,5 @@
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { APP_VERSION_LABEL } from '@/constants/app-version';
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { ScreenShell } from '@/components/ScreenShell';
@@ -219,7 +220,7 @@ export default function ProfileScreen() {
           icon: 'info',
           iconColor: '#64748b',
           label: 'Hakkında',
-          subtitle: 'Randvy v0.1.0',
+          subtitle: APP_VERSION_LABEL,
           onPress: () => router.push('/profile-about' as any),
         },
         {
@@ -284,7 +285,7 @@ export default function ProfileScreen() {
           </View>
         ))}
 
-        <Text style={s.versionText}>Randvy v0.1.0</Text>
+        <Text style={s.versionText}>{APP_VERSION_LABEL}</Text>
         <View style={{ height: 60 }} />
       </ScrollView>
     </ScreenShell>

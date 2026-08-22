@@ -1,6 +1,6 @@
 import axios from 'axios';
 import * as Application from 'expo-application';
-import Constants from 'expo-constants';
+import { APP_VERSION } from '@/constants/app-version';
 import * as Updates from 'expo-updates';
 import { Platform } from 'react-native';
 import { getSecureItem, setSecureItem } from '@/utils/secure-storage';
@@ -41,7 +41,7 @@ export function getNativeAppInfo(): NativeAppInfo {
   const platform = Platform.OS === 'android' ? 'android' : 'ios';
   return {
     platform,
-    version: Application.nativeApplicationVersion ?? Constants.expoConfig?.version ?? '0.0.0',
+    version: APP_VERSION,
     build: Application.nativeBuildVersion ?? null,
     runtimeVersion: Updates.runtimeVersion ?? null,
     updateId: Updates.updateId ?? null,

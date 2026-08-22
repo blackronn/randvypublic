@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { APP_VERSION_LABEL } from '@/constants/app-version';
 import { ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -70,7 +71,7 @@ function AyarlarScreen() {
           <TouchableOpacity style={styles.row} onPress={() => router.push(href as never)}><View style={[styles.icon, { backgroundColor: `${tint}22` }]}><Feather name={icon} size={20} color={tint} /></View><View style={{ flex: 1 }}><Text style={themed.title}>{t(`business:${title}`)}</Text><Text style={themed.subtitle}>{t(`business:${subtitle}`)}</Text></View><Feather name="chevron-right" size={18} color={colors.textTertiary} /></TouchableOpacity>
           {index < SETTINGS.length - 1 && <View style={[styles.divider, { backgroundColor: colors.border }]} />}
         </View>)}</View>
-        <Text style={[themed.subtitle, styles.version]}>Randvy v0.1.0</Text>
+        <Text style={[themed.subtitle, styles.version]}>{APP_VERSION_LABEL}</Text>
       </ScrollView>
     </View>
   );
