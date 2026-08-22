@@ -19,6 +19,11 @@ import { anonymizeBusinessRecords, anonymizeUserAccount } from '../../lib/accoun
 import { authService } from '../auth/auth.service.js';
 import { hashPassword } from '../../utils/hash.js';
 import { generateUniqueSlug } from '../../utils/slug.js';
+import {
+  addressSnapshot,
+  businessProfileSnapshot,
+  recordBusinessChange,
+} from '../../lib/business-audit.js';
 import { businessOwnerCredentialsSMS, sendSMSOrThrow } from '../../utils/sms.service.js';
 import { notificationsService } from '../notifications/notifications.service.js';
 import { sendAnonymousPushNotification } from '../../utils/push.service.js';
@@ -841,9 +846,10 @@ export class AdminService {
     },
     actorAdminId?: string,
   ) {
+    // Tam satir + adres: isletme denetim kaydina "once" olarak girer.
     const existing = await prisma.business.findUnique({
       where: { id },
-      select: { id: true, name: true },
+      include: { address: true },
     });
     if (!existing) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
 
@@ -916,6 +922,36 @@ export class AdminService {
         changedFields: Object.keys(data),
       },
     });
+
+    // Isletmenin kendi gecmisine de ADMIN rozetiyle dusur: sahip/destek
+    // "bunu kim degistirdi" sorusunu tek listede gorsun.
+    const { address: _ignoredAddress, ...profileData } = data;
+    const sentKeys = Object.keys(profileData).filter(
+      (k) => (profileData as Record<string, unknown>)[k] !== undefined,
+    );
+    if (sentKeys.length > 0) {
+      await recordBusinessChange({
+        businessId: id,
+        actor: { userId: actorAdminId ?? null, role: 'ADMIN' },
+        action: 'business.update',
+        entityType: 'business',
+        entityId: id,
+        entityLabel: business.name,
+        before: businessProfileSnapshot(existing as unknown as Record<string, unknown>, sentKeys),
+        after: businessProfileSnapshot(business as unknown as Record<string, unknown>, sentKeys),
+      });
+    }
+    if (data.address) {
+      await recordBusinessChange({
+        businessId: id,
+        actor: { userId: actorAdminId ?? null, role: 'ADMIN' },
+        action: existing.address ? 'address.update' : 'address.create',
+        entityType: 'address',
+        entityId: id,
+        before: addressSnapshot(existing.address),
+        after: addressSnapshot(business.address),
+      });
+    }
     return business;
   }
 
@@ -1285,13 +1321,28 @@ export class AdminService {
         nextChargeAt: null,
       },
     });
-    await prisma.business.update({ where: { id: businessId }, data: { isActive: false } });
+    const deactivated = await prisma.business.update({
+      where: { id: businessId },
+      data: { isActive: false },
+      select: { name: true, isActive: true },
+    });
     await this.recordAuditLog({
       actorAdminId,
       targetType: AdminAuditTargetType.SUBSCRIPTION,
       targetId: updated.id,
       businessId,
       action: 'subscription.trial.ended',
+    });
+    // Isletme pasife dustu; bunu isletme gecmisinde de gorunur kil.
+    await recordBusinessChange({
+      businessId,
+      actor: { userId: actorAdminId ?? null, role: 'ADMIN' },
+      action: 'business.update',
+      entityType: 'business',
+      entityId: businessId,
+      entityLabel: deactivated.name,
+      before: { isActive: true },
+      after: { isActive: deactivated.isActive },
     });
     return this.serializeSubscription(updated);
   }
@@ -1471,6 +1522,41 @@ export class AdminService {
         actorAdmin: { select: { firstName: true, lastName: true, email: true } },
       },
     });
+  }
+
+  /**
+   * Isletmenin degisiklik gecmisi (BusinessAuditLog), yeni → eski.
+   * Cursor = son kaydin id'si; admin paneli "daha fazla" ile sayfalar.
+   */
+  async listBusinessAuditLogs(
+    businessId: string,
+    query: { limit?: number; cursor?: string; action?: string },
+  ) {
+    const business = await prisma.business.findUnique({ where: { id: businessId }, select: { id: true } });
+    if (!business) throw new AppError('İşletme bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    const limit = Math.min(Math.max(query.limit ?? 50, 1), 200);
+    const rows = await prisma.businessAuditLog.findMany({
+      where: {
+        businessId,
+        ...(query.action ? { action: query.action } : {}),
+      },
+      // Ayni milisaniyede iki kayit olabilir; id ikincil anahtar olarak
+      // cursor'u kararli tutar.
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
+      include: {
+        actorUser: { select: { id: true, firstName: true, lastName: true, email: true } },
+      },
+    });
+
+    const hasMore = rows.length > limit;
+    const items = hasMore ? rows.slice(0, limit) : rows;
+    return {
+      items,
+      nextCursor: hasMore ? items[items.length - 1]!.id : null,
+    };
   }
 
   async listMessageLogs(query: { businessId?: string; channel?: MessageChannel; limit?: number }) {

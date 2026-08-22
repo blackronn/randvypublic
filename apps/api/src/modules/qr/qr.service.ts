@@ -1,5 +1,6 @@
 import { prisma } from '@appointly/database';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { recordBusinessChange } from '../../lib/business-audit.js';
 
 /**
  * Baskı-öncesi QR kod sistemi.
@@ -114,10 +115,10 @@ export class QrService {
    * QR'a atanmış işletmenin Google yorum linkini güncelle (null → linki kaldır).
    * Link işletmede tutulur; baskılı /q/{code}/puanla adresi her zaman güncel linke yönlenir.
    */
-  async setReviewUrl(code: string, googleReviewUrl: string | null) {
+  async setReviewUrl(code: string, googleReviewUrl: string | null, adminId?: string) {
     const qr = await prisma.qrCode.findUnique({
       where: { code },
-      select: { businessId: true },
+      select: { businessId: true, business: { select: { name: true, googleReviewUrl: true } } },
     });
     if (!qr) throw new AppError('QR kod bulunamadı', 404, ErrorCodes.NOT_FOUND);
     if (!qr.businessId)
@@ -126,6 +127,19 @@ export class QrService {
     await prisma.business.update({
       where: { id: qr.businessId },
       data: { googleReviewUrl },
+    });
+
+    // googleReviewUrl isletme profil alani: admin degistirince isletme
+    // gecmisinde de gorunsun (diger profil alanlariyla ayni iz).
+    await recordBusinessChange({
+      businessId: qr.businessId,
+      actor: { userId: adminId ?? null, role: 'ADMIN' },
+      action: 'business.update',
+      entityType: 'business',
+      entityId: qr.businessId,
+      entityLabel: qr.business?.name ?? null,
+      before: { googleReviewUrl: qr.business?.googleReviewUrl ?? null },
+      after: { googleReviewUrl },
     });
 
     return prisma.qrCode.findUnique({

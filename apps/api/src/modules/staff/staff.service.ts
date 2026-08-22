@@ -14,6 +14,7 @@ import {
 import { hashPassword } from '../../utils/hash.js';
 import { normalizePhone } from '../../utils/phone.js';
 import { randomInt } from 'node:crypto';
+import { hoursSnapshot, recordBusinessChange, resolveAuditActor } from '../../lib/business-audit.js';
 
 function decimalToNumber(value: { toNumber(): number } | number): number {
   return typeof value === 'number' ? value : value.toNumber();
@@ -558,6 +559,10 @@ export class StaffService {
     const existing = await prisma.staff.findFirst({ where: { id: staffId, businessId } });
     if (!existing) throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
 
+    // Denetim: 7 gunluk tablo once/sonra tamami tutulur (kim degistirdi sorusu
+    // ozellikle personelin kendi saatini kisaltmasinda onemli).
+    const previousHours = await prisma.staffWorkHour.findMany({ where: { staffId } });
+
     await prisma.$transaction(
       hours.map((h) =>
         prisma.staffWorkHour.upsert({
@@ -568,10 +573,24 @@ export class StaffService {
       ),
     );
 
-    return prisma.staffWorkHour.findMany({
+    const nextHours = await prisma.staffWorkHour.findMany({
       where: { staffId },
       orderBy: { dayOfWeek: 'asc' },
     });
+
+    await recordBusinessChange({
+      businessId,
+      actor: resolveAuditActor(userId, role, scope),
+      action: 'staff_hours.update',
+      entityType: 'staff_hours',
+      entityId: staffId,
+      entityLabel: `${existing.firstName} ${existing.lastName}`.trim(),
+      before: hoursSnapshot(previousHours),
+      after: hoursSnapshot(nextHours),
+      diff: false,
+    });
+
+    return nextHours;
   }
 
   /**

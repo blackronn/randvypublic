@@ -6,8 +6,9 @@ import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type ApiSuccess } from '@/lib/api';
 import { Header } from '@/components/layout/Header';
+import { BusinessChangeHistory } from './BusinessChangeHistory';
 
-type TabKey = 'general' | 'subscription' | 'notes' | 'support' | 'history';
+type TabKey = 'general' | 'subscription' | 'notes' | 'support' | 'history' | 'changes';
 
 interface BusinessDetail {
   id: string;
@@ -54,6 +55,7 @@ const tabs: Array<{ key: TabKey; label: string }> = [
   { key: 'notes', label: 'Notlar' },
   { key: 'support', label: 'Destek' },
   { key: 'history', label: 'Gecmis' },
+  { key: 'changes', label: 'Degisiklik Gecmisi' },
 ];
 
 export default function BusinessDetailPage() {
@@ -450,6 +452,8 @@ export default function BusinessDetailPage() {
           </section>
         </div>
       )}
+
+      {tab === 'changes' && <BusinessChangeHistory businessId={id} />}
     </div>
   );
 }

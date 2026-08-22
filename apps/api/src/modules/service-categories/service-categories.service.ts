@@ -6,6 +6,7 @@ import {
   STAFF_PERMISSIONS,
 } from '../../lib/staff-permissions.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { recordBusinessChange, resolveAuditActor } from '../../lib/business-audit.js';
 
 export interface CreateCategoryInput {
   name: string;
@@ -40,6 +41,8 @@ async function assertCanManageCategories(businessId: string, userId: string, rol
   await assertBusinessMember(businessId, userId, role);
   const scope = await resolveViewerScope(businessId, userId, role);
   assertPermission(scope, STAFF_PERMISSIONS.CATEGORIES_MANAGE);
+  // Denetim aktoru icin scope geri verilir (ikinci kez cozmeye gerek kalmasin).
+  return scope;
 }
 
 export class ServiceCategoriesService {
@@ -84,7 +87,7 @@ export class ServiceCategoriesService {
     role: string,
     data: UpdateCategoryInput,
   ) {
-    await assertCanManageCategories(businessId, userId, role);
+    const scope = await assertCanManageCategories(businessId, userId, role);
 
     const existing = await prisma.serviceCategory.findFirst({
       where: { id: categoryId, businessId },
@@ -96,7 +99,15 @@ export class ServiceCategoriesService {
     const sectionChanged =
       data.sectionId !== undefined && data.sectionId !== existing.sectionId;
 
-    return prisma.$transaction(async (tx) => {
+    // Denetim: bolum degisince tasinacak hizmetler (guncellemeden once okunur).
+    const movedServices = sectionChanged
+      ? await prisma.service.findMany({
+          where: { businessId, categoryId },
+          select: { id: true, name: true, sectionId: true },
+        })
+      : [];
+
+    const result = await prisma.$transaction(async (tx) => {
       const updated = await tx.serviceCategory.update({
         where: { id: categoryId },
         data: {
@@ -119,20 +130,66 @@ export class ServiceCategoriesService {
 
       return updated;
     });
+
+    // Transaction disinda: kategoriyle birlikte tasinan hizmetler de gecmiste
+    // gorunsun; tek tek "bolum degisti" kaydiyla ayni iz.
+    for (const svc of movedServices) {
+      if (svc.sectionId === (data.sectionId ?? null)) continue;
+      await recordBusinessChange({
+        businessId,
+        actor: resolveAuditActor(userId, role, scope),
+        action: 'service.move_section',
+        entityType: 'service',
+        entityId: svc.id,
+        entityLabel: svc.name,
+        before: { sectionId: svc.sectionId },
+        after: { sectionId: data.sectionId ?? null },
+      });
+    }
+
+    return result;
   }
 
   async remove(businessId: string, categoryId: string, userId: string, role: string) {
-    await assertCanManageCategories(businessId, userId, role);
+    const scope = await assertCanManageCategories(businessId, userId, role);
 
     const existing = await prisma.serviceCategory.findFirst({
       where: { id: categoryId, businessId },
     });
     if (!existing) throw new AppError('Kategori bulunamadı', 404, ErrorCodes.NOT_FOUND);
 
+    // Denetim: silmeyle kategorisiz kalacak hizmetler (SetNull oncesi okunur).
+    const orphaned = await prisma.service.findMany({
+      where: { businessId, categoryId },
+      select: { id: true, name: true },
+    });
+
     // Hizmetlerin categoryId'si onDelete: SetNull ile bosalir; sectionId ise
     // AYNEN KALIR. Istenen davranis bu: hizmet kategorisini kaybeder ama
     // bolumunde durur, arayuzde "Erkek Bolumu > (kategorisiz)" altinda gorunur.
     await prisma.serviceCategory.delete({ where: { id: categoryId } });
+
+    await recordBusinessChange({
+      businessId,
+      actor: resolveAuditActor(userId, role, scope),
+      action: 'category.delete',
+      entityType: 'category',
+      entityId: categoryId,
+      entityLabel: existing.name,
+      before: { name: existing.name, sectionId: existing.sectionId, serviceCount: orphaned.length },
+    });
+    for (const svc of orphaned) {
+      await recordBusinessChange({
+        businessId,
+        actor: resolveAuditActor(userId, role, scope),
+        action: 'service.update',
+        entityType: 'service',
+        entityId: svc.id,
+        entityLabel: svc.name,
+        before: { categoryId },
+        after: { categoryId: null },
+      });
+    }
 
     return { deleted: true };
   }

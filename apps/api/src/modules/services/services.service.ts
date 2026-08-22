@@ -7,6 +7,11 @@ import {
   STAFF_PERMISSIONS,
 } from '../../lib/staff-permissions.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
+import {
+  recordBusinessChange,
+  resolveAuditActor,
+  serviceSnapshot,
+} from '../../lib/business-audit.js';
 
 function decimalToNumber(value: { toNumber(): number } | number): number {
   return typeof value === 'number' ? value : value.toNumber();
@@ -233,6 +238,17 @@ export class ServicesService {
       return created;
     });
 
+    // Transaction disinda: denetim kaydi hatasi hizmet olusturmayi geri almasin.
+    await recordBusinessChange({
+      businessId,
+      actor: resolveAuditActor(userId, role, scope),
+      action: 'service.create',
+      entityType: 'service',
+      entityId: service.id,
+      entityLabel: service.name,
+      after: serviceSnapshot(service),
+    });
+
     return serializeService(service);
   }
 
@@ -283,6 +299,17 @@ export class ServicesService {
       include: { category: { select: { id: true, name: true, icon: true } } },
     });
 
+    await recordBusinessChange({
+      businessId,
+      actor: resolveAuditActor(userId, role, scope),
+      action: 'service.update',
+      entityType: 'service',
+      entityId: service.id,
+      entityLabel: service.name,
+      before: serviceSnapshot(existing),
+      after: serviceSnapshot(service),
+    });
+
     return serializeService(service);
   }
 
@@ -304,11 +331,17 @@ export class ServicesService {
 
     const owned = await prisma.service.findMany({
       where: { id: { in: unique }, businessId },
-      select: { id: true },
+      select: { id: true, name: true, sortOrder: true },
     });
     if (owned.length !== unique.length) {
       throw new AppError('Sıralanacak hizmetlerden bazıları bulunamadı', 404, ErrorCodes.NOT_FOUND);
     }
+    // Denetim icin eski sira: ad listesi olarak (id'ler admin'e bir sey soylemez).
+    const byId = new Map(owned.map((s) => [s.id, s]));
+    const previousOrder = [...owned]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((s) => s.name);
+    const nextOrder = unique.map((id) => byId.get(id)?.name ?? id);
 
     await prisma.$transaction([
       ...unique.map((id, index) =>
@@ -320,6 +353,16 @@ export class ServicesService {
         data: { sortOrder: unique.length },
       }),
     ]);
+
+    await recordBusinessChange({
+      businessId,
+      actor: resolveAuditActor(userId, role, scope),
+      action: 'service.reorder',
+      entityType: 'service_order',
+      entityId: businessId,
+      before: { order: previousOrder },
+      after: { order: nextOrder },
+    });
 
     return this.fetchAll(businessId);
   }
@@ -366,6 +409,17 @@ export class ServicesService {
       data: { isActive: false },
     });
 
+    await recordBusinessChange({
+      businessId,
+      actor: resolveAuditActor(userId, role, scope),
+      action: 'service.deactivate',
+      entityType: 'service',
+      entityId: service.id,
+      entityLabel: service.name,
+      before: serviceSnapshot(existing),
+      after: serviceSnapshot(service),
+    });
+
     return serializeService(service);
   }
 
@@ -385,9 +439,9 @@ export class ServicesService {
     const scope = await resolveViewerScope(businessId, userId, role);
     assertPermission(scope, STAFF_PERMISSIONS.SERVICES_MANAGE);
 
+    // Tam satir: silinince geriye yalnizca denetim kaydindaki snapshot kalir.
     const existing = await prisma.service.findFirst({
       where: { id: serviceId, businessId },
-      select: { id: true, name: true },
     });
     if (!existing) {
       throw new AppError('Hizmet bulunamadı', 404, ErrorCodes.NOT_FOUND);
@@ -414,6 +468,16 @@ export class ServicesService {
     }
 
     await prisma.service.delete({ where: { id: existing.id } });
+
+    await recordBusinessChange({
+      businessId,
+      actor: resolveAuditActor(userId, role, scope),
+      action: 'service.delete',
+      entityType: 'service',
+      entityId: existing.id,
+      entityLabel: existing.name,
+      before: serviceSnapshot(existing),
+    });
 
     return { id: existing.id, name: existing.name };
   }
@@ -458,10 +522,31 @@ export class ServicesService {
       throw new AppError('Taşınacak hizmetlerden bazıları bulunamadı', 404, ErrorCodes.NOT_FOUND);
     }
 
+    // Denetim icin eski bolumler: toplu tasima da "kim, neyi, nereden nereye"
+    // sorusuna cevap vermeli; tek tek update ile ayni izi birakir.
+    const movedBefore = await prisma.service.findMany({
+      where: { id: { in: unique }, businessId },
+      select: { id: true, name: true, sectionId: true },
+    });
+
     await prisma.service.updateMany({
       where: { id: { in: unique }, businessId },
       data: { sectionId },
     });
+
+    for (const svc of movedBefore) {
+      if (svc.sectionId === sectionId) continue;
+      await recordBusinessChange({
+        businessId,
+        actor: resolveAuditActor(userId, role, scope),
+        action: 'service.move_section',
+        entityType: 'service',
+        entityId: svc.id,
+        entityLabel: svc.name,
+        before: { sectionId: svc.sectionId },
+        after: { sectionId },
+      });
+    }
 
     return this.fetchAll(businessId);
   }

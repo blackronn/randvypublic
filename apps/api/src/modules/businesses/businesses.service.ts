@@ -20,6 +20,14 @@ import { generateAvailableSlots } from './availability-slots.js';
 import { canUseBusinessWhatsApp } from './business-whatsapp-settings.js';
 import { resolveCampaignPrice } from '../campaigns/campaign-pricing.js';
 import { turkishSearchVariants } from '../../utils/turkish-search.js';
+import { buildGeocodeQuery, geocodeAddress, isGeocodingConfigured } from '../places/geocoding.js';
+import {
+  addressSnapshot,
+  businessProfileSnapshot,
+  hoursSnapshot,
+  recordBusinessChange,
+  resolveAuditActor,
+} from '../../lib/business-audit.js';
 
 export interface ListBusinessesQuery {
   category?: string;
@@ -35,6 +43,15 @@ export interface ListBusinessesQuery {
   time?: string;
 }
 
+export interface BusinessAddressInput {
+  street: string;
+  city: string;
+  district?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  postalCode?: string | null;
+}
+
 export interface CreateBusinessInput {
   name: string;
   description?: string;
@@ -42,14 +59,42 @@ export interface CreateBusinessInput {
   phone: string;
   email?: string;
   website?: string;
-  address: {
-    street: string;
-    city: string;
-    district?: string;
-    latitude?: number | null;
-    longitude?: number | null;
-    postalCode?: string;
+  address: BusinessAddressInput;
+}
+
+/**
+ * Istemciden gelen adresi BusinessAddress satirina cevirir. Hem kayit (create)
+ * hem adres guncelleme (updateAddress) bunu kullanir; alan listesi tek yerde
+ * dursun ki biri posta kodunu yazarken digeri unutmasin.
+ */
+function toAddressRow(input: BusinessAddressInput) {
+  return {
+    street: input.street,
+    city: input.city,
+    district: input.district ?? null,
+    postalCode: input.postalCode ?? null,
+    latitude: input.latitude ?? null,
+    longitude: input.longitude ?? null,
   };
+}
+
+/**
+ * Koordinat gelmediyse sunucu tarafinda geocode dener. Anahtar yoksa ya da
+ * servis cevap vermezse adres koordinatsiz kalir — adres kaydini Google'a
+ * bagimli kilmak istemiyoruz; harita/mesafe ozellikleri zaten lat/lng null
+ * durumunu tolere ediyor.
+ */
+async function withGeocodedCoordinates(input: BusinessAddressInput): Promise<BusinessAddressInput> {
+  const hasCoords = input.latitude != null && input.longitude != null;
+  if (hasCoords || !isGeocodingConfigured()) return input;
+  try {
+    const result = await geocodeAddress(buildGeocodeQuery(input));
+    if (!result) return input;
+    return { ...input, latitude: result.latitude, longitude: result.longitude };
+  } catch (err) {
+    console.warn('[businesses] adres geocode edilemedi, koordinatsiz kaydediliyor:', err);
+    return input;
+  }
 }
 
 export interface BusinessHourInput {
@@ -453,15 +498,7 @@ export class BusinessesService {
       });
 
       const address = await tx.businessAddress.create({
-        data: {
-          businessId: business.id,
-          street: data.address.street,
-          city: data.address.city,
-          district: data.address.district,
-          latitude: data.address.latitude,
-          longitude: data.address.longitude,
-          postalCode: data.address.postalCode,
-        },
+        data: { businessId: business.id, ...toAddressRow(data.address) },
       });
 
       // Owner'ı otomatik olarak staff (personel) olarak ekle.
@@ -542,7 +579,28 @@ export class BusinessesService {
       }
     }
 
-    return prisma.business.update({
+    // Denetim kaydi icin yalnizca gonderilen alanlarin eski degeri okunur;
+    // kismi PUT'ta gonderilmeyenler diff'e gurultu olarak girmesin.
+    // Yalnizca bu ucun GERCEKTEN yazdigi alanlar: govde dogrulayici bilinmeyen
+    // anahtari (orn. categoryId) ayiklamaz; listeye girerse before'da olmayip
+    // after'da olur ve degismemis deger "degisti" diye kaydedilirdi.
+    const updatableKeys = [
+      'name', 'description', 'phone', 'email', 'website', 'avatarUrl', 'coverUrl',
+      'whatsappConfirmationEnabled', 'whatsappReminderEnabled',
+    ] as const;
+    const sentKeys = updatableKeys.filter((k) => data[k] !== undefined);
+    const previous = sentKeys.length > 0
+      ? await prisma.business.findUnique({
+          where: { id: businessId },
+          select: {
+            name: true, description: true, phone: true, email: true, website: true,
+            avatarUrl: true, coverUrl: true,
+            whatsappConfirmationEnabled: true, whatsappReminderEnabled: true,
+          },
+        })
+      : null;
+
+    const updated = await prisma.business.update({
       where: { id: businessId },
       data: {
         ...(data.name !== undefined && { name: data.name }),
@@ -560,6 +618,59 @@ export class BusinessesService {
         address: true,
       },
     });
+
+    if (previous) {
+      await recordBusinessChange({
+        businessId,
+        actor: resolveAuditActor(userId, role, scope),
+        action: 'business.update',
+        entityType: 'business',
+        entityId: businessId,
+        entityLabel: updated.name,
+        before: businessProfileSnapshot(previous, sentKeys),
+        after: businessProfileSnapshot(updated as unknown as Record<string, unknown>, sentKeys),
+      });
+    }
+
+    return updated;
+  }
+
+  /**
+   * PUT /businesses/:id/address — adres tam kayit olarak degistirilir.
+   * Yetki update() ile ayni (isletme bilgisi ekraninin parcasi). slug,
+   * isApproved, categoryId bu ucta dokunulmaz; yalnizca adres satiri degisir.
+   * Eski isletmelerde adres satiri eksik olabildiginden upsert.
+   */
+  async updateAddress(
+    businessId: string,
+    userId: string,
+    role: string,
+    data: BusinessAddressInput,
+  ) {
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    assertPermission(scope, STAFF_PERMISSIONS.SETTINGS_MANAGE);
+
+    const row = toAddressRow(await withGeocodedCoordinates(data));
+    // Eski isletmede adres satiri hic olmayabilir → before null, "olusturuldu".
+    const previous = await prisma.businessAddress.findUnique({ where: { businessId } });
+    const saved = await prisma.businessAddress.upsert({
+      where: { businessId },
+      update: row,
+      create: { businessId, ...row },
+    });
+
+    await recordBusinessChange({
+      businessId,
+      actor: resolveAuditActor(userId, role, scope),
+      action: previous ? 'address.update' : 'address.create',
+      entityType: 'address',
+      entityId: businessId,
+      before: addressSnapshot(previous),
+      after: addressSnapshot(saved),
+    });
+
+    return saved;
   }
 
   async getHours(businessId: string, userId: string, role: string) {
@@ -601,6 +712,12 @@ export class BusinessesService {
       );
     }
 
+    // Denetim: saatler 7 satirlik kucuk tablo; once/sonra tamami tutulur.
+    const previousHours = await prisma.businessHour.findMany({
+      where: { businessId },
+      orderBy: { dayOfWeek: 'asc' },
+    });
+
     await prisma.$transaction(
       hours.map((hour) =>
         prisma.businessHour.upsert({
@@ -626,10 +743,23 @@ export class BusinessesService {
       ),
     );
 
-    return prisma.businessHour.findMany({
+    const nextHours = await prisma.businessHour.findMany({
       where: { businessId },
       orderBy: { dayOfWeek: 'asc' },
     });
+
+    await recordBusinessChange({
+      businessId,
+      actor: resolveAuditActor(userId, role, scope),
+      action: 'hours.update',
+      entityType: 'hours',
+      entityId: businessId,
+      before: hoursSnapshot(previousHours),
+      after: hoursSnapshot(nextHours),
+      diff: false,
+    });
+
+    return nextHours;
   }
 
   async getAvailability(
