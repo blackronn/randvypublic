@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { APP_VERSION_LABEL } from '@/constants/app-version';
 import {
   Alert,
   Image,
@@ -336,6 +337,61 @@ function BusinessProfileScreen() {
           ) : null}
         </View>
 
+        {/* ── Iletisim & Adres (salt okunur) ──
+            Menu bu ekrani "adres, iletisim" diye tanitiyor; duzenleme ayri
+            ekranda (isletme-bilgileri) cunku formun adres+harita adimi uzun.
+            Kategori/slug/puan burada kalir, slug asla degismez. */}
+        <View style={s.accountSection}>
+          <Text style={s.sectionTitle}>İletişim &amp; Adres</Text>
+          <View style={s.accountCard}>
+            <View style={s.accountRow}>
+              <Feather name="phone" size={16} color={colors.textTertiary} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.accountLabel}>Telefon</Text>
+                <Text style={s.accountValue}>{business?.phone || '—'}</Text>
+              </View>
+            </View>
+            <View style={s.accountRow}>
+              <Feather name="mail" size={16} color={colors.textTertiary} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.accountLabel}>E-posta</Text>
+                <Text style={s.accountValue}>{business?.email || '—'}</Text>
+              </View>
+            </View>
+            <View style={s.accountRow}>
+              <Feather name="globe" size={16} color={colors.textTertiary} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.accountLabel}>Web sitesi</Text>
+                <Text style={s.accountValue} numberOfLines={1}>{business?.website || '—'}</Text>
+              </View>
+            </View>
+            <View style={[s.accountRow, { borderBottomWidth: 0 }]}>
+              <Feather name="map-pin" size={16} color={colors.textTertiary} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.accountLabel}>Adres</Text>
+                <Text style={s.accountValue}>
+                  {[business?.address?.street, business?.address?.district, business?.address?.city]
+                    .filter(Boolean)
+                    .join(', ') || '—'}
+                </Text>
+                {business?.address && business.address.latitude == null && (
+                  <Text style={s.accountHint}>Harita konumu seçilmemiş</Text>
+                )}
+              </View>
+            </View>
+          </View>
+          {canEditSettings && (
+            <TouchableOpacity
+              style={s.accountAction}
+              onPress={() => router.push('/business-panel/isletme-bilgileri' as any)}
+            >
+              <Feather name="edit-2" size={16} color={colors.primary} />
+              <Text style={s.accountActionText}>Bilgileri Düzenle</Text>
+              <Feather name="chevron-right" size={16} color={colors.textTertiary} />
+            </TouchableOpacity>
+          )}
+        </View>
+
         {/* ── Galeri ── */}
         {(canManageGallery || (galleryImages && galleryImages.length > 0)) && (
           <View style={s.gallerySection}>
@@ -452,7 +508,7 @@ function BusinessProfileScreen() {
           </TouchableOpacity>
         </View>
 
-        <Text style={s.version}>Randvy v0.1.0</Text>
+        <Text style={s.version}>{APP_VERSION_LABEL}</Text>
       </ScrollView>
 
       {/* ── Floating Settings Button ── */}
@@ -675,6 +731,7 @@ const s = StyleSheet.create({
   },
   accountLabel: { fontSize: fontSize.xs, color: colors.textTertiary, marginBottom: 1 },
   accountValue: { fontSize: fontSize.sm, color: colors.textPrimary, fontWeight: fontWeight.medium },
+  accountHint: { fontSize: fontSize.xs, color: colors.warning, marginTop: 2 },
   accountAction: {
     flexDirection: 'row',
     alignItems: 'center',

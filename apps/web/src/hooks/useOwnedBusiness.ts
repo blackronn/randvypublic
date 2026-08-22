@@ -15,7 +15,15 @@ export interface OwnedBusinessSummary {
   avgRating: number;
   reviewCount: number;
   category?: { id: string; name: string; slug: string };
-  address?: { street: string; city: string; district?: string | null } | null;
+  /** `/api/auth/me` BusinessAddress satırının tamamını döner (profil formu bunu doldurur). */
+  address?: {
+    street: string;
+    city: string;
+    district?: string | null;
+    postalCode?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+  } | null;
   isApproved?: boolean;
   /** `/api/auth/me` işletme kaydını `include` ile döndüğü için bu bayraklar da gelir. */
   whatsappConfirmationEnabled?: boolean;

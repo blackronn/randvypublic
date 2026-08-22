@@ -6,6 +6,8 @@ export interface OwnedBusiness {
   name: string;
   slug: string;
   phone: string;
+  email?: string | null;
+  website?: string | null;
   description?: string | null;
   avatarUrl?: string | null;
   coverUrl?: string | null;
@@ -19,6 +21,11 @@ export interface OwnedBusiness {
     street: string;
     city: string;
     district?: string | null;
+    // /api/auth/me adres satirinin tamamini donuyor (address: true);
+    // Isletme Bilgileri duzenleme ekrani formu buradan dolduruyor.
+    postalCode?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
   } | null;
 }
 

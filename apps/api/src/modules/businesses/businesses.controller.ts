@@ -54,6 +54,16 @@ export class BusinessesController {
     sendSuccess(res, business, 200, 'İşletme güncellendi');
   });
 
+  updateAddress = asyncHandler(async (req: Request, res: Response) => {
+    const address = await businessesService.updateAddress(
+      req.params.id,
+      req.user!.userId,
+      req.user!.role,
+      req.body,
+    );
+    sendSuccess(res, address, 200, 'Adres güncellendi');
+  });
+
   updateHours = asyncHandler(async (req: Request, res: Response) => {
     const hours = await businessesService.updateHours(
       req.params.id,

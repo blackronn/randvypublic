@@ -29,12 +29,14 @@ import { portfolioRouter } from './portfolio.routes.js';
 import { campaignsRouter } from '../campaigns/campaigns.routes.js';
 import { timeOffRouter } from '../time-off/time-off.routes.js';
 import { packagesRouter } from '../packages/packages.routes.js';
+import { deletionRequestRouter } from '../deletion-requests/deletion-requests.routes.js';
 import { businessesController } from './businesses.controller.js';
 import {
   availabilityValidator,
   createBusinessValidator,
   listBusinessesValidator,
   slugParamValidator,
+  updateBusinessAddressValidator,
   updateBusinessValidator,
   updateHoursValidator,
 } from './businesses.validators.js';
@@ -203,6 +205,16 @@ businessesRouter.get(
   '/:id/hours',
   authenticate,
   businessesController.getHours,
+);
+
+// Adres ayri uc: PUT /:id isletme bilgisini kismi gunceller, adres ise tam
+// kayit olarak degisir (koordinat yoksa sunucu geocode eder). '/:id'den ONCE.
+businessesRouter.put(
+  '/:id/address',
+  authenticate,
+  updateBusinessAddressValidator,
+  validateRequest,
+  businessesController.updateAddress,
 );
 
 businessesRouter.put(
@@ -506,6 +518,8 @@ businessesRouter.use('/:businessId/feedback', feedbackRouter);
 businessesRouter.use('/:businessId/customers', customersRouter);
 businessesRouter.use('/:businessId/time-off', timeOffRouter);
 businessesRouter.use('/:businessId/packages', packagesRouter);
+// Isletme silme: dogrudan silinmez, admin onayli talep (bkz. deletion-requests).
+businessesRouter.use('/:businessId/deletion-request', deletionRequestRouter);
 
 // ─── Slug route EN SONA — diğer /:param route'larını gölgelemesin ─────────────
 businessesRouter.get(

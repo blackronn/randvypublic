@@ -54,6 +54,26 @@ export const updateBusinessValidator = [
   body('whatsappReminderEnabled').optional().isBoolean(),
 ];
 
+// PUT /businesses/:id/address — tam kayit (PUT semantigi), kayit akisindaki
+// address.* kurallariyla ayni. country istemciden alinmaz (TR sabit).
+export const updateBusinessAddressValidator = [
+  param('id').isUUID(),
+  body('street').trim().notEmpty().isLength({ max: 300 }),
+  body('city').trim().notEmpty().isLength({ max: 100 }),
+  body('district').optional({ values: 'null' }).isString().trim().isLength({ max: 100 }),
+  body('postalCode').optional({ values: 'null' }).isString().trim().isLength({ max: 20 }),
+  body('latitude').optional({ values: 'null' }).isFloat({ min: -90, max: 90 }).toFloat(),
+  body('longitude').optional({ values: 'null' }).isFloat({ min: -180, max: 180 }).toFloat(),
+  // Tek koordinat anlamsiz: ya ikisi de gelir ya hicbiri (sunucu geocode eder).
+  body('longitude').custom((value, { req }) => {
+    const lat = req.body?.latitude;
+    const hasLat = lat !== undefined && lat !== null;
+    const hasLng = value !== undefined && value !== null;
+    if (hasLat !== hasLng) throw new Error('latitude ve longitude birlikte gönderilmelidir');
+    return true;
+  }),
+];
+
 export const updateHoursValidator = [
   param('id').isUUID(),
   body('hours')

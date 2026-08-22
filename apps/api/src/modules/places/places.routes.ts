@@ -4,11 +4,11 @@ import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { validateRequest } from '../auth/auth.middleware.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { placesRateLimiter } from '../../middleware/security-rate-limit.js';
+import { geocodeAddress, isGeocodingConfigured } from './geocoding.js';
 
 export const placesRouter = Router();
 
 const PLACES_NEW_API = 'https://places.googleapis.com/v1/places';
-const GEOCODING_API = 'https://maps.googleapis.com/maps/api/geocode/json';
 
 placesRouter.get(
   '/geocode',
@@ -16,28 +16,12 @@ placesRouter.get(
   [query('address').trim().isLength({ min: 5, max: 300 })],
   validateRequest,
   asyncHandler(async (req, res) => {
-    const apiKey = process.env.GOOGLE_PLACES_API_KEY;
-    if (!apiKey) {
+    if (!isGeocodingConfigured()) {
       res.status(500).json({ success: false, error: 'Google Places API key eksik' });
       return;
     }
-    const address = req.query.address as string;
-    const response = await fetch(
-      `${GEOCODING_API}?address=${encodeURIComponent(address)}&region=tr&language=tr&key=${encodeURIComponent(apiKey)}`,
-    );
-    if (!response.ok) {
-      throw new AppError('Adres çözümleme servisine ulaşılamadı', 502, ErrorCodes.SERVICE_UNAVAILABLE);
-    }
-    const data = await response.json() as {
-      status?: string;
-      results?: { formatted_address?: string; geometry?: { location?: { lat?: number; lng?: number } } }[];
-    };
-    const first = data.results?.[0];
-    const lat = first?.geometry?.location?.lat;
-    const lng = first?.geometry?.location?.lng;
-    sendSuccess(res, typeof lat === 'number' && typeof lng === 'number'
-      ? { latitude: lat, longitude: lng, formattedAddress: first?.formatted_address ?? address }
-      : null);
+    // Cagri mantigi geocoding.ts'de; isletme adres guncelleme akisi da ayni yardimciyi kullaniyor.
+    sendSuccess(res, await geocodeAddress(req.query.address as string));
   }),
 );
 
