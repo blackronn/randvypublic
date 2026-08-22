@@ -166,7 +166,19 @@ async function sendMetaPayload(payload: Record<string, unknown>): Promise<boolea
     );
 
     if (!res.ok) {
-      console.error('[meta-whatsapp] Gonderim reddedildi:', res.status);
+      // Yalnizca HTTP kodu yazilinca "400" hangi hata bilinmiyordu (sablon yok mu,
+      // onaysiz mi, parametre sayisi mi). Meta'nin hata kodu ve mesaji loglanir;
+      // alici numara loglanmaz.
+      let detail = '';
+      try {
+        const body = await res.json() as { error?: { code?: number; message?: string; error_data?: { details?: string } } };
+        detail = [body.error?.code, body.error?.message, body.error?.error_data?.details]
+          .filter(Boolean)
+          .join(' | ');
+      } catch {
+        // Govde JSON degilse kodla yetin.
+      }
+      console.error('[meta-whatsapp] Gonderim reddedildi:', res.status, detail || '(detay yok)', 'sablon:', String(payload.template && (payload.template as { name?: string }).name) || '-');
       return false;
     }
 

@@ -136,10 +136,19 @@ export async function deliverAppointmentConfirmation(
   const cancelLink = buildAppointmentCancelLink(input.appointmentId, input.startTime);
   const fallbackCancelUrl = canPush ? undefined : cancelLink?.url;
 
+  // Atlama nedeni LOGLANIR: WhatsApp gitmeyince log tamamen sessiz kaliyordu ve
+  // "sablon mu, abonelik mi, push mu" sorusu ancak tahminle cevaplaniyordu.
+  // Telefon numarasi yazilmaz; yalnizca randevu kimligi ve neden.
+  const skip = (reason: string): false => {
+    console.log(`[whatsapp-onay] atlandi (${reason}) randevu=${input.appointmentId}`);
+    return false;
+  };
+
   const trySendWhatsApp = async (): Promise<boolean> => {
-    if (!whatsappAllowed) return false;
-    if ((canPush && !input.sendWhatsAppAlongsidePush) || input.suppressPaidCustomerChannels) return false;
-    if (!input.customerPhone) return false;
+    if (!whatsappAllowed) return skip('isletmede whatsapp kapali ya da abonelik gecersiz');
+    if (input.suppressPaidCustomerChannels) return skip('ucretli kanallar bastirilmis');
+    if (canPush && !input.sendWhatsAppAlongsidePush) return skip('musteri push aliyor, uygulama bildirimi gitti');
+    if (!input.customerPhone) return skip('musteri telefonu yok');
     return sendAppointmentConfirmationWhatsApp({
       toPhoneE164: input.customerPhone,
       customerName: input.customerName,
