@@ -19,6 +19,7 @@ interface CancelLinkData {
   appointment: {
     businessName: string;
     businessPhone: string | null;
+    businessSlug: string;
     serviceNames: string[];
     staffName: string;
     startTime: string;
@@ -82,15 +83,19 @@ function AppointmentSummary({ a }: { a: CancelLinkData['appointment'] }) {
   );
 }
 
-function PhoneButton({ phone }: { phone: string | null }) {
+function PhoneButton({ phone, variant = 'primary' }: { phone: string | null; variant?: 'primary' | 'secondary' }) {
   if (!phone) {
     return <p className="text-sm text-ink-dim">İşletmenin telefon numarası kayıtlı değil.</p>;
   }
   // Mobilde tek dokunuşla arama: büyük dokunma hedefi (h-14).
+  // secondary: yaninda "Yeni randevu al" gibi birincil bir eylem varken cerceveli.
+  const look = variant === 'secondary'
+    ? 'border border-primary bg-white text-primary hover:bg-primary/5'
+    : 'bg-primary text-white hover:bg-primary-700';
   return (
     <a
       href={telHref(phone)}
-      className="inline-flex h-14 w-full items-center justify-center rounded-lg bg-primary px-7 text-base font-semibold text-white hover:bg-primary-700"
+      className={`inline-flex h-14 w-full items-center justify-center rounded-lg px-7 text-base font-semibold ${look}`}
     >
       İşletmeyi ara: {phone}
     </a>
@@ -252,10 +257,18 @@ function ReadyView({
         </div>
         <h1 className="text-2xl font-bold text-ink">Randevunuz iptal edildi</h1>
         <p className="mt-2 text-sm text-ink-dim">
-          {a.businessName} bilgilendirildi. Yeni bir randevu için işletmeyle iletişime geçebilirsiniz.
+          {a.businessName} bilgilendirildi. Dilerseniz hemen yeni bir randevu alabilirsiniz.
         </p>
-        <div className="mt-8">
-          <PhoneButton phone={a.businessPhone} />
+        <div className="mt-8 space-y-3">
+          {/* Birincil eylem: isletme profili — oradan yeni randevu alinir.
+              Arama ikincil: musteri konusmak isterse. */}
+          <a
+            href={`/salon/${a.businessSlug}`}
+            className="inline-flex h-14 w-full items-center justify-center rounded-lg bg-primary px-7 text-base font-semibold text-white hover:bg-primary-700"
+          >
+            Yeni randevu al
+          </a>
+          <PhoneButton phone={a.businessPhone} variant="secondary" />
         </div>
       </div>
     );

@@ -24,6 +24,8 @@ export type CancelLinkReason = 'ok' | 'too_late' | 'past' | 'already_cancelled' 
 export interface CancelLinkAppointmentSummary {
   businessName: string;
   businessPhone: string | null;
+  /** Iptal sonrasi "Yeni randevu al" isletme profiline gider. */
+  businessSlug: string;
   serviceNames: string[];
   staffName: string;
   startTime: string; // ISO
@@ -69,7 +71,7 @@ export interface CancelLinkAppointmentRecord {
   id: string;
   status: AppointmentStatus;
   startTime: Date;
-  business: { name: string; phone: string | null };
+  business: { name: string; phone: string | null; slug: string };
   staff: { firstName: string; lastName: string };
   service: { name: string } | null;
   services: Array<{ service: { name: string } | null }>;
@@ -91,7 +93,7 @@ async function findAppointmentForCancelLink(appointmentId: string): Promise<Canc
       id: true,
       status: true,
       startTime: true,
-      business: { select: { name: true, phone: true } },
+      business: { select: { name: true, phone: true, slug: true } },
       staff: { select: { firstName: true, lastName: true } },
       service: { select: { name: true } },
       services: { orderBy: { sortOrder: 'asc' }, select: { service: { select: { name: true } } } },
@@ -110,6 +112,7 @@ function summarize(record: CancelLinkAppointmentRecord): CancelLinkAppointmentSu
   return {
     businessName: record.business.name,
     businessPhone: record.business.phone,
+    businessSlug: record.business.slug,
     serviceNames,
     staffName: `${record.staff.firstName} ${record.staff.lastName}`.trim(),
     startTime: record.startTime.toISOString(),

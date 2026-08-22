@@ -19,7 +19,7 @@ function record(overrides: Partial<CancelLinkAppointmentRecord> = {}): CancelLin
     id: ID,
     status: AppointmentStatus.CONFIRMED,
     startTime: new Date(NOW.getTime() + 5 * 60 * 60 * 1000),
-    business: { name: 'Salon Ece', phone: '+902161112233' },
+    business: { name: 'Salon Ece', phone: '+902161112233', slug: 'salon-ece' },
     staff: { firstName: 'Ayşe', lastName: 'Kaya' },
     service: { name: 'Saç Kesimi' },
     services: [{ service: { name: 'Saç Kesimi' } }, { service: { name: 'Fön' } }],
@@ -85,6 +85,7 @@ describe('GuestCancelService', () => {
     expect(state.appointment).toEqual({
       businessName: 'Salon Ece',
       businessPhone: '+902161112233',
+      businessSlug: 'salon-ece',
       serviceNames: ['Saç Kesimi', 'Fön'],
       staffName: 'Ayşe Kaya',
       startTime: store.record.startTime.toISOString(),
