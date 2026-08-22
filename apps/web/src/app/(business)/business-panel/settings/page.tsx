@@ -6,6 +6,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { DeletionRequestCard } from '@/components/business/DeletionRequestCard';
 
 interface Hour {
   dayOfWeek: number;
@@ -191,6 +192,9 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+
+      {/* Isletme silme: dogrudan degil, admin onayli talep. */}
+      {business && <DeletionRequestCard businessId={business.id} />}
     </div>
   );
 }

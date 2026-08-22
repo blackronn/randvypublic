@@ -22,12 +22,14 @@ import {
   ShieldAlert,
   Receipt,
   Smartphone,
+  Trash2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { clearToken } from '@/lib/auth';
 import { clearCurrentUser, getCurrentUser } from '@/lib/user';
-import { api } from '@/lib/api';
+import { api, type ApiSuccess } from '@/lib/api';
 import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 
 const adminLinks = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -38,6 +40,8 @@ const adminLinks = [
   { href: '/dashboard/reviews', label: 'Yorumlar', icon: Star },
   { href: '/dashboard/payments', label: 'Odemeler', icon: Receipt },
   { href: '/dashboard/support', label: 'Destek', icon: ShieldAlert },
+  // badgeKey: bekleyen sayisi rozeti (asagida useQuery ile cekilir).
+  { href: '/dashboard/deletion-requests', label: 'Silme Talepleri', icon: Trash2, badgeKey: 'deletionRequests' as const },
   { href: '/dashboard/notifications', label: 'Bildirimler', icon: BellRing },
   { href: '/dashboard/audit-log', label: 'Audit Log', icon: Activity },
   { href: '/dashboard/categories', label: 'Kategoriler', icon: Tags },
@@ -85,6 +89,19 @@ export function Sidebar() {
     setRole(user?.role ?? null);
   }, []);
 
+  // Bekleyen isletme silme talebi sayisi: admin kuyrugu fark etsin diye
+  // menude rozet. Yalnizca admin rolunde sorulur; 60 sn'de bir tazelenir.
+  const { data: pendingDeletionCount } = useQuery({
+    queryKey: ['admin-deletion-requests-pending-count'],
+    queryFn: async () => {
+      const { data } = await api.get<ApiSuccess<{ count: number }>>('/api/admin/deletion-requests/pending-count');
+      return data.data.count;
+    },
+    enabled: role === 'ADMIN',
+    refetchInterval: 60_000,
+  });
+  const badges: Record<string, number | undefined> = { deletionRequests: pendingDeletionCount };
+
   // Sayfa değişince mobil drawer'ı kapat
   useEffect(() => {
     setOpen(false);
@@ -114,8 +131,10 @@ export function Sidebar() {
   const navContent = (
     <>
       <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-        {links.map(({ href, label, icon: Icon }) => {
+        {links.map(({ href, label, icon: Icon, ...rest }) => {
           const active = pathname === href || (href !== '/dashboard' && pathname.startsWith(href));
+          const badgeKey = (rest as { badgeKey?: string }).badgeKey;
+          const badge = badgeKey ? badges[badgeKey] : undefined;
           return (
             <Link
               key={href}
@@ -126,7 +145,12 @@ export function Sidebar() {
               )}
             >
               <Icon size={18} />
-              {label}
+              <span className="flex-1">{label}</span>
+              {badge ? (
+                <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-slate-900">
+                  {badge}
+                </span>
+              ) : null}
             </Link>
           );
         })}

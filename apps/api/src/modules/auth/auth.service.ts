@@ -11,6 +11,7 @@ import { sendVerificationCodeWhatsApp } from '../../utils/whatsapp.service.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { comparePassword, hashPassword } from '../../utils/hash.js';
 import { anonymizeUserAccount } from '../../lib/account-deletion.js';
+import { isBusinessAlreadyDeleted } from '../deletion-requests/deletion-requests.service.js';
 import { generateTokens, revokeRefreshToken, revokeSession, verifyRefreshToken } from '../../utils/jwt.js';
 import {
   registrationDocumentForRole,
@@ -339,8 +340,8 @@ export class AuthService {
    * Kullanicinin KENDI hesabini silmesi.
    *
    * Geri alinamaz oldugu icin sifre dogrulamasi zorunlu: oturumu ele geciren
-   * biri tek istekle hesabi kapatamamali. Kullanici bir isletmenin sahibiyse
-   * isletme de ayni islemde anonimlestirilir.
+   * biri tek istekle hesabi kapatamamali. Isletme SAHIBI bu uctan silinemez;
+   * isletme silme admin onayli talep akisindadir (deletion-requests).
    *
    * Personel (STAFF) hesaplarinda isletmeye dokunulmaz; yalnizca kisinin kendi
    * kaydi anonimlesir. Kisisel veriler temizlenir, e-posta ve telefon serbest
@@ -353,7 +354,7 @@ export class AuthService {
         id: true,
         role: true,
         passwordHash: true,
-        ownedBusiness: { select: { id: true } },
+        ownedBusiness: { select: { id: true, name: true, isActive: true } },
       },
     });
     if (!user) {
@@ -368,11 +369,31 @@ export class AuthService {
       throw new AppError('Şifreniz hatalı', 400, ErrorCodes.VALIDATION_ERROR);
     }
 
+    // Isletme sahibi icin dogrudan silme KAPALI: isletme verisi (randevular,
+    // adisyonlar, musteriler) ancak admin onayli talep akisiyla silinir
+    // (POST /api/businesses/:id/deletion-request). Eski surum istemciler bu
+    // ucu cagirirsa acik mesajla yonlendirilir. Isletmesi olmayan musteri ve
+    // personel hesaplari magaza kurali geregi aninda silinmeye devam eder.
+    //
+    // ISTISNA: isletme daha once admin onayiyla anonimlesmis ama sahip hesabi
+    // ayakta kalmissa (bu duzeltmeden onceki onaylar) business satiri hala
+    // ownedBusiness olarak gorunur; kosulu "aktif/anonimlesmemis isletme" ile
+    // sinirlamazsak sahip hesabini hicbir yoldan silemez (sonsuz 422).
+    if (user.ownedBusiness && !isBusinessAlreadyDeleted(user.ownedBusiness)) {
+      throw new AppError(
+        'İşletme hesapları doğrudan silinemez. Lütfen "İşletmeyi Sil" ile silme talebi oluşturun; talebiniz admin onayından sonra işleme alınır.',
+        422,
+        ErrorCodes.VALIDATION_ERROR,
+      );
+    }
+
     try {
       // Silme degil anonimlestirme: `package_ledger_entries` uzerindeki
       // append-only tetikleyici paket hareketlerinin silinmesini reddediyor
       // (P0001). Kisisel veriler temizlenir, muhasebe izi korunur.
-      await anonymizeUserAccount(prisma, userId, user.ownedBusiness?.id);
+      // Buraya isletmesi olmayan ya da isletmesi ZATEN anonimlesmis hesaplar
+      // ulasir (ustteki 422); isletme tekrar anonimlestirilmez.
+      await anonymizeUserAccount(prisma, userId);
     } catch (error) {
       // Tam hata sunucu loguna: AppError'a sarilinca yigin kayboluyor.
       console.error('[silme] islem basarisiz', error);
@@ -659,6 +680,10 @@ export class AuthService {
     return {
       ...rest,
       ownedBusiness: rest.ownedBusiness ?? staffBusiness,
+      // Istemciler kendi yetkilerini /staff/manage listesinde bu id ile
+      // bulur; sahip icin de kendi personel satiridir. Gonderilmezse
+      // personel kendini taniyamayip tum ekranlari kilitli gorur.
+      staffId: staffProfiles[0]?.id ?? null,
     };
   }
 

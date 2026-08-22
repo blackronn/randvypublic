@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { APP_VERSION_LABEL } from '@/constants/app-version';
 import {
   Alert,
   Modal,
@@ -16,10 +17,16 @@ import { useRouter } from 'expo-router';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
+import type GorhomBottomSheet from '@gorhom/bottom-sheet';
+import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { useAuthStore } from '@/stores/auth.store';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { useApiQuery } from '@/hooks/useApi';
+import { AppBottomSheet } from '@/components/ui/BottomSheet';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
 import { PERM, type PermissionKey } from '@/constants/permissions';
 import { api } from '@/services/api';
 import { SetupProgressCard } from '@/components/panel/SetupProgressCard';
@@ -55,6 +62,15 @@ interface MenuItem {
 interface MenuSection {
   title: string;
   items: MenuItem[];
+}
+
+/** GET /api/businesses/:id/deletion-request yaniti (bekleyen ya da son talep). */
+interface DeletionRequestSummary {
+  id: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  reason: string | null;
+  adminNote: string | null;
+  createdAt: string;
 }
 
 function Row({ item }: { item: MenuItem }) {
@@ -175,6 +191,81 @@ export default function MenuScreen() {
   const [deleting, setDeleting] = useState(false);
   const isStaff = user?.role === 'STAFF';
 
+  /**
+   * ISLETME SILME = ADMIN ONAYLI TALEP.
+   *
+   * Isletme sahibi "sil" dediginde veri aninda gitmez: talep admin paneline
+   * duser, sahip uygulamayi kullanmaya devam eder ve sonucu bildirimle ogrenir.
+   * Bu yuzden sahip icin sifre modali/logout yerine sebep soran kucuk bir
+   * form acilir. Musteri/personel hesaplari eski aninda-silme yolunda kalir
+   * (magaza kurali: musteri hesabini kendisi silebilmeli).
+   */
+  const deletionSheetRef = useRef<GorhomBottomSheet>(null);
+  const [deletionReason, setDeletionReason] = useState('');
+  const [submittingDeletion, setSubmittingDeletion] = useState(false);
+  const deletionQueryKey = ['business-deletion-request', businessId];
+  const { data: deletionRequest } = useApiQuery<DeletionRequestSummary | null>(
+    deletionQueryKey,
+    `/api/businesses/${businessId}/deletion-request`,
+    { enabled: Boolean(isOwner && businessId) },
+  );
+  const pendingDeletion = deletionRequest?.status === 'PENDING' ? deletionRequest : null;
+
+  const openDeletionRequest = () => {
+    setDeletionReason('');
+    deletionSheetRef.current?.expand();
+  };
+
+  const submitDeletionRequest = async () => {
+    if (!businessId) return;
+    setSubmittingDeletion(true);
+    try {
+      await api.post(`/api/businesses/${businessId}/deletion-request`, {
+        reason: deletionReason.trim() || null,
+      });
+      deletionSheetRef.current?.close();
+      Toast.show({
+        type: 'success',
+        text1: 'Talebiniz alındı',
+        text2: 'İnceleme sonucunu bildirimle ileteceğiz.',
+      });
+      void qc.invalidateQueries({ queryKey: deletionQueryKey });
+    } catch (e: any) {
+      const data = e?.response?.data;
+      Toast.show({
+        type: 'error',
+        text1: 'Talep gönderilemedi',
+        text2: data?.message ?? data?.details?.[0]?.message ?? 'Bilinmeyen hata',
+      });
+    } finally {
+      setSubmittingDeletion(false);
+    }
+  };
+
+  const cancelDeletionRequest = () => {
+    if (!businessId) return;
+    Alert.alert('Silme talebini iptal et', 'Bekleyen silme talebiniz geri çekilecek. Devam edilsin mi?', [
+      { text: 'Vazgeç', style: 'cancel' },
+      {
+        text: 'Talebi İptal Et',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await api.delete(`/api/businesses/${businessId}/deletion-request`);
+            Toast.show({ type: 'success', text1: 'Silme talebiniz iptal edildi' });
+            void qc.invalidateQueries({ queryKey: deletionQueryKey });
+          } catch (e: any) {
+            Toast.show({
+              type: 'error',
+              text1: 'İptal edilemedi',
+              text2: e?.response?.data?.message ?? 'Bilinmeyen hata',
+            });
+          }
+        },
+      },
+    ]);
+  };
+
   const initials = user
     ? `${user.firstName?.[0] ?? ''}${user.lastName?.[0] ?? ''}`.toUpperCase()
     : '';
@@ -184,22 +275,19 @@ export default function MenuScreen() {
    *
    * Iki asamali: once ne kaybedilecegi acikca yazilir, sonra sifre istenir.
    * Sifre sunucuda dogrulanir — oturumu ele geciren biri tek dokunusla hesabi
-   * silememeli. Isletme sahibiyse isletme ve bagli tum kayitlar da gider.
-   */
-  /**
-   * Kendi hesabini kalici olarak siler.
-   *
-   * Iki asamali: once ne kaybedilecegi acikca yazilir, sonra sifre istenir.
-   * Sifre sunucuda dogrulanir — oturumu ele geciren biri tek dokunusla hesabi
-   * silememeli. Isletme sahibiyse isletme ve bagli tum kayitlar da gider.
+   * silememeli. Isletme SAHIBI bu yola girmez: isletme silme admin onayli
+   * talep akisidir (openDeletionRequest).
    *
    * Sifre icin `Alert.prompt` kullanilmadi: o yalnizca iOS'ta calisiyor,
    * Android'de sessizce hicbir sey olmuyordu.
    */
   const handleDeleteAccount = () => {
-    const warning = isOwner
-      ? 'Hesabın ve İŞLETMEN kalıcı olarak silinecek: randevular, adisyonlar, müşteriler, masraflar ve tüm geçmiş. Bu işlem geri alınamaz.'
-      : 'Hesabın kalıcı olarak silinecek. Bu işlem geri alınamaz.';
+    // Sahip: dogrudan silme kapali (sunucu da 422 doner); talep akisina git.
+    if (isOwner && businessId) {
+      openDeletionRequest();
+      return;
+    }
+    const warning = 'Hesabın kalıcı olarak silinecek. Bu işlem geri alınamaz.';
 
     Alert.alert('Hesabı Sil', warning, [
       { text: 'Vazgeç', style: 'cancel' },
@@ -302,6 +390,9 @@ export default function MenuScreen() {
         { icon: 'award', iconBg: '#6366f1', label: 'Prim', subtitle: 'Prim kurallarını belirle, hakediş ve ödemeleri takip et', href: '/business-panel/prim', perm: [PERM.COMMISSIONS_RULES_VIEW, PERM.COMMISSIONS_VIEW_ALL, PERM.COMMISSIONS_PAYOUT] },
         { icon: 'umbrella', iconBg: '#ef4444', label: 'İzinler & Tatiller', subtitle: 'Tatil günlerini işaretle, randevu alınmasını engelle', href: '/business-panel/time-off', perm: [PERM.TIMEOFF_VIEW] },
         { icon: 'briefcase', iconBg: '#3b82f6', label: 'İşletme Bilgileri & Galeri', subtitle: 'İşletme adı, adres, iletişim ve fotoğraflar', href: '/business-panel/profile', perm: [PERM.SETTINGS_VIEW] },
+        // Duzenleme formuna dogrudan giris; profil ekrani settings.view ile
+        // acildigi icin salt-okunur kalan personel bu satiri hic gormez.
+        { icon: 'edit-2', iconBg: '#3b82f6', label: 'Bilgileri Düzenle', subtitle: 'Ad, açıklama, telefon, e-posta, web sitesi ve adres', href: '/business-panel/isletme-bilgileri', perm: [PERM.SETTINGS_MANAGE] },
         { icon: 'grid', mciIcon: 'qrcode', iconBg: '#0ea5e9', label: 'QR Kod & Url', subtitle: 'QR kodun ve randevu linkin — kopyala, paylaş', href: '/business-panel/online-randevu', perm: [PERM.SETTINGS_VIEW] },
         { icon: 'share-2', iconBg: '#ec4899', label: 'Sosyal Medya', subtitle: 'Instagram, TikTok, Facebook ve diğer hesaplar', href: '/business-panel/social-media', perm: [PERM.SOCIAL_MANAGE] },
       ],
@@ -350,13 +441,25 @@ export default function MenuScreen() {
           subtitle: 'Destek kaydı oluştur, sık sorulanları gör',
           href: '/business-panel/profile-help',
         },
-        {
-          icon: 'trash-2',
-          label: 'Hesabı Sil',
-          subtitle: 'Hesabın ve tüm verilerin kalıcı olarak silinir',
-          onPress: handleDeleteAccount,
-          danger: true,
-        },
+        // Sahipte bekleyen talep varsa satir "inceleniyor · iptal et"e doner;
+        // yoksa talep acma girisi. Personel/musteri icin eski aninda-silme.
+        ...(isOwner && pendingDeletion
+          ? [{
+              icon: 'clock' as const,
+              iconBg: '#f59e0b',
+              label: 'Silme talebi inceleniyor',
+              subtitle: `Gönderildi: ${new Date(pendingDeletion.createdAt).toLocaleDateString('tr-TR')} · Dokunarak iptal et`,
+              onPress: cancelDeletionRequest,
+            }]
+          : [{
+              icon: 'trash-2' as const,
+              label: isOwner ? 'İşletmeyi Sil' : 'Hesabı Sil',
+              subtitle: isOwner
+                ? 'Silme talebi oluştur; admin onayından sonra işletme ve hesabın kalıcı olarak silinir'
+                : 'Hesabın ve tüm verilerin kalıcı olarak silinir',
+              onPress: handleDeleteAccount,
+              danger: true,
+            }]),
         {
           icon: 'log-out',
           label: 'Çıkış Yap',
@@ -444,7 +547,7 @@ export default function MenuScreen() {
       ))}
 
       {/* ── Versiyon ── */}
-      <Text style={s.version}>Randvy v0.1.0</Text>
+      <Text style={s.version}>{APP_VERSION_LABEL}</Text>
 
       <View style={{ height: 80 }} />
     </ScrollView>
@@ -493,6 +596,50 @@ export default function MenuScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Isletme silme TALEBI formu (yalnizca sahip). Sifre istenmez: veri
+          silinmiyor, admin onayina gidiyor; sahip uygulamayi kullanmaya
+          devam eder. */}
+      <AppBottomSheet
+        ref={deletionSheetRef}
+        title="İşletmeyi Sil"
+        snapPoints={['65%']}
+        dismissKeyboardOnBlankTap
+      >
+        <Text style={s.deletionWarn}>
+          Talebiniz admin tarafından incelenecek. Talebiniz onaylandığında işletme
+          hesabınız ve verileriniz (randevular, adisyonlar, müşteriler, masraflar ve
+          tüm geçmiş) kalıcı olarak silinir; bu işlem geri alınamaz.
+        </Text>
+        <Text style={s.deletionHint}>
+          İnceleme tamamlanana kadar uygulamayı kullanmaya devam edebilir, talebi
+          dilediğiniz an iptal edebilirsiniz.
+        </Text>
+        <Input
+          label="Sebep (isteğe bağlı)"
+          value={deletionReason}
+          onChangeText={setDeletionReason}
+          placeholder="İşletmemi kapatıyorum"
+          multiline
+          maxLength={1000}
+          inputComponent={BottomSheetTextInput}
+        />
+        <Button
+          title="Silme Talebi Gönder"
+          variant="danger"
+          onPress={() => void submitDeletionRequest()}
+          loading={submittingDeletion}
+          fullWidth
+          style={{ marginTop: spacing[4] }}
+        />
+        <Button
+          title="Vazgeç"
+          variant="ghost"
+          onPress={() => deletionSheetRef.current?.close()}
+          fullWidth
+          style={{ marginTop: spacing[2] }}
+        />
+      </AppBottomSheet>
     </>
   );
 }
@@ -500,6 +647,19 @@ export default function MenuScreen() {
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing[4] },
+
+  deletionWarn: {
+    fontSize: fontSize.sm,
+    color: colors.textPrimary,
+    lineHeight: 20,
+    marginBottom: spacing[2],
+  },
+  deletionHint: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+    lineHeight: 18,
+    marginBottom: spacing[4],
+  },
 
   profileCard: {
     flexDirection: 'row',

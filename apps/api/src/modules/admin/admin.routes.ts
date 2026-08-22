@@ -4,6 +4,7 @@ import { prisma } from '@appointly/database';
 import { DevicePlatform } from '@prisma/client';
 import { adminController } from './admin.controller.js';
 import { adminService } from './admin.service.js';
+import { deletionRequestsService } from '../deletion-requests/deletion-requests.service.js';
 import { authenticate, requireRole, validateRequest } from '../auth/auth.middleware.js';
 import { AppError, asyncHandler, ErrorCodes, sendSuccess } from '../../utils/errors.js';
 import { subscriptionsService } from '../subscriptions/subscriptions.service.js';
@@ -181,6 +182,26 @@ adminRouter.get(
 );
 
 adminRouter.get('/businesses/:id', param('id').isUUID(), validateRequest, adminController.getBusiness);
+
+// Isletmenin degisiklik gecmisi (BusinessAuditLog): kim, ne zaman, neyi degistirdi.
+adminRouter.get(
+  '/businesses/:id/audit-logs',
+  [
+    param('id').isUUID(),
+    query('limit').optional().isInt({ min: 1, max: 200 }),
+    query('cursor').optional().isUUID(),
+    query('action').optional().isString().isLength({ max: 64 }),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const result = await adminService.listBusinessAuditLogs(req.params.id as string, {
+      limit: req.query.limit ? Number(req.query.limit) : undefined,
+      cursor: req.query.cursor as string | undefined,
+      action: req.query.action as string | undefined,
+    });
+    sendSuccess(res, result);
+  }),
+);
 
 adminRouter.patch(
   '/businesses/:id',
@@ -484,6 +505,58 @@ adminRouter.patch(
   }),
 );
 
+// ─── Isletme silme talepleri ─────────────────────────────────────────────────
+// Isletme sahibi dogrudan silemez; talep burada onaylanir/reddedilir.
+// NOT: '/pending-count' rotasi '/:id' rotasindan ONCE tanimli olmali.
+adminRouter.get(
+  '/deletion-requests/pending-count',
+  asyncHandler(async (_req, res) => {
+    sendSuccess(res, { count: await deletionRequestsService.pendingCount() });
+  }),
+);
+
+adminRouter.get(
+  '/deletion-requests',
+  [
+    query('page').optional().isInt({ min: 1 }),
+    query('limit').optional().isInt({ min: 1, max: 100 }),
+    query('status').optional().isIn(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const result = await deletionRequestsService.listForAdmin({
+      page: req.query.page ? Number(req.query.page) : undefined,
+      limit: req.query.limit ? Number(req.query.limit) : undefined,
+      status: req.query.status as never,
+    });
+    sendSuccess(res, result);
+  }),
+);
+
+adminRouter.patch(
+  '/deletion-requests/:id',
+  [
+    param('id').isUUID(),
+    body('action').isIn(['approve', 'reject']),
+    body('note').optional({ values: 'null' }).isString().trim().isLength({ max: 1000 }),
+  ],
+  validateRequest,
+  asyncHandler(async (req, res) => {
+    const result = await deletionRequestsService.resolve(
+      req.params.id as string,
+      req.user!.userId,
+      req.body.action,
+      req.body.note ?? null,
+    );
+    sendSuccess(
+      res,
+      result,
+      200,
+      req.body.action === 'approve' ? 'Talep onaylandı, işletme silindi' : 'Talep reddedildi',
+    );
+  }),
+);
+
 adminRouter.get(
   '/notes',
   [query('businessId').optional().isUUID(), query('supportTicketId').optional().isUUID()],
@@ -772,7 +845,7 @@ adminRouter.put(
   ],
   validateRequest,
   asyncHandler(async (req, res) => {
-    const updated = await qrService.setReviewUrl(req.params.code as string, req.body.googleReviewUrl ?? null);
+    const updated = await qrService.setReviewUrl(req.params.code as string, req.body.googleReviewUrl ?? null, req.user?.userId);
     sendSuccess(res, updated, 200, 'Google yorum linki guncellendi');
   }),
 );
