@@ -119,11 +119,26 @@ export class SubscriptionPurchaseService {
           expiresAt: pendingAttempt.expiresAt,
         };
       }
-      throw new AppError(
-        'Bu isletme icin devam eden bir odeme islemi var. Acik odeme sayfasini tamamlayin veya suresi dolunca tekrar deneyin.',
-        409,
-        ErrorCodes.CONFLICT,
-      );
+
+      // Farkli plan/tutar isteniyor: eski denemeyi birakip yenisini ac.
+      //
+      // Eskiden burasi 409 atiyordu ve kullanici iyzico'nun form suresi
+      // (tokenExpireTime, varsayilan 30 dk) dolana kadar kilitli kaliyordu —
+      // yanlislikla 1 aylik acip 3 aylik almak isteyen isletme yarim saat
+      // bekliyordu. Eski denemeyi EXPIRED isaretlemek GUVENLI: verifyAttempt
+      // durumu ne olursa olsun saglayiciya yeniden sorar ve odenmisse
+      // markSucceededIfUnprocessed ile isler; musteri eski formu baska
+      // sekmede odese bile abonelik acilir, para kaybolmaz. Ayni planla
+      // tekrar gelen istek yukaridaki dalda formu yeniden kullanmaya devam eder.
+      if (this.deps.providerName === 'iyzico') {
+        await this.deps.attempts.update(pendingAttempt.id, { status: 'EXPIRED', updatedAt: now });
+      } else {
+        throw new AppError(
+          'Bu isletme icin devam eden bir odeme islemi var. Acik odeme sayfasini tamamlayin veya suresi dolunca tekrar deneyin.',
+          409,
+          ErrorCodes.CONFLICT,
+        );
+      }
     }
     const fallbackExpiresAt = new Date(now.getTime() + 15 * 60 * 1000);
 
