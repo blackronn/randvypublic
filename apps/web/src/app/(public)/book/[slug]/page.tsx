@@ -1006,6 +1006,7 @@ function ConfirmStep({
    * Kaydirma 'center' ile: sayfanin ustunde yapisik bir baslik var, 'start'
    * alani onun altinda birakirdi.
    */
+  const guestBlockRef = useRef<HTMLDivElement>(null);
   const guestNameRef = useRef<HTMLInputElement>(null);
   const guestPhoneRef = useRef<HTMLInputElement>(null);
   const guestOtpRef = useRef<HTMLInputElement>(null);
@@ -1029,7 +1030,6 @@ function ConfirmStep({
       onConfirm();
       return;
     }
-    const target = missing.current;
     // ODAKLAMA DOKUNMA OLAYININ ICINDE, setTimeout'ta DEGIL.
     //
     // iOS Safari klavyeyi yalnizca kullanici hareketiyle ayni is parcaciginda
@@ -1041,8 +1041,22 @@ function ConfirmStep({
     // preventScroll: tarayicinin ani ziplamasi yerine asagidaki yumusak
     // kaydirma calissin. (Safari 15.4 oncesi bu secenegi yok sayar; o zaman
     // once ani, ardindan yumusak kaydirma olur — hedef yine dogru.)
-    target.focus({ preventScroll: true });
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    missing.current.focus({ preventScroll: true });
+
+    // KAYDIRMA HEDEFI TEK ALAN DEGIL, BLOGUN TAMAMI.
+    //
+    // Once eksik alan 'center' ile ortalaniyordu: alan ekrana geliyor ama
+    // ustunde hizmet listesinin kuyrugu kaliyor, altinda kalan alanlar da
+    // telefonda klavye acilinca kapanan bolgeye dusuyordu. Kullanici kendinden
+    // TAM OLARAK ne istendigini goremiyordu.
+    //
+    // Blogun basindan hizalaninca "Misafir Olarak" sekmesi, "Sadece ad soyad
+    // ve telefon yeterli" aciklamasi ve alanlar birlikte ekranin ustune
+    // oturuyor; klavye acildiginda da hepsi klavyenin uzerinde kaliyor.
+    (guestBlockRef.current ?? missing.current).scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    });
   };
 
   return (
@@ -1180,7 +1194,9 @@ function ConfirmStep({
 
       {/* Misafir / Giriş toggle */}
       {!isLoggedIn && (
-        <div className="mb-5">
+        // scroll-mt-20: sayfanin ustundeki yapisik baslik 65px; kaydirma payi
+        // olmasa blogun basligi ("Misafir Olarak") onun altinda kalirdi.
+        <div ref={guestBlockRef} className="mb-5 scroll-mt-20">
           <div className="flex gap-2 p-1 bg-surface-low rounded-lg">
             <button
               type="button"
