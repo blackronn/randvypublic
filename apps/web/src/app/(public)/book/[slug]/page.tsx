@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Check, Calendar, ChevronDown, Clock, User as UserIcon } from '@/components/icons';
@@ -990,6 +990,61 @@ function ConfirmStep({
   onGuestChange: (field: 'fullName' | 'phone' | 'email' | 'otp', value: string) => void;
 }) {
   const start = new Date(startTime);
+
+  /**
+   * ONAY BUTONU FORMU GORMEDEN BASILIYOR.
+   *
+   * "Randevuyu Onayla" sayfanin dibinde YAPISIK duruyor, yani 4. adima gelir
+   * gelmez ekranda. Misafir formu (ad soyad, telefon) ise ozetin ve ek hizmet
+   * listesinin ARDINDAN, cok daha ASAGIDA. 375px genisliginde 14 hizmetli bir
+   * salonda olculdu: sayfa dort ekran boyunda ve ad alani ilk ekranin ~900px
+   * altinda. Kullanici doldurmasi gereken alani hic gormeden butona basiyor,
+   * "Ad ve soyad zorunlu" hatasini aliyor; hata da butonun yaninda ciziliyor,
+   * yani formun yanina degil.
+   *
+   * Cozum: eksik alan varsa istek gonderilmez, once o alana kaydirilir.
+   * Kaydirma 'center' ile: sayfanin ustunde yapisik bir baslik var, 'start'
+   * alani onun altinda birakirdi.
+   */
+  const guestNameRef = useRef<HTMLInputElement>(null);
+  const guestPhoneRef = useRef<HTMLInputElement>(null);
+  const guestOtpRef = useRef<HTMLInputElement>(null);
+
+  /**
+   * Ilk eksik misafir alani. Kurallar ust bilesendeki dogrulamanin AYNISI
+   * olmali; ayrisirsa gecerli bir form gonderilmeyip kullanici kaydirmaya
+   * takilir.
+   */
+  const firstMissingGuestField = (): React.RefObject<HTMLInputElement | null> | null => {
+    if (isLoggedIn || !guestMode) return null;
+    if (guestFullName.trim().split(/\s+/).filter(Boolean).length < 2) return guestNameRef;
+    if (!normalizeGuestPhone(guestPhone)) return guestPhoneRef;
+    if (guestOtpSent && guestOtp.length !== 6) return guestOtpRef;
+    return null;
+  };
+
+  const handleConfirmClick = () => {
+    const missing = firstMissingGuestField();
+    if (!missing?.current) {
+      onConfirm();
+      return;
+    }
+    const target = missing.current;
+    // ODAKLAMA DOKUNMA OLAYININ ICINDE, setTimeout'ta DEGIL.
+    //
+    // iOS Safari klavyeyi yalnizca kullanici hareketiyle ayni is parcaciginda
+    // cagrilan focus() icin aciyor. Gecikmeye alinsaydi alan secili gorunur
+    // ama klavye cikmaz, kullanici telefonda alana ikinci kez dokunmak
+    // zorunda kalirdi — yani kaydirma isini yapar, giris yine kesintiye
+    // ugrardi.
+    //
+    // preventScroll: tarayicinin ani ziplamasi yerine asagidaki yumusak
+    // kaydirma calissin. (Safari 15.4 oncesi bu secenegi yok sayar; o zaman
+    // once ani, ardindan yumusak kaydirma olur — hedef yine dogru.)
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
@@ -1155,6 +1210,7 @@ function ConfirmStep({
                 Üyelik açmadan randevu al. Sadece ad soyad ve telefon yeterli.
               </p>
               <input
+                ref={guestNameRef}
                 placeholder="Ad Soyad *"
                 value={guestFullName}
                 onChange={(e) => onGuestChange('fullName', e.target.value)}
@@ -1163,6 +1219,7 @@ function ConfirmStep({
               />
               <div className="flex items-center bg-white border border-border-soft rounded-md focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
                 <input
+                  ref={guestPhoneRef}
                   placeholder="+90 5XX XXX XX XX"
                   value={guestPhone}
                   onChange={(e) => onGuestChange('phone', e.target.value)}
@@ -1174,6 +1231,7 @@ function ConfirmStep({
                 <div className="space-y-2">
                   <p className="text-xs text-ink-dim">WhatsApp ile gelen 6 haneli kodu gir.</p>
                   <input
+                    ref={guestOtpRef}
                     placeholder="WhatsApp kodu"
                     value={guestOtp}
                     onChange={(e) => onGuestChange('otp', e.target.value)}
@@ -1226,7 +1284,7 @@ function ConfirmStep({
       {error && <div className="mb-4 p-3 bg-red-50 border border-red-200 border-l-4 border-l-danger rounded-lg text-sm text-danger">{error}</div>}
 
       <div className="sticky bottom-0 -mx-4 sm:mx-0 px-4 sm:px-0 py-3 sm:py-0 bg-white/95 sm:bg-transparent backdrop-blur sm:backdrop-blur-none border-t border-border-soft sm:border-0">
-        <Button fullWidth size="lg" loading={loading} onClick={onConfirm}>
+        <Button fullWidth size="lg" loading={loading} onClick={handleConfirmClick}>
           {!isLoggedIn && !guestMode
             ? 'Giriş Yap ve Onayla'
             : !isLoggedIn && guestMode && !guestOtpSent
