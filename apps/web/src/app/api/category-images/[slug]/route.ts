@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { escapeXml } from '@/lib/xml-escape';
 
 const R2_ORIGIN = 'https://pub-840686c5749c4f27bc453384ff3aeebb.r2.dev';
 const CATEGORY_IMAGE_VERSION = '20260719';
@@ -29,7 +30,9 @@ const ALLOWED_SLUGS = new Set([
 ]);
 
 function fallbackImage(slug: string) {
-  const label = CATEGORY_LABELS[slug] ?? 'Randvy';
+  // Etiket SVG'ye uc yerde gomuluyor; kacissiz "&" ("Masaj & Spa") tum
+  // SVG'yi gecersiz XML yapip gorseli her tarayicida kiriyordu.
+  const label = escapeXml(CATEGORY_LABELS[slug] ?? 'Randvy');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-label="${label}">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
