@@ -1018,6 +1018,9 @@ function ConfirmStep({
   const guestPhoneRef = useRef<HTMLInputElement>(null);
   const guestOtpRef = useRef<HTMLInputElement>(null);
 
+  /** Ek hizmet listesi varsayilan KAPALI; kullanici isterse acar. */
+  const [extrasOpen, setExtrasOpen] = useState(false);
+
   /**
    * Ilk eksik misafir alani. Kurallar ust bilesendeki dogrulamanin AYNISI
    * olmali; ayrisirsa gecerli bir form gonderilmeyip kullanici kaydirmaya
@@ -1165,47 +1168,68 @@ function ConfirmStep({
         </p>
       </div>
 
+      {/* Ek hizmetler VARSAYILAN KAPALI: liste her zaman aciksa onay ekraninin
+          yarisini kaplayip asil eylemi (randevuyu tamamla) asagi itiyordu.
+          Isteyen acar; secim yapildiysa kapaliyken de sayisi gorunur. */}
       <div className="mb-5">
-        <div className="flex items-center justify-between mb-2">
-          <div>
-            <h3 className="text-sm font-semibold text-ink">Ek Hizmetler</h3>
-            <p className="text-xs text-ink-dim">Aynı personelin sunduğu hizmetleri randevunun peşine ekle.</p>
+        <button
+          type="button"
+          onClick={() => setExtrasOpen((open) => !open)}
+          aria-expanded={extrasOpen}
+          className="w-full flex items-center justify-between gap-3 rounded-xl border border-border-soft bg-white p-3 text-left hover:bg-surface-low transition-colors"
+        >
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-ink">Ek hizmet ekle</span>
+            {extraServiceIds.length > 0 && (
+              <span className="block text-xs text-primary mt-0.5">
+                {extraServiceIds.length} ek hizmet seçildi
+              </span>
+            )}
+          </span>
+          <ChevronDown
+            size={18}
+            className={cn('shrink-0 text-ink-dim transition-transform', extrasOpen && 'rotate-180')}
+          />
+        </button>
+
+        {extrasOpen && (
+          <div className="mt-2 rounded-xl border border-border-soft overflow-hidden divide-y divide-border-soft">
+            {addableServices.map((item) => {
+              const isPrimary = item.id === service.id;
+              const selected = isPrimary || extraServiceIds.includes(item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={isPrimary}
+                  onClick={() => onToggleExtraService(item.id)}
+                  className={cn(
+                    'w-full flex items-center justify-between gap-3 p-3 text-left transition-colors',
+                    selected ? 'bg-primary-100/30' : 'bg-white hover:bg-surface-low',
+                    isPrimary && 'cursor-default',
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-ink truncate">
+                      {item.name}{isPrimary ? ' (seçili)' : ''}
+                    </div>
+                    {!item.isPriceHidden && item.originalPrice != null && <div className="text-[11px] text-ink-dim line-through">{formatPriceRange(item.originalPrice, item.originalMaxPrice)}</div>}
+                    <div className="text-xs text-ink-dim">
+                      {formatDuration(item.durationMinutes)}
+                      {!item.isPriceHidden && <> · {formatPriceRange(item.price, item.maxPrice)}</>}
+                    </div>
+                  </div>
+                  <span className={cn('w-5 h-5 rounded-full border grid place-items-center shrink-0', selected ? 'border-primary bg-primary text-white' : 'border-border-soft text-transparent')}>
+                    <Check size={12} />
+                  </span>
+                </button>
+              );
+            })}
+            <p className="px-3 py-2 text-xs text-ink-dim bg-surface-low">
+              En fazla 5 hizmet · şu an {selectedServices.length}
+            </p>
           </div>
-          <span className="text-xs text-ink-dim">{selectedServices.length}/5</span>
-        </div>
-        <div className="rounded-xl border border-border-soft overflow-hidden divide-y divide-border-soft">
-          {addableServices.map((item) => {
-            const isPrimary = item.id === service.id;
-            const selected = isPrimary || extraServiceIds.includes(item.id);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                disabled={isPrimary}
-                onClick={() => onToggleExtraService(item.id)}
-                className={cn(
-                  'w-full flex items-center justify-between gap-3 p-3 text-left transition-colors',
-                  selected ? 'bg-primary-100/30' : 'bg-white hover:bg-surface-low',
-                  isPrimary && 'cursor-default',
-                )}
-              >
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-ink truncate">
-                    {item.name}{isPrimary ? ' (seçili)' : ''}
-                  </div>
-                  {!item.isPriceHidden && item.originalPrice != null && <div className="text-[11px] text-ink-dim line-through">{formatPriceRange(item.originalPrice, item.originalMaxPrice)}</div>}
-                  <div className="text-xs text-ink-dim">
-                    {formatDuration(item.durationMinutes)}
-                    {!item.isPriceHidden && <> · {formatPriceRange(item.price, item.maxPrice)}</>}
-                  </div>
-                </div>
-                <span className={cn('w-5 h-5 rounded-full border grid place-items-center shrink-0', selected ? 'border-primary bg-primary text-white' : 'border-border-soft text-transparent')}>
-                  <Check size={12} />
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        )}
       </div>
 
       {/* Misafir / Giriş toggle */}
