@@ -26,9 +26,10 @@ function makeDb() {
     businessAddress: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     googleCalendarConnection: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     googleCalendarOAuthState: { deleteMany: vi.fn(async () => ({ count: 0 })) },
-    // Sonraki fazlarda eklenen moduller.
-    section: { updateMany: vi.fn(async () => ({ count: 0 })) },
-    supplier: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    // Sonraki fazlarda eklenen moduller. Bolum ve tedarikci BILEREK yok:
+    // adlari @@unique([businessId, name]) altinda, updateMany ile sabit ad
+    // verilirse ikinci satirda P2002 alinir. Kod ham SQL kullanmali; buraya
+    // geri donerse TypeError ile bu testler duser.
     waitlistOffer: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     waitlistEntry: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     coupon: { updateMany: vi.fn(async () => ({ count: 0 })) },
@@ -81,13 +82,20 @@ describe('account anonymisation', () => {
 
     await anonymizeBusinessRecords(db as never, 'biz-1');
 
-    expect(db.section.updateMany).toHaveBeenCalled();
-    expect(db.supplier.updateMany).toHaveBeenCalled();
     // Bekleme listesi misafir telefonu tasiyor ve muhasebe kaydi degil: silinir.
     expect(db.waitlistEntry.deleteMany).toHaveBeenCalled();
     expect(db.coupon.updateMany).toHaveBeenCalled();
-    // Kaynak adi benzersiz; sabit ad verilseydi ikinci satirda P2002 alinirdi.
-    expect(db.$executeRaw).toHaveBeenCalled();
+    // Kaynak, bolum ve tedarikci adlari @@unique([businessId, name]) altinda;
+    // sabit ad verilseydi ikinci satirda P2002 alinirdi (canlida "[bolumler]
+    // Unique constraint failed" olarak goruldu). Uc tablo da ham SQL ile her
+    // satira kendi kimliginden turetilen benzersiz bir ad vermek zorunda.
+    const rawSqlBodies = (db.$executeRaw.mock.calls as unknown as Array<[TemplateStringsArray]>)
+      .map(([strings]) => strings.join('¤'));
+    for (const table of ['resources', 'sections', 'suppliers']) {
+      const sql = rawSqlBodies.find((body) => body.includes(`UPDATE ${table}`));
+      expect(sql, `${table} icin ham SQL cagrisi bekleniyordu`).toBeDefined();
+      expect(sql).toContain(`left(id::text, 8)`);
+    }
   });
 
   it('never touches accounting records', async () => {

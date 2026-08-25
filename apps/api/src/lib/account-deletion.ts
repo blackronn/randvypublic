@@ -106,16 +106,24 @@ export async function anonymizeBusinessRecords(db: DbClient, businessId: string)
 
     // ── Sonraki fazlarda eklenen moduller ─────────────────────────────────
     // Bolumler kisisel veri tasimaz ama isletme adini icerebilir.
-    ['bolumler', () => db.section.updateMany({
-      where: { businessId },
-      data: { name: `Bölüm ${suffix.slice(0, 4)}`, isActive: false },
-    })],
+    // @@unique([businessId, name]) yuzunden tek bir sabit ad kullanilamaz:
+    // iki+ bolumu olan isletmede ikinci satir P2002 ile duser ve silme
+    // "Kullanıcı silinemedi: [bolumler] Unique constraint failed" diye
+    // yarida kalirdi. Kaynaklardaki gibi her satira kendi kimliginden
+    // turetilen benzersiz bir ad verilir.
+    ['bolumler', () => db.$executeRaw`
+      UPDATE sections
+      SET name = 'Bölüm ' || left(id::text, 8), is_active = false
+      WHERE business_id = ${businessId}::uuid
+    `],
 
-    // Tedarikci iletisim bilgileri kisisel veri.
-    ['tedarikciler', () => db.supplier.updateMany({
-      where: { businessId },
-      data: { name: `Tedarikçi ${suffix.slice(0, 4)}`, phone: null, email: null, notes: null },
-    })],
+    // Tedarikci iletisim bilgileri kisisel veri. Ad burada da
+    // @@unique([businessId, name]) altinda: sabit ad ayni sekilde patlar.
+    ['tedarikciler', () => db.$executeRaw`
+      UPDATE suppliers
+      SET name = 'Tedarikçi ' || left(id::text, 8), phone = NULL, email = NULL, notes = NULL
+      WHERE business_id = ${businessId}::uuid
+    `],
 
     // Kaynak adlari ("Ayse'nin odasi" gibi) kisisel veri icerebilir.
     // @@unique([businessId, name]) yuzunden tek bir sabit ad kullanilamaz;
