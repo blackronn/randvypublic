@@ -29,6 +29,13 @@ const ROLE_LABELS: Record<string, string> = {
   ADMIN: 'Admin',
 };
 
+/** API hata gövdesindeki mesajı çıkarır; yoksa geri düşüş metnini döndürür. */
+function apiErrorMessage(err: unknown, fallback: string): string {
+  const data = (err as { response?: { data?: { message?: string; error?: { message?: string } } } })
+    ?.response?.data;
+  return data?.message ?? data?.error?.message ?? fallback;
+}
+
 /** Kullanıcı düzenleme modalı: ad, e-posta, rol, manuel şifre atama. */
 function EditUserModal({ user, onClose, onSaved }: { user: UserRow; onClose: () => void; onSaved: () => void }) {
   const [form, setForm] = useState({
@@ -55,12 +62,7 @@ function EditUserModal({ user, onClose, onSaved }: { user: UserRow; onClose: () 
       onSaved();
       onClose();
     } catch (err: unknown) {
-      setError(
-        (err as { response?: { data?: { message?: string; error?: { message?: string } } } })
-          ?.response?.data?.message ??
-          (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message ??
-          'Kaydedilemedi',
-      );
+      setError(apiErrorMessage(err, 'Kaydedilemedi'));
     } finally {
       setSaving(false);
     }
@@ -155,20 +157,38 @@ export default function UsersPage() {
     },
   });
 
+  // Bu üç eylem hatayı YUTMAMALI: await'in reddi hiçbir yerde yakalanmayınca
+  // düğme "hiçbir şey yapmıyor" gibi görünüyordu; sunucunun hangi adımda
+  // düştüğünü söyleyen mesaj da ("Kullanıcı silinemedi: [adım] ...") kayboluyordu.
   const toggleActive = async (id: string, isActive: boolean) => {
-    await api.patch(`/api/admin/users/${id}`, { isActive });
+    try {
+      await api.patch(`/api/admin/users/${id}`, { isActive });
+    } catch (err: unknown) {
+      alert(apiErrorMessage(err, 'Kullanıcı durumu güncellenemedi.'));
+      return;
+    }
     void refetch();
   };
 
   const sendReset = async (id: string) => {
-    await api.post(`/api/admin/users/${id}/reset-password`);
+    try {
+      await api.post(`/api/admin/users/${id}/reset-password`);
+    } catch (err: unknown) {
+      alert(apiErrorMessage(err, 'Şifre sıfırlama e-postası gönderilemedi.'));
+      return;
+    }
     alert('Şifre sıfırlama e-postası gönderildi');
   };
 
   const deleteUser = async (id: string, email: string, userRole: string) => {
     if (userRole === 'ADMIN') { alert('Admin kullanıcı silinemez.'); return; }
     if (!window.confirm(`"${email}" kullanıcısı kalıcı silinecek (varsa sahip olduğu işletme de). Sonrasında aynı mail/telefon yeniden kullanılabilir. Emin misin?`)) return;
-    await api.delete(`/api/admin/users/${id}`);
+    try {
+      await api.delete(`/api/admin/users/${id}`);
+    } catch (err: unknown) {
+      alert(apiErrorMessage(err, 'Kullanıcı silinemedi. Sunucu loglarında "[silme]" satırına bakın.'));
+      return;
+    }
     void refetch();
   };
 
