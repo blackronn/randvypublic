@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Modal,
   Platform,
   RefreshControl,
   ScrollView,
@@ -66,6 +67,9 @@ const END_HOUR = 22;
 const TOTAL_MINUTES = (END_HOUR - START_HOUR) * 60; // 900 min
 const PX_PER_MIN = 1.6;
 const TOTAL_HEIGHT = TOTAL_MINUTES * PX_PER_MIN; // 1440px
+
+/** Sunucu dogrulayicisi (createManualAppointmentValidator) ile ayni tavan. */
+const MAX_MANUAL_SERVICES = 5;
 const TIME_GUTTER_W = 56;
 const STAFF_HEADER_H = 76;
 const COLUMN_W = 130;
@@ -399,7 +403,13 @@ export default function BusinessCalendarScreen({
 
   // ── Manual form state ──────────────────────────────────────────────────────
   const [manualStaffId, setManualStaffId] = useState('');
-  const [manualServiceId, setManualServiceId] = useState('');
+  /**
+   * Secilen hizmetler, secim SIRASINDA. Ilki birincil hizmet olur (sunucu
+   * serviceId olarak onu bekliyor), digerleri serviceIds ile gonderilir.
+   */
+  const [manualServiceIds, setManualServiceIds] = useState<string[]>([]);
+  /** Hizmet secimi ayri bir modalda: sheet icindeki liste yanlislikla kayiyordu. */
+  const [serviceModalOpen, setServiceModalOpen] = useState(false);
   const [manualTime, setManualTime] = useState('09:00');
   const [manualWalkInName, setManualWalkInName] = useState('');
   const [manualCustomerId, setManualCustomerId] = useState<string | null>(null);
@@ -749,7 +759,8 @@ export default function BusinessCalendarScreen({
    */
   const openManualSheet = (prefillTime?: string, prefillStaffId?: string) => {
     setManualStaffId(prefillStaffId ?? '');
-    setManualServiceId('');
+    setManualServiceIds([]);
+    setServiceModalOpen(false);
     setManualTime(prefillTime ?? '09:00');
     setManualAllowOverlap(false);
     setShowManualTimePicker(false);
@@ -790,7 +801,7 @@ export default function BusinessCalendarScreen({
   };
 
   const handleCreateManual = async (forceOverlap = false) => {
-    if (!businessId || !manualStaffId || !manualServiceId) {
+    if (!businessId || !manualStaffId || manualServiceIds.length === 0) {
       Toast.show({ type: 'error', text1: 'Personel ve hizmet seçin' });
       return;
     }
@@ -805,7 +816,10 @@ export default function BusinessCalendarScreen({
       const startTime = new Date(`${dateStr}T${manualTime}:00`).toISOString();
       await api.post(`/api/businesses/${businessId}/appointments/manual`, {
         staffId: manualStaffId,
-        serviceId: manualServiceId,
+        // Birincil hizmet ilk secilen; sure ve fiyat sunucuda serviceIds'ten
+        // toplanir (web takvimiyle ayni sozlesme).
+        serviceId: manualServiceIds[0],
+        serviceIds: manualServiceIds,
         startTime,
         manualCustomerId: manualCustomerId ?? undefined,
         walkInName: manualCustomerId ? undefined : (manualWalkInName.trim() || undefined),
@@ -958,6 +972,50 @@ export default function BusinessCalendarScreen({
     const allowed = new Set((staff?.services ?? []).map((sv: { id: string }) => sv.id));
     return allowed.size > 0 ? all.filter((s) => allowed.has(s.id)) : all;
   }, [serviceList, staffList, manualStaffId]);
+
+  /** Secilen hizmetler, secim sirasinda (ilki birincil). */
+  const selectedServices = useMemo(
+    () =>
+      manualServiceIds
+        .map((id) => activeServices.find((s) => s.id === id))
+        .filter((s): s is PanelService => !!s),
+    [manualServiceIds, activeServices],
+  );
+
+  const selectedServicesTotals = useMemo(
+    () => ({
+      duration: selectedServices.reduce((sum, s) => sum + s.durationMinutes, 0),
+      price: selectedServices.reduce((sum, s) => sum + s.price, 0),
+    }),
+    [selectedServices],
+  );
+
+  /**
+   * Personel degisince artik verilmeyen hizmetler secimde kalmamali; aksi
+   * halde sunucu "bu personel bu hizmeti vermiyor" diye 400 dondururdu.
+   */
+  useEffect(() => {
+    setManualServiceIds((current) => {
+      const allowed = new Set(activeServices.map((s) => s.id));
+      const next = current.filter((id) => allowed.has(id));
+      return next.length === current.length ? current : next;
+    });
+  }, [activeServices]);
+
+  const toggleManualService = (id: string) =>
+    setManualServiceIds((current) => {
+      if (current.includes(id)) return current.filter((x) => x !== id);
+      // Sunucu dogrulayicisi en fazla 5 hizmet kabul ediyor; 6.'yi secip
+      // kaydederken hata almak yerine burada durduruyoruz.
+      if (current.length >= MAX_MANUAL_SERVICES) {
+        Toast.show({
+          type: 'error',
+          text1: `En fazla ${MAX_MANUAL_SERVICES} hizmet seçebilirsin`,
+        });
+        return current;
+      }
+      return [...current, id];
+    });
   const todayFlag = isToday(selectedDate);
   const showNow = todayFlag && nowY >= 0 && nowY <= TOTAL_HEIGHT;
 
@@ -1225,7 +1283,8 @@ export default function BusinessCalendarScreen({
                           const hh = String(Math.floor(totalMin / 60)).padStart(2, '0');
                           const mm = String(totalMin % 60).padStart(2, '0');
                           setManualStaffId(s.id);
-                          setManualServiceId('');
+                          setManualServiceIds([]);
+                          setServiceModalOpen(false);
                           setManualTime(`${hh}:${mm}`);
                           setManualAllowOverlap(false);
                           setShowManualTimePicker(false);
@@ -1458,29 +1517,32 @@ export default function BusinessCalendarScreen({
         </ScrollView>
 
         <Text style={styles.fieldLabel}>Hizmet</Text>
-        <ScrollView style={{ maxHeight: 180 }} showsVerticalScrollIndicator={false}>
-          {activeServices.map((s) => {
-            const isSelected = manualServiceId === s.id;
-            return (
-              <TouchableOpacity
-                key={s.id}
-                style={[styles.serviceRow, isSelected && styles.serviceRowActive]}
-                onPress={() => setManualServiceId(s.id)}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.serviceName, isSelected && { color: colors.primary }]}>
-                    {s.name}
-                  </Text>
-                  <Text style={styles.serviceMeta}>
-                    {s.durationMinutes} dk · ₺{s.price}
-                    {s.maxPrice != null && s.maxPrice !== s.price ? ` – ₺${s.maxPrice}` : ''}
-                  </Text>
-                </View>
-                {isSelected && <Feather name="check" size={16} color={colors.primary} />}
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        {/* Liste yerine TEK BUTON. Onceden burada maxHeight'li bir ScrollView
+            vardi: sheet'in kendi kaydirmasiyla ic ice gectigi icin kullanici
+            formu kaydirmaya calisirken hizmet listesi kayiyordu. Secim artik
+            ayri bir modalda yapiliyor, sheet icinde ic ice kaydirma kalmadi. */}
+        <SheetTouchableOpacity
+          style={styles.servicePickerBtn}
+          onPress={() => setServiceModalOpen(true)}
+          activeOpacity={0.7}
+        >
+          <View style={{ flex: 1 }}>
+            {selectedServices.length === 0 ? (
+              <Text style={styles.servicePickerPlaceholder}>Hizmet seç</Text>
+            ) : (
+              <>
+                <Text style={styles.servicePickerValue} numberOfLines={2}>
+                  {selectedServices.map((s) => s.name).join(' + ')}
+                </Text>
+                <Text style={styles.servicePickerMeta}>
+                  {selectedServices.length > 1 ? `${selectedServices.length} hizmet · ` : ''}
+                  {selectedServicesTotals.duration} dk · ₺{selectedServicesTotals.price}
+                </Text>
+              </>
+            )}
+          </View>
+          <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+        </SheetTouchableOpacity>
 
         {/* ÇAKIŞMAYA İZİN — yetkiye bağlı. Açıkken dolu saat engel değil:
             9:30–10:00 doluyken 9:45'e ikinci randevu yazılabilir. */}
@@ -1937,6 +1999,82 @@ export default function BusinessCalendarScreen({
           </TouchableOpacity>
         ))}
       </AppBottomSheet>
+      {/* ── Hizmet seçim modalı ──
+          Bottom sheet ÜSTÜNDE ayrı bir katman: sheet içinde ikinci bir
+          kaydırılabilir liste açmak, iç içe kaydırma yüzünden formu
+          kaydırmaya çalışan kullanıcının seçimini kaydırıyordu. */}
+      <Modal
+        visible={serviceModalOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setServiceModalOpen(false)}
+      >
+        <View style={styles.svcModalBackdrop}>
+          <View style={[styles.svcModalCard, { paddingBottom: insets.bottom + spacing[4] }]}>
+            <View style={styles.svcModalHeader}>
+              <Text style={styles.svcModalTitle}>Hizmet seç</Text>
+              <TouchableOpacity onPress={() => setServiceModalOpen(false)} hitSlop={10}>
+                <Feather name="x" size={22} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.svcModalHint}>
+              En fazla {MAX_MANUAL_SERVICES} hizmet seçebilirsin; süre ve fiyat toplanır. İlk
+              seçtiğin ana hizmet olur.
+            </Text>
+
+            <ScrollView style={styles.svcModalList} showsVerticalScrollIndicator={false}>
+              {activeServices.map((s) => {
+                const order = manualServiceIds.indexOf(s.id);
+                const isSelected = order >= 0;
+                return (
+                  <TouchableOpacity
+                    key={s.id}
+                    style={[styles.serviceRow, isSelected && styles.serviceRowActive]}
+                    onPress={() => toggleManualService(s.id)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.serviceName, isSelected && { color: colors.primary }]}>
+                        {s.name}
+                      </Text>
+                      <Text style={styles.serviceMeta}>
+                        {s.durationMinutes} dk · ₺{s.price}
+                        {s.maxPrice != null && s.maxPrice !== s.price ? ` – ₺${s.maxPrice}` : ''}
+                      </Text>
+                    </View>
+                    {/* Sira numarasi: hangi hizmetin BIRINCIL oldugu gorunsun. */}
+                    {isSelected && (
+                      <View style={styles.svcOrderBadge}>
+                        <Text style={styles.svcOrderBadgeText}>{order + 1}</Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+              {activeServices.length === 0 && (
+                <Text style={styles.svcModalEmpty}>
+                  {manualStaffId
+                    ? 'Bu personele tanımlı aktif hizmet yok.'
+                    : 'Tanımlı aktif hizmet yok.'}
+                </Text>
+              )}
+            </ScrollView>
+
+            <View style={styles.svcModalFooter}>
+              <Text style={styles.svcModalTotal}>
+                {selectedServices.length === 0
+                  ? 'Hizmet seçilmedi'
+                  : `${selectedServices.length} hizmet · ${selectedServicesTotals.duration} dk · ₺${selectedServicesTotals.price}`}
+              </Text>
+              <Button
+                title="Tamam"
+                onPress={() => setServiceModalOpen(false)}
+                disabled={selectedServices.length === 0}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -2645,6 +2783,81 @@ const styles = StyleSheet.create({
   },
   selectorChipDot: { width: 8, height: 8, borderRadius: 4 },
   selectorChipText: { fontSize: fontSize.sm, color: colors.textPrimary },
+  /** Sheet icindeki hizmet secim butonu — liste degil tek satir. */
+  servicePickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[3],
+    minHeight: 56,
+  },
+  servicePickerPlaceholder: { fontSize: fontSize.sm, color: colors.textTertiary },
+  servicePickerValue: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.medium as any,
+    color: colors.textPrimary,
+  },
+  servicePickerMeta: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 2 },
+  svcModalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
+  svcModalCard: {
+    backgroundColor: colors.white,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    paddingHorizontal: spacing[4],
+    paddingTop: spacing[4],
+    maxHeight: '85%',
+  },
+  svcModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing[1],
+  },
+  svcModalTitle: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.bold as any,
+    color: colors.textPrimary,
+  },
+  svcModalHint: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+    marginBottom: spacing[3],
+    lineHeight: 18,
+  },
+  // flexShrink RN'de varsayilan 0: karti asan liste kirpilir ama kaydirilamaz.
+  // Kartin maxHeight'i icinde kuculebilsin diye acikca veriliyor.
+  svcModalList: { flexGrow: 0, flexShrink: 1 },
+  svcModalEmpty: {
+    fontSize: fontSize.sm,
+    color: colors.textTertiary,
+    textAlign: 'center',
+    paddingVertical: spacing[6],
+  },
+  svcModalFooter: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: spacing[3],
+    marginTop: spacing[2],
+    gap: spacing[3],
+  },
+  svcModalTotal: { fontSize: fontSize.sm, color: colors.textSecondary },
+  svcOrderBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  svcOrderBadgeText: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.bold as any,
+    color: colors.white,
+  },
   serviceRow: {
     flexDirection: 'row',
     alignItems: 'center',
