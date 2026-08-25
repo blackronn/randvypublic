@@ -851,10 +851,19 @@ export default function BusinessCalendarScreen({
         );
         return;
       }
-      Toast.show({
-        type: 'error',
-        text1: e?.response?.data?.message ?? 'Randevu oluşturulamadı',
-      });
+      // Sunucudan yanit GELDIYSE sebebi aynen goster; gelmediyse (timeout/ag)
+      // bunu ayirt et. Ayrim onemli: yanitsiz kalan istekte randevu sunucuda
+      // OLUSMUS olabilir ve "tekrar dene" demek kopya randevu uretir.
+      const { message, status } = getApiError(e);
+      if (!status) {
+        Toast.show({
+          type: 'error',
+          text1: 'Sunucuya ulaşılamadı',
+          text2: 'Takvimi yenileyip randevunun oluşup oluşmadığını kontrol et.',
+        });
+        return;
+      }
+      Toast.show({ type: 'error', text1: message });
     } finally {
       setSaving(false);
     }

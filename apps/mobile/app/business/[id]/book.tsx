@@ -32,6 +32,7 @@ import {
   type CategoryGroup,
 } from '@/lib/service-sections';
 import { api, type ApiSuccessResponse } from '@/services/api';
+import { getApiError } from '@/utils/api-error';
 import { format, addDays, isBefore, startOfDay } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import Toast from 'react-native-toast-message';
@@ -577,10 +578,18 @@ export default function BookAppointmentScreen() {
         router.replace(`/appointment/${res.appointment.id}`);
       }, 3000);
     } catch (error) {
+      // Sunucunun GERCEK sebebini goster. Onceden baslik sabit
+      // "Randevu oluşturulamadı", alt satir da axios'un kendi metni
+      // ("Request failed with status code 400") oluyordu; yani "calisma
+      // saatleri disinda", "personel musait degil" gibi asil neden hicbir
+      // zaman kullaniciya ulasmiyordu.
+      const { message, status } = getApiError(error);
       Toast.show({
         type: 'error',
-        text1: 'Randevu oluşturulamadı',
-        text2: error instanceof Error ? error.message : 'Lütfen tekrar dene.',
+        text1: status ? message : 'Sunucuya ulaşılamadı',
+        text2: status
+          ? undefined
+          : 'Bağlantını kontrol edip tekrar dene.',
       });
     }
   };
