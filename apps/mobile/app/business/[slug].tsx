@@ -682,6 +682,9 @@ export default function BusinessProfileScreen() {
       durationMinutes: svc.durationMinutes,
       price: svc.price,
       maxPrice: svc.maxPrice,
+      // Bayrak store'a TASINMALI: eksik kalirsa randevu akisindaki "secilen
+      // hizmet" karti korumasiz kalir ve gizli fiyatli hizmet "₺0" gorunur.
+      isPriceHidden: svc.isPriceHidden,
       originalPrice: svc.originalPrice,
       originalMaxPrice: svc.originalMaxPrice,
       campaign: svc.campaign,
