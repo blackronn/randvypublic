@@ -113,6 +113,7 @@ function BusinessServicesScreen() {
   const [duration, setDuration] = useState('30');
   const [price, setPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
+  const [priceHidden, setPriceHidden] = useState(false);
   const [description, setDescription] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -284,6 +285,7 @@ function BusinessServicesScreen() {
     setDuration('30');
     setPrice('');
     setMaxPrice('');
+    setPriceHidden(false);
     setDescription('');
     setSelectedCategoryId(null);
     setPendingCategory(null);
@@ -315,6 +317,7 @@ function BusinessServicesScreen() {
     setDuration(String(preset.durationMinutes));
     setPrice('');
     setMaxPrice('');
+    setPriceHidden(false);
     setDescription('');
     setSelectedCategoryId(existingCat?.id ?? null);
     setPendingCategory(existingCat ? null : { name: group.name });
@@ -329,8 +332,9 @@ function BusinessServicesScreen() {
     setPendingCategory(null);
     setName(service.name);
     setDuration(String(service.durationMinutes));
-    setPrice(String(service.price));
+    setPrice(service.isPriceHidden ? '' : String(service.price));
     setMaxPrice(service.maxPrice == null ? '' : String(service.maxPrice));
+    setPriceHidden(service.isPriceHidden ?? false);
     setDescription(service.description ?? '');
     setSelectedCategoryId(service.categoryId ?? null);
     // Silinmiş bölümün kimliği taşınmaz: etiket "Genel" gösterirken gövdenin
@@ -348,12 +352,12 @@ function BusinessServicesScreen() {
       Toast.show({ type: 'error', text1: 'Hizmet adı gerekli' });
       return;
     }
-    const priceNum = parseFloat(price.replace(',', '.'));
-    if (isNaN(priceNum) || priceNum < 0) {
+    const priceNum = priceHidden ? 0 : parseFloat(price.replace(',', '.'));
+    if (!priceHidden && (isNaN(priceNum) || priceNum < 0)) {
       Toast.show({ type: 'error', text1: 'Geçerli bir fiyat girin' });
       return;
     }
-    const maxPriceNum = maxPrice.trim() ? parseFloat(maxPrice.replace(',', '.')) : null;
+    const maxPriceNum = !priceHidden && maxPrice.trim() ? parseFloat(maxPrice.replace(',', '.')) : null;
     if (maxPriceNum != null && (isNaN(maxPriceNum) || maxPriceNum < priceNum)) {
       Toast.show({ type: 'error', text1: 'Bitiş fiyatı başlangıç fiyatından düşük olamaz' });
       return;
@@ -387,8 +391,9 @@ function BusinessServicesScreen() {
         name: name.trim(),
         description: description.trim() || undefined,
         durationMinutes: durationNum,
-        price: priceNum,
+        price: priceHidden ? undefined : priceNum,
         maxPrice: maxPriceNum,
+        isPriceHidden: priceHidden,
         // Bölüm HER ZAMAN açıkça gönderilir (null dâhil): sunucu boş bırakılırsa
         // kategorinin bölümünü varsayılan sayıyor, o da etiketin gösterdiği
         // bölümden başka bir yere düşürebilirdi.
@@ -1154,7 +1159,8 @@ function BusinessServicesScreen() {
                     <View>
                       <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
                       <Text style={styles.meta}>
-                        {item.durationMinutes} dk · ₺{item.price.toLocaleString('tr-TR')}
+                        {item.durationMinutes} dk
+                        {item.isPriceHidden ? ' · Fiyat gizli' : ` · ₺${item.price.toLocaleString('tr-TR')}`}
                         {item.isActive ? '' : ' · pasif'}
                       </Text>
                     </View>
@@ -1264,10 +1270,14 @@ function BusinessServicesScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.name}>{item.name}</Text>
                   <Text style={styles.meta}>
-                    {item.durationMinutes} dk · ₺{item.price.toLocaleString('tr-TR')}
-                    {item.maxPrice != null && item.maxPrice !== item.price
-                      ? ` – ₺${item.maxPrice.toLocaleString('tr-TR')}`
-                      : ''}
+                    {item.durationMinutes} dk
+                    {item.isPriceHidden
+                      ? ' · Fiyat gizli'
+                      : ` · ₺${item.price.toLocaleString('tr-TR')}${
+                          item.maxPrice != null && item.maxPrice !== item.price
+                            ? ` – ₺${item.maxPrice.toLocaleString('tr-TR')}`
+                            : ''
+                        }`}
                   </Text>
                 </View>
                 {canManageServices && !selectMode && (
@@ -1369,20 +1379,39 @@ function BusinessServicesScreen() {
           keyboardType="number-pad"
           inputComponent={BottomSheetTextInput}
         />
-        <Input
-          label="Başlangıç fiyatı (₺)"
-          value={price}
-          onChangeText={setPrice}
-          keyboardType="decimal-pad"
-          inputComponent={BottomSheetTextInput}
-        />
-        <Input
-          label="Bitiş fiyatı (isteğe bağlı)"
-          value={maxPrice}
-          onChangeText={setMaxPrice}
-          keyboardType="decimal-pad"
-          inputComponent={BottomSheetTextInput}
-        />
+        {!priceHidden && (
+          <Input
+            label="Başlangıç fiyatı (₺)"
+            value={price}
+            onChangeText={setPrice}
+            keyboardType="decimal-pad"
+            inputComponent={BottomSheetTextInput}
+          />
+        )}
+        {!priceHidden && (
+          <Input
+            label="Bitiş fiyatı (isteğe bağlı)"
+            value={maxPrice}
+            onChangeText={setMaxPrice}
+            keyboardType="decimal-pad"
+            inputComponent={BottomSheetTextInput}
+          />
+        )}
+        <View style={styles.priceHiddenRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.priceHiddenTitle}>Fiyat belirtmek istemiyorum</Text>
+            <Text style={styles.priceHiddenHint}>
+              Müşteri bu hizmette fiyat görmez; randevu özetinde toplam yerine
+              "Fiyat işletmede belirlenecek" yazar.
+            </Text>
+          </View>
+          <Switch
+            value={priceHidden}
+            onValueChange={setPriceHidden}
+            trackColor={{ false: colors.border, true: colors.primaryLight }}
+            thumbColor={priceHidden ? colors.primary : colors.outline}
+          />
+        </View>
         <Input
           label="Açıklama"
           value={description}
@@ -2020,6 +2049,22 @@ const styles = StyleSheet.create({
   },
   name: { fontSize: fontSize.md, fontWeight: fontWeight.semibold as any, color: colors.textPrimary },
   meta: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: 2 },
+  priceHiddenRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    marginTop: spacing[3],
+  },
+  priceHiddenTitle: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.medium as any,
+    color: colors.textPrimary,
+  },
+  priceHiddenHint: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
   fieldLabel: {
     fontSize: fontSize.sm,
     fontWeight: fontWeight.medium as any,

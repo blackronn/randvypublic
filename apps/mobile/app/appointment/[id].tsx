@@ -26,6 +26,7 @@ interface Service {
   name: string;
   durationMinutes: number;
   price: number;
+  isPriceHidden?: boolean;
   currency: string;
 }
 
@@ -85,6 +86,8 @@ interface Appointment {
   notes?: string | null;
   cancellationReason?: string | null;
   totalPrice: number;
+  /** Fiyati gizli hizmet iceriyorsa toplam gosterilmez. */
+  hasHiddenPrice?: boolean;
   currency: string;
   createdAt: string;
   updatedAt: string;
@@ -498,7 +501,7 @@ export default function AppointmentDetailScreen() {
                   <Text style={styles.infoValueBold}>{service.name}</Text>
                   <Text style={styles.serviceDuration}>{service.durationMinutes} dakika</Text>
                 </View>
-                {service.price != null && (
+                {service.price != null && !service.isPriceHidden && (
                   <Text style={styles.servicePrice}>
                     {service.price} {appointment.currency === 'TRY' ? 'TL' : appointment.currency}
                   </Text>
@@ -507,9 +510,13 @@ export default function AppointmentDetailScreen() {
             ))}
             <View style={styles.serviceTotalRow}>
               <Text style={styles.serviceTotalLabel}>Toplam · {totalDuration} dakika</Text>
-              <Text style={styles.infoPrice}>
-                {appointment.totalPrice} {appointment.currency === 'TRY' ? 'TL' : appointment.currency}
-              </Text>
+              {appointment.hasHiddenPrice ? (
+                <Text style={styles.serviceDuration}>Fiyat işletmede belirlenecek</Text>
+              ) : (
+                <Text style={styles.infoPrice}>
+                  {appointment.totalPrice} {appointment.currency === 'TRY' ? 'TL' : appointment.currency}
+                </Text>
+              )}
             </View>
           </View>
 

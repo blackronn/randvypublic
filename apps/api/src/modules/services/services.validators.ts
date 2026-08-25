@@ -14,8 +14,11 @@ export const createServiceValidator = [
   body('name').trim().notEmpty().isLength({ max: 200 }),
   body('description').optional({ values: 'null' }).isString().isLength({ max: 2000 }),
   body('durationMinutes').isInt({ min: 5, max: 480 }),
-  body('price').isFloat({ min: 0 }),
+  // "Fiyat belirtmek istemiyorum" isaretliyse fiyat gonderilmez; zorunluluk
+  // servis katmaninda isPriceHidden'a gore denetlenir.
+  body('price').optional({ values: 'null' }).isFloat({ min: 0 }),
   body('maxPrice').optional({ values: 'null' }).isFloat({ min: 0 }),
+  body('isPriceHidden').optional().isBoolean(),
   body('currency').optional().isString().isLength({ min: 3, max: 3 }),
   // categoryId onceden HIC dogrulanmiyordu; baska bir isletmenin kategori
   // kimligi hizmete yazilabiliyordu. Sahiplik kontrolu servis katmaninda
@@ -49,8 +52,9 @@ export const updateServiceValidator = [
   body('name').optional().trim().notEmpty().isLength({ max: 200 }),
   body('description').optional({ values: 'null' }).isString(),
   body('durationMinutes').optional().isInt({ min: 5, max: 480 }),
-  body('price').optional().isFloat({ min: 0 }),
+  body('price').optional({ values: 'null' }).isFloat({ min: 0 }),
   body('maxPrice').optional({ values: 'null' }).isFloat({ min: 0 }),
+  body('isPriceHidden').optional().isBoolean(),
   body('isActive').optional().isBoolean(),
   body('categoryId').optional({ values: 'null' }).isUUID(),
   body('sectionId').optional({ values: 'null' }).isUUID(),

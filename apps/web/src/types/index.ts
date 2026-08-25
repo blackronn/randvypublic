@@ -93,6 +93,8 @@ export interface BusinessService {
   durationMinutes: number;
   price: number;
   maxPrice?: number | null;
+  /** "Fiyat belirtmek istemiyorum": müşteri yüzeylerinde fiyat gösterilmez. */
+  isPriceHidden?: boolean;
   originalPrice?: number | null;
   originalMaxPrice?: number | null;
   campaign?: {
@@ -167,6 +169,8 @@ export interface Appointment {
   endTime: string;
   status: 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW';
   totalPrice: number;
+  /** Fiyati gizli hizmet iceriyorsa toplam gosterilmez. */
+  hasHiddenPrice?: boolean;
   notes?: string | null;
   business: { id: string; slug: string; name: string; coverUrl?: string | null };
   staff: { id: string; firstName: string; lastName: string };

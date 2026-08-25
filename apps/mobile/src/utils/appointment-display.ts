@@ -4,6 +4,7 @@ export type DisplayAppointmentService = {
   durationMinutes: number;
   price?: number;
   maxPrice?: number | null;
+  isPriceHidden?: boolean;
   currency?: string;
   startTime?: string;
   endTime?: string;

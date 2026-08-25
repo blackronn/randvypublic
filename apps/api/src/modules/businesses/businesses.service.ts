@@ -344,6 +344,7 @@ export class BusinessesService {
                     durationMinutes: true,
                     price: true,
                     maxPrice: true,
+                    isPriceHidden: true,
                     currency: true,
                   },
                 },

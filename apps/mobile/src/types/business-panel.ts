@@ -95,6 +95,8 @@ export interface PanelService {
   durationMinutes: number;
   price: number;
   maxPrice?: number | null;
+  /** "Fiyat belirtmek istemiyorum": müşteri yüzeylerinde fiyat gösterilmez. */
+  isPriceHidden?: boolean;
   currency: string;
   isActive: boolean;
   sortOrder: number;

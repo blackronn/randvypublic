@@ -32,6 +32,7 @@ interface PanelService {
   durationMinutes: number;
   price: number;
   maxPrice?: number | null;
+  isPriceHidden?: boolean;
   isActive: boolean;
   categoryId?: string | null;
   sectionId?: string | null;
@@ -44,6 +45,7 @@ interface ServiceForm {
   durationMinutes: string;
   price: string;
   maxPrice: string;
+  isPriceHidden: boolean;
   categoryId: string | null;
   sectionId: string | null;
 }
@@ -66,7 +68,7 @@ interface SectionView {
 }
 
 const EMPTY_SVC: ServiceForm = {
-  name: '', description: '', durationMinutes: '60', price: '', maxPrice: '', categoryId: null, sectionId: null,
+  name: '', description: '', durationMinutes: '60', price: '', maxPrice: '', isPriceHidden: false, categoryId: null, sectionId: null,
 };
 
 /** Bölüm düzenleme modalındaki hazır renkler. */
@@ -461,8 +463,9 @@ export default function ServicesPage() {
       name: s.name,
       description: s.description ?? '',
       durationMinutes: String(s.durationMinutes),
-      price: String(s.price),
+      price: s.isPriceHidden ? '' : String(s.price),
       maxPrice: s.maxPrice == null ? '' : String(s.maxPrice),
+      isPriceHidden: s.isPriceHidden ?? false,
       categoryId: s.categoryId ?? null,
       sectionId: s.sectionId && knownSectionIds.has(s.sectionId) ? s.sectionId : null,
     });
@@ -483,10 +486,12 @@ export default function ServicesPage() {
     if (!business) return;
     if (!form.name.trim()) { setFormError('Hizmet adı zorunludur.'); return; }
     if (!form.durationMinutes || Number(form.durationMinutes) < 5) { setFormError('Süre en az 5 dakika olmalıdır.'); return; }
-    if (!form.price || Number(form.price) < 0) { setFormError('Geçerli bir fiyat girin.'); return; }
-    if (form.maxPrice && Number(form.maxPrice) < Number(form.price)) {
-      setFormError('Maksimum fiyat, başlangıç fiyatından düşük olamaz.');
-      return;
+    if (!form.isPriceHidden) {
+      if (!form.price || Number(form.price) < 0) { setFormError('Geçerli bir fiyat girin.'); return; }
+      if (form.maxPrice && Number(form.maxPrice) < Number(form.price)) {
+        setFormError('Maksimum fiyat, başlangıç fiyatından düşük olamaz.');
+        return;
+      }
     }
 
     setFormError('');
@@ -496,8 +501,9 @@ export default function ServicesPage() {
         name: form.name.trim(),
         description: form.description.trim() || undefined,
         durationMinutes: Number(form.durationMinutes),
-        price: Number(form.price),
-        maxPrice: form.maxPrice ? Number(form.maxPrice) : null,
+        price: form.isPriceHidden ? undefined : Number(form.price),
+        maxPrice: form.isPriceHidden ? null : form.maxPrice ? Number(form.maxPrice) : null,
+        isPriceHidden: form.isPriceHidden,
         categoryId: form.categoryId,
         // Bolum formda secilmez ama etiket ne diyorsa o gonderilir: sunucu
         // acikca gelen sectionId'ye oncelik verir, kategori bunu ezmez.
@@ -772,7 +778,11 @@ export default function ServicesPage() {
             {!s.isActive && ' · Pasif'}
           </p>
         </div>
-        <p className="shrink-0 font-semibold text-primary">{formatPriceRange(s.price, s.maxPrice)}</p>
+        {s.isPriceHidden ? (
+          <p className="shrink-0 text-xs text-ink-dim">Fiyat gizli</p>
+        ) : (
+          <p className="shrink-0 font-semibold text-primary">{formatPriceRange(s.price, s.maxPrice)}</p>
+        )}
         {!selectMode && canManageServices && (
           // draggable={false}: Firefox'ta butona basip birkac piksel kaydirmak
           // satir suruklemesini baslatiyor, kullanici duzenlemek isterken
@@ -1129,6 +1139,7 @@ export default function ServicesPage() {
               value={form.price}
               onChange={(e) => set('price', e.target.value)}
               placeholder="250"
+              disabled={form.isPriceHidden}
             />
             <Input
               label="Bitiş (isteğe bağlı)"
@@ -1138,8 +1149,24 @@ export default function ServicesPage() {
               value={form.maxPrice}
               onChange={(e) => set('maxPrice', e.target.value)}
               placeholder="400"
+              disabled={form.isPriceHidden}
             />
           </div>
+          <label className="flex items-start gap-2 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={form.isPriceHidden}
+              onChange={(e) => set('isPriceHidden', e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-primary"
+            />
+            <span className="text-sm text-ink-mid">
+              Fiyat belirtmek istemiyorum
+              <span className="block text-xs text-ink-dim">
+                Müşteri bu hizmette fiyat görmez; randevu özetinde toplam yerine
+                &quot;Fiyat işletmede belirlenecek&quot; yazar.
+              </span>
+            </span>
+          </label>
           {categoryList.length > 0 && (
             <div>
               <label className="block text-sm font-medium text-ink-mid mb-2">Kategori</label>

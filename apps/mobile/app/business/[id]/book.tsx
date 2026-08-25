@@ -56,6 +56,7 @@ interface BusinessDetail {
     durationMinutes: number;
     price: number;
     maxPrice?: number | null;
+    isPriceHidden?: boolean;
     originalPrice?: number | null;
     originalMaxPrice?: number | null;
     campaign?: {
@@ -241,18 +242,21 @@ export default function BookAppointmentScreen() {
               {item.campaign && <Text style={styles.campaignText}>{item.campaign.name}</Text>}
             </View>
             <View style={{ alignItems: 'flex-end' }}>
-              {item.originalPrice != null && (
+              {!item.isPriceHidden && item.originalPrice != null && (
                 <Text style={styles.originalPrice}>
                   {item.originalMaxPrice != null && item.originalMaxPrice !== item.originalPrice
                     ? `${item.originalPrice} – ${item.originalMaxPrice} TL`
                     : `${item.originalPrice} TL`}
                 </Text>
               )}
-              <Text style={styles.servicePrice}>
-                {item.maxPrice != null && item.maxPrice !== item.price
-                  ? `${item.price} – ${item.maxPrice} TL`
-                  : `${item.price} TL`}
-              </Text>
+              {/* Fiyat gizliyse alan tamamen boş kalır (işletme tercihi). */}
+              {!item.isPriceHidden && (
+                <Text style={styles.servicePrice}>
+                  {item.maxPrice != null && item.maxPrice !== item.price
+                    ? `${item.price} – ${item.maxPrice} TL`
+                    : `${item.price} TL`}
+                </Text>
+              )}
             </View>
           </TouchableOpacity>
         ))}
@@ -376,7 +380,10 @@ export default function BookAppointmentScreen() {
     const maxPrice = selectedServices.reduce((sum, service) => sum + (service.maxPrice ?? service.price), 0);
     const originalMinPrice = selectedServices.reduce((sum, service) => sum + (service.originalPrice ?? service.price), 0);
     const originalMaxPrice = selectedServices.reduce((sum, service) => sum + (service.originalMaxPrice ?? service.originalPrice ?? service.maxPrice ?? service.price), 0);
-    return { totalDuration, minPrice, maxPrice, originalMinPrice, originalMaxPrice, hasDiscount: originalMinPrice > minPrice };
+    // Fiyati gizli hizmet secildiyse toplam gosterilmez; "Fiyat işletmede
+    // belirlenecek" yazar (gizli hizmetler toplama zaten 0 katar).
+    const hasHiddenPrice = selectedServices.some((service) => service.isPriceHidden);
+    return { totalDuration, minPrice, maxPrice, originalMinPrice, originalMaxPrice, hasDiscount: originalMinPrice > minPrice, hasHiddenPrice };
   }, [selectedServices]);
 
   // Kupon indirimi secili hizmetlere gore hesaplaniyor: hizmet listesi
@@ -661,7 +668,7 @@ export default function BookAppointmentScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.selectedServiceName}>{selectedService.name}</Text>
-                    {selectedService.originalPrice != null && (
+                    {!selectedService.isPriceHidden && selectedService.originalPrice != null && (
                       <Text style={styles.originalPrice}>
                         {selectedService.originalMaxPrice != null && selectedService.originalMaxPrice !== selectedService.originalPrice
                           ? `₺${selectedService.originalPrice} – ₺${selectedService.originalMaxPrice}`
@@ -669,10 +676,13 @@ export default function BookAppointmentScreen() {
                       </Text>
                     )}
                     <Text style={styles.selectedServiceMeta}>
-                      {selectedService.durationMinutes} dk · ₺{selectedService.price}
-                      {selectedService.maxPrice != null && selectedService.maxPrice !== selectedService.price
-                        ? ` – ₺${selectedService.maxPrice}`
-                        : ''}
+                      {selectedService.isPriceHidden
+                        ? `${selectedService.durationMinutes} dk`
+                        : `${selectedService.durationMinutes} dk · ₺${selectedService.price}${
+                            selectedService.maxPrice != null && selectedService.maxPrice !== selectedService.price
+                              ? ` – ₺${selectedService.maxPrice}`
+                              : ''
+                          }`}
                     </Text>
                   </View>
                   <TouchableOpacity
@@ -948,18 +958,24 @@ export default function BookAppointmentScreen() {
               <View style={[styles.summaryRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
                 <Text style={styles.totalLabel}>Toplam Tutar</Text>
                 <View style={{ alignItems: 'flex-end' }}>
-                  {totals.hasDiscount && (
-                    <Text style={styles.originalPrice}>
-                      {totals.originalMaxPrice !== totals.originalMinPrice
-                        ? `${totals.originalMinPrice} – ${totals.originalMaxPrice} TL`
-                        : `${totals.originalMinPrice} TL`}
-                    </Text>
+                  {totals.hasHiddenPrice ? (
+                    <Text style={styles.summaryVal}>Fiyat işletmede belirlenecek</Text>
+                  ) : (
+                    <>
+                      {totals.hasDiscount && (
+                        <Text style={styles.originalPrice}>
+                          {totals.originalMaxPrice !== totals.originalMinPrice
+                            ? `${totals.originalMinPrice} – ${totals.originalMaxPrice} TL`
+                            : `${totals.originalMinPrice} TL`}
+                        </Text>
+                      )}
+                      <Text style={styles.totalVal}>
+                        {totals.maxPrice !== totals.minPrice
+                          ? `${totals.minPrice} – ${totals.maxPrice} TL`
+                          : `${totals.minPrice} TL`}
+                      </Text>
+                    </>
                   )}
-                  <Text style={styles.totalVal}>
-                    {totals.maxPrice !== totals.minPrice
-                      ? `${totals.minPrice} – ${totals.maxPrice} TL`
-                      : `${totals.minPrice} TL`}
-                  </Text>
                 </View>
               </View>
             </Card>
@@ -1077,8 +1093,12 @@ export default function BookAppointmentScreen() {
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={styles.extraServiceName}>{service.name}{isPrimary ? ' (seçili)' : ''}</Text>
-                      {service.originalPrice != null && <Text style={styles.originalPrice}>{service.originalPrice} TL</Text>}
-                      <Text style={styles.extraServiceMeta}>{service.durationMinutes} dk · {service.maxPrice != null && service.maxPrice !== service.price ? `${service.price} – ${service.maxPrice} TL` : `${service.price} TL`}</Text>
+                      {!service.isPriceHidden && service.originalPrice != null && <Text style={styles.originalPrice}>{service.originalPrice} TL</Text>}
+                      <Text style={styles.extraServiceMeta}>
+                        {service.isPriceHidden
+                          ? `${service.durationMinutes} dk`
+                          : `${service.durationMinutes} dk · ${service.maxPrice != null && service.maxPrice !== service.price ? `${service.price} – ${service.maxPrice} TL` : `${service.price} TL`}`}
+                      </Text>
                     </View>
                     <Feather name={selected ? 'check-circle' : 'circle'} size={18} color={selected ? colors.primary : colors.textTertiary} />
                   </TouchableOpacity>

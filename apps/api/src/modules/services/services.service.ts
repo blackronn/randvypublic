@@ -34,6 +34,32 @@ function assertValidPriceRange(price: number, maxPrice?: number | null) {
   }
 }
 
+/**
+ * "Fiyat belirtmek istemiyorum" kuralını tek yerde uygular.
+ *
+ * Gizliyken fiyat 0'a, maxPrice null'a sabitlenir (price zorunlu kolon;
+ * müşteri yüzeyleri fiyatı zaten göstermez). Gizli değilken fiyat şarttır.
+ */
+export function resolveServicePricing(input: {
+  isPriceHidden: boolean;
+  price?: number | null;
+  maxPrice?: number | null;
+}): { price: number; maxPrice: number | null; isPriceHidden: boolean } {
+  if (input.isPriceHidden) {
+    return { price: 0, maxPrice: null, isPriceHidden: true };
+  }
+  if (input.price == null) {
+    throw new AppError(
+      'Fiyat girin veya "Fiyat belirtmek istemiyorum" seçeneğini işaretleyin',
+      422,
+      ErrorCodes.VALIDATION_ERROR,
+    );
+  }
+  const maxPrice = input.maxPrice ?? null;
+  assertValidPriceRange(input.price, maxPrice);
+  return { price: input.price, maxPrice, isPriceHidden: false };
+}
+
 type DbClient = Pick<typeof prisma, 'serviceCategory' | 'section'>;
 
 /**
@@ -127,8 +153,11 @@ export interface CreateServiceInput {
   name: string;
   description?: string;
   durationMinutes: number;
-  price: number;
+  /// isPriceHidden=true iken gonderilmeyebilir; aksi halde zorunlu.
+  price?: number | null;
   maxPrice?: number | null;
+  /// "Fiyat belirtmek istemiyorum": musteri yuzeylerinde fiyat gosterilmez.
+  isPriceHidden?: boolean;
   currency?: string;
   categoryId?: string | null;
   /// Kategori verilmisse yok sayilir; bolum kategoriden turer.
@@ -139,8 +168,9 @@ export interface UpdateServiceInput {
   name?: string;
   description?: string | null;
   durationMinutes?: number;
-  price?: number;
+  price?: number | null;
   maxPrice?: number | null;
+  isPriceHidden?: boolean;
   isActive?: boolean;
   categoryId?: string | null;
   /// Kategori verilmisse yok sayilir; bolum kategoriden turer.
@@ -186,7 +216,12 @@ export class ServicesService {
     await assertBusinessMember(businessId, userId, role);
     const scope = await resolveViewerScope(businessId, userId, role);
     assertPermission(scope, STAFF_PERMISSIONS.SERVICES_MANAGE);
-    assertValidPriceRange(data.price, data.maxPrice);
+
+    const { price, maxPrice, isPriceHidden } = resolveServicePricing({
+      isPriceHidden: data.isPriceHidden ?? false,
+      price: data.price,
+      maxPrice: data.maxPrice,
+    });
 
     const service = await prisma.$transaction(async (tx) => {
       const sectionId = await resolveServiceSection(
@@ -206,8 +241,9 @@ export class ServicesService {
           name: data.name,
           description: data.description,
           durationMinutes: data.durationMinutes,
-          price: data.price,
-          maxPrice: data.maxPrice ?? null,
+          price,
+          maxPrice,
+          isPriceHidden,
           currency: data.currency ?? 'TRY',
           sortOrder: last ? last.sortOrder + 1 : 0,
           ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
@@ -269,11 +305,16 @@ export class ServicesService {
     if (!existing) {
       throw new AppError('Hizmet bulunamadı', 404, ErrorCodes.NOT_FOUND);
     }
-    const nextPrice = data.price ?? decimalToNumber(existing.price);
-    const nextMaxPrice = data.maxPrice !== undefined
-      ? data.maxPrice
-      : existing.maxPrice == null ? null : decimalToNumber(existing.maxPrice);
-    assertValidPriceRange(nextPrice, nextMaxPrice);
+    // Gizlilik degisebilir: gizliye gecince fiyatlar sifirlanir; gizliden
+    // cikarken gonderilen (yoksa mevcut) fiyat gecerli olur.
+    const { price: nextPrice, maxPrice: nextMaxPrice, isPriceHidden: nextPriceHidden } =
+      resolveServicePricing({
+        isPriceHidden: data.isPriceHidden ?? existing.isPriceHidden,
+        price: data.price ?? decimalToNumber(existing.price),
+        maxPrice: data.maxPrice !== undefined
+          ? data.maxPrice
+          : existing.maxPrice == null ? null : decimalToNumber(existing.maxPrice),
+      });
 
     // Kategori degisiyorsa bolum onunla birlikte tasinir; degismiyorsa yalnizca
     // acikca gonderilen sectionId dikkate alinir.
@@ -290,8 +331,11 @@ export class ServicesService {
         ...(data.name !== undefined && { name: data.name }),
         ...(data.description !== undefined && { description: data.description }),
         ...(data.durationMinutes !== undefined && { durationMinutes: data.durationMinutes }),
-        ...(data.price !== undefined && { price: data.price }),
-        ...(data.maxPrice !== undefined && { maxPrice: data.maxPrice }),
+        // Normalize edilmis degerler her zaman yazilir: gizliye gecis fiyati
+        // sifirlar, spread'lerle yazilsaydi eski fiyat kolonda kalirdi.
+        price: nextPrice,
+        maxPrice: nextMaxPrice,
+        isPriceHidden: nextPriceHidden,
         ...(data.isActive !== undefined && { isActive: data.isActive }),
         ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
         ...(sectionId !== undefined && { sectionId }),

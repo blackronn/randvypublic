@@ -92,6 +92,7 @@ interface BusinessDetail {
     durationMinutes: number;
     price: number;
     maxPrice?: number | null;
+    isPriceHidden?: boolean;
     originalPrice?: number | null;
     originalMaxPrice?: number | null;
     campaign?: {
@@ -375,7 +376,7 @@ function CategoryBlock({
             <Text style={st.svcMeta}>{svc.durationMinutes} dk</Text>
           </View>
           <View style={{ alignItems: 'flex-end' }}>
-            {svc.originalPrice != null && (
+            {!svc.isPriceHidden && svc.originalPrice != null && (
               <Text style={st.svcOriginalPrice}>
                 {svc.originalMaxPrice != null && svc.originalMaxPrice !== svc.originalPrice
                   ? `${svc.originalPrice} – ${svc.originalMaxPrice}`
@@ -383,12 +384,15 @@ function CategoryBlock({
                 {svc.currency === 'TRY' ? '₺' : svc.currency}
               </Text>
             )}
-            <Text style={st.svcPrice}>
-              {svc.maxPrice != null && svc.maxPrice !== svc.price
-                ? `${svc.price} – ${svc.maxPrice}`
-                : svc.price}{' '}
-              {svc.currency === 'TRY' ? '₺' : svc.currency}
-            </Text>
+            {/* Fiyat gizliyse alan tamamen boş kalır (işletme tercihi). */}
+            {!svc.isPriceHidden && (
+              <Text style={st.svcPrice}>
+                {svc.maxPrice != null && svc.maxPrice !== svc.price
+                  ? `${svc.price} – ${svc.maxPrice}`
+                  : svc.price}{' '}
+                {svc.currency === 'TRY' ? '₺' : svc.currency}
+              </Text>
+            )}
             {svc.campaign && <Text style={st.campaignBadge}>{svc.campaign.name}</Text>}
             <TouchableOpacity style={st.selectBtn} onPress={() => onSelect(svc)} activeOpacity={0.8}>
               <Text style={st.selectBtnText}>Seç</Text>

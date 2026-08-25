@@ -116,13 +116,13 @@ function syncGoogleCalendarAsync(appointmentId: string): void {
 
 const appointmentInclude = {
   service: {
-    select: { id: true, name: true, durationMinutes: true, price: true, maxPrice: true, currency: true },
+    select: { id: true, name: true, durationMinutes: true, price: true, maxPrice: true, isPriceHidden: true, currency: true },
   },
   services: {
     orderBy: { sortOrder: 'asc' },
     include: {
       service: {
-        select: { id: true, name: true, durationMinutes: true, price: true, maxPrice: true, currency: true },
+        select: { id: true, name: true, durationMinutes: true, price: true, maxPrice: true, isPriceHidden: true, currency: true },
       },
     },
   },
@@ -189,6 +189,7 @@ export function formatAppointment(
     durationMinutes: number;
     price: { toNumber(): number };
     maxPrice: { toNumber(): number } | null;
+    isPriceHidden?: boolean;
     currency: string;
   };
   const business = appointment.business as (AppointmentBusinessImageSource & Record<string, unknown>) | undefined;
@@ -201,6 +202,7 @@ export function formatAppointment(
         durationMinutesSnapshot: number;
         priceSnapshot: { toNumber(): number } | number;
         maxPriceSnapshot: { toNumber(): number } | number | null;
+        priceHiddenSnapshot?: boolean;
         currency: string;
         startTime: Date;
         endTime: Date;
@@ -223,6 +225,7 @@ export function formatAppointment(
         durationMinutes: item.durationMinutesSnapshot,
         price: decimalToNumber(item.priceSnapshot),
         maxPrice: item.maxPriceSnapshot == null ? null : decimalToNumber(item.maxPriceSnapshot),
+        isPriceHidden: item.priceHiddenSnapshot ?? false,
         currency: item.currency,
         startTime: item.startTime,
         endTime: item.endTime,
@@ -235,6 +238,7 @@ export function formatAppointment(
           durationMinutes: service.durationMinutes,
           price: decimalToNumber(service.price),
           maxPrice: service.maxPrice == null ? null : decimalToNumber(service.maxPrice),
+          isPriceHidden: service.isPriceHidden ?? false,
           currency: service.currency,
           startTime: appointment.startTime,
           endTime: appointment.endTime,
@@ -255,6 +259,9 @@ export function formatAppointment(
     isManual: appointment.isManual,
     cancellationReason: appointment.cancellationReason,
     totalPrice: decimalToNumber(appointment.totalPrice as { toNumber(): number }),
+    // Fiyati gizli hizmet iceren randevuda istemciler toplami gostermez;
+    // "Fiyat işletmede belirlenecek" yazar (gizli hizmetler toplama 0 katar).
+    hasHiddenPrice: formattedServices.some((item) => item.isPriceHidden),
     totalDurationMinutes: Math.max(0, Math.round((appointment.endTime.getTime() - appointment.startTime.getTime()) / 60000)),
     totalMaxPrice: formattedServices.some((item) => item.maxPrice != null)
       ? formattedServices.reduce((sum, item) => sum + (item.maxPrice ?? item.price), 0)
@@ -430,6 +437,8 @@ type ResolvedAppointmentService = {
   durationMinutes: number;
   price: Prisma.Decimal;
   maxPrice: Prisma.Decimal | null;
+  /** "Fiyat belirtmek istemiyorum" — randevuya damgalanir. */
+  isPriceHidden: boolean;
   currency: string;
   /** Randevuya damgalanacak bolum. Bolum tanimlamayan isletmede null. */
   sectionId: string | null;
@@ -530,6 +539,7 @@ function buildAppointmentServiceSnapshots(input: {
       durationMinutesSnapshot: service.durationMinutes,
       priceSnapshot: service.price,
       maxPriceSnapshot: service.maxPrice,
+      priceHiddenSnapshot: service.isPriceHidden,
       currency: service.currency,
       startTime,
       endTime,

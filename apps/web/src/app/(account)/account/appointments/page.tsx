@@ -106,9 +106,13 @@ export default function AppointmentsPage(): ReactElement {
                       {staffName}
                     </span>
                   )}
-                  <span className="font-semibold text-ink ml-auto">
-                    {formatPrice(a.totalPrice)}
-                  </span>
+                  {a.hasHiddenPrice ? (
+                    <span className="text-xs text-ink-dim ml-auto">Fiyat işletmede belirlenecek</span>
+                  ) : (
+                    <span className="font-semibold text-ink ml-auto">
+                      {formatPrice(a.totalPrice)}
+                    </span>
+                  )}
                 </div>
 
                 {canCancel && (

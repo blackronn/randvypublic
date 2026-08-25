@@ -882,6 +882,9 @@ model Service {
   durationMinutes Int      @map("duration_minutes")
   price           Decimal  @db.Decimal(10, 2)
   maxPrice        Decimal? @map("max_price") @db.Decimal(10, 2)
+  /// "Fiyat belirtmek istemiyorum": müşteri yüzeylerinde fiyat hiç gösterilmez.
+  /// price bu durumda 0 tutulur; gerçek tutar tahsilatta girilir.
+  isPriceHidden   Boolean  @default(false) @map("is_price_hidden")
   currency        String   @default("TRY")
   isActive        Boolean  @default(true) @map("is_active")
   /// İşletme panelinden sürükle-bırak ile belirlenen gösterim sırası.
@@ -1101,6 +1104,9 @@ model AppointmentService {
   durationMinutesSnapshot Int      @map("duration_minutes_snapshot")
   priceSnapshot           Decimal  @map("price_snapshot") @db.Decimal(10, 2)
   maxPriceSnapshot        Decimal? @map("max_price_snapshot") @db.Decimal(10, 2)
+  /// Randevu anındaki "fiyat gizli" damgası; hizmet sonradan değişse de
+  /// randevu özeti tutarlı kalır.
+  priceHiddenSnapshot     Boolean  @default(false) @map("price_hidden_snapshot")
   currency                String   @default("TRY")
   startTime               DateTime @map("start_time")
   endTime                 DateTime @map("end_time")

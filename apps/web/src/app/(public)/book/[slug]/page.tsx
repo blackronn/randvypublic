@@ -187,7 +187,10 @@ export default function BookingPage() {
     const maxPrice = selectedServices.reduce((sum, service) => sum + (service.maxPrice ?? service.price), 0);
     const originalMinPrice = selectedServices.reduce((sum, service) => sum + (service.originalPrice ?? service.price), 0);
     const originalMaxPrice = selectedServices.reduce((sum, service) => sum + (service.originalMaxPrice ?? service.originalPrice ?? service.maxPrice ?? service.price), 0);
-    return { totalDuration, minPrice, maxPrice, originalMinPrice, originalMaxPrice, hasDiscount: originalMinPrice > minPrice };
+    // Fiyati gizli hizmet secildiyse toplam gosterilmez ("Fiyat işletmede
+    // belirlenecek"); gizli hizmetler toplama zaten 0 katar.
+    const hasHiddenPrice = selectedServices.some((service) => service.isPriceHidden);
+    return { totalDuration, minPrice, maxPrice, originalMinPrice, originalMaxPrice, hasDiscount: originalMinPrice > minPrice, hasHiddenPrice };
   }, [selectedServices]);
 
   if (isLoading || !business) {
@@ -334,8 +337,12 @@ export default function BookingPage() {
       {booking.service && (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
           <span className="font-semibold text-ink">{booking.service.name}</span>
-          <span className="text-ink-dim">·</span>
-          <span className="font-semibold text-primary">{formatPriceRange(booking.service.price, booking.service.maxPrice)}</span>
+          {!booking.service.isPriceHidden && (
+            <>
+              <span className="text-ink-dim">·</span>
+              <span className="font-semibold text-primary">{formatPriceRange(booking.service.price, booking.service.maxPrice)}</span>
+            </>
+          )}
           {booking.staff && (
             <>
               <span className="text-ink-dim">·</span>
@@ -680,8 +687,8 @@ function ServiceStep({
         <div className="text-xs text-ink-dim mt-1">{formatDuration(s.durationMinutes)}</div>
       </div>
       <div className="text-right shrink-0">
-        {s.originalPrice != null && <div className="text-xs text-ink-dim line-through">{formatPriceRange(s.originalPrice, s.originalMaxPrice)}</div>}
-        <span className="font-semibold text-primary">{formatPriceRange(s.price, s.maxPrice)}</span>
+        {!s.isPriceHidden && s.originalPrice != null && <div className="text-xs text-ink-dim line-through">{formatPriceRange(s.originalPrice, s.originalMaxPrice)}</div>}
+        {!s.isPriceHidden && <span className="font-semibold text-primary">{formatPriceRange(s.price, s.maxPrice)}</span>}
         {s.campaign && <div className="text-[11px] font-semibold text-rose-600">{s.campaign.name}</div>}
       </div>
     </button>
@@ -961,7 +968,7 @@ function ConfirmStep({
   selectedServices: BusinessService[];
   addableServices: BusinessService[];
   extraServiceIds: string[];
-  totals: { totalDuration: number; minPrice: number; maxPrice: number; originalMinPrice: number; originalMaxPrice: number; hasDiscount: boolean };
+  totals: { totalDuration: number; minPrice: number; maxPrice: number; originalMinPrice: number; originalMaxPrice: number; hasDiscount: boolean; hasHiddenPrice: boolean };
   staff: BusinessStaff;
   startTime: string;
   notes: string;
@@ -1080,8 +1087,14 @@ function ConfirmStep({
             <div className="text-xs text-ink-dim mt-1">{formatDuration(totals.totalDuration)}</div>
           </div>
           <div className="text-right shrink-0">
-            {totals.hasDiscount && <div className="text-xs text-ink-dim line-through">{formatPriceRange(totals.originalMinPrice, totals.originalMaxPrice)}</div>}
-            <div className="text-lg font-bold text-primary">{formatPriceRange(totals.minPrice, totals.maxPrice)}</div>
+            {totals.hasHiddenPrice ? (
+              <div className="text-sm font-medium text-ink-dim">Fiyat işletmede belirlenecek</div>
+            ) : (
+              <>
+                {totals.hasDiscount && <div className="text-xs text-ink-dim line-through">{formatPriceRange(totals.originalMinPrice, totals.originalMaxPrice)}</div>}
+                <div className="text-lg font-bold text-primary">{formatPriceRange(totals.minPrice, totals.maxPrice)}</div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1180,8 +1193,11 @@ function ConfirmStep({
                   <div className="text-sm font-medium text-ink truncate">
                     {item.name}{isPrimary ? ' (seçili)' : ''}
                   </div>
-                  {item.originalPrice != null && <div className="text-[11px] text-ink-dim line-through">{formatPriceRange(item.originalPrice, item.originalMaxPrice)}</div>}
-                  <div className="text-xs text-ink-dim">{formatDuration(item.durationMinutes)} · {formatPriceRange(item.price, item.maxPrice)}</div>
+                  {!item.isPriceHidden && item.originalPrice != null && <div className="text-[11px] text-ink-dim line-through">{formatPriceRange(item.originalPrice, item.originalMaxPrice)}</div>}
+                  <div className="text-xs text-ink-dim">
+                    {formatDuration(item.durationMinutes)}
+                    {!item.isPriceHidden && <> · {formatPriceRange(item.price, item.maxPrice)}</>}
+                  </div>
                 </div>
                 <span className={cn('w-5 h-5 rounded-full border grid place-items-center shrink-0', selected ? 'border-primary bg-primary text-white' : 'border-border-soft text-transparent')}>
                   <Check size={12} />
@@ -1305,7 +1321,9 @@ function ConfirmStep({
             ? 'Giriş Yap ve Onayla'
             : !isLoggedIn && guestMode && !guestOtpSent
               ? 'Randevuyu Onayla'
-            : `Randevuyu Onayla · ${formatPriceRange(totals.minPrice, totals.maxPrice)}`}
+            : totals.hasHiddenPrice
+              ? 'Randevuyu Onayla'
+              : `Randevuyu Onayla · ${formatPriceRange(totals.minPrice, totals.maxPrice)}`}
         </Button>
       </div>
     </div>

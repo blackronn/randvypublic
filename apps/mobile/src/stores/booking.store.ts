@@ -6,6 +6,8 @@ export interface BookingService {
   durationMinutes: number;
   price: number;
   maxPrice?: number | null;
+  /** "Fiyat belirtmek istemiyorum": müşteri yüzeylerinde fiyat gösterilmez. */
+  isPriceHidden?: boolean;
   originalPrice?: number | null;
   originalMaxPrice?: number | null;
   campaign?: {
