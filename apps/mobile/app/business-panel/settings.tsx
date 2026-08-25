@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   Modal,
   Platform,
   ScrollView,
@@ -174,12 +173,24 @@ function BusinessSettingsScreen() {
   );
 
   const [hours, setHours] = useState<WorkHour[]>(DEFAULT_HOURS);
-  const [saving, setSaving] = useState(false);
+  // Otomatik kayit durumu: ekranda Kaydet dugmesi yok, her degisiklik aninda
+  // sunucuya yazilir; bu satir kullaniciya ne oldugunu soyler.
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [timePicker, setTimePicker] = useState<TimePickerState | null>(null);
   const [applyPromptSource, setApplyPromptSource] = useState<WorkHour | null>(null);
+  // Ayni anda tek PUT: kayit surerken gelen degisiklik beklemeye alinir,
+  // bitince en guncel hali gonderilir (son yazan kazanir, tam liste gider).
+  const inFlightRef = useRef(false);
+  const pendingRef = useRef<WorkHour[] | null>(null);
+  // "Vazgec" icin: secici acilmadan onceki deger; iOS carkta cevirirken
+  // state canli guncellendigi icin geri donus buradan yapilir.
+  const pickerBackupRef = useRef<WorkHour | null>(null);
 
   useEffect(() => {
     if (hoursData) {
+      // Kayit surerken (veya kuyrukta degisiklik varken) sunucudan donen eski
+      // veri kullanicinin az once yaptigi degisikligi ezmemeli.
+      if (inFlightRef.current || pendingRef.current) return;
       // Merge fetched data with defaults for any missing days
       const merged = DAYS.map((d) => {
         const found = (hoursData as WorkHour[]).find((h) => h.dayOfWeek === d.key);
@@ -191,6 +202,71 @@ function BusinessSettingsScreen() {
 
   const updateHour = (dayOfWeek: number, updated: WorkHour) => {
     setHours((prev) => prev.map((h) => (h.dayOfWeek === dayOfWeek ? updated : h)));
+  };
+
+  /** handleSave'den tasindi: gecersiz durum sunucuya hic gonderilmez. */
+  const validateHours = (list: WorkHour[]): string | null => {
+    const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+    for (const h of list) {
+      if (h.isClosed) continue;
+      if (!timeRegex.test(h.openTime) || !timeRegex.test(h.closeTime)) {
+        return 'Saat formatı HH:mm olmalı (örnek: 09:00).';
+      }
+      if (h.openTime >= h.closeTime) {
+        const day = DAYS.find((d) => d.key === h.dayOfWeek)?.label;
+        return `${day}: Açılış saati kapanış saatinden önce olmalı.`;
+      }
+    }
+    return null;
+  };
+
+  const persist = async (next: WorkHour[]) => {
+    if (!businessId) return;
+    if (inFlightRef.current) {
+      pendingRef.current = next;
+      return;
+    }
+    inFlightRef.current = true;
+    setSaveState('saving');
+    try {
+      const url = isStaff && staffId
+        ? `/api/businesses/${businessId}/staff/${staffId}/hours`
+        : `/api/businesses/${businessId}/hours`;
+      await api.put<ApiSuccessResponse<WorkHour[]>>(url, { hours: next });
+      queryClient.setQueryData(['work-hours', businessId, staffId], next);
+      // Menudeki "Isletmeni tamamla" karti "calisma saati" adimini bu kayittan
+      // sayar; dusurulmezse menuye donen kullanici eski sayaci gorur.
+      void queryClient.invalidateQueries({ queryKey: ['business-setup-status', businessId] });
+      setSaveState('saved');
+    } catch {
+      setSaveState('error');
+      Toast.show({
+        type: 'error',
+        text1: 'Değişiklik kaydedilemedi',
+        text2: 'Bağlantıyı kontrol edin; alttaki satıra dokunarak tekrar deneyin.',
+      });
+    } finally {
+      inFlightRef.current = false;
+      const pending = pendingRef.current;
+      pendingRef.current = null;
+      if (pending) void persist(pending);
+    }
+  };
+
+  /**
+   * Otomatik kaydin tek girisi: state'i gunceller, gecerliyse aninda sunucuya
+   * yazar. Gecersizse (ornegin acilis >= kapanis) kayit YAPILMAZ; kullanici
+   * uyarilir ve sorunu duzeltecegi bir sonraki secimde tum liste kaydedilir.
+   */
+  const commitHours = (next: WorkHour[]) => {
+    setHours(next);
+    const problem = validateHours(next);
+    if (problem) {
+      setSaveState('error');
+      Toast.show({ type: 'error', text1: 'Kaydedilmedi', text2: problem });
+      return;
+    }
+    void persist(next);
   };
 
   const updateSelectedTime = (selectedDate: Date): WorkHour | null => {
@@ -214,13 +290,14 @@ function BusinessSettingsScreen() {
    * Pazar'ı sessizce yeniden açılıyor ve sitede "açık" görünüyordu.
    */
   const applyHoursToAllDays = (source: WorkHour) => {
-    setHours((prev) => prev.map((hour) => ({
+    const next = hours.map((hour) => ({
       ...hour,
       openTime: source.openTime,
       closeTime: source.closeTime,
-    })));
+    }));
     setApplyPromptSource(null);
-    const closedCount = hours.filter((hour) => hour.isClosed).length;
+    commitHours(next);
+    const closedCount = next.filter((hour) => hour.isClosed).length;
     Toast.show({
       type: 'success',
       text1: 'Saatler tüm günlere uygulandı',
@@ -245,7 +322,22 @@ function BusinessSettingsScreen() {
         : null
     );
     setTimePicker(null);
+    pickerBackupRef.current = null;
+    // Secilen saat aninda kalici olur; ayrica Kaydet'e basmak gerekmez.
+    if (source) {
+      commitHours(hours.map((h) => (h.dayOfWeek === source.dayOfWeek ? source : h)));
+    }
     if (source && shouldPrompt) showAutofillPrompt(source);
+  };
+
+  /** "Vazgeç": iOS carkinin canli yazdigi degeri secici oncesine dondurur. */
+  const cancelTimeSelection = () => {
+    const backup = pickerBackupRef.current;
+    pickerBackupRef.current = null;
+    setTimePicker(null);
+    if (backup) {
+      setHours((prev) => prev.map((h) => (h.dayOfWeek === backup.dayOfWeek ? backup : h)));
+    }
   };
 
   const handleTimePickerChange = (event: DateTimePickerEvent, selectedDate?: Date) => {
@@ -255,71 +347,6 @@ function BusinessSettingsScreen() {
     }
     const updated = selectedDate ? updateSelectedTime(selectedDate) : null;
     if (Platform.OS !== 'ios') finishTimeSelection(updated);
-  };
-
-  const handleSave = async () => {
-    if (!businessId) {
-      Alert.alert('Kayıt başarısız', 'İşletme bilgisi henüz yüklenmedi. Lütfen tekrar deneyin.');
-      return;
-    }
-    // Validate time format
-    const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
-    for (const h of hours) {
-      if (!h.isClosed) {
-        if (!timeRegex.test(h.openTime) || !timeRegex.test(h.closeTime)) {
-          Alert.alert('Saatler kaydedilemedi', 'Saat formatı HH:mm olmalı (örnek: 09:00).');
-          return;
-        }
-        if (h.openTime >= h.closeTime) {
-          const day = DAYS.find((d) => d.key === h.dayOfWeek)?.label;
-          Alert.alert(
-            'Saatler kaydedilemedi',
-            `${day}: Açılış saati kapanış saatinden önce olmalı.`,
-          );
-          return;
-        }
-      }
-    }
-
-    setSaving(true);
-    try {
-      const url = isStaff && staffId
-        ? `/api/businesses/${businessId}/staff/${staffId}/hours`
-        : `/api/businesses/${businessId}/hours`;
-
-      await api.put<ApiSuccessResponse<WorkHour[]>>(url, { hours });
-
-      // PUT başarılı döndükten sonra sunucudan yeniden okuyarak gerçekten kalıcı
-      // olduğunu doğrula. Aynı veri React Query önbelleğine de yazılır; ekrandan
-      // çıkıp girildiğinde eski saatlerin kısa süreliğine geri gelmesini engeller.
-      const verifiedResponse = await api.get<ApiSuccessResponse<WorkHour[]>>(url);
-      const verifiedHours = DAYS.map((day) => (
-        verifiedResponse.data.data.find((hour) => hour.dayOfWeek === day.key)
-        ?? defaultHourFor(day.key)
-      ));
-      const requestedSignature = hours
-        .map((hour) => `${hour.dayOfWeek}:${hour.openTime}:${hour.closeTime}:${hour.isClosed}`)
-        .sort()
-        .join('|');
-      const verifiedSignature = verifiedHours
-        .map((hour) => `${hour.dayOfWeek}:${hour.openTime}:${hour.closeTime}:${hour.isClosed}`)
-        .sort()
-        .join('|');
-      if (requestedSignature !== verifiedSignature) {
-        throw new Error('Saatler sunucuda doğrulanamadı. Lütfen tekrar deneyin.');
-      }
-      setHours(verifiedHours);
-      queryClient.setQueryData(['work-hours', businessId, staffId], verifiedHours);
-      // Menudeki "Isletmeni tamamla" karti "calisma saati" adimini bu kayittan
-      // sayar; dusurulmezse menuye donen kullanici eski sayaci gorur.
-      void queryClient.invalidateQueries({ queryKey: ['business-setup-status', businessId] });
-      Toast.show({ type: 'success', text1: 'Çalışma saatleri kaydedildi' });
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Çalışma saatleri kaydedilemedi';
-      Alert.alert('Kayıt başarısız', message);
-    } finally {
-      setSaving(false);
-    }
   };
 
   if (isLoading) return <LoadingSpinner fullScreen />;
@@ -394,20 +421,40 @@ function BusinessSettingsScreen() {
               key={day.key}
               day={day}
               hour={hour}
-              onChange={(updated) => updateHour(day.key, updated)}
-              onSelectTime={(field) => setTimePicker({ dayOfWeek: day.key, field })}
+              onChange={(updated) =>
+                commitHours(hours.map((h) => (h.dayOfWeek === day.key ? updated : h)))}
+              onSelectTime={(field) => {
+                pickerBackupRef.current = hours.find((h) => h.dayOfWeek === day.key) ?? null;
+                setTimePicker({ dayOfWeek: day.key, field });
+              }}
             />
           );
         })}
       </View>
 
-      <Button
-        title="Kaydet"
-        onPress={handleSave}
-        loading={saving}
-        fullWidth
-        style={{ marginTop: spacing[4] }}
-      />
+      {/* Otomatik kayit durumu: Kaydet dugmesi yok, her degisiklik aninda
+          sunucuya yazilir. Hata halinde satira dokunmak son hali yeniden yollar. */}
+      <TouchableOpacity
+        style={styles.saveStatusRow}
+        disabled={saveState !== 'error'}
+        onPress={() => commitHours(hours)}
+        activeOpacity={0.7}
+      >
+        <Feather
+          name={saveState === 'error' ? 'alert-circle' : saveState === 'saving' ? 'loader' : 'check-circle'}
+          size={14}
+          color={saveState === 'error' ? colors.error : colors.textTertiary}
+        />
+        <Text style={[styles.saveStatusText, saveState === 'error' && styles.saveStatusError]}>
+          {saveState === 'saving'
+            ? 'Kaydediliyor…'
+            : saveState === 'saved'
+              ? 'Değişiklikler kaydedildi'
+              : saveState === 'error'
+                ? 'Kaydedilemedi — tekrar denemek için dokun'
+                : 'Değişiklikler otomatik kaydedilir'}
+        </Text>
+      </TouchableOpacity>
 
       <View style={{ height: spacing[10] }} />
     </ScrollView>
@@ -417,7 +464,7 @@ function BusinessSettingsScreen() {
       transparent
       animationType="fade"
       onRequestClose={() => {
-        setTimePicker(null);
+        if (timePicker) finishTimeSelection();
         setApplyPromptSource(null);
       }}
     >
@@ -426,7 +473,9 @@ function BusinessSettingsScreen() {
           style={styles.timePickerModalBackdrop}
           activeOpacity={1}
           onPress={() => {
-            setTimePicker(null);
+            // Disari dokunmak secimi ONAYLAR: ekranda gorunen saat kalir ve
+            // kaydedilir; geri almak icin "Vazgec" var.
+            if (timePicker) finishTimeSelection();
             setApplyPromptSource(null);
           }}
         />
@@ -453,7 +502,7 @@ function BusinessSettingsScreen() {
               <Button
                 title="Vazgeç"
                 variant="outline"
-                onPress={() => setTimePicker(null)}
+                onPress={cancelTimeSelection}
                 style={{ flex: 1 }}
               />
               <Button
@@ -516,6 +565,22 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
 
+  saveStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing[2],
+    paddingVertical: spacing[3],
+    marginTop: spacing[2],
+  },
+  saveStatusText: {
+    fontSize: fontSize.sm,
+    color: colors.textTertiary,
+  },
+  saveStatusError: {
+    color: colors.error,
+    fontWeight: fontWeight.medium,
+  },
   copyAllRow: {
     flexDirection: 'row',
     alignItems: 'center',
