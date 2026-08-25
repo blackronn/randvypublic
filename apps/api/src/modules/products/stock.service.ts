@@ -150,3 +150,39 @@ export async function consumeServiceProducts(
     });
   }
 }
+
+/**
+ * Randevu tamamlandiginda o randevunun TUM hizmetlerinin sarf malzemesini duser.
+ *
+ * NEDEN RANDEVUDA, ADISYONDA DEGIL: sarf malzeme hizmet YAPILINCA tukenir,
+ * para alininca degil. Adisyona baglasaydik paketten seans kullanan musteri
+ * (yeni adisyon acilmiyor) ve adisyonu sonra kesilen randevu atlanirdi.
+ *
+ * TAM OLARAK BIR KEZ calisir: iki cagiran da (manuel `complete()` ve otomatik
+ * tamamlama job'u) CONFIRMED -> COMPLETED gecisini atomik yapiyor ve bu
+ * fonksiyon o gecisin icinde cagriliyor.
+ */
+export async function consumeAppointmentServiceProducts(
+  tx: Prisma.TransactionClient,
+  input: { appointmentId: string; businessId: string; createdById?: string | null },
+): Promise<void> {
+  const appointment = await tx.appointment.findUnique({
+    where: { id: input.appointmentId },
+    select: {
+      serviceId: true,
+      services: { select: { serviceId: true } },
+    },
+  });
+  if (!appointment) return;
+
+  // Cok hizmetli randevuda birincil hizmet `services` icinde de gecer; tekille.
+  const serviceIds = [
+    ...new Set([appointment.serviceId, ...appointment.services.map((s) => s.serviceId)]),
+  ];
+
+  await consumeServiceProducts(tx, {
+    businessId: input.businessId,
+    serviceIds,
+    createdById: input.createdById,
+  });
+}

@@ -3,6 +3,7 @@ import {
   applyCheckoutStock,
   consumeServiceProducts,
   recordStockMovement,
+  consumeAppointmentServiceProducts,
   revertCheckoutStock,
 } from './stock.service.js';
 
@@ -127,5 +128,56 @@ describe('consumeServiceProducts', () => {
     const tx = makeTx();
     await consumeServiceProducts(tx as never, { businessId: 'biz', serviceIds: [] });
     expect(tx.serviceProductUsage.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('consumeAppointmentServiceProducts', () => {
+  function makeAppointmentTx(appointment: unknown) {
+    const tx = makeTx() as ReturnType<typeof makeTx> & {
+      appointment: { findUnique: ReturnType<typeof vi.fn> };
+    };
+    tx.appointment = { findUnique: vi.fn(async () => appointment) };
+    return tx;
+  }
+
+  it('birincil hizmeti ve ek hizmetleri birlikte dusurur', async () => {
+    const tx = makeAppointmentTx({
+      serviceId: 's1',
+      services: [{ serviceId: 's1' }, { serviceId: 's2' }],
+    });
+    tx.serviceProductUsage.findMany = vi.fn(async () => [
+      { productId: 'p1', quantity: 2 },
+    ]);
+
+    await consumeAppointmentServiceProducts(tx as never, {
+      appointmentId: 'a1',
+      businessId: 'biz',
+    });
+
+    // Birincil hizmet `services` icinde de gectigi icin tekillestirilmeli;
+    // aksi halde ayni sarf iki kez sorgulanip iki kat dusurulurdu.
+    const where = (tx.serviceProductUsage.findMany.mock.calls[0]?.[0] as {
+      where: { serviceId: { in: string[] } };
+    }).where;
+    expect(where.serviceId.in).toEqual(['s1', 's2']);
+    expect(dataOf(tx.product.update)).toEqual({ stockQuantity: { increment: -2 } });
+  });
+
+  it('randevu bulunamazsa sessizce gecer', async () => {
+    const tx = makeAppointmentTx(null);
+    await consumeAppointmentServiceProducts(tx as never, {
+      appointmentId: 'yok',
+      businessId: 'biz',
+    });
+    expect(tx.stockMovement.create).not.toHaveBeenCalled();
+  });
+
+  it('sarf tanimi olmayan hizmette hareket yazmaz', async () => {
+    const tx = makeAppointmentTx({ serviceId: 's1', services: [] });
+    await consumeAppointmentServiceProducts(tx as never, {
+      appointmentId: 'a1',
+      businessId: 'biz',
+    });
+    expect(tx.stockMovement.create).not.toHaveBeenCalled();
   });
 });

@@ -5,13 +5,15 @@
  *   Bunlara noShowMarkedAt yazılmaz; müşteri engeline yalnızca personelin açıkça
  *   "Gelmedi" işaretlediği randevular dahil edilir.
  * - Bitişinden iki saat sonra hâlâ CONFIRMED olan randevuları COMPLETED yapar ve
- *   hesap sahibi müşteriye işletmeyi puanlama bildirimi yollar.
+ *   hesap sahibi müşteriye işletmeyi puanlama bildirimi yollar. Aynı işlemde
+ *   hizmetin sarf malzemesi stoktan düşülür.
  */
 import cron from 'node-cron';
 import { prisma } from '@appointly/database';
 import { AppointmentStatus } from '@prisma/client';
 import { notificationsService } from '../modules/notifications/notifications.service.js';
 import { syncAppointmentToGoogleCalendar } from '../modules/calendar/google-calendar.service.js';
+import { consumeAppointmentServiceProducts } from '../modules/products/stock.service.js';
 
 export const AUTO_COMPLETE_DELAY_MS = 2 * 60 * 60 * 1000;
 
@@ -42,6 +44,7 @@ async function autoCompleteConfirmedAppointments(now = new Date()) {
     select: {
       id: true,
       customerId: true,
+      businessId: true,
       business: { select: { name: true } },
     },
   });
@@ -50,15 +53,36 @@ async function autoCompleteConfirmedAppointments(now = new Date()) {
   for (const appointment of appointments) {
     // Birden fazla Railway instance'i aynı anda çalışsa bile yalnızca bir tanesi
     // durumu değiştirsin ve tek puanlama bildirimi üretsin.
-    const changed = await prisma.appointment.updateMany({
-      where: {
-        id: appointment.id,
-        status: AppointmentStatus.CONFIRMED,
-        endTime: { lte: cutoff },
-      },
-      data: { status: AppointmentStatus.COMPLETED },
-    });
-    if (changed.count !== 1) continue;
+    //
+    // Sarf malzeme düşümü AYNI işlemin içinde: durum değişikliğiyle stok hareketi
+    // birlikte ya olur ya olmaz. Dışarıda kalsaydı, araya düşen bir hata
+    // randevuyu tamamlanmış ama sarfı düşmemiş bırakırdı ve bir daha hiç
+    // düşmezdi (CONFIRMED koşulu artık tutmaz).
+    let changedCount = 0;
+    try {
+      changedCount = await prisma.$transaction(async (tx) => {
+        const changed = await tx.appointment.updateMany({
+          where: {
+            id: appointment.id,
+            status: AppointmentStatus.CONFIRMED,
+            endTime: { lte: cutoff },
+          },
+          data: { status: AppointmentStatus.COMPLETED },
+        });
+        if (changed.count !== 1) return 0;
+
+        await consumeAppointmentServiceProducts(tx, {
+          appointmentId: appointment.id,
+          businessId: appointment.businessId,
+        });
+        return changed.count;
+      });
+    } catch (err) {
+      // Tek randevu bakım turunun tamamını durdurmasın.
+      console.error(`[appointment-maintenance] ${appointment.id} tamamlanamadı:`, err);
+      continue;
+    }
+    if (changedCount !== 1) continue;
 
     completed += 1;
     if (appointment.customerId) {

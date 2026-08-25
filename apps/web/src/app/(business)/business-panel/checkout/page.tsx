@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
+import type { BusinessProduct } from '@/types';
 import { Minus, Pencil, Plus, Trash2 } from 'lucide-react';
 
 type Period = 'today' | 'week' | 'month' | 'all';
@@ -39,15 +40,27 @@ interface CheckoutItem {
   appointment?: { id: string; startTime: string };
 }
 
-/** Adisyona eklenen tek hizmet satırı (form içi gösterim). */
+/**
+ * Adisyona eklenen tek satır (form içi gösterim).
+ *
+ * Hizmet ve ürün aynı listede tutulur: kasada tek bir toplam var ve sunucu da
+ * ikisini `items` içinde birlikte bekliyor. Ayrım `itemType` ile yapılır —
+ * ürün satırı stoktan düşer, hizmet satırı düşmez.
+ */
 interface SaleLine {
-  serviceId: string;
+  /** Satırı benzersiz kılan anahtar: `service:<id>` ya da `product:<id>`. */
+  key: string;
+  itemType: 'SERVICE' | 'PRODUCT';
+  serviceId?: string;
+  productId?: string;
   nameSnapshot: string;
   /** TL cinsinden tutulur; API'ye gönderilirken kuruşa çevrilir. */
   unitPrice: number;
   quantity: number;
   /** Satır bazlı indirim, TL. Şimdilik ekrandan girilmiyor. */
   discount: number;
+  /** Ürün satırında kalan stok — eksiye düşerken uyarı göstermek için. */
+  stockQuantity?: number;
 }
 
 /** Hizmet seçicide gereken en az alan. `price` TL (Decimal), kuruş değil. */
@@ -359,6 +372,9 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
 
   // Kupon uygulamak adisyon kesmekten ayri bir anahtar.
   const canUseCoupon = can(PERMISSIONS.CHECKOUTS_COUPON);
+  // Urun satmak ayri bir anahtar: hizmet kesebilen herkes urun satamaz
+  // (stok duser ve kar marji etkilenir). Sunucu da ayni kontrolu yapiyor.
+  const canSellProducts = can(PERMISSIONS.PRODUCTS_SELL);
 
   const appointmentId = sp.get('appointmentId') || undefined;
   const staffId = sp.get('staffId') || undefined;
@@ -383,9 +399,10 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
   const [method, setMethod] = useState<PayMethod>('CASH');
   const [notes, setNotes] = useState('');
   const [editableServiceName, setEditableServiceName] = useState(serviceName ?? '');
-  /** Seçilen hizmetler. Doluysa tutar bunlardan hesaplanır. */
+  /** Seçilen hizmet ve ürünler. Doluysa tutar bunlardan hesaplanır. */
   const [lines, setLines] = useState<SaleLine[]>([]);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  /** Açık seçici: hizmet mi ürün mü. Aynı anda tek liste açılır. */
+  const [picker, setPicker] = useState<'service' | 'product' | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   /** Kupon kodu. İndirim SUNUCUDA hesaplanır; burada hesap yapılmaz. */
@@ -404,46 +421,75 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
     enabled: !!business && !checkoutId,
   });
 
+  const { data: products } = useQuery({
+    queryKey: ['business-products', business?.id],
+    queryFn: () =>
+      api
+        .get<{ data: BusinessProduct[] }>(`/api/businesses/${business!.id}/products`)
+        .then(unwrap),
+    // Stok yetkisi olmayan personelde 403 döner; sessizce ürünsüz çalışır.
+    retry: false,
+    enabled: !!business && !checkoutId && canSellProducts,
+  });
+
   const activeServices = useMemo(
     () => (services ?? []).filter((service) => service.isActive),
     [services],
   );
 
-  const addLine = (service: PanelServiceLite) => {
+  /**
+   * Satılabilir ürünler. Sarf malzeme (`isConsumable`) DIŞARIDA bırakılır:
+   * boya, folyo gibi şeyler müşteriye satılmaz, hizmet yapılınca stoktan düşer.
+   */
+  const sellableProducts = useMemo(
+    () => (products ?? []).filter((product) => product.isActive && !product.isConsumable),
+    [products],
+  );
+
+  /** Aynı satır tekrar eklenirse adet artar; liste şişmez. */
+  const addLine = (line: Omit<SaleLine, 'quantity' | 'discount'>) => {
     setLines((current) => {
-      const existing = current.find((line) => line.serviceId === service.id);
-      if (existing) {
-        return current.map((line) =>
-          line.serviceId === service.id ? { ...line, quantity: line.quantity + 1 } : line,
+      if (current.some((item) => item.key === line.key)) {
+        return current.map((item) =>
+          item.key === line.key ? { ...item, quantity: item.quantity + 1 } : item,
         );
       }
-      return [
-        ...current,
-        {
-          serviceId: service.id,
-          nameSnapshot: service.name,
-          unitPrice: service.price,
-          quantity: 1,
-          discount: 0,
-        },
-      ];
+      return [...current, { ...line, quantity: 1, discount: 0 }];
     });
   };
 
-  const changeQuantity = (serviceId: string, delta: number) => {
+  const addServiceLine = (service: PanelServiceLite) =>
+    addLine({
+      key: `service:${service.id}`,
+      itemType: 'SERVICE',
+      serviceId: service.id,
+      nameSnapshot: service.name,
+      unitPrice: service.price,
+    });
+
+  const addProductLine = (product: BusinessProduct) =>
+    addLine({
+      key: `product:${product.id}`,
+      itemType: 'PRODUCT',
+      productId: product.id,
+      nameSnapshot: product.name,
+      // Ürün fiyatları kuruş; ekranda TL tutuluyor.
+      unitPrice: product.salePrice / 100,
+      stockQuantity: product.stockQuantity,
+    });
+
+  const changeQuantity = (key: string, delta: number) => {
     setLines((current) =>
       current
         .map((line) =>
-          line.serviceId === serviceId
-            ? { ...line, quantity: Math.max(0, line.quantity + delta) }
-            : line,
+          line.key === key ? { ...line, quantity: Math.max(0, line.quantity + delta) } : line,
         )
         .filter((line) => line.quantity > 0),
     );
   };
 
-  const removeLine = (serviceId: string) =>
-    setLines((current) => current.filter((line) => line.serviceId !== serviceId));
+  const removeLine = (key: string) =>
+    setLines((current) => current.filter((line) => line.key !== key));
 
   useEffect(() => {
     if (prefill) setSubtotal(prefill);
@@ -502,8 +548,11 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
         // sunucu toplamı BUNLARDAN yeniden hesaplar.
         items: lines.length > 0
           ? lines.map((line) => ({
-              itemType: 'SERVICE' as const,
+              itemType: line.itemType,
               serviceId: line.serviceId,
+              // Ürün satırında sunucu alış fiyatını ve KDV'yi kendi okuyup
+              // damgalıyor; istemci maliyet göndermez.
+              productId: line.productId,
               nameSnapshot: line.nameSnapshot,
               unitPrice: Math.round(line.unitPrice * 100),
               quantity: line.quantity,
@@ -616,25 +665,40 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
           />
         </div>
 
-        {/* Hizmetler — kalem dökümü yalnızca yeni adisyonda yazılabilir */}
+        {/* Kalemler — döküm yalnızca yeni adisyonda yazılabilir */}
         {!checkoutId && (
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim">
-                Hizmetler
+                Kalemler
               </label>
-              <Button size="sm" variant="outline" onClick={() => setPickerOpen((open) => !open)}>
-                {pickerOpen ? 'Kapat' : <><Plus size={14} /> Hizmet Ekle</>}
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant={picker === 'service' ? 'primary' : 'outline'}
+                  onClick={() => setPicker((open) => (open === 'service' ? null : 'service'))}
+                >
+                  <Plus size={14} /> Hizmet
+                </Button>
+                {canSellProducts && (
+                  <Button
+                    size="sm"
+                    variant={picker === 'product' ? 'primary' : 'outline'}
+                    onClick={() => setPicker((open) => (open === 'product' ? null : 'product'))}
+                  >
+                    <Plus size={14} /> Ürün
+                  </Button>
+                )}
+              </div>
             </div>
 
-            {pickerOpen && (
+            {picker === 'service' && (
               <div className="bg-white rounded-lg border border-border-soft divide-y divide-border-soft max-h-64 overflow-y-auto mb-2">
                 {activeServices.map((service) => (
                   <button
                     key={service.id}
                     type="button"
-                    onClick={() => addLine(service)}
+                    onClick={() => addServiceLine(service)}
                     className="w-full flex items-center justify-between gap-3 p-3 text-left hover:bg-surface-low/50"
                   >
                     <span className="text-sm font-medium truncate">{service.name}</span>
@@ -647,18 +711,68 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
               </div>
             )}
 
+            {picker === 'product' && (
+              <div className="bg-white rounded-lg border border-border-soft divide-y divide-border-soft max-h-64 overflow-y-auto mb-2">
+                {sellableProducts.map((product) => (
+                  <button
+                    key={product.id}
+                    type="button"
+                    onClick={() => addProductLine(product)}
+                    className="w-full flex items-center justify-between gap-3 p-3 text-left hover:bg-surface-low/50"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium truncate">{product.name}</span>
+                      {/* Stok bilgisi seçim anında görünsün: kasada "var mı?"
+                          diye ürünler ekranına gidip gelmek gerekmesin. */}
+                      <span
+                        className={cn(
+                          'block text-xs mt-0.5',
+                          product.stockQuantity <= 0 ? 'text-danger' : 'text-ink-dim',
+                        )}
+                      >
+                        Stok: {product.stockQuantity} {product.unit}
+                      </span>
+                    </span>
+                    <span className="text-sm text-ink-dim shrink-0">
+                      ₺{(product.salePrice / 100).toFixed(2)}
+                    </span>
+                  </button>
+                ))}
+                {sellableProducts.length === 0 && (
+                  <p className="p-4 text-center text-sm text-ink-dim">
+                    Satılabilir ürün yok. Ürünler ekranından ekleyebilirsin.
+                  </p>
+                )}
+              </div>
+            )}
+
             {lines.length > 0 && (
               <div className="bg-white rounded-lg border border-border-soft divide-y divide-border-soft">
                 {lines.map((line) => (
-                  <div key={line.serviceId} className="flex items-center gap-3 p-3">
+                  <div key={line.key} className="flex items-center gap-3 p-3">
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium truncate">{line.nameSnapshot}</p>
-                      <p className="text-xs text-ink-dim mt-0.5">₺{line.unitPrice.toFixed(2)} / adet</p>
+                      <p className="text-sm font-medium truncate">
+                        {line.nameSnapshot}
+                        {line.itemType === 'PRODUCT' && (
+                          <Badge variant="neutral" className="ml-2 align-middle">Ürün</Badge>
+                        )}
+                      </p>
+                      <p className="text-xs text-ink-dim mt-0.5">
+                        ₺{line.unitPrice.toFixed(2)} / adet
+                        {/* Stok eksiye düşecekse uyar ama ENGELLEME: kasada
+                            müşteri beklerken satışı reddetmek, sayımı eksik olan
+                            işletmeyi çalışamaz hale getirir (sunucu da izin verir). */}
+                        {line.itemType === 'PRODUCT'
+                          && line.stockQuantity !== undefined
+                          && line.quantity > line.stockQuantity && (
+                          <span className="text-danger"> · stok yetersiz ({line.stockQuantity})</span>
+                        )}
+                      </p>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
-                        onClick={() => changeQuantity(line.serviceId, -1)}
+                        onClick={() => changeQuantity(line.key, -1)}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-soft text-ink-dim hover:border-primary/40 hover:text-primary"
                         aria-label="Adedi azalt"
                       >
@@ -667,7 +781,7 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
                       <span className="w-7 text-center text-sm font-semibold">{line.quantity}</span>
                       <button
                         type="button"
-                        onClick={() => changeQuantity(line.serviceId, 1)}
+                        onClick={() => changeQuantity(line.key, 1)}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-soft text-ink-dim hover:border-primary/40 hover:text-primary"
                         aria-label="Adedi artır"
                       >
@@ -679,7 +793,7 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
                     </span>
                     <button
                       type="button"
-                      onClick={() => removeLine(line.serviceId)}
+                      onClick={() => removeLine(line.key)}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-dim hover:bg-red-50 hover:text-danger shrink-0"
                       aria-label="Kalemi kaldır"
                     >
@@ -695,7 +809,7 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
         {/* Tutar */}
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wider text-ink-dim mb-2">
-            {lines.length > 0 ? 'Tutar (Hizmetlerden Hesaplandı)' : 'Tutar'}
+            {lines.length > 0 ? 'Tutar (Kalemlerden Hesaplandı)' : 'Tutar'}
           </label>
           <div
             className={cn(

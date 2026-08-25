@@ -54,6 +54,7 @@ import { isWithinPublicBookingWindow } from './booking-window.js';
 import { packagesService } from '../packages/packages.service.js';
 import { allocateResourcesInTransaction } from '../resources/resources.service.js';
 import { offerOpenSlot } from '../waitlist/waitlist.service.js';
+import { consumeAppointmentServiceProducts } from '../products/stock.service.js';
 
 const ACTIVE_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.PENDING,
@@ -1873,6 +1874,14 @@ export class AppointmentsService {
         include: appointmentInclude,
       });
       await packagesService.settleAppointmentInTransaction(tx, appointmentId, 'CONSUME', { userId });
+      // Hizmet yapildi: sarf malzeme (boya, folyo vb.) stoktan duser. Adisyona
+      // degil randevuya bagli, cunku sarf para alininca degil is yapilinca
+      // tukenir — paketten seans kullanan musteride yeni adisyon acilmiyor.
+      await consumeAppointmentServiceProducts(tx, {
+        appointmentId,
+        businessId: appointment.businessId,
+        createdById: userId,
+      });
       return value;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     syncGoogleCalendarAsync(updated.id);
