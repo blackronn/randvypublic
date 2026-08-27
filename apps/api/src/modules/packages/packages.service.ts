@@ -1,5 +1,6 @@
 import { prisma } from '@appointly/database';
 import {
+  CheckoutSaleType,
   AppointmentPackageUsageStatus,
   type CheckoutPaymentMethod,
   type CheckoutPaymentStatus,
@@ -337,6 +338,10 @@ export class PackagesService {
             total,
             paymentMethod: input.paymentMethod,
             paymentStatus,
+            // Paket satisi SERVICE degildir: prim tahakkuku (commissions.service)
+            // saleType SERVICE olmayan adisyonu atlar. Alan bugune kadar hic
+            // yazilmiyordu ve o bekci fiilen oluydu; artik gercek.
+            saleType: CheckoutSaleType.PACKAGE,
             notes: input.notes,
             serviceName: template.name,
           },

@@ -256,7 +256,11 @@ checkoutRouter.post(
     body('items.*.productId').optional({ values: 'falsy' }).isUUID(),
     // Satiri kimin sattigi — cok personelli adisyonda prim matrahi bundan cikar.
     body('items.*.staffId').optional({ values: 'falsy' }).isUUID(),
-    body('items.*.itemType').optional().isIn(['SERVICE', 'PRODUCT', 'PACKAGE']),
+    // PACKAGE bilerek YOK: paket satisi kendi ucundan (packages.routes) gecer
+    // ve orada prim tahakkuku calismaz. Buradan PACKAGE kalemi kabul etmek,
+    // PACKAGE bazli prim kurali olan isletmede satista bir, seans tuketilince
+    // ikinci kez prim dogurabilirdi.
+    body('items.*.itemType').optional().isIn(['SERVICE', 'PRODUCT']),
     // Pesin tahsil edilen tutar. Verilmezse tamami tahsil edilmis sayilir.
     body('paidAmount').optional().isInt({ min: 0 }),
     // Kupon kodu. Indirim SUNUCUDA hesaplanir; istemciden gelen tutara guvenilmez.
@@ -467,7 +471,7 @@ checkoutRouter.post(
           items: rawItems.map((item) => ({
             serviceId: item.serviceId ?? null,
             categoryId: item.serviceId ? categoryOf.get(item.serviceId) ?? null : null,
-            itemType: (item as { itemType?: 'SERVICE' | 'PRODUCT' | 'PACKAGE' }).itemType ?? 'SERVICE',
+            itemType: (item as { itemType?: 'SERVICE' | 'PRODUCT' }).itemType ?? 'SERVICE',
             lineTotal: lineTotal(item),
           })),
         });
@@ -511,7 +515,7 @@ checkoutRouter.post(
           ...(hasItems && {
             items: {
               create: rawItems.map((item, index) => ({
-                itemType: (item as { itemType?: 'SERVICE' | 'PRODUCT' | 'PACKAGE' }).itemType ?? 'SERVICE',
+                itemType: (item as { itemType?: 'SERVICE' | 'PRODUCT' }).itemType ?? 'SERVICE',
                 serviceId: item.serviceId || null,
                 productId: (item as { productId?: string }).productId || null,
                 // Satis anindaki alis maliyeti ve KDV. Urun fiyati sonradan
