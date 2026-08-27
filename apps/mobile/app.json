@@ -54,7 +54,9 @@
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/28a9d8ba-a88f-4d65-bba4-25d1544c3f0b"
+      "url": "https://u.expo.dev/28a9d8ba-a88f-4d65-bba4-25d1544c3f0b",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 10000
     },
     "plugins": [
       "expo-router",
