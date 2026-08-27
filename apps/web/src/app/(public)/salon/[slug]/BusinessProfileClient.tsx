@@ -536,7 +536,10 @@ export default function BusinessProfileClient({ initial }: { initial: BusinessDe
                   </button>
                   {hoursOpen && (
                     <ul className="text-sm space-y-1.5 mt-3 pt-3 border-t border-border-soft">
-                      {business.workingHours!.map((h) => (
+                      {/* Pazartesi-once: panel ayar ekraniyla ayni sira. */}
+                      {[...business.workingHours!]
+                        .sort((a, b) => ((a.dayOfWeek + 6) % 7) - ((b.dayOfWeek + 6) % 7))
+                        .map((h) => (
                         <li key={h.dayOfWeek} className="flex justify-between">
                           <span className="text-ink-mid">{DAYS[h.dayOfWeek === 0 ? 6 : h.dayOfWeek - 1]}</span>
                           <span className={cn(h.isClosed && 'text-ink-dim')}>

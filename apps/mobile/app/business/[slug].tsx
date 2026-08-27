@@ -551,7 +551,11 @@ function DetailsTab({ business }: { business: BusinessDetail }) {
           </Text>
           {showAllHours && (
             <View style={{ marginTop: spacing[3], gap: spacing[2] }}>
-              {business.businessHours.map(h => (
+              {/* Pazartesi-once: ayar ekraniyla ayni sira. (dayOfWeek+6)%7
+                  Pazar'i (0) sona atar; etiket zaten gun numarasindan geliyor. */}
+              {[...business.businessHours]
+                .sort((a, b) => ((a.dayOfWeek + 6) % 7) - ((b.dayOfWeek + 6) % 7))
+                .map(h => (
                 <View key={h.dayOfWeek} style={[dt.hRow, h.dayOfWeek === today && dt.hRowToday]}>
                   <Text style={[dt.hDay, h.dayOfWeek === today && { color: colors.primary, fontWeight: fontWeight.semibold }]}>
                     {DAY_NAMES[h.dayOfWeek]}
