@@ -26,7 +26,10 @@ import {
 import { revertCheckoutSideEffects } from './checkout-side-effects.js';
 import { applyCheckoutStock } from '../products/stock.service.js';
 import { applyCouponInTransaction } from '../coupons/coupons.service.js';
-import { accrueCommissionsInTransaction } from '../commissions/commissions.service.js';
+import {
+  accrueCommissionsInTransaction,
+  revertCommissionsInTransaction,
+} from '../commissions/commissions.service.js';
 import { calculateCheckoutTotal } from './checkout-policy.js';
 import { packagesService } from '../packages/packages.service.js';
 
@@ -726,6 +729,38 @@ checkoutRouter.patch(
       });
       const collected = sumPayments(payments);
 
+      // KALEMLI ADISYONDA baslik tutari kalemlerden turer; elle degistirmek
+      // kalem dokumunu (ve ondan okunan urun raporu + prim matrahini) basliktan
+      // sessizce ayristirirdi. subtotal degisikligi reddedilir; adisyon geneli
+      // indirim degisirse satirlara dusen pay (allocatedDiscount) ayni
+      // dagiticiyla YENIDEN dagitilir — prim ve urun raporu dogru kalir.
+      const lineItems = await tx.checkoutItem.findMany({
+        where: { checkoutId },
+        orderBy: { sortOrder: 'asc' },
+        select: { id: true, unitPrice: true, quantity: true },
+      });
+      if (lineItems.length > 0) {
+        if (raw.subtotal !== undefined && raw.subtotal !== existing.subtotal) {
+          throw new AppError(
+            'Kalemli adisyonda tutar kalemlerden hesaplanır; tutarı değiştirmek için adisyonu iptal edip yeniden kesin.',
+            409,
+            ErrorCodes.CONFLICT,
+          );
+        }
+        if (raw.discount !== undefined && raw.discount !== existing.discount) {
+          const allocations = allocateOrderDiscount(
+            lineItems.map((item) => ({ nameSnapshot: '', unitPrice: item.unitPrice, quantity: item.quantity, discount: 0 })),
+            discount,
+          );
+          for (let i = 0; i < lineItems.length; i += 1) {
+            await tx.checkoutItem.update({
+              where: { id: lineItems[i]!.id },
+              data: { allocatedDiscount: allocations[i] ?? 0 },
+            });
+          }
+        }
+      }
+
       // Kuponlu adisyonda tutar degisimi reddedilir: kupon indirimi kalem
       // dokumune ve o anki kurallara gore hesaplanmisti, elle degistirilen
       // tutarla birlikte indirim anlamsizlasir ve kasa tutmaz.
@@ -759,7 +794,7 @@ checkoutRouter.patch(
         );
       }
 
-      return tx.checkout.update({
+      const updated = await tx.checkout.update({
         where: { id: checkoutId },
         data: {
           subtotal,
@@ -778,6 +813,23 @@ checkoutRouter.patch(
           appointment: { select: { id: true, startTime: true } },
         },
       });
+
+      // PRIM YENIDEN TAHAKKUKU — para alanlari degistiyse.
+      //
+      // Onceden PATCH primi hic guncellemiyordu: 1.000 TL'lik adisyon 800'e
+      // indirilse prim eski matrahtan kaliyor, hakedis carpani da eski
+      // checkoutTotal'a boldugu icin personel tam tahsil edilmis satisin
+      // primini hicbir zaman tam hak edemiyordu (100 x 800/1000 = 80).
+      // Defter append-only: once ters kayit, sonra yeni tutarlarla tahakkuk.
+      const moneyChanged = subtotal !== existing.subtotal
+        || discount !== existing.discount
+        || tipAmount !== existing.tipAmount;
+      if (moneyChanged) {
+        await revertCommissionsInTransaction(tx, checkoutId);
+        await accrueCommissionsInTransaction(tx, { checkoutId, businessId });
+      }
+
+      return updated;
     }, { isolationLevel: 'Serializable' });
 
     sendSuccess(res, checkout);
