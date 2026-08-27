@@ -36,7 +36,7 @@ type Breakdown = Record<PaymentMethod, number> & { total: number };
 interface CashReport {
   income: Breakdown;
   expense: Breakdown;
-  summary: { totalIncome: number; totalExpense: number; net: number };
+  summary: { totalIncome: number; totalExpense: number; totalRefund?: number; net: number };
   counts: { payments: number; expenses: number };
 }
 
@@ -102,7 +102,9 @@ export default function CashReportPage() {
               {money(net)}
             </p>
             <p className="text-sm text-ink-dim mt-2">
-              {money(data.summary.totalIncome)} gelir − {money(data.summary.totalExpense)} masraf
+              {money(data.summary.totalIncome)} gelir
+              {(data.summary.totalRefund ?? 0) > 0 && <> − {money(data.summary.totalRefund ?? 0)} iade</>}
+              {' '}− {money(data.summary.totalExpense)} masraf
             </p>
             <p className="text-xs text-ink-dim mt-1">
               {formatDay(range.from)} – {formatDay(range.to)} · {data.counts.payments} tahsilat,{' '}

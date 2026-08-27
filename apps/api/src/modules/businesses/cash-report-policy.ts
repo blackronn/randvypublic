@@ -42,10 +42,13 @@ export function breakdownTotal(breakdown: MethodBreakdown): number {
 export interface CashReport {
   income: MethodBreakdown & { total: number };
   expense: MethodBreakdown & { total: number };
+  /** Iade: iptal edilen tahsilatlar + paket iadeleri, IADENIN gunune yazilir. */
+  refund: MethodBreakdown & { total: number };
   summary: {
     totalIncome: number;
     totalExpense: number;
-    /** Net kasa: gelir - masraf. Negatif olabilir. */
+    totalRefund: number;
+    /** Net kasa: gelir - iade - masraf. Negatif olabilir. */
     net: number;
   };
 }
@@ -53,15 +56,24 @@ export interface CashReport {
 export function buildCashReport(
   incomeMovements: CashMovement[],
   expenseMovements: CashMovement[],
+  refundMovements: CashMovement[] = [],
 ): CashReport {
   const income = breakdownByMethod(incomeMovements);
   const expense = breakdownByMethod(expenseMovements);
+  const refund = breakdownByMethod(refundMovements);
   const totalIncome = breakdownTotal(income);
   const totalExpense = breakdownTotal(expense);
+  const totalRefund = breakdownTotal(refund);
 
   return {
     income: { ...income, total: totalIncome },
     expense: { ...expense, total: totalExpense },
-    summary: { totalIncome, totalExpense, net: totalIncome - totalExpense },
+    refund: { ...refund, total: totalRefund },
+    summary: {
+      totalIncome,
+      totalExpense,
+      totalRefund,
+      net: totalIncome - totalRefund - totalExpense,
+    },
   };
 }

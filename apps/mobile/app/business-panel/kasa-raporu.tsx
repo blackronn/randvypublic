@@ -22,7 +22,7 @@ type Breakdown = Record<PaymentMethod, number> & { total: number };
 interface CashReport {
   income: Breakdown;
   expense: Breakdown;
-  summary: { totalIncome: number; totalExpense: number; net: number };
+  summary: { totalIncome: number; totalExpense: number; totalRefund?: number; net: number };
 }
 
 function money(kurus: number): string {
@@ -101,7 +101,9 @@ function KasaRaporuScreen() {
                 {money(data.summary.net)}
               </Text>
               <Text style={s.netHint}>
-                {money(data.summary.totalIncome)} gelir − {money(data.summary.totalExpense)} masraf
+                {money(data.summary.totalIncome)} gelir
+                {(data.summary.totalRefund ?? 0) > 0 ? ` − ${money(data.summary.totalRefund ?? 0)} iade` : ''}
+                {' '}− {money(data.summary.totalExpense)} masraf
               </Text>
             </View>
 

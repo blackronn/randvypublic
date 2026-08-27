@@ -24,8 +24,11 @@ const datePattern = /^\d{4}-\d{2}-\d{2}$/;
  *  - Sonradan yapilan borc tahsilati kendi tarihine duser.
  *  - Ayni para hem satis geliri hem tahsilat olarak iki kez sayilmaz.
  *
- * Iptal edilen tahsilat ve masraflar sorguda haric tutulur.
- * Rapor gormek isletme sahibine ozeldir.
+ * IPTAL/IADE MODELI: gelir tahsilatin gunune, iade iptalin gunune yazilir.
+ * Iptal edilen tahsilat gecmis gunun gelirinden SILINMEZ — o gun para fiilen
+ * kasadaydi; kapanmis gun sonu sayimiyla rapor tutmali. Ayni tahsilat iptal
+ * gununde "iade" olarak eksiye yazilir; iki gunun toplami dogal olarak sifirlanir.
+ * Rapor gormek izinli personele aciktir.
  */
 cashReportRouter.get(
   '/',
@@ -61,14 +64,31 @@ cashReportRouter.get(
     const start = getIstanbulDateRange(fromStr).start;
     const end = getIstanbulDateRange(toStr).end;
 
-    const [payments, expenses] = await Promise.all([
+    // GELIR = o gun FIILEN kasaya giren para. Iptal edilmis tahsilat da
+    // dahildir: fiziksel kasa o gun o parayi gordu. Iptal, tahsilatin gununden
+    // GERIYE DONUK silinmez; asagida IADE olarak iptalin gunune yazilir.
+    // Boylece kapanmis gunun kasa raporu sonradan degismez.
+    //
+    // cancelledAt vekili: payment satirina yalnizca iptal aninda dokunulur
+    // (checkout-side-effects.ts:58-67, debts.routes.ts:322 — baska update
+    // yolu yok), dolayisiyla iptalli satirda updatedAt = iptal ani.
+    // Negatif satirlar paket iadeleridir (packages.service lifecycleAction);
+    // gelire degil iadeye yazilir.
+    const [paymentRows, refundCancelRows, expenses] = await Promise.all([
       prisma.checkoutPayment.findMany({
         where: {
           businessId,
-          isCancelled: false,
           paidAt: { gte: start, lte: end },
-          // Iptal edilmis adisyonun tahsilati kasaya girmez.
-          OR: [{ checkoutId: null }, { checkout: { isCancelled: false } }],
+          amount: { gt: 0 },
+        },
+        select: { amount: true, method: true },
+      }),
+      prisma.checkoutPayment.findMany({
+        where: {
+          businessId,
+          isCancelled: true,
+          updatedAt: { gte: start, lte: end },
+          amount: { gt: 0 },
         },
         select: { amount: true, method: true },
       }),
@@ -81,9 +101,18 @@ cashReportRouter.get(
         select: { amount: true, paymentMethod: true },
       }),
     ]);
+    // Paket iadesi: negatif tahsilat satiri, iadenin gununde (paidAt).
+    const packageRefundRows = await prisma.checkoutPayment.findMany({
+      where: {
+        businessId,
+        paidAt: { gte: start, lte: end },
+        amount: { lt: 0 },
+      },
+      select: { amount: true, method: true },
+    });
 
     const report = buildCashReport(
-      payments.map((payment) => ({
+      paymentRows.map((payment) => ({
         method: payment.method as CashMethod,
         amount: payment.amount,
       })),
@@ -91,13 +120,27 @@ cashReportRouter.get(
         method: expense.paymentMethod as CashMethod,
         amount: expense.amount,
       })),
+      [
+        ...refundCancelRows.map((payment) => ({
+          method: payment.method as CashMethod,
+          amount: payment.amount,
+        })),
+        ...packageRefundRows.map((payment) => ({
+          method: payment.method as CashMethod,
+          amount: -payment.amount,
+        })),
+      ],
     );
 
     sendSuccess(res, {
       ...report,
       from: fromStr,
       to: toStr,
-      counts: { payments: payments.length, expenses: expenses.length },
+      counts: {
+        payments: paymentRows.length,
+        expenses: expenses.length,
+        refunds: refundCancelRows.length + packageRefundRows.length,
+      },
     });
   }),
 );
