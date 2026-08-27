@@ -28,6 +28,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
+import { istanbulTime } from '@/utils/date';
 import {
   Button,
   Card,
@@ -293,7 +294,7 @@ function TimeOffScreen() {
               <View style={s.hourlyRow}>
                 <Feather name="clock" size={12} color={colors.primary} />
                 <Text style={s.hourlyText}>
-                  Saatlik izin · {format(start, 'HH:mm')} – {format(end, 'HH:mm')}
+                  Saatlik izin · {istanbulTime(start)} – {istanbulTime(end)}
                 </Text>
               </View>
             )}

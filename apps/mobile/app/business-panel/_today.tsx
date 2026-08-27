@@ -51,7 +51,7 @@ import {
   appointmentDurationMinutes,
   appointmentServiceNames,
 } from '@/utils/appointment-display';
-import { getBusinessGreeting } from '@/utils/date';
+import { getBusinessGreeting, istanbulTime } from '@/utils/date';
 
 function isOngoing(ap: PanelAppointment): boolean {
   const now = new Date();
@@ -184,8 +184,10 @@ function PendingCard({
 }) {
   const swRef = useRef<Swipeable>(null);
   const name = apptName(appt);
-  const start = format(new Date(appt.startTime), 'HH:mm');
-  const dateStr = format(new Date(appt.startTime), 'd MMM, EEEE', { locale: tr });
+  // Istanbul saati: cihaz dilimindeki format() UTC+2 telefonda 1 saat kaydiriyordu.
+  const start = istanbulTime(appt.startTime);
+  // Gun adi da Istanbul'a gore: gece yarisi cevresinde cihaz dilimi gunu kaydirir.
+  const dateStr = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'short', weekday: 'long' }).format(new Date(appt.startTime));
 
   const renderLeftActions = (progress: Animated.AnimatedInterpolation<number>) => {
     const trans = progress.interpolate({ inputRange: [0, 1], outputRange: [-80, 0] });
@@ -640,8 +642,8 @@ export default function BugunScreen() {
               </Text>
               <View style={now.timeRow}>
                 <Text style={now.time}>
-                  {format(new Date(ongoingAppt.startTime), 'HH:mm')} –{' '}
-                  {format(new Date(ongoingAppt.endTime), 'HH:mm')}
+                  {istanbulTime(ongoingAppt.startTime)} –{' '}
+                  {istanbulTime(ongoingAppt.endTime)}
                 </Text>
                 <View style={now.pill}>
                   <Text style={now.pillText}>
@@ -698,8 +700,8 @@ function TimelineRow({ appt }: { appt: PanelAppointment }) {
     <View style={tl.row}>
       {/* Saat */}
       <View style={tl.timeCol}>
-        <Text style={tl.timeMain}>{format(start, 'HH:mm')}</Text>
-        <Text style={tl.timeEnd}>{format(end, 'HH:mm')}</Text>
+        <Text style={tl.timeMain}>{istanbulTime(start)}</Text>
+        <Text style={tl.timeEnd}>{istanbulTime(end)}</Text>
       </View>
 
       {/* Çizgi */}

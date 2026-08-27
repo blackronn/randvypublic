@@ -26,6 +26,7 @@ import { Button, Card, EmptyState, Input, LoadingSpinner, ScreenHeader } from '@
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { getApiError } from '@/utils/api-error';
+import { istanbulTime } from '@/utils/date';
 import type {
   PanelService,
   PanelStaff,
@@ -241,7 +242,7 @@ function EntryCard({
             Son teklif: {format(new Date(lastOffer.startTime), 'd MMM HH:mm', { locale })}
             {' · '}
             {lastOffer.status === 'OFFERED'
-              ? `yanıt bekleniyor (${format(new Date(lastOffer.expiresAt), 'HH:mm')}'e kadar)`
+              ? `yanıt bekleniyor (${istanbulTime(lastOffer.expiresAt)}'e kadar)`
               : lastOffer.status === 'ACCEPTED'
                 ? 'kabul edildi'
                 : lastOffer.status === 'DECLINED'

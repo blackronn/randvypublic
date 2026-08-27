@@ -53,6 +53,7 @@ import {
 } from '@/utils/google-calendar';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { getApiError } from '@/utils/api-error';
+import { istanbulMinutesOfDay, istanbulTime } from '@/utils/date';
 import type { PanelAppointment, PanelService, PanelStaff } from '@/types/business-panel';
 import {
   appointmentDisplayName,
@@ -87,9 +88,9 @@ function minutesToY(relMin: number): number {
 }
 
 function apptTopY(startTime: string): number {
-  const d = new Date(startTime);
-  const relMin = d.getHours() * 60 + d.getMinutes() - START_HOUR * 60;
-  return minutesToY(relMin);
+  // Istanbul dakikasi: grid Turkiye duvar saatiyle cizilir. Cihaz dilimi
+  // kullanilsaydi UTC+2 telefonda tum kartlar 1 saat yukari kayardi.
+  return minutesToY(istanbulMinutesOfDay(startTime) - START_HOUR * 60);
 }
 
 function apptHeight(startTime: string, endTime: string): number {
@@ -98,8 +99,7 @@ function apptHeight(startTime: string, endTime: string): number {
 }
 
 function nowRelativeY(): number {
-  const now = new Date();
-  return minutesToY(now.getHours() * 60 + now.getMinutes() - START_HOUR * 60);
+  return minutesToY(istanbulMinutesOfDay(new Date()) - START_HOUR * 60);
 }
 
 function timeToPickerDate(time: string): Date {
@@ -190,8 +190,8 @@ function AppointmentCard({
   const top = apptTopY(appt.startTime);
   const height = apptHeight(appt.startTime, appt.endTime);
   const name = appointmentDisplayName(appt);
-  const startStr = format(new Date(appt.startTime), 'HH:mm');
-  const endStr = format(new Date(appt.endTime), 'HH:mm');
+  const startStr = istanbulTime(appt.startTime);
+  const endStr = istanbulTime(appt.endTime);
   const showService = height >= 38;
   const showTime = height >= 52;
   const isCancelled = CANCELLED_STATUSES.includes(appt.status);
@@ -359,7 +359,7 @@ export default function BusinessCalendarScreen({
 
   /** Belirli bir saate kaydirir (randevuya odaklanmak icin). */
   const scrollToTime = useCallback((target: Date) => {
-    const relMin = target.getHours() * 60 + target.getMinutes() - START_HOUR * 60;
+    const relMin = istanbulMinutesOfDay(target) - START_HOUR * 60;
     const y = minutesToY(relMin) + STAFF_HEADER_H;
     vScrollRef.current?.scrollTo({ y: Math.max(0, y - 160), animated: true });
   }, []);
@@ -719,10 +719,10 @@ export default function BusinessCalendarScreen({
       if (t.isAllDay === false) {
         // Aralığı seçili günün ızgarasına kırp.
         const startMin = s === dateStr
-          ? start.getHours() * 60 + start.getMinutes()
+          ? istanbulMinutesOfDay(start)
           : START_HOUR * 60;
         const endMin = e === dateStr
-          ? end.getHours() * 60 + end.getMinutes()
+          ? istanbulMinutesOfDay(end)
           : END_HOUR * 60;
 
         const from = Math.max(startMin, START_HOUR * 60);
@@ -813,7 +813,9 @@ export default function BusinessCalendarScreen({
     }
     setSaving(true);
     try {
-      const startTime = new Date(`${dateStr}T${manualTime}:00`).toISOString();
+      // +03:00 SART: eksik olursa saat CIHAZIN diliminde yorumlanir ve
+      // Turkiye disindaki telefonda randevu 1+ saat kayarak kaydedilir.
+      const startTime = new Date(`${dateStr}T${manualTime}:00+03:00`).toISOString();
       await api.post(`/api/businesses/${businessId}/appointments/manual`, {
         staffId: manualStaffId,
         // Birincil hizmet ilk secilen; sure ve fiyat sunucuda serviceIds'ten
@@ -926,7 +928,7 @@ export default function BusinessCalendarScreen({
     setRescheduling(true);
     try {
       const targetDateStr = format(rescheduleDate, 'yyyy-MM-dd');
-      const startTime = new Date(`${targetDateStr}T${rescheduleTime}:00`).toISOString();
+      const startTime = new Date(`${targetDateStr}T${rescheduleTime}:00+03:00`).toISOString();
       await api.put(`/api/appointments/${appt.id}/reschedule`, {
         startTime,
         // Personel degismediyse gonderme: sunucu staffId geldiginde paket
@@ -1182,7 +1184,7 @@ export default function BusinessCalendarScreen({
                 {/* Now badge */}
                 {showNow && (
                   <View style={[styles.nowGutterBadge, { top: nowY - 10 }]}>
-                    <Text style={styles.nowGutterText}>{format(new Date(), 'HH:mm')}</Text>
+                    <Text style={styles.nowGutterText}>{istanbulTime(new Date())}</Text>
                   </View>
                 )}
               </View>
@@ -1606,7 +1608,7 @@ export default function BusinessCalendarScreen({
                 <View style={styles.detailRow}>
                   <Text style={styles.detailIcon}>🕐</Text>
                   <Text style={styles.detailText}>
-                    {format(start, 'HH:mm')} – {format(end, 'HH:mm')}
+                    {istanbulTime(start)} – {istanbulTime(end)}
                   </Text>
                 </View>
                 <View style={styles.detailRow}>
@@ -1780,7 +1782,7 @@ export default function BusinessCalendarScreen({
                     onPress={() => {
                       detailSheetRef.current?.close();
                       setTimeout(() => {
-                        openManualSheet(format(start, 'HH:mm'), appt.staff.id);
+                        openManualSheet(istanbulTime(start), appt.staff.id);
                         setManualAllowOverlap(true);
                       }, 250);
                     }}

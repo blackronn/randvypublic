@@ -24,6 +24,7 @@ import { Button, Card, EmptyState, Input, LoadingSpinner, ScreenHeader } from '@
 import { AppBottomSheet } from '@/components/ui/BottomSheet';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { getApiError } from '@/utils/api-error';
+import { asIstanbulIso, formatShortDate, istanbulTime } from '@/utils/date';
 import type {
   PanelResource,
   PanelService,
@@ -221,7 +222,7 @@ function ResourceCard({
             <View key={b.id} style={s.blackoutRow}>
               <View style={{ flex: 1 }}>
                 <Text style={s.blackoutRange}>
-                  {format(new Date(b.startsAt), 'd MMM HH:mm', { locale })} – {format(new Date(b.endsAt), 'd MMM HH:mm', { locale })}
+                  {formatShortDate(b.startsAt).replace(/ \d{4}$/, '')} {istanbulTime(b.startsAt)} – {formatShortDate(b.endsAt).replace(/ \d{4}$/, '')} {istanbulTime(b.endsAt)}
                 </Text>
                 {b.reason ? <Text style={s.blackoutReason}>{b.reason}</Text> : null}
               </View>
@@ -484,8 +485,10 @@ const BlackoutFormSheet = forwardRef<GorhomBottomSheet, BlackoutFormSheetProps>(
       setSaving(true);
       try {
         await api.post(`/api/businesses/${businessId}/resources/${resource.id}/blackouts`, {
-          startsAt: startsAt.toISOString(),
-          endsAt: endsAt.toISOString(),
+          // Secilen saat Turkiye duvar saatidir; cihaz diliminde toISOString
+          // yapilsaydi yurt disindaki telefonda kapatma araligi kayardi.
+          startsAt: asIstanbulIso(startsAt),
+          endsAt: asIstanbulIso(endsAt),
           reason: reason.trim() || null,
         });
         Toast.show({ type: 'success', text1: 'Bakım kaydı eklendi' });
