@@ -6,12 +6,24 @@ import { sendEmail, subscriptionExpiringEmail } from '../utils/email.service.js'
 async function expireSubscriptions() {
   const now = new Date();
 
-  // Hem ACTIVE hem CANCELLED — endDate geçince EXPIRED olur.
-  // CANCELLED iptalden sonra ödediği gün bitene kadar görünür kalır,
-  // sonra bu job ile EXPIRED'a düşer.
+  // ACTIVE, CANCELLED ve TRIALING — endDate geçince EXPIRED olur.
+  // CANCELLED iptalden sonra ödediği gün bitene kadar görünür kalır.
+  // TRIALING listede YOKTU: deneme süresi biten abonelik sonsuza kadar
+  // TRIALING kalıyor, işletme pasife alınmıyor ve admin panel onu hâlâ
+  // "denemede" sayıyordu. (Erişim kapıları endDate'e ayrıca baktığı için
+  // vitrinden düşüyordu; kayıt durumu ise hiç kapanmıyordu.) Apple/RevenueCat
+  // denemelerinde asıl geçişi webhook yapar; bu job webhook kaçtığında
+  // devreye giren emniyettir — endDate geçmiş ve yenileme kaydı gelmemişse
+  // deneme bitmiştir.
   const expired = await prisma.subscription.findMany({
     where: {
-      status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.CANCELLED] },
+      status: {
+        in: [
+          SubscriptionStatus.ACTIVE,
+          SubscriptionStatus.CANCELLED,
+          SubscriptionStatus.TRIALING,
+        ],
+      },
       endDate: { lt: now },
     },
     include: { business: { select: { id: true, name: true } } },
@@ -34,7 +46,11 @@ async function sendExpiryWarnings() {
 
   const expiring = await prisma.subscription.findMany({
     where: {
-      status: SubscriptionStatus.ACTIVE,
+      // TRIALING de uyarilir: admin eliyle acilan denemelerin (isRecurring
+      // false) bitisini baska hicbir sey haber vermiyordu. Otomatik yenilenen
+      // magaza denemelerini isRecurring filtresi zaten disarida tutar; onlarin
+      // hatirlatmasini Apple/Google kendisi gonderir.
+      status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING] },
       isRecurring: false,
       endDate: { gte: now, lte: in3Days },
     },
