@@ -32,8 +32,6 @@ interface ReportData {
     count: number;
     color: string | null;
     uniqueCustomers?: number;
-    repeatCustomers?: number;
-    repeatRate?: number;
     avgTicket?: number;
     avgRating?: number | null;
     reviewCount?: number;
@@ -207,7 +205,6 @@ export default function ReportsPage() {
                       <th className="text-right py-2 px-3 font-medium">Ciro</th>
                       <th className="text-right py-2 px-3 font-medium">Randevu</th>
                       <th className="text-right py-2 px-3 font-medium">Müşteri</th>
-                      <th className="text-right py-2 px-3 font-medium">Tekrar %</th>
                       <th className="text-right py-2 px-3 font-medium">Ort. Sepet</th>
                       <th className="text-right py-2 pl-3 font-medium">Puan</th>
                     </tr>
@@ -230,11 +227,6 @@ export default function ReportsPage() {
                         <td className="py-3 px-3 text-right font-semibold">{formatPrice(s.revenue)}</td>
                         <td className="py-3 px-3 text-right">{s.count}</td>
                         <td className="py-3 px-3 text-right">{s.uniqueCustomers ?? 0}</td>
-                        <td className="py-3 px-3 text-right">
-                          <span className={(s.repeatRate ?? 0) >= 30 ? 'text-success font-medium' : 'text-ink-mid'}>
-                            %{s.repeatRate ?? 0}
-                          </span>
-                        </td>
                         <td className="py-3 px-3 text-right text-ink-mid">{formatPrice(s.avgTicket ?? 0)}</td>
                         <td className="py-3 pl-3 text-right">
                           {s.avgRating ? (
@@ -254,8 +246,7 @@ export default function ReportsPage() {
               </div>
 
               <p className="text-xs text-ink-dim mt-3">
-                <span className="font-medium">Tekrar %</span> = bu dönemde 2+ randevu alan müşterilerin oranı.
-                <span className="font-medium ml-2">Ort. Sepet</span> = randevu başına ciro.
+                <span className="font-medium">Ort. Sepet</span> = randevu başına ciro.
               </p>
             </Section>
           )}

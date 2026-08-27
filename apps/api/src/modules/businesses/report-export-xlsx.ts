@@ -109,7 +109,6 @@ export interface ReportXlsxStaff {
   count: number;
   color: string | null;
   uniqueCustomers?: number;
-  repeatRate?: number;
   avgTicket?: number;
   avgRating?: number | null;
   reviewCount?: number;
@@ -183,13 +182,12 @@ export async function buildReportWorkbook(input: ReportXlsxInput): Promise<Buffe
     { width: 16 }, // Gelir
     { width: 14 }, // Ort. fis
     { width: 14 }, // Tekil musteri
-    { width: 10 }, // Tekrar %
     { width: 10 }, // Puan
     { width: 10 }, // Yorum
   ];
   headerRow(staff, [
     'Personel', 'Çalışma tipi', 'Adet', 'Gelir', 'Ort. fiş',
-    'Tekil müşteri', 'Tekrar %', 'Puan', 'Yorum',
+    'Tekil müşteri', 'Puan', 'Yorum',
   ]);
   staff.views = [{ state: 'frozen', ySplit: 1 }];
 
@@ -202,7 +200,6 @@ export async function buildReportWorkbook(input: ReportXlsxInput): Promise<Buffe
       s.revenue,
       s.avgTicket ?? (s.count > 0 ? Math.round(s.revenue / s.count) : 0),
       s.uniqueCustomers ?? null,
-      s.repeatRate !== undefined ? s.repeatRate / 100 : null,
       s.avgRating ?? null,
       s.reviewCount ?? null,
     ]);
@@ -212,7 +209,6 @@ export async function buildReportWorkbook(input: ReportXlsxInput): Promise<Buffe
       cell.font = { bold: true, color: { argb: `FF${textColorFor(fill)}` } };
     });
     moneyCells(row, [4, 5]);
-    row.getCell(7).numFmt = '0%';
 
     // Hizmet kirilimi: personel satirinin altina, acik tonda girintili satirlar.
     const light = lighten(fill);

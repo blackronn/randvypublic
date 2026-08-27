@@ -259,11 +259,6 @@ function RaporScreen() {
                     </View>
                     <View style={st.staffDetailGrid}>
                       <MetricCell label="Müşteri" value={String(s.uniqueCustomers ?? 0)} />
-                      <MetricCell
-                        label="Tekrar"
-                        value={`%${s.repeatRate ?? 0}`}
-                        color={(s.repeatRate ?? 0) >= 30 ? '#10b981' : undefined}
-                      />
                       <MetricCell label="Ort. Sepet" value={`₺${s.avgTicket ?? 0}`} />
                     </View>
                   </View>

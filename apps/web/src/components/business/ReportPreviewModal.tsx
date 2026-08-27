@@ -24,7 +24,6 @@ export interface ReportPreviewStaff {
   count: number;
   color: string | null;
   uniqueCustomers?: number;
-  repeatRate?: number;
   avgTicket?: number;
   avgRating?: number | null;
   reviewCount?: number;
@@ -249,7 +248,6 @@ export function ReportPreviewModal({ open, onClose, businessId, businessName, da
                       <th className="text-right py-2 px-3 font-medium">Gelir</th>
                       <th className="text-right py-2 px-3 font-medium">Ort. Fiş</th>
                       <th className="text-right py-2 px-3 font-medium">Müşteri</th>
-                      <th className="text-right py-2 px-3 font-medium">Tekrar %</th>
                       <th className="text-right py-2 pl-3 font-medium">Puan</th>
                     </tr>
                   </thead>
@@ -285,7 +283,6 @@ function StaffRows({ staff }: { staff: ReportPreviewStaff }) {
         <td className="py-2 px-3 text-right font-semibold">{formatPrice(staff.revenue)}</td>
         <td className="py-2 px-3 text-right">{formatPrice(staff.avgTicket ?? 0)}</td>
         <td className="py-2 px-3 text-right">{staff.uniqueCustomers ?? 0}</td>
-        <td className="py-2 px-3 text-right">%{staff.repeatRate ?? 0}</td>
         <td className="py-2 pl-3 text-right">{staff.avgRating ? `${staff.avgRating} (${staff.reviewCount})` : '—'}</td>
       </tr>
       {(staff.services ?? []).map((svc) => (
