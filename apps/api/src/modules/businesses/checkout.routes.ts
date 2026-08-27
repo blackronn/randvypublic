@@ -887,6 +887,12 @@ checkoutRouter.delete(
         },
       });
       await revertCheckoutSideEffects(tx, checkoutId, { userId: req.user!.userId }, { scope: 'FULL' });
+      // Bu adisyon bir PAKET SATISI ise paket de kapatilir: para kasadan
+      // dusuyor, seanslar kullanilabilir kalirsa musteri parasi iade edilmis
+      // paketi kullanmaya devam ederdi (K1b).
+      await packagesService.revertSoldViaCheckoutInTransaction(
+        tx, checkoutId, { userId: req.user!.userId },
+      );
     }, { isolationLevel: 'Serializable' });
     sendSuccess(res, { id: checkoutId, isCancelled: true }, 200, 'Adisyon iptal edildi');
   }),

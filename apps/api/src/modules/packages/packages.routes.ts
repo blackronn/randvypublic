@@ -182,6 +182,9 @@ packagesRouter.post(
     body('action').isIn(['FREEZE', 'UNFREEZE', 'EXTEND', 'CANCEL', 'FULL_REFUND', 'PARTIAL_REFUND']),
     body('reason').trim().isLength({ min: 1, max: 500 }),
     body('extensionDays').optional().isInt({ min: 1, max: 3650 }),
+    // Kismi iade tutari (kurus). Yalnizca PARTIAL_REFUND'da anlamli; zorunlulugu
+    // servis dogrular (route "hangi action'da zorunlu" kuralini bilmesin).
+    body('amount').optional().isInt({ min: 1 }),
   ], validateRequest,
   asyncHandler(async (req, res) => {
     const { businessId, actor } = await authorize(req, STAFF_PERMISSIONS.PACKAGES_ADJUST);

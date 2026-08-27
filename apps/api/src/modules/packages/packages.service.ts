@@ -10,6 +10,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
+import { resolvePaymentStatus } from '../businesses/sales-policy.js';
 import { normalizePhone, phoneVariants } from '../../utils/phone.js';
 import { getIstanbulDateRange, getLocalDateString } from '../../utils/time.js';
 import { automaticPackageStatus, availableSessions, ledgerStep } from './package-policy.js';
@@ -882,10 +883,84 @@ export class PackagesService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
+  /**
+   * SATIS ADISYONU IPTAL EDILEN paketleri kapatir (K1b).
+   *
+   * Adisyon iptali parayi kasadan dusurur; paket ACTIVE kalirsa musteri
+   * parasi iade edilmis paketi kullanmaya devam ederdi. Aktif rezervasyonlar
+   * serbest birakilir, paket REFUNDED olur (rezervasyon bekcisi ACTIVE
+   * istedigi icin yeni kullanim otomatik engellenir). PARA BURADA YAZILMAZ:
+   * tahsilat iptali adisyon iptal zincirinin isi.
+   */
+  async revertSoldViaCheckoutInTransaction(
+    tx: Prisma.TransactionClient,
+    checkoutId: string,
+    actor: PackageActor,
+  ): Promise<void> {
+    const soldPackages = await tx.customerPackage.findMany({
+      where: {
+        checkoutId,
+        status: {
+          in: [
+            CustomerPackageStatus.ACTIVE,
+            CustomerPackageStatus.FROZEN,
+            CustomerPackageStatus.EXPIRED,
+          ],
+        },
+      },
+      include: { items: true },
+    });
+
+    for (const sold of soldPackages) {
+      let balance = sold.items.reduce((sum, item) => sum + availableSessions(item), 0);
+      const reservations = await tx.appointmentPackageUsage.findMany({
+        where: { customerPackageId: sold.id, status: AppointmentPackageUsageStatus.RESERVED },
+        include: { appointmentService: { select: { appointmentId: true } } },
+      });
+      for (const usage of reservations) {
+        const item = await lockItem(tx, usage.customerPackageItemId);
+        const itemBalance = availableSessions(item);
+        await tx.customerPackageItem.update({
+          where: { id: item.id }, data: { reservedSessions: { decrement: 1 } },
+        });
+        await tx.appointmentPackageUsage.update({
+          where: { id: usage.id }, data: { status: AppointmentPackageUsageStatus.RELEASED },
+        });
+        await appendLedger(tx, {
+          customerPackageId: sold.id,
+          customerPackageItemId: item.id,
+          type: PackageLedgerType.RESERVATION_RELEASED,
+          appointmentId: usage.appointmentService.appointmentId,
+          appointmentServiceId: usage.appointmentServiceId,
+          previousBalance: itemBalance,
+          delta: 1,
+          actor,
+          reason: 'Satış adisyonu iptali: aktif rezervasyon kaldırıldı',
+        });
+        balance += 1;
+      }
+
+      await tx.customerPackage.update({
+        where: { id: sold.id },
+        data: { status: CustomerPackageStatus.REFUNDED },
+      });
+      await appendLedger(tx, {
+        customerPackageId: sold.id,
+        type: PackageLedgerType.FULL_REFUND,
+        previousBalance: balance,
+        delta: 0,
+        actor,
+        reason: 'Satış adisyonu iptal edildi',
+      });
+    }
+  }
+
   async lifecycleAction(businessId: string, customerPackageId: string, input: {
     action: 'FREEZE' | 'UNFREEZE' | 'EXTEND' | 'CANCEL' | 'FULL_REFUND' | 'PARTIAL_REFUND';
     reason: string;
     extensionDays?: number;
+    /** Kismi iade tutari (kurus). PARTIAL_REFUND'da zorunlu. */
+    amount?: number;
   }, actor: PackageActor) {
     return prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM customer_packages WHERE id = ${customerPackageId}::uuid FOR UPDATE`;
@@ -942,10 +1017,17 @@ export class PackagesService {
           type = PackageLedgerType.CANCELLED;
           break;
         case 'FULL_REFUND':
+          // Ikinci iade ikinci negatif tahsilat yazardi; idempotent degil, reddet.
+          if (current.status === CustomerPackageStatus.REFUNDED) {
+            throw new AppError('Paket zaten iade edilmiş', 409, ErrorCodes.CONFLICT);
+          }
           status = CustomerPackageStatus.REFUNDED;
           type = PackageLedgerType.FULL_REFUND;
           break;
         case 'PARTIAL_REFUND':
+          if (!input.amount || input.amount < 1) {
+            throw new AppError('Kısmi iade için tutar (kuruş) zorunludur', 422, ErrorCodes.VALIDATION_ERROR);
+          }
           type = PackageLedgerType.PARTIAL_REFUND;
           break;
       }
@@ -979,6 +1061,82 @@ export class PackagesService {
         }
       }
 
+      // PARA KOPRUSU — iade kasaya YANSIR.
+      //
+      // Onceden FULL/PARTIAL_REFUND yalnizca paket statusu + delta:0 ledger
+      // yaziyordu; satis adisyonuna ve tahsilata dokunulmuyordu. Para kasada
+      // "tahsil edilmis" kaliyor, kismi iadenin tutari da hicbir yapisal alana
+      // gecmiyordu. Cozum: BUGUNE tarihli NEGATIF tahsilat satiri. Boylece
+      // kasa raporunda iade iptal gunune duser (gecmis gunun kapanmis kasasi
+      // degismez), adisyonun odeme durumu geriler ve tutarin yapisal izi
+      // checkout_payments'ta kalir.
+      let refundedAmount = 0;
+      if (input.action === 'FULL_REFUND' || input.action === 'PARTIAL_REFUND') {
+        if (!current.checkoutId) {
+          if (input.action === 'PARTIAL_REFUND') {
+            throw new AppError(
+              'Bu paketin bağlı satış adisyonu yok; iade tutarı kaydedilemez',
+              409,
+              ErrorCodes.CONFLICT,
+            );
+          }
+          // FULL_REFUND eski (adisyonsuz) kayitta yalnizca statuyu kapatir.
+        } else {
+          const saleCheckout = await tx.checkout.findUniqueOrThrow({
+            where: { id: current.checkoutId },
+            select: { id: true, total: true, isCancelled: true },
+          });
+          if (saleCheckout.isCancelled) {
+            throw new AppError(
+              'Satış adisyonu zaten iptal edilmiş; ayrıca iade kaydı gerekmiyor',
+              409,
+              ErrorCodes.CONFLICT,
+            );
+          }
+          const activePayments = await tx.checkoutPayment.findMany({
+            where: { checkoutId: saleCheckout.id, isCancelled: false },
+            select: { amount: true },
+          });
+          const collected = activePayments.reduce((sum, p) => sum + p.amount, 0);
+          refundedAmount = input.action === 'FULL_REFUND'
+            ? Math.max(0, collected)
+            : input.amount!;
+          if (refundedAmount > Math.max(0, collected)) {
+            const collectedTL = (Math.max(0, collected) / 100).toLocaleString('tr-TR', {
+              minimumFractionDigits: 2, maximumFractionDigits: 2,
+            });
+            throw new AppError(
+              `İade, tahsil edilen tutarı (${collectedTL} TL) aşamaz`,
+              422,
+              ErrorCodes.VALIDATION_ERROR,
+            );
+          }
+          if (refundedAmount > 0) {
+            await tx.checkoutPayment.create({
+              data: {
+                businessId,
+                checkoutId: saleCheckout.id,
+                customerId: current.customerId,
+                manualCustomerId: current.manualCustomerId,
+                amount: -refundedAmount,
+                method: current.paymentMethod,
+                note: `Paket iadesi: ${current.nameSnapshot}`.slice(0, 500),
+                createdById: actor.userId,
+              },
+            });
+            await tx.checkout.update({
+              where: { id: saleCheckout.id },
+              data: {
+                paymentStatus: resolvePaymentStatus(saleCheckout.total, [
+                  ...activePayments,
+                  { amount: -refundedAmount },
+                ]) as never,
+              },
+            });
+          }
+        }
+      }
+
       await tx.customerPackage.update({ where: { id: current.id }, data: { status, endsAt } });
       await appendLedger(tx, {
         customerPackageId: current.id,
@@ -986,7 +1144,9 @@ export class PackagesService {
         previousBalance: balance,
         delta: 0,
         actor,
-        reason: input.reason,
+        reason: refundedAmount > 0
+          ? `${input.reason} — iade: ${(refundedAmount / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`
+          : input.reason,
       });
       return tx.customerPackage.findUniqueOrThrow({ where: { id: current.id }, include: packageInclude });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
