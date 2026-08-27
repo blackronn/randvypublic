@@ -218,7 +218,21 @@ export class CommissionsService {
       where: { id: ruleId, businessId }, select: { id: true },
     });
     if (!existing) throw new AppError('Kural bulunamadı', 404, ErrorCodes.NOT_FOUND);
-    return prisma.staffCommissionRule.update({ where: { id: ruleId }, data: data as never });
+
+    // ALAN BEYAZ LISTESI — ham govde prisma'ya BASILMAZ.
+    //
+    // express-validator yalnizca listeledigi alanlari DOGRULAR, fazlaligi
+    // ayiklamaz. Onceden govde oldugu gibi update'e gidiyordu; yetkili bir
+    // personel PATCH govdesine staffId/serviceId/basis hatta businessId
+    // koyarak kuralin kapsamini degistirebilir, kurali baska isletmeye
+    // tasiyabilirdi (aidiyet kontrolu ESKI degerler uzerinde yapiliyor).
+    // Kapsam alanlari bilerek listede YOK: kapsami degistirmek = kurali
+    // silip yenisini tanimlamak.
+    const patch: Record<string, unknown> = {};
+    for (const key of ['rateValue', 'basisAmount', 'rateType', 'thresholdAmount', 'isActive'] as const) {
+      if (data[key] !== undefined) patch[key] = data[key];
+    }
+    return prisma.staffCommissionRule.update({ where: { id: ruleId }, data: patch as never });
   }
 
   async removeRule(businessId: string, ruleId: string, userId: string, role: string) {
@@ -352,6 +366,52 @@ export class CommissionsService {
     }
 
     return prisma.$transaction(async (tx) => {
+      // CIFT ODEME KORUMASI — bakiye TUM ZAMANLAR uzerinden.
+      //
+      // Onceden hicbir kontrol yoktu: ayni donemin primi iki kez odenebiliyor,
+      // sistem "bu kadar hak edilmis, fazlasi odenemez" demiyordu. Bakiye
+      // donem penceresiyle DEGIL tum zamanlarla hesaplanir; pencereyle
+      // hesaplansaydi ayni tutar farkli donem araliklariyla tekrar odenebilirdi.
+      // Hesap ozetle ayni: hak edis = tahakkuk x (tahsilat / adisyon toplami).
+      const allEntries = await tx.staffCommissionEntry.findMany({
+        where: { businessId, staffId: data.staffId },
+        select: { amount: true, checkoutTotal: true, checkoutId: true },
+      });
+      const entryCheckoutIds = [...new Set(allEntries.map((e) => e.checkoutId).filter(Boolean))] as string[];
+      const activePayments = entryCheckoutIds.length > 0
+        ? await tx.checkoutPayment.findMany({
+            where: { checkoutId: { in: entryCheckoutIds }, isCancelled: false },
+            select: { checkoutId: true, amount: true },
+          })
+        : [];
+      const collectedByCheckout = new Map<string, number>();
+      for (const payment of activePayments) {
+        if (!payment.checkoutId) continue;
+        collectedByCheckout.set(
+          payment.checkoutId,
+          (collectedByCheckout.get(payment.checkoutId) ?? 0) + payment.amount,
+        );
+      }
+      let totalEarned = 0;
+      for (const entry of allEntries) {
+        const collected = entry.checkoutId ? collectedByCheckout.get(entry.checkoutId) ?? 0 : 0;
+        totalEarned += earnedPortion(entry.amount, entry.checkoutTotal, collected);
+      }
+      const paidAggregate = await tx.staffCommissionPayout.aggregate({
+        where: { businessId, staffId: data.staffId },
+        _sum: { amount: true },
+      });
+      const balance = totalEarned - (paidAggregate._sum.amount ?? 0);
+      if (data.amount > balance) {
+        const balanceTL = (Math.max(0, balance) / 100).toLocaleString('tr-TR', {
+          minimumFractionDigits: 2, maximumFractionDigits: 2,
+        });
+        throw new AppError(
+          `Ödenebilir prim bakiyesi ${balanceTL} TL; daha fazlası ödenemez.`,
+          422,
+          ErrorCodes.VALIDATION_ERROR,
+        );
+      }
       const category = await tx.expenseCategory.findFirst({
         where: { businessId, name: PAYOUT_EXPENSE_CATEGORY },
         select: { id: true },

@@ -686,9 +686,17 @@ checkoutRouter.patch(
         subtotal: true,
         discount: true,
         tipAmount: true,
+        isCancelled: true,
       },
     });
     if (!existing) throw new AppError('Checkout bulunamadı', 404, ErrorCodes.NOT_FOUND);
+
+    // Iptal edilmis adisyon DUZENLENEMEZ. Onceden kontrol yoktu: iptalde tum
+    // tahsilatlar da iptal edildigi icin "toplam tahsil edilenin altina inemez"
+    // korumasi hep geciyor, iptal edilmis kaydin tutari serbestce degisiyordu.
+    if (existing.isCancelled) {
+      throw new AppError('İptal edilmiş adisyon düzenlenemez', 409, ErrorCodes.CONFLICT);
+    }
 
     assertCheckoutInScope(viewer, existing.staffId);
 
@@ -792,18 +800,26 @@ checkoutRouter.delete(
 
     const existing = await prisma.checkout.findFirst({
       where: { id: checkoutId, businessId },
-      select: { id: true, staffId: true },
+      select: { id: true, staffId: true, isCancelled: true },
     });
     if (!existing) throw new AppError('Checkout bulunamadı', 404, ErrorCodes.NOT_FOUND);
 
+    // Ikinci iptal reddedilir. Onceden kontrol yoktu: yan etkiler idempotent
+    // oldugu icin cift sayim olmuyordu ama ikinci istek cancelledAt ve
+    // cancelReason'i EZIP denetim izini bozuyordu.
+    if (existing.isCancelled) {
+      throw new AppError('Adisyon zaten iptal edilmiş', 409, ErrorCodes.CONFLICT);
+    }
+
     assertCheckoutInScope(viewer, existing.staffId);
 
-    // Hard delete degil iptal: gecmis kasa raporlarinin yeniden
-    // hesaplanabilir kalmasi ve denetim izinin korunmasi icin satir durur.
+    // Hard delete degil iptal: satir denetim izi icin durur. (Kasa raporunda
+    // iptalin GUNU nasil islendigi icin bkz. cash-report.routes.ts — iade,
+    // tahsilatin gununden degil iptalin gununden duser.)
     //
     // Dizi formundaki transaction callback formuna alindi: yan etkiler
-    // (paket seansinin geri verilmesi, ileride stok/kupon/prim) sirali
-    // calismak ve okuma yapabilmek zorunda.
+    // (paket seansi, stok, kupon, prim) sirali calismak ve okuma yapabilmek
+    // zorunda.
     await prisma.$transaction(async (tx) => {
       await tx.checkout.update({
         where: { id: checkoutId },
