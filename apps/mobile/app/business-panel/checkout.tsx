@@ -28,6 +28,7 @@ import type { PaymentMethod } from '@/constants/payment';
 import { withPermission } from '@/components/PermissionGate';
 import { PERM } from '@/constants/permissions';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { BarcodeScannerModal } from '@/components/BarcodeScannerModal';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 type FilterPeriod = 'today' | 'week' | 'month' | 'all';
@@ -494,6 +495,7 @@ function CheckoutForm({
   const [lines, setLines] = useState<SaleLine[]>([]);
   /** Açık seçici: hizmet mi ürün mü. Aynı anda tek liste açılır. */
   const [picker, setPicker] = useState<'service' | 'product' | null>(null);
+  const [barcodeScannerOpen, setBarcodeScannerOpen] = useState(false);
   /**
    * Kupon kodu. İndirim tutarı SUNUCUDA hesaplanır; burada hiçbir hesap
    * yapılmaz, kaydettikten sonra dönen adisyonun değerleri gösterilir.
@@ -548,6 +550,42 @@ function CheckoutForm({
   const sellableProducts = (productList ?? []).filter(
     (product) => product.isActive && !product.isConsumable,
   );
+
+  /**
+   * Kasada barkod okutma: kod satilabilir bir urune kayitliysa dogrudan sepete
+   * duser. Kaynak by-barcode ucu — urun listesi o an yuklenmemis/filtreli
+   * olabilir, sunucu tam gercek. Sarf malzeme ve pasif urun satilmaz.
+   */
+  const handleBarcodeScan = async (code: string) => {
+    setBarcodeScannerOpen(false);
+    if (!businessId) return;
+    try {
+      const { data } = await api.get(
+        `/api/businesses/${businessId}/products/by-barcode/${encodeURIComponent(code)}`,
+      );
+      const found = data?.data as PanelProductLite | null;
+      if (!found) {
+        Toast.show({
+          type: 'info',
+          text1: 'Barkod kayıtlı değil',
+          text2: 'Ürünü önce Ürünler ekranından ekleyin',
+        });
+        return;
+      }
+      if (found.isConsumable) {
+        Toast.show({ type: 'error', text1: `${found.name} sarf malzemesi`, text2: 'Sarf malzeme satılamaz' });
+        return;
+      }
+      if (!found.isActive) {
+        Toast.show({ type: 'error', text1: `${found.name} arşivlenmiş`, text2: 'Pasif ürün satılamaz' });
+        return;
+      }
+      addProductLine(found);
+      Toast.show({ type: 'success', text1: found.name, text2: 'Sepete eklendi' });
+    } catch (error) {
+      Toast.show({ type: 'error', text1: 'Barkod sorgulanamadı', text2: getApiError(error).message });
+    }
+  };
 
   // Randevudan gelen kayitli kullanici varken musteri secicisi gosterilmez.
   const { data: customerData } = useApiQuery<{ customers: PanelCustomerLite[] }>(
@@ -742,6 +780,11 @@ function CheckoutForm({
 
         {/* ── Kalemler ── */}
         <View style={f.section}>
+          <BarcodeScannerModal
+            visible={barcodeScannerOpen}
+            onClose={() => setBarcodeScannerOpen(false)}
+            onScanned={(code) => void handleBarcodeScan(code)}
+          />
           <View style={f.lineHeaderRow}>
             <Text style={f.sectionLabel}>KALEMLER</Text>
             <View style={f.lineAddRow}>
@@ -759,6 +802,15 @@ function CheckoutForm({
                   <Text style={f.lineAdd}>
                     {picker === 'product' ? 'Kapat' : '+ Ürün'}
                   </Text>
+                </TouchableOpacity>
+              )}
+              {canSellProducts && (
+                <TouchableOpacity
+                  onPress={() => setBarcodeScannerOpen(true)}
+                  hitSlop={8}
+                  accessibilityLabel="Barkodla ürün ekle"
+                >
+                  <Feather name="camera" size={17} color={colors.primary} />
                 </TouchableOpacity>
               )}
             </View>

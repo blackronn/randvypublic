@@ -35,6 +35,7 @@ import type {
   StockMovementType,
 } from '@/types/business-panel';
 import { withPermission } from '@/components/PermissionGate';
+import { BarcodeScannerModal } from '@/components/BarcodeScannerModal';
 import { PERM } from '@/constants/permissions';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 
@@ -108,6 +109,42 @@ function UrunlerScreen() {
   const recipeSheetRef = useRef<GorhomBottomSheet>(null);
   const [editingProduct, setEditingProduct] = useState<PanelProduct | null>(null);
   const [movementProduct, setMovementProduct] = useState<PanelProduct | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  /** Okutulan kod kayitli DEGILSE yeni urun formuna tasinir. */
+  const [prefillBarcode, setPrefillBarcode] = useState<string | null>(null);
+
+  /**
+   * Listeden okutma akisi: kod kayitliysa urun DUZENLEMEDE acilir (bilgiler
+   * otomatik yuklenir), degilse barkod alani dolu YENI urun formu acilir.
+   * Kaynak by-barcode ucu — liste filtreli olabilir, sunucu tam gercek.
+   */
+  const handleScreenScan = async (code: string) => {
+    setScannerOpen(false);
+    if (!businessId) return;
+    try {
+      const { data } = await api.get(
+        `/api/businesses/${businessId}/products/by-barcode/${encodeURIComponent(code)}`,
+      );
+      const found = data?.data as PanelProduct | null;
+      if (found) {
+        Toast.show({ type: 'success', text1: found.name, text2: 'Ürün bulundu, düzenlemeye açıldı' });
+        setPrefillBarcode(null);
+        setEditingProduct(found);
+        productSheetRef.current?.expand();
+        return;
+      }
+      if (!canManageProducts) {
+        Toast.show({ type: 'info', text1: 'Barkod kayıtlı değil', text2: code });
+        return;
+      }
+      Toast.show({ type: 'info', text1: 'Barkod kayıtlı değil', text2: 'Yeni ürün olarak ekleyebilirsin' });
+      setEditingProduct(null);
+      setPrefillBarcode(code);
+      productSheetRef.current?.expand();
+    } catch (error) {
+      Toast.show({ type: 'error', text1: 'Barkod sorgulanamadı', text2: getApiError(error).message });
+    }
+  };
 
   const { data: products, isLoading } = useApiQuery<PanelProduct[]>(
     ['products', businessId, onlyCritical],
@@ -139,17 +176,26 @@ function UrunlerScreen() {
       <ScreenHeader
         title="Ürünler ve Stok"
         right={
-          canManageProducts ? (
+          <View style={{ flexDirection: 'row', gap: spacing[4] }}>
             <TouchableOpacity
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              onPress={() => {
-                setEditingProduct(null);
-                productSheetRef.current?.expand();
-              }}
+              onPress={() => setScannerOpen(true)}
             >
-              <Feather name="plus" size={22} color={colors.primary} />
+              <Feather name="camera" size={21} color={colors.primary} />
             </TouchableOpacity>
-          ) : undefined
+            {canManageProducts && (
+              <TouchableOpacity
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                onPress={() => {
+                  setEditingProduct(null);
+                  setPrefillBarcode(null);
+                  productSheetRef.current?.expand();
+                }}
+              >
+                <Feather name="plus" size={22} color={colors.primary} />
+              </TouchableOpacity>
+            )}
+          </View>
         }
       />
 
@@ -227,7 +273,17 @@ function UrunlerScreen() {
         ref={productSheetRef}
         businessId={businessId}
         editing={editingProduct}
+        initialBarcode={prefillBarcode}
+        onFoundExisting={(product) => {
+          setPrefillBarcode(null);
+          setEditingProduct(product);
+        }}
         onSaved={refresh}
+      />
+      <BarcodeScannerModal
+        visible={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onScanned={(code) => void handleScreenScan(code)}
       />
       <MovementFormSheet
         ref={movementSheetRef}
@@ -314,11 +370,15 @@ function ProductCard({
 interface ProductFormSheetProps {
   businessId: string | null;
   editing: PanelProduct | null;
+  /** Listeden okutulan, kayitli olmayan kod — yeni urun formuna tasinir. */
+  initialBarcode?: string | null;
+  /** Form ici okutmada kod BASKA urune kayitliysa cagirilir; ust taraf duzenlemeye gecer. */
+  onFoundExisting?: (product: PanelProduct) => void;
   onSaved: () => void;
 }
 
 const ProductFormSheet = forwardRef<GorhomBottomSheet, ProductFormSheetProps>(
-  function ProductFormSheet({ businessId, editing, onSaved }, ref) {
+  function ProductFormSheet({ businessId, editing, initialBarcode, onFoundExisting, onSaved }, ref) {
     const sheetRef = useRef<GorhomBottomSheet>(null);
     useImperativeHandle(ref, () => sheetRef.current as GorhomBottomSheet);
 
@@ -333,6 +393,42 @@ const ProductFormSheet = forwardRef<GorhomBottomSheet, ProductFormSheetProps>(
     const [isActive, setIsActive] = useState(true);
     const [openingStock, setOpeningStock] = useState('');
     const [saving, setSaving] = useState(false);
+    const [formScannerOpen, setFormScannerOpen] = useState(false);
+
+    // Listeden gelen "kayitli olmayan kod" yalnizca YENI urun formunu doldurur;
+    // duzenlemede mevcut barkodun ustune yazilmaz.
+    useEffect(() => {
+      if (!editing && initialBarcode) setBarcode(initialBarcode);
+    }, [initialBarcode, editing]);
+
+    /**
+     * Form ici okutma: alani doldurur. Kod baska bir urune kayitliysa alani
+     * DOLDURMAZ — sunucu kaydederken zaten P2002 ile reddederdi; kullaniciyi
+     * dogrudan o urunun duzenlemesine tasimak iki adim kisaltir.
+     */
+    const handleFormScan = async (code: string) => {
+      setFormScannerOpen(false);
+      if (!businessId) return;
+      try {
+        const { data } = await api.get(
+          `/api/businesses/${businessId}/products/by-barcode/${encodeURIComponent(code)}`,
+        );
+        const found = data?.data as PanelProduct | null;
+        if (found && (!editing || found.id !== editing.id)) {
+          Toast.show({
+            type: 'info',
+            text1: `Bu barkod "${found.name}" ürününe kayıtlı`,
+            text2: 'O ürünün düzenlemesi açıldı',
+          });
+          onFoundExisting?.(found);
+          return;
+        }
+        setBarcode(code);
+      } catch {
+        // Sorgu dusse bile kodu alana yaz; kaydetme aninda sunucu son sozu soyler.
+        setBarcode(code);
+      }
+    };
 
     useEffect(() => {
       if (editing) {
@@ -422,12 +518,30 @@ const ProductFormSheet = forwardRef<GorhomBottomSheet, ProductFormSheetProps>(
           inputComponent={BottomSheetTextInput}
         />
         <View style={s.formRow}>
-          <View style={{ flex: 2 }}>
-            <Input
-              label="Barkod (isteğe bağlı)"
-              value={barcode}
-              onChangeText={setBarcode}
-              inputComponent={BottomSheetTextInput}
+          <View style={{ flex: 2, flexDirection: 'row', alignItems: 'flex-end', gap: spacing[2] }}>
+            <View style={{ flex: 1 }}>
+              <Input
+                label="Barkod (isteğe bağlı)"
+                value={barcode}
+                onChangeText={setBarcode}
+                inputComponent={BottomSheetTextInput}
+              />
+            </View>
+            <TouchableOpacity
+              onPress={() => setFormScannerOpen(true)}
+              style={{
+                height: 48, width: 48, borderRadius: radius.md, borderWidth: 1,
+                borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
+                marginBottom: 1,
+              }}
+              accessibilityLabel="Barkodu kamerayla okut"
+            >
+              <Feather name="camera" size={20} color={colors.primary} />
+            </TouchableOpacity>
+            <BarcodeScannerModal
+              visible={formScannerOpen}
+              onClose={() => setFormScannerOpen(false)}
+              onScanned={(code) => void handleFormScan(code)}
             />
           </View>
           <View style={{ flex: 1 }}>

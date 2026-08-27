@@ -403,6 +403,42 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
   const [lines, setLines] = useState<SaleLine[]>([]);
   /** Açık seçici: hizmet mi ürün mü. Aynı anda tek liste açılır. */
   const [picker, setPicker] = useState<'service' | 'product' | null>(null);
+  /** USB barkod okuyucu / elle kod girisi. Okuyucular kodu yazip Enter basar. */
+  const [barcodeInput, setBarcodeInput] = useState('');
+  const [barcodeError, setBarcodeError] = useState<string | null>(null);
+  const [barcodeBusy, setBarcodeBusy] = useState(false);
+
+  const addByBarcode = async () => {
+    const code = barcodeInput.trim();
+    if (!code || !business || barcodeBusy) return;
+    setBarcodeBusy(true);
+    setBarcodeError(null);
+    try {
+      const found = await api
+        .get<{ data: BusinessProduct | null }>(
+          `/api/businesses/${business.id}/products/by-barcode/${encodeURIComponent(code)}`,
+        )
+        .then(unwrap);
+      if (!found) {
+        setBarcodeError(`"${code}" kayıtlı değil — ürünü önce Ürünler sayfasından ekleyin.`);
+        return;
+      }
+      if (found.isConsumable) {
+        setBarcodeError(`${found.name} sarf malzemesi; satılamaz.`);
+        return;
+      }
+      if (!found.isActive) {
+        setBarcodeError(`${found.name} arşivlenmiş; satılamaz.`);
+        return;
+      }
+      addProductLine(found);
+      setBarcodeInput('');
+    } catch {
+      setBarcodeError('Barkod sorgulanamadı; bağlantıyı kontrol edin.');
+    } finally {
+      setBarcodeBusy(false);
+    }
+  };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   /** Kupon kodu. İndirim SUNUCUDA hesaplanır; burada hesap yapılmaz. */
@@ -713,6 +749,26 @@ function CheckoutForm({ checkoutId, onDone }: { checkoutId?: string; onDone: () 
 
             {picker === 'product' && (
               <div className="bg-white rounded-lg border border-border-soft divide-y divide-border-soft max-h-64 overflow-y-auto mb-2">
+                {/* USB okuyucu icin: okuyucular kodu klavye gibi yazip Enter
+                    gonderir; alan odaktayken okut, urun dogrudan sepete duser. */}
+                <div className="p-2">
+                  <input
+                    value={barcodeInput}
+                    onChange={(e) => { setBarcodeInput(e.target.value); setBarcodeError(null); }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void addByBarcode();
+                      }
+                    }}
+                    placeholder="Barkod okut veya yaz, Enter'a bas"
+                    className="w-full rounded-md border border-border-soft px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    disabled={barcodeBusy}
+                  />
+                  {barcodeError && (
+                    <p className="mt-1 text-xs text-danger" role="alert">{barcodeError}</p>
+                  )}
+                </div>
                 {sellableProducts.map((product) => (
                   <button
                     key={product.id}
