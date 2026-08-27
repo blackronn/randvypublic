@@ -115,7 +115,16 @@ export class ProductsService {
       });
     } catch (error) {
       if ((error as { code?: string }).code === 'P2002') {
-        throw new AppError('Bu isimde bir ürün zaten var', 409, ErrorCodes.CONFLICT);
+        // Hangi benzersiz kisit patladi? target'a bakilmazsa barkod cakismasi
+        // da "bu isimde urun var" diye anlatilir ve kullanici yanlis alani arar.
+        const target = ((error as { meta?: { target?: string[] } }).meta?.target ?? []).join(',');
+        throw new AppError(
+          target.includes('barcode')
+            ? 'Bu barkod başka bir ürüne kayıtlı'
+            : 'Bu isimde bir ürün zaten var',
+          409,
+          ErrorCodes.CONFLICT,
+        );
       }
       throw error;
     }
@@ -153,7 +162,16 @@ export class ProductsService {
       });
     } catch (error) {
       if ((error as { code?: string }).code === 'P2002') {
-        throw new AppError('Bu isimde bir ürün zaten var', 409, ErrorCodes.CONFLICT);
+        // Hangi benzersiz kisit patladi? target'a bakilmazsa barkod cakismasi
+        // da "bu isimde urun var" diye anlatilir ve kullanici yanlis alani arar.
+        const target = ((error as { meta?: { target?: string[] } }).meta?.target ?? []).join(',');
+        throw new AppError(
+          target.includes('barcode')
+            ? 'Bu barkod başka bir ürüne kayıtlı'
+            : 'Bu isimde bir ürün zaten var',
+          409,
+          ErrorCodes.CONFLICT,
+        );
       }
       throw error;
     }

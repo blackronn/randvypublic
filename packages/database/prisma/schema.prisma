@@ -622,8 +622,9 @@ model Product {
   checkoutItems CheckoutItem[]
 
   @@unique([businessId, name])
+  /// Kamerayla okutma icin sart: ayni kod iki urune isaret edemez.
+  @@unique([businessId, barcode])
   @@index([businessId, isActive])
-  @@index([businessId, barcode])
   @@map("products")
 }
 
