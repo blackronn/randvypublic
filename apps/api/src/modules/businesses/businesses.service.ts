@@ -1,5 +1,5 @@
 import { prisma } from '@appointly/database';
-import { AppointmentStatus, UserRole } from '@prisma/client';
+import { AppointmentPackageUsageStatus, AppointmentStatus, UserRole } from '@prisma/client';
 import { assertBusinessMember, getBusinessOrThrow } from '../../lib/business-access.js';
 import {
   STAFF_PERMISSIONS,
@@ -999,6 +999,45 @@ export class BusinessesService {
       },
     });
 
+    // PAKETLE KARSILANAN SEANSLAR GELIRDEN DUSULUR.
+    //
+    // Rapor cirosu randevu fiyatlarindan hesaplanir; paketle karsilanan
+    // seansin parasi ise PAKET SATISINDA kasaya girmisti. Dusulmezse ayni
+    // hizmet iki kez "gelir" gorunur: satista bir, seans tuketiminde bir.
+    // (Kasa raporu tahsilat bazli oldugu icin bu sorundan hep muaftı.)
+    const reportAppointmentIds = appointments.map((a) => a.id);
+    const packageCoveredRows = reportAppointmentIds.length > 0
+      ? await prisma.appointmentService.findMany({
+          where: {
+            appointmentId: { in: reportAppointmentIds },
+            packageUsage: {
+              status: {
+                in: [
+                  AppointmentPackageUsageStatus.RESERVED,
+                  AppointmentPackageUsageStatus.CONSUMED,
+                ],
+              },
+            },
+          },
+          select: { appointmentId: true, priceSnapshot: true },
+        })
+      : [];
+    const coveredByAppointment = new Map<string, number>();
+    for (const row of packageCoveredRows) {
+      coveredByAppointment.set(
+        row.appointmentId,
+        (coveredByAppointment.get(row.appointmentId) ?? 0)
+          + decimalToNumber(row.priceSnapshot as { toNumber(): number }),
+      );
+    }
+    const packageCoveredRevenue = [...coveredByAppointment.values()].reduce((sum, v) => sum + v, 0);
+    /** Randevunun paket dusuldukten sonraki efektif geliri (TL). */
+    const revenueOf = (a: { id: string; totalPrice: unknown }): number => Math.max(
+      0,
+      decimalToNumber(a.totalPrice as { toNumber(): number })
+        - (coveredByAppointment.get(a.id) ?? 0),
+    );
+
     // Iptaller — panelde listelenebilmesi icin sayi degil kayit cekilir.
     const cancelledAppointments = await prisma.appointment.findMany({
       where: {
@@ -1060,7 +1099,7 @@ export class BusinessesService {
         revenue: 0,
         count: 0,
       };
-      entry.revenue += decimalToNumber(a.totalPrice as { toNumber(): number });
+      entry.revenue += revenueOf(a);
       entry.count += 1;
       customerInfo.set(a.customerId, entry);
     }
@@ -1084,7 +1123,7 @@ export class BusinessesService {
       .sort((a, b) => b.firstVisitAt.getTime() - a.firstVisitAt.getTime());
     const newCustomers = newCustomerList.length;
 
-    const totalRevenue = appointments.reduce((s, a) => s + decimalToNumber(a.totalPrice as { toNumber(): number }), 0);
+    const totalRevenue = appointments.reduce((s, a) => s + revenueOf(a), 0);
     const totalAppointments = appointments.length;
     const avgRevenuePerAppointment = totalAppointments > 0 ? Math.round(totalRevenue / totalAppointments) : 0;
 
@@ -1094,7 +1133,7 @@ export class BusinessesService {
       const d = getLocalDateString(a.startTime);
       if (!dailyMap.has(d)) dailyMap.set(d, { revenue: 0, count: 0 });
       const entry = dailyMap.get(d)!;
-      entry.revenue += decimalToNumber(a.totalPrice as { toNumber(): number });
+      entry.revenue += revenueOf(a);
       entry.count += 1;
     }
     const dailyRevenue = Array.from(dailyMap.entries())
@@ -1107,7 +1146,7 @@ export class BusinessesService {
       const sid = a.service.id;
       if (!serviceMap.has(sid)) serviceMap.set(sid, { name: a.service.name, revenue: 0, count: 0 });
       const entry = serviceMap.get(sid)!;
-      entry.revenue += decimalToNumber(a.totalPrice as { toNumber(): number });
+      entry.revenue += revenueOf(a);
       entry.count += 1;
     }
     const byService = Array.from(serviceMap.entries())
@@ -1129,7 +1168,7 @@ export class BusinessesService {
       const key = a.section.id;
       if (!sectionMap.has(key)) sectionMap.set(key, { name: a.section.name, revenue: 0, count: 0 });
       const entry = sectionMap.get(key)!;
-      entry.revenue += decimalToNumber(a.totalPrice as { toNumber(): number });
+      entry.revenue += revenueOf(a);
       entry.count += 1;
     }
     const bySection = Array.from(sectionMap.entries())
@@ -1173,7 +1212,7 @@ export class BusinessesService {
           ? `${a.customer.firstName} ${a.customer.lastName ?? ''}`.trim()
           : walkIn || 'İsimsiz müşteri';
       const phone = a.manualCustomer?.phone ?? a.customer?.phone ?? null;
-      const revenue = decimalToNumber(a.totalPrice as { toNumber(): number });
+      const revenue = revenueOf(a);
 
       const item = {
         id: a.id,
@@ -1240,7 +1279,7 @@ export class BusinessesService {
         });
       }
       const entry = staffMap.get(sid)!;
-      const lineRevenue = decimalToNumber(a.totalPrice as { toNumber(): number });
+      const lineRevenue = revenueOf(a);
       entry.revenue += lineRevenue;
       entry.count += 1;
       const svc = entry.services.get(a.service.id) ?? { name: a.service.name, revenue: 0, count: 0 };
@@ -1304,6 +1343,10 @@ export class BusinessesService {
         cancelledAppointments: cancelled,
         avgRevenuePerAppointment,
         newCustomers,
+        // Gorunurluk: raporun ustunde "paketle karsilanan" ayrica soylenir ki
+        // kasa raporuyla arasindaki fark izah edilebilir olsun.
+        packageCoveredRevenue: Math.round(packageCoveredRevenue),
+        packageCoveredCount: coveredByAppointment.size,
       },
       dailyRevenue,
       byService,
