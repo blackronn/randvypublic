@@ -25,6 +25,8 @@ export interface OwnedBusinessSummary {
     longitude?: number | null;
   } | null;
   isApproved?: boolean;
+  cancellationMinHours?: number;
+  slotIntervalMinutes?: number;
   /** `/api/auth/me` işletme kaydını `include` ile döndüğü için bu bayraklar da gelir. */
   whatsappConfirmationEnabled?: boolean;
   whatsappReminderEnabled?: boolean;

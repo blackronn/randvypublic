@@ -136,6 +136,7 @@ const appointmentInclude = {
       avatarUrl: true,
       coverUrl: true,
       phone: true,
+      cancellationMinHours: true,
       images: {
         orderBy: { sortOrder: 'asc' },
         take: 1,
@@ -1695,11 +1696,12 @@ export class AppointmentsService {
 
     // Zaman kısıtı SADECE müşteri iptallerinde geçerli; işletme tarafı her zaman iptal edebilir
     if (isCustomer && !isBusinessSide) {
+      const minHours = appointment.business.cancellationMinHours ?? CANCELLATION_MIN_HOURS;
       const hoursUntil =
         (appointment.startTime.getTime() - Date.now()) / (1000 * 60 * 60);
-      if (hoursUntil < CANCELLATION_MIN_HOURS) {
+      if (hoursUntil < minHours) {
         throw new AppError(
-          `Randevuya ${CANCELLATION_MIN_HOURS} saatten az kaldığı için iptal edilemez`,
+          `Randevuya ${minHours} saatten az kaldığı için iptal edilemez`,
           400,
           ErrorCodes.BAD_REQUEST,
         );
@@ -1742,10 +1744,11 @@ export class AppointmentsService {
     if (!ACTIVE_STATUSES.includes(appointment.status)) {
       throw new AppError('Bu randevu iptal edilemez', 400, ErrorCodes.BAD_REQUEST);
     }
+    const minHours = appointment.business.cancellationMinHours ?? CANCELLATION_MIN_HOURS;
     const hoursUntil = (appointment.startTime.getTime() - Date.now()) / (1000 * 60 * 60);
-    if (hoursUntil < CANCELLATION_MIN_HOURS) {
+    if (hoursUntil < minHours) {
       throw new AppError(
-        `Randevuya ${CANCELLATION_MIN_HOURS} saatten az kaldığı için iptal edilemez`,
+        `Randevuya ${minHours} saatten az kaldığı için iptal edilemez`,
         409,
         ErrorCodes.CONFLICT,
       );

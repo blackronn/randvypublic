@@ -14,6 +14,8 @@ export interface OwnedBusiness {
   avgRating: number;
   reviewCount: number;
   isApproved: boolean;
+  cancellationMinHours?: number;
+  slotIntervalMinutes?: number;
   whatsappConfirmationEnabled?: boolean;
   whatsappReminderEnabled?: boolean;
   category?: { id: string; name: string; slug: string };

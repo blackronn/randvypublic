@@ -37,6 +37,7 @@ export interface CancelLinkState {
   reason: CancelLinkReason;
   appointment: CancelLinkAppointmentSummary;
   minutesUntilStart: number;
+  minHours?: number;
   /**
    * Yalnizca POST yanitinda: iptali BU istek mi yapti? Idempotent "zaten
    * iptal" yanitinda false; web bu sayede "iptal ettiniz" yerine "zaten
@@ -47,9 +48,10 @@ export interface CancelLinkState {
 
 /** Saf kural: durum + zamandan iptal edilebilirlik. Test edilebilir, DB'siz. */
 export function evaluateCancelLink(
-  input: { status: AppointmentStatus; startTime: Date },
+  input: { status: AppointmentStatus; startTime: Date; business?: { cancellationMinHours?: number } },
   now: Date = new Date(),
-): { canCancel: boolean; reason: CancelLinkReason; minutesUntilStart: number } {
+): { canCancel: boolean; reason: CancelLinkReason; minutesUntilStart: number; minHours: number } {
+  const minHours = input.business?.cancellationMinHours ?? CANCEL_LINK_MIN_HOURS;
   const minutesUntilStart = Math.floor((input.startTime.getTime() - now.getTime()) / 60_000);
   const reason = ((): CancelLinkReason => {
     if (
@@ -60,10 +62,10 @@ export function evaluateCancelLink(
       return 'not_cancellable';
     }
     if (minutesUntilStart < 0) return 'past';
-    if (minutesUntilStart < CANCEL_LINK_MIN_HOURS * 60) return 'too_late';
+    if (minutesUntilStart < minHours * 60) return 'too_late';
     return 'ok';
   })();
-  return { canCancel: reason === 'ok', reason, minutesUntilStart };
+  return { canCancel: reason === 'ok', reason, minutesUntilStart, minHours };
 }
 
 /** Sayfaya donen asgari randevu kaydi (DB'den secilen alanlar). */
@@ -71,7 +73,7 @@ export interface CancelLinkAppointmentRecord {
   id: string;
   status: AppointmentStatus;
   startTime: Date;
-  business: { name: string; phone: string | null; slug: string };
+  business: { name: string; phone: string | null; slug: string; cancellationMinHours?: number };
   staff: { firstName: string; lastName: string };
   service: { name: string } | null;
   services: Array<{ service: { name: string } | null }>;
@@ -93,7 +95,7 @@ async function findAppointmentForCancelLink(appointmentId: string): Promise<Canc
       id: true,
       status: true,
       startTime: true,
-      business: { select: { name: true, phone: true, slug: true } },
+      business: { select: { name: true, phone: true, slug: true, cancellationMinHours: true } },
       staff: { select: { firstName: true, lastName: true } },
       service: { select: { name: true } },
       services: { orderBy: { sortOrder: 'asc' }, select: { service: { select: { name: true } } } },
@@ -161,7 +163,7 @@ export class GuestCancelService {
     if (!verdict.canCancel) {
       throw new AppError(
         verdict.reason === 'too_late'
-          ? `Randevuya ${CANCEL_LINK_MIN_HOURS} saatten az kaldığı için iptal edilemez`
+          ? `Randevuya ${verdict.minHours} saatten az kaldığı için iptal edilemez`
           : 'Bu randevu iptal edilemez',
         409,
         ErrorCodes.CONFLICT,
@@ -176,6 +178,7 @@ export class GuestCancelService {
       canCancel: false,
       reason: 'already_cancelled',
       minutesUntilStart: verdict.minutesUntilStart,
+      minHours: verdict.minHours,
       appointment: summary,
       cancelledByThisRequest: true,
     };

@@ -14,6 +14,7 @@ interface CancelLinkData {
   canCancel: boolean;
   reason: CancelReason;
   minutesUntilStart: number;
+  minHours?: number;
   /** Yalnızca POST yanıtında: iptali bu istek yaptı mı (idempotent "zaten iptal" → false). */
   cancelledByThisRequest?: boolean;
   appointment: {
@@ -305,7 +306,7 @@ function ReadyView({
     return (
       <div className="text-center">
         <h1 className="text-2xl font-bold text-ink">
-          {tooLate ? 'Randevunuza 2 saatten az kaldı' : 'Bu randevu bağlantıdan iptal edilemiyor'}
+          {tooLate ? `Randevunuza ${data.minHours ?? 2} saatten az kaldı` : 'Bu randevu bağlantıdan iptal edilemiyor'}
         </h1>
         <p className="mt-2 text-sm text-ink-dim">
           {tooLate
@@ -389,7 +390,7 @@ function ReadyView({
       )}
 
       <p className="mt-6 text-center text-xs text-ink-dim">
-        Randevu saatine 2 saatten az kaldığında iptal yalnızca işletme üzerinden yapılabilir.
+        Randevu saatine {data.minHours ?? 2} saatten az kaldığında iptal yalnızca işletme üzerinden yapılabilir.
       </p>
     </div>
   );

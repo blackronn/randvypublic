@@ -18,6 +18,7 @@ interface Form {
   phone: string;
   email: string;
   website: string;
+  cancellationMinHours: number;
 }
 
 type AddressErrors = Partial<Record<'street' | 'city' | 'district' | 'postalCode', string>>;
@@ -36,7 +37,7 @@ function fieldErrorsOf(e: any): Record<string, string> {
   return out;
 }
 
-export default function BusinessProfilePage() {
+export default function BusinessProfilePage(): React.JSX.Element {
   const { data: business } = useOwnedBusiness();
   const { can } = useMyPermissions();
   const qc = useQueryClient();
@@ -61,6 +62,7 @@ export default function BusinessProfilePage() {
         phone: business.phone ?? '',
         email: business.email ?? '',
         website: (business as any).website ?? '',
+        cancellationMinHours: (business as any).cancellationMinHours ?? 2,
       });
       const a = business.address;
       setAddress(
@@ -104,6 +106,7 @@ export default function BusinessProfilePage() {
         phone: data.phone.trim(),
         email: data.email.trim() || null,
         website: data.website.trim() || null,
+        cancellationMinHours: Number(data.cancellationMinHours) || 2,
       });
 
       if (addressTouched) {
@@ -183,6 +186,34 @@ export default function BusinessProfilePage() {
             disabled={!canEdit}
             errors={addressErrors}
           />
+        </div>
+
+        <div className="bg-white rounded-xl border border-border-soft p-6 space-y-4">
+          <div>
+            <h3 className="font-semibold">Randevu İptal Politikası</h3>
+            <p className="text-xs text-ink-dim mt-0.5">
+              Müşterilerin randevuyu kendi başlarına en geç ne kadar süre öncesine kadar iptal edebileceğini belirleyin.
+            </p>
+          </div>
+          <div>
+            <label className="text-sm font-medium text-ink-mid mb-1.5 block">
+              İptal Süresi Sınırı
+            </label>
+            <select
+              disabled={!canEdit}
+              {...register('cancellationMinHours', { valueAsNumber: true })}
+              className="w-full sm:w-72 p-2.5 rounded-lg border border-border-soft text-sm bg-white focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:bg-surface-low disabled:opacity-60"
+            >
+              <option value={1}>1 saat öncesine kadar</option>
+              <option value={2}>2 saat öncesine kadar (Varsayılan)</option>
+              <option value={4}>4 saat öncesine kadar</option>
+              <option value={12}>12 saat öncesine kadar</option>
+              <option value={24}>24 saat öncesine kadar</option>
+            </select>
+            <p className="text-xs text-ink-dim mt-1.5">
+              Randevu saatine bu süreden daha az kaldığında müşteriler randevuyu online olarak iptal edemez; sizinle iletişime geçmeleri gerekir.
+            </p>
+          </div>
         </div>
 
         {saveError && <p className="text-sm text-danger bg-red-50 px-3 py-2 rounded-lg">{saveError}</p>}

@@ -1,8 +1,7 @@
 export const BOOKING_SLOT_INTERVAL_MINUTES = 15;
 
-// Dolu slotun NEDEN dolu oldugu; istemci "Dolu" etiketini bununla zenginlestirebilir.
-// 'past' API'den artik donmuyor (gecmis saat dolu randevu degildir, listeye girmez);
-// yayindaki istemciler reason==='past' kontrolu yaptigi icin tipte tutuluyor.
+// Dolu slotun NEDEN dolu oldugu; istemci "Dolu" veya "Gecti" etiketini bununla zenginlestirebilir.
+// 'booked': randevu cakismasi, 'time_off': personel/isletme izni, 'past': gun icinde gecmis saat.
 export type SlotUnavailableReason = 'booked' | 'time_off' | 'past';
 
 export interface OccupiedRange {
@@ -16,6 +15,7 @@ export interface AvailabilitySlotInput {
   openMinute: number;
   closeMinute: number;
   durationMinutes: number;
+  slotIntervalMinutes?: number;
   occupiedRanges: OccupiedRange[];
   earliestStartMinute?: number;
   // true ise dolu slotlar da `isAvailable:false` + `reason` ile listeye girer.
@@ -39,33 +39,38 @@ function minutesToTime(minutes: number): string {
 
 export function generateAvailableSlots(input: AvailabilitySlotInput): AvailabilitySlot[] {
   const slots: AvailabilitySlot[] = [];
+  const step =
+    input.slotIntervalMinutes !== undefined && input.slotIntervalMinutes > 0
+      ? input.slotIntervalMinutes
+      : BOOKING_SLOT_INTERVAL_MINUTES;
 
   for (
     let startMinute = input.openMinute;
     startMinute + input.durationMinutes <= input.closeMinute;
-    startMinute += BOOKING_SLOT_INTERVAL_MINUTES
+    startMinute += step
   ) {
     const endMinute = startMinute + input.durationMinutes;
     const startTime = minutesToTime(startMinute);
     const endTime = minutesToTime(endMinute);
 
-    // Bugunun gecmis saatleri includeUnavailable olsa bile listeye GIRMEZ: gecmis saat
-    // "dolu" degildir; "Dolu" etiketiyle gosterilirse musteri isletmeyi dolu sanir ve
-    // mesai sonrasi bugune bakinca "tum saatler dolu" gibi yanlis bir not cikar.
-    if (
+    const isPast =
       input.earliestStartMinute !== undefined &&
-      startMinute <= input.earliestStartMinute
-    ) {
+      startMinute <= input.earliestStartMinute;
+
+    // includeUnavailable verilmediyse eski saatler hic listelenmez (yalnizca musait slotlar istenir).
+    if (isPast && !input.includeUnavailable) {
       continue;
     }
 
-    // Oncelik: izin > randevu (ikisi de cakisiyorsa izin daha aciklayici).
+    // Oncelik: izin > randevu > gecmis saat (hepsi isAvailable:false olur).
     let reason: SlotUnavailableReason | undefined;
     const overlapping = input.occupiedRanges.filter(
       (range) => startMinute < range.endMinute && endMinute > range.startMinute,
     );
     if (overlapping.length > 0) {
       reason = overlapping.some((range) => range.reason === 'time_off') ? 'time_off' : 'booked';
+    } else if (isPast) {
+      reason = 'past';
     }
 
     if (reason) {

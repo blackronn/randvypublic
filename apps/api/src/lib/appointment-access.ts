@@ -11,7 +11,7 @@ import {
 
 export async function getAppointmentOrThrow(appointmentId: string): Promise<
   Appointment & {
-    business: { ownerId: string; name: string };
+    business: { ownerId: string; name: string; cancellationMinHours: number };
     staff: { userId: string | null; firstName: string; lastName: string };
     customer: { id: string; firstName: string; lastName: string } | null;
   }
@@ -19,7 +19,7 @@ export async function getAppointmentOrThrow(appointmentId: string): Promise<
   const appointment = await prisma.appointment.findUnique({
     where: { id: appointmentId },
     include: {
-      business: { select: { ownerId: true, name: true } },
+      business: { select: { ownerId: true, name: true, cancellationMinHours: true } },
       staff: { select: { userId: true, firstName: true, lastName: true } },
       customer: { select: { id: true, firstName: true, lastName: true } },
     },

@@ -825,11 +825,9 @@ function DateTimeStep({ businessId, serviceId, serviceIds, staffId, selectedDate
   const { data: slots, isLoading } = useAvailability({ businessId, serviceId, serviceIds, staffId, date });
 
   // Backend "HH:mm" döner — date ile birleştir, gruplara ayır.
-  // Dolu slotlar (isAvailable:false) da listede kalır: gridde üstü çizili "Dolu" olarak gösterilir.
-  // Geçmiş saat (reason:'past') "dolu" değildir; eski API dönerse bile gridden ve sayımdan düşülür,
-  // yoksa mesai sonrası bugüne bakınca "tüm saatler dolu" gibi yanlış bir not çıkar.
+  // Dolu slotlar ve geçmiş saatler (isAvailable:false) de listede kalır: gridde üstü çizili gösterilir.
   const visibleSlots = useMemo(
-    () => (slots ?? []).filter((s) => s.reason !== 'past'),
+    () => slots ?? [],
     [slots],
   );
   const grouped = useMemo(() => {
@@ -860,11 +858,11 @@ function DateTimeStep({ businessId, serviceId, serviceIds, staffId, selectedDate
                   type="button"
                   disabled
                   aria-disabled="true"
-                  title={s.reason === 'past' ? 'Geçmiş saat' : 'Dolu'}
-                  className="h-10 rounded-md border border-dashed border-border-soft bg-surface-low/60 text-ink-dim cursor-not-allowed flex flex-col items-center justify-center leading-none"
+                  title="Dolu"
+                  className="h-10 rounded-md border border-dashed border-red-200/70 dark:border-red-900/40 bg-red-50/40 dark:bg-red-950/20 text-ink-dim cursor-not-allowed flex flex-col items-center justify-center leading-none transition-colors"
                 >
-                  <span className="text-sm font-medium line-through">{s.startTime}</span>
-                  <span className="text-[9px] uppercase tracking-wide mt-0.5">Dolu</span>
+                  <span className="text-sm font-medium line-through text-ink-dim/80">{s.startTime}</span>
+                  <span className="text-[9px] uppercase tracking-wide mt-0.5 text-red-600/75 dark:text-red-400/80 font-semibold">Dolu</span>
                 </button>
               );
             }
@@ -875,7 +873,9 @@ function DateTimeStep({ businessId, serviceId, serviceIds, staffId, selectedDate
                 onClick={() => onPick(date, isoStart)}
                 className={cn(
                   'h-10 rounded-md border text-sm font-medium transition-colors',
-                  isSelected ? 'border-primary bg-primary text-white' : 'border-border-soft hover:border-primary hover:bg-primary-100/20',
+                  isSelected
+                    ? 'border-primary bg-primary text-white shadow-sm'
+                    : 'border-emerald-200/70 dark:border-emerald-900/40 bg-emerald-50/40 dark:bg-emerald-950/20 text-ink hover:border-primary hover:bg-emerald-100/40 dark:hover:bg-emerald-900/30',
                 )}
               >
                 {s.startTime}

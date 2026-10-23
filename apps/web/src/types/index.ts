@@ -142,6 +142,8 @@ export interface BusinessReview {
 
 export interface BusinessDetail extends BusinessListItem {
   autoConfirmAppointments?: boolean;
+  cancellationMinHours?: number;
+  slotIntervalMinutes?: number;
   phone?: string | null;
   email?: string | null;
   workingHours?: Array<{ dayOfWeek: number; openTime: string; closeTime: string; isClosed: boolean }>;

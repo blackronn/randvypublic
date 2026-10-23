@@ -1,12 +1,13 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '@/lib/api';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { PanelHeader } from '@/components/business/PanelHeader';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { DeletionRequestCard } from '@/components/business/DeletionRequestCard';
+import { cn } from '@/lib/utils';
 
 interface Hour {
   dayOfWeek: number;
@@ -22,12 +23,20 @@ const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 
 // Sadece GÖSTERİM sırası — kaydedilen değer her zaman `dayOfWeek`.
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
-export default function SettingsPage() {
+export default function SettingsPage(): React.JSX.Element {
   const { data: business } = useOwnedBusiness();
+  const qc = useQueryClient();
   const [hours, setHours] = useState<Hour[]>([]);
+  const [slotInterval, setSlotInterval] = useState<number>(15);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [applyPrompt, setApplyPrompt] = useState(false);
+
+  useEffect(() => {
+    if (business) {
+      setSlotInterval((business as any).slotIntervalMinutes ?? 15);
+    }
+  }, [business]);
 
   const { data, isLoading } = useQuery({
     queryKey: ['hours', business?.id],
@@ -103,8 +112,15 @@ export default function SettingsPage() {
         openTime: /^\d{2}:\d{2}$/.test(h.openTime) ? h.openTime : '09:00',
         closeTime: /^\d{2}:\d{2}$/.test(h.closeTime) ? h.closeTime : '18:00',
       }));
-      await api.put(`/api/businesses/${business.id}/hours`, { hours: payload });
-      setMsg({ ok: true, text: 'Çalışma saatleri kaydedildi ✓' });
+      await api.put(`/api/businesses/${business.id}/hours`, {
+        hours: payload,
+        slotIntervalMinutes: slotInterval,
+      });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['auth', 'me', 'business'] }),
+        qc.invalidateQueries({ queryKey: ['business-detail', business.slug] }),
+      ]);
+      setMsg({ ok: true, text: 'Çalışma saatleri ve randevu aralığı kaydedildi ✓' });
     } catch (e: any) {
       setMsg({ ok: false, text: e?.response?.data?.message ?? 'Kaydedilemedi, tekrar deneyin.' });
     } finally {
@@ -114,7 +130,57 @@ export default function SettingsPage() {
 
   return (
     <div className="p-6 sm:p-8 max-w-3xl space-y-6">
-      <PanelHeader title="Çalışma Saatleri" subtitle="Açılış saatlerini ve tatil günlerini ayarla" />
+      <PanelHeader title="Çalışma Saatleri & Randevu Aralığı" subtitle="Açılış saatlerini, tatil günlerini ve randevu aralıklarını ayarla" />
+
+      {/* Randevu Başlangıç Aralığı (Slot Periyodu) */}
+      <div className="bg-white rounded-xl border border-border-soft p-6 space-y-4">
+        <div>
+          <h3 className="font-semibold text-ink">Randevu Başlangıç Aralığı (Periyot)</h3>
+          <p className="text-xs text-ink-dim mt-0.5">
+            Müşterilerin randevu alırken göreceği saat aralıklarını belirleyin.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {[
+            { value: 15, label: '15 Dakika', sub: '09:00, 09:15, 09:30...' },
+            { value: 30, label: '30 Dakika', sub: '09:00, 09:30, 10:00...' },
+            { value: 45, label: '45 Dakika', sub: '09:00, 09:45, 10:30...' },
+            { value: 60, label: '60 Dakika', sub: '09:00, 10:00, 11:00...' },
+          ].map((opt) => {
+            const isSelected = slotInterval === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setSlotInterval(opt.value)}
+                className={cn(
+                  'flex flex-col items-start p-3.5 rounded-xl border text-left transition-all',
+                  isSelected
+                    ? 'border-primary bg-primary/5 text-primary shadow-sm ring-1 ring-primary/20'
+                    : 'border-border-soft bg-white text-ink-mid hover:border-border hover:bg-surface-low/50',
+                )}
+              >
+                <div className="flex items-center justify-between w-full">
+                  <span className={cn('text-sm font-semibold', isSelected ? 'text-primary' : 'text-ink')}>
+                    {opt.label}
+                  </span>
+                  {opt.value === 15 && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-low text-ink-dim font-normal">
+                      Varsayılan
+                    </span>
+                  )}
+                </div>
+                <span className="text-xs text-ink-dim mt-1 font-mono">
+                  {opt.sub}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-xs text-ink-dim">
+          Örnek: 45 dakika seçildiğinde randevu başlangıç saatleri 09:00, 09:45, 10:30, 11:15 şeklinde ilerler.
+        </p>
+      </div>
 
       {isLoading ? (
         <div className="space-y-2">{[...Array(7)].map((_, i) => <Skeleton key={i} className="h-14" />)}</div>

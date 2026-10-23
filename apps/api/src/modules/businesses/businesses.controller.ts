@@ -70,6 +70,7 @@ export class BusinessesController {
       req.user!.userId,
       req.user!.role,
       req.body.hours,
+      req.body.slotIntervalMinutes !== undefined ? Number(req.body.slotIntervalMinutes) : undefined,
     );
     sendSuccess(res, hours, 200, 'Çalışma saatleri güncellendi');
   });

@@ -365,7 +365,7 @@ function BusinessProfileScreen() {
                 <Text style={s.accountValue} numberOfLines={1}>{business?.website || '—'}</Text>
               </View>
             </View>
-            <View style={[s.accountRow, { borderBottomWidth: 0 }]}>
+            <View style={s.accountRow}>
               <Feather name="map-pin" size={16} color={colors.textTertiary} />
               <View style={{ flex: 1 }}>
                 <Text style={s.accountLabel}>Adres</Text>
@@ -377,6 +377,15 @@ function BusinessProfileScreen() {
                 {business?.address && business.address.latitude == null && (
                   <Text style={s.accountHint}>Harita konumu seçilmemiş</Text>
                 )}
+              </View>
+            </View>
+            <View style={[s.accountRow, { borderBottomWidth: 0 }]}>
+              <Feather name="clock" size={16} color={colors.textTertiary} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.accountLabel}>İptal Politikası</Text>
+                <Text style={s.accountValue}>
+                  {`Randevudan en geç ${business?.cancellationMinHours ?? 2} saat öncesine kadar`}
+                </Text>
               </View>
             </View>
           </View>

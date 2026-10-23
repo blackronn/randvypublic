@@ -116,7 +116,7 @@ describe('generateAvailableSlots (includeUnavailable)', () => {
     expect(slots.find((slot) => slot.startTime === '10:30')).toMatchObject({ isAvailable: true });
   });
 
-  it('drops current-day starts at or before the cutoff instead of marking them past', () => {
+  it('keeps current-day starts at or before the cutoff with isAvailable:false and reason past/booked', () => {
     const slots = generateAvailableSlots({
       openMinute: at(9),
       closeMinute: at(10),
@@ -126,9 +126,66 @@ describe('generateAvailableSlots (includeUnavailable)', () => {
       includeUnavailable: true,
     });
 
-    // Gecmis saat "dolu" degildir: randevuyla cakissa bile listeye girmez, "Dolu" gorunmez
+    // Gecmis saatler ve dolu saatler listede kalir (ustu cizili gosterilmek uzere):
+    // 09:00 hem gecmis hem randevu -> 'booked'
+    // 09:15 hem gecmis hem randevu sonuyla cakisiyor -> 'booked'
+    // 09:30 gelecek ve bos -> true
     expect(slots.map((slot) => [slot.startTime, slot.isAvailable, slot.reason])).toEqual([
+      ['09:00', false, 'booked'],
+      ['09:15', false, 'booked'],
       ['09:30', true, undefined],
+    ]);
+  });
+
+  it('marks unbooked past slots as reason: past when includeUnavailable is true', () => {
+    const slots = generateAvailableSlots({
+      openMinute: at(9),
+      closeMinute: at(10),
+      durationMinutes: 30,
+      occupiedRanges: [],
+      earliestStartMinute: at(9, 15),
+      includeUnavailable: true,
+    });
+
+    // Randevu olmasa bile gecmis saatler isAvailable:false ve reason:'past' olarak kalir
+    expect(slots.map((slot) => [slot.startTime, slot.isAvailable, slot.reason])).toEqual([
+      ['09:00', false, 'past'],
+      ['09:15', false, 'past'],
+      ['09:30', true, undefined],
+    ]);
+  });
+
+  it('generates slots based on custom slotIntervalMinutes (e.g. 45 mins)', () => {
+    const slots = generateAvailableSlots({
+      openMinute: at(9),
+      closeMinute: at(12),
+      durationMinutes: 45,
+      slotIntervalMinutes: 45,
+      occupiedRanges: [],
+    });
+
+    expect(slots.map((s) => [s.startTime, s.endTime])).toEqual([
+      ['09:00', '09:45'],
+      ['09:45', '10:30'],
+      ['10:30', '11:15'],
+      ['11:15', '12:00'],
+    ]);
+  });
+
+  it('generates slots based on 30 min slotIntervalMinutes with 30 min duration', () => {
+    const slots = generateAvailableSlots({
+      openMinute: at(9),
+      closeMinute: at(11),
+      durationMinutes: 30,
+      slotIntervalMinutes: 30,
+      occupiedRanges: [],
+    });
+
+    expect(slots.map((s) => [s.startTime, s.endTime])).toEqual([
+      ['09:00', '09:30'],
+      ['09:30', '10:00'],
+      ['10:00', '10:30'],
+      ['10:30', '11:00'],
     ]);
   });
 });

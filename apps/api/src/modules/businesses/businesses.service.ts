@@ -399,6 +399,8 @@ export class BusinessesService {
       avgRating: business.avgRating,
       reviewCount: business.reviewCount,
       autoConfirmAppointments: (business as any).autoConfirmAppointments ?? false,
+      cancellationMinHours: (business as any).cancellationMinHours ?? 2,
+      slotIntervalMinutes: (business as any).slotIntervalMinutes ?? 15,
       category: business.category,
       address: business.address,
       businessHours: business.hours,
@@ -550,6 +552,8 @@ export class BusinessesService {
       coverUrl?: string | null;
       whatsappConfirmationEnabled?: boolean;
       whatsappReminderEnabled?: boolean;
+      cancellationMinHours?: number;
+      slotIntervalMinutes?: number;
     },
   ) {
     // Isletme bilgisi ve WhatsApp bildirim tercihleri tek ayar ekrani; ayni
@@ -587,7 +591,8 @@ export class BusinessesService {
     // after'da olur ve degismemis deger "degisti" diye kaydedilirdi.
     const updatableKeys = [
       'name', 'description', 'phone', 'email', 'website', 'avatarUrl', 'coverUrl',
-      'whatsappConfirmationEnabled', 'whatsappReminderEnabled',
+      'whatsappConfirmationEnabled', 'whatsappReminderEnabled', 'cancellationMinHours',
+      'slotIntervalMinutes',
     ] as const;
     const sentKeys = updatableKeys.filter((k) => data[k] !== undefined);
     const previous = sentKeys.length > 0
@@ -597,6 +602,8 @@ export class BusinessesService {
             name: true, description: true, phone: true, email: true, website: true,
             avatarUrl: true, coverUrl: true,
             whatsappConfirmationEnabled: true, whatsappReminderEnabled: true,
+            cancellationMinHours: true,
+            slotIntervalMinutes: true,
           },
         })
       : null;
@@ -613,6 +620,8 @@ export class BusinessesService {
         ...(data.coverUrl !== undefined && { coverUrl: data.coverUrl }),
         ...(data.whatsappConfirmationEnabled !== undefined && { whatsappConfirmationEnabled: data.whatsappConfirmationEnabled }),
         ...(data.whatsappReminderEnabled !== undefined && { whatsappReminderEnabled: data.whatsappReminderEnabled }),
+        ...(data.cancellationMinHours !== undefined && { cancellationMinHours: data.cancellationMinHours }),
+        ...(data.slotIntervalMinutes !== undefined && { slotIntervalMinutes: data.slotIntervalMinutes }),
       },
       include: {
         category: { select: { id: true, name: true, slug: true } },
@@ -691,6 +700,7 @@ export class BusinessesService {
     userId: string,
     role: string,
     hours: BusinessHourInput[],
+    slotIntervalMinutes?: number,
   ) {
     await assertBusinessMember(businessId, userId, role);
     const scope = await resolveViewerScope(businessId, userId, role);
@@ -719,30 +729,39 @@ export class BusinessesService {
       orderBy: { dayOfWeek: 'asc' },
     });
 
-    await prisma.$transaction(
-      hours.map((hour) =>
-        prisma.businessHour.upsert({
-          where: {
-            businessId_dayOfWeek: {
-              businessId,
-              dayOfWeek: hour.dayOfWeek,
-            },
-          },
-          update: {
-            openTime: hour.openTime,
-            closeTime: hour.closeTime,
-            isClosed: hour.isClosed,
-          },
-          create: {
+    const txOps: any[] = hours.map((hour) =>
+      prisma.businessHour.upsert({
+        where: {
+          businessId_dayOfWeek: {
             businessId,
             dayOfWeek: hour.dayOfWeek,
-            openTime: hour.openTime,
-            closeTime: hour.closeTime,
-            isClosed: hour.isClosed,
           },
-        }),
-      ),
+        },
+        update: {
+          openTime: hour.openTime,
+          closeTime: hour.closeTime,
+          isClosed: hour.isClosed,
+        },
+        create: {
+          businessId,
+          dayOfWeek: hour.dayOfWeek,
+          openTime: hour.openTime,
+          closeTime: hour.closeTime,
+          isClosed: hour.isClosed,
+        },
+      }),
     );
+
+    if (slotIntervalMinutes !== undefined) {
+      txOps.push(
+        prisma.business.update({
+          where: { id: businessId },
+          data: { slotIntervalMinutes },
+        }),
+      );
+    }
+
+    await prisma.$transaction(txOps);
 
     const nextHours = await prisma.businessHour.findMany({
       where: { businessId },
@@ -852,6 +871,7 @@ export class BusinessesService {
       openMinute: openMin,
       closeMinute: closeMin,
       durationMinutes: duration,
+      slotIntervalMinutes: (business as any).slotIntervalMinutes ?? 15,
       occupiedRanges: [
         ...appointments.map((appointment: { startTime: Date; endTime: Date }) => ({
           startMinute: getLocalMinutesFromDate(appointment.startTime),

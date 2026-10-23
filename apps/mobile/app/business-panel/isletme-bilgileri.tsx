@@ -8,7 +8,7 @@
  * duserse kullaniciya hangi kismin kaydedilmedigi soylenir (sessiz yarim kayit yok).
  */
 import { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
@@ -16,7 +16,7 @@ import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
 import { api } from '@/services/api';
 import { Button, Card, Input, LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { BusinessAddressForm, EMPTY_ADDRESS, type AddressDraft } from '@/components/business/BusinessAddressForm';
-import { colors, fontSize, fontWeight, spacing } from '@/constants/theme';
+import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { withPermission } from '@/components/PermissionGate';
 import { PERM } from '@/constants/permissions';
 
@@ -51,6 +51,7 @@ function BusinessInfoEditScreen() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [website, setWebsite] = useState('');
+  const [cancellationMinHours, setCancellationMinHours] = useState(2);
   const [address, setAddress] = useState<AddressDraft>(EMPTY_ADDRESS);
   const [errs, setErrs] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
@@ -65,6 +66,7 @@ function BusinessInfoEditScreen() {
     setPhone(business.phone ?? '');
     setEmail(business.email ?? '');
     setWebsite(business.website ?? '');
+    setCancellationMinHours(business.cancellationMinHours ?? 2);
     setAddress({
       street: business.address?.street ?? '',
       city: business.address?.city ?? '',
@@ -106,6 +108,7 @@ function BusinessInfoEditScreen() {
         phone: phone.trim(),
         email: email.trim() || null,
         website: normalizeWebsite(website) || null,
+        cancellationMinHours,
       });
     } catch (error: any) {
       setSaving(false);
@@ -224,6 +227,38 @@ function BusinessInfoEditScreen() {
           <Text style={s.sectionTitle}>Adres</Text>
           <BusinessAddressForm value={address} onChange={setAddress} error={errs.address} />
 
+          <Text style={s.sectionTitle}>Randevu İptal Politikası</Text>
+          <Card padding="md">
+            <Text style={s.policyDesc}>
+              Müşterilerin randevuyu kendi başlarına en geç ne kadar süre öncesine kadar iptal edebileceğini belirleyin:
+            </Text>
+            <View style={s.hoursRow}>
+              {[1, 2, 4, 12, 24].map((hours) => {
+                const isSelected = cancellationMinHours === hours;
+                return (
+                  <TouchableOpacity
+                    key={hours}
+                    activeOpacity={0.7}
+                    onPress={() => setCancellationMinHours(hours)}
+                    style={[s.hourChip, isSelected && s.hourChipActive]}
+                  >
+                    <Text style={[s.hourChipText, isSelected && s.hourChipTextActive]}>
+                      {hours} saat
+                    </Text>
+                    {hours === 2 && (
+                      <Text style={[s.defaultBadge, isSelected && s.defaultBadgeActive]}>
+                        Varsayılan
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <Text style={s.policyHint}>
+              Randevu saatine bu süreden daha az kaldığında müşteriler online iptal gerçekleştiremez, sizinle iletişime geçmeleri gerekir.
+            </Text>
+          </Card>
+
           <View style={s.btnRow}>
             <Button title="İptal" variant="outline" onPress={() => router.back()} disabled={saving} style={{ flex: 1 }} />
             <Button
@@ -253,6 +288,54 @@ const s = StyleSheet.create({
     marginBottom: spacing[2],
   },
   multiline: { minHeight: 96, textAlignVertical: 'top' },
+  policyDesc: {
+    fontSize: fontSize.sm,
+    color: colors.textSecondary,
+    marginBottom: spacing[3],
+    lineHeight: 20,
+  },
+  hoursRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing[2],
+    marginBottom: spacing[3],
+  },
+  hourChip: {
+    paddingVertical: spacing[2],
+    paddingHorizontal: spacing[3],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hourChipActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primaryLight,
+  },
+  hourChipText: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.medium,
+    color: colors.textPrimary,
+  },
+  hourChipTextActive: {
+    color: colors.primary,
+    fontWeight: fontWeight.bold,
+  },
+  defaultBadge: {
+    fontSize: 10,
+    color: colors.textTertiary,
+    marginTop: 2,
+  },
+  defaultBadgeActive: {
+    color: colors.primary,
+  },
+  policyHint: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    lineHeight: 16,
+  },
   btnRow: { flexDirection: 'row', gap: spacing[3], marginTop: spacing[5] },
 });
 

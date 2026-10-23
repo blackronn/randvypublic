@@ -173,6 +173,7 @@ function BusinessSettingsScreen() {
   );
 
   const [hours, setHours] = useState<WorkHour[]>(DEFAULT_HOURS);
+  const [slotInterval, setSlotInterval] = useState<number>(15);
   // Otomatik kayit durumu: ekranda Kaydet dugmesi yok, her degisiklik aninda
   // sunucuya yazilir; bu satir kullaniciya ne oldugunu soyler.
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -185,6 +186,12 @@ function BusinessSettingsScreen() {
   // "Vazgec" icin: secici acilmadan onceki deger; iOS carkta cevirirken
   // state canli guncellendigi icin geri donus buradan yapilir.
   const pickerBackupRef = useRef<WorkHour | null>(null);
+
+  useEffect(() => {
+    if (business?.slotIntervalMinutes) {
+      setSlotInterval(business.slotIntervalMinutes);
+    }
+  }, [business?.slotIntervalMinutes]);
 
   useEffect(() => {
     if (hoursData) {
@@ -220,6 +227,22 @@ function BusinessSettingsScreen() {
     return null;
   };
 
+  const changeSlotInterval = async (val: number) => {
+    setSlotInterval(val);
+    if (!businessId) return;
+    setSaveState('saving');
+    try {
+      await api.put(`/api/businesses/${businessId}`, { slotIntervalMinutes: val });
+      void queryClient.invalidateQueries({ queryKey: ['auth', 'me', 'business'] });
+      void queryClient.invalidateQueries({ queryKey: ['business-detail'] });
+      setSaveState('saved');
+      Toast.show({ type: 'success', text1: 'Randevu aralığı güncellendi' });
+    } catch {
+      setSaveState('error');
+      Toast.show({ type: 'error', text1: 'Randevu aralığı kaydedilemedi' });
+    }
+  };
+
   const persist = async (next: WorkHour[]) => {
     if (!businessId) return;
     if (inFlightRef.current) {
@@ -232,7 +255,10 @@ function BusinessSettingsScreen() {
       const url = isStaff && staffId
         ? `/api/businesses/${businessId}/staff/${staffId}/hours`
         : `/api/businesses/${businessId}/hours`;
-      await api.put<ApiSuccessResponse<WorkHour[]>>(url, { hours: next });
+      const body = isStaff && staffId
+        ? { hours: next }
+        : { hours: next, slotIntervalMinutes: slotInterval };
+      await api.put<ApiSuccessResponse<WorkHour[]>>(url, body);
       queryClient.setQueryData(['work-hours', businessId, staffId], next);
       // Menudeki "Isletmeni tamamla" karti "calisma saati" adimini bu kayittan
       // sayar; dusurulmezse menuye donen kullanici eski sayaci gorur.
@@ -396,6 +422,51 @@ function BusinessSettingsScreen() {
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.subtitle}>{pageSubtitle}</Text>
 
+      {!isStaff && (
+        <View style={styles.intervalCard}>
+          <Text style={styles.sectionHeaderTitle}>Randevu Başlangıç Aralığı</Text>
+          <Text style={styles.intervalSub}>
+            Müşterilerin randevu alırken göreceği saat periyodu:
+          </Text>
+          <View style={styles.intervalRow}>
+            {[
+              { val: 15, label: '15 dk', desc: 'Varsayılan' },
+              { val: 30, label: '30 dk', desc: '' },
+              { val: 45, label: '45 dk', desc: '' },
+              { val: 60, label: '60 dk', desc: '' },
+            ].map((opt) => {
+              const active = slotInterval === opt.val;
+              return (
+                <TouchableOpacity
+                  key={opt.val}
+                  activeOpacity={0.7}
+                  onPress={() => void changeSlotInterval(opt.val)}
+                  style={[styles.intervalChip, active && styles.intervalChipActive]}
+                >
+                  <Text style={[styles.intervalChipText, active && styles.intervalChipTextActive]}>
+                    {opt.label}
+                  </Text>
+                  {opt.desc ? (
+                    <Text style={[styles.intervalChipDesc, active && styles.intervalChipDescActive]}>
+                      {opt.desc}
+                    </Text>
+                  ) : null}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <Text style={styles.intervalHint}>
+            {slotInterval === 45
+              ? 'Örnek: 09:00, 09:45, 10:30, 11:15... şeklinde 45 dakikada bir başlar.'
+              : slotInterval === 30
+                ? 'Örnek: 09:00, 09:30, 10:00, 10:30... şeklinde 30 dakikada bir başlar.'
+                : slotInterval === 60
+                  ? 'Örnek: 09:00, 10:00, 11:00... şeklinde saat başı başlar.'
+                  : 'Örnek: 09:00, 09:15, 09:30, 09:45... şeklinde 15 dakikada bir başlar.'}
+          </Text>
+        </View>
+      )}
+
       {/* Otomatik soru yalnızca kapanış saati seçilince çıkıyor; bir kez
           kapatıldığında geri getirmenin yolu yoktu. Bu satır aynı seçimi
           her zaman erişilebilir kılar. Kaynak: haftanın ilk AÇIK günü. */}
@@ -555,6 +626,68 @@ const styles = StyleSheet.create({
     fontSize: fontSize.sm,
     color: colors.textSecondary,
     marginBottom: spacing[4],
+  },
+
+  intervalCard: {
+    backgroundColor: colors.white,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing[4],
+    marginBottom: spacing[4],
+  },
+  sectionHeaderTitle: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.bold,
+    color: colors.textPrimary,
+  },
+  intervalSub: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+    marginTop: 2,
+    marginBottom: spacing[3],
+  },
+  intervalRow: {
+    flexDirection: 'row',
+    gap: spacing[2],
+  },
+  intervalChip: {
+    flex: 1,
+    paddingVertical: spacing[2],
+    paddingHorizontal: spacing[1],
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  intervalChipActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primaryLight,
+  },
+  intervalChipText: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.textPrimary,
+  },
+  intervalChipTextActive: {
+    color: colors.primary,
+    fontWeight: fontWeight.bold,
+  },
+  intervalChipDesc: {
+    fontSize: 9,
+    color: colors.textTertiary,
+    marginTop: 1,
+  },
+  intervalChipDescActive: {
+    color: colors.primary,
+  },
+  intervalHint: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    marginTop: spacing[3],
+    lineHeight: 16,
   },
 
   card: {

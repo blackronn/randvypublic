@@ -47,12 +47,24 @@ function makeService(store: { record: CancelLinkAppointmentRecord | null }) {
 describe('evaluateCancelLink', () => {
   it('ok when active and >= 2h before start', () => {
     const r = evaluateCancelLink({ status: AppointmentStatus.PENDING, startTime: new Date(NOW.getTime() + 120 * 60_000) }, NOW);
-    expect(r).toEqual({ canCancel: true, reason: 'ok', minutesUntilStart: 120 });
+    expect(r).toEqual({ canCancel: true, reason: 'ok', minutesUntilStart: 120, minHours: 2 });
   });
   it('too_late under 2h', () => {
     const r = evaluateCancelLink({ status: AppointmentStatus.CONFIRMED, startTime: new Date(NOW.getTime() + 119 * 60_000) }, NOW);
     expect(r.canCancel).toBe(false);
     expect(r.reason).toBe('too_late');
+    expect(r.minHours).toBe(2);
+  });
+  it('respects custom business cancellationMinHours (e.g. 4h)', () => {
+    const active = {
+      status: AppointmentStatus.CONFIRMED,
+      startTime: new Date(NOW.getTime() + 180 * 60_000), // 3 hours later
+      business: { cancellationMinHours: 4 },
+    };
+    const r = evaluateCancelLink(active, NOW);
+    expect(r.canCancel).toBe(false);
+    expect(r.reason).toBe('too_late');
+    expect(r.minHours).toBe(4);
   });
   it('past when start is behind', () => {
     const r = evaluateCancelLink({ status: AppointmentStatus.CONFIRMED, startTime: new Date(NOW.getTime() - 60_000) }, NOW);

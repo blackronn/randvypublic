@@ -43,6 +43,7 @@ interface Business {
   slug: string;
   avatarUrl?: string | null;
   phone?: string | null;
+  cancellationMinHours?: number;
   address?: {
     street: string;
     district?: string | null;
@@ -230,14 +231,15 @@ export default function AppointmentDetailScreen() {
   };
 
   const handleOpenCancel = () => {
-    // Check if less than 2 hours left
+    const minHours = appointment.business.cancellationMinHours ?? 2;
+    // Check if less than minHours left
     const startTimeMs = new Date(appointment.startTime).getTime();
     const hoursLeft = (startTimeMs - Date.now()) / (1000 * 60 * 60);
 
-    if (hoursLeft < 2) {
+    if (hoursLeft < minHours) {
       Alert.alert(
         'İptal Edilemez',
-        'Randevunuza 2 saatten az süre kaldığı için mobil uygulama üzerinden iptal işlemi gerçekleştiremezsiniz. Lütfen işletme ile iletişime geçiniz.'
+        `Randevunuza ${minHours} saatten az süre kaldığı için mobil uygulama üzerinden iptal işlemi gerçekleştiremezsiniz. Lütfen işletme ile iletişime geçiniz.`
       );
       return;
     }
@@ -614,7 +616,7 @@ export default function AppointmentDetailScreen() {
             */}
             {!isOwnBusiness && (
               <Text style={styles.cancellationWarning}>
-                * Randevuya son 2 saat kalaya kadar ücretsiz iptal edebilirsiniz.
+                {`* Randevuya son ${appointment.business.cancellationMinHours ?? 2} saat kalaya kadar ücretsiz iptal edebilirsiniz.`}
               </Text>
             )}
           </View>

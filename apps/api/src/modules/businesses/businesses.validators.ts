@@ -52,6 +52,8 @@ export const updateBusinessValidator = [
   body('coverUrl').optional({ values: 'null' }).custom(isAllowedStoredImageUrl),
   body('whatsappConfirmationEnabled').optional().isBoolean(),
   body('whatsappReminderEnabled').optional().isBoolean(),
+  body('cancellationMinHours').optional().isInt({ min: 1, max: 72 }).withMessage('İptal süresi 1 ile 72 saat arasında olmalıdır'),
+  body('slotIntervalMinutes').optional().isInt({ min: 5, max: 120 }).withMessage('Randevu aralığı 5 ile 120 dakika arasında olmalıdır'),
 ];
 
 // PUT /businesses/:id/address — tam kayit (PUT semantigi), kayit akisindaki
@@ -83,6 +85,7 @@ export const updateHoursValidator = [
   body('hours.*.openTime').matches(/^([01]\d|2[0-3]):[0-5]\d$/).withMessage('openTime HH:mm formatında olmalı'),
   body('hours.*.closeTime').matches(/^([01]\d|2[0-3]):[0-5]\d$/).withMessage('closeTime HH:mm formatında olmalı'),
   body('hours.*.isClosed').isBoolean(),
+  body('slotIntervalMinutes').optional().isInt({ min: 5, max: 120 }).withMessage('Randevu aralığı 5 ile 120 dakika arasında olmalıdır'),
 ];
 
 export const availabilityValidator = [

@@ -306,10 +306,8 @@ export default function BookAppointmentScreen() {
         const res = await api.get<{ data: Slot[] }>(
           `/api/businesses/${businessId}/availability?${params.toString()}`
         );
-        // Dolu slotlar da listede kalir; gridde ustu cizili "Dolu" olarak gosterilir.
-        // Gecmis saat (reason:'past') "dolu" degildir: eski API donerse bile listeye alinmaz,
-        // yoksa mesai sonrasi bugune bakinca "tum saatler dolu" gibi yanlis bir not cikar.
-        const nextSlots = res.data.data.filter((slot) => slot.reason !== 'past');
+        // Dolu veya gecmis saatler de listede kalir; gridde ustu cizili olarak gosterilir.
+        const nextSlots = res.data.data;
         setSlots(nextSlots);
 
         const currentSlot = useBookingStore.getState().timeSlot;
@@ -1518,11 +1516,11 @@ const styles = StyleSheet.create({
     width: '23%',
     height: 44,
     borderRadius: radius.sm,
-    backgroundColor: colors.surfaceContainerLow,
+    backgroundColor: '#f6fbf8',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#ccebe0',
   },
   slotChipSelected: {
     backgroundColor: colors.primary,
@@ -1541,11 +1539,12 @@ const styles = StyleSheet.create({
     color: colors.textTertiary,
     marginBottom: spacing[2],
   },
-  // Dolu slot: soluk, kesikli cerceve, tiklanamaz
+  // Dolu veya gecmis slot: cok az gri-kirmizi arasi soft ton, kesikli cerceve
   slotChipFull: {
-    backgroundColor: colors.surfaceContainer,
+    backgroundColor: '#fdf5f5',
+    borderColor: '#f5caca',
     borderStyle: 'dashed',
-    opacity: 0.7,
+    opacity: 0.85,
   },
   slotTextFull: {
     color: colors.textTertiary,
@@ -1553,7 +1552,8 @@ const styles = StyleSheet.create({
   },
   slotFullLabel: {
     fontSize: fontSize.xs,
-    color: colors.textTertiary,
+    color: '#dc2626b0',
+    fontWeight: fontWeight.medium,
     lineHeight: 12,
   },
   selectedTimeSummary: {
