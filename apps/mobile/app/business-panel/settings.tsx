@@ -146,7 +146,7 @@ function WorkHourRow({
 
 function BusinessSettingsScreen() {
   const queryClient = useQueryClient();
-  const { businessId, isOwner } = useOwnedBusiness();
+  const { business, businessId, isOwner } = useOwnedBusiness();
   const role = useAuthStore((s) => s.user?.role);
   const isStaff = role === 'STAFF';
 
