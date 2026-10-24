@@ -249,6 +249,7 @@ export interface PanelStaff {
   permissions?: string[];
   services: { id: string; name: string }[];
   workHours?: StaffWorkHour[];
+  slotIntervalMinutes?: number | null;
 }
 
 export interface DashboardStats {

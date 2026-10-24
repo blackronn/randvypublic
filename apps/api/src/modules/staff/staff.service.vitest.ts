@@ -113,6 +113,52 @@ describe('isletme sahibi yetki ekranini her zaman kaydedebilir', () => {
     ).rejects.toThrow(/Personel yönetir/);
   });
 
+  it('allows staff to update their own slotIntervalMinutes without staff.manage', async () => {
+    db.business.findUnique.mockResolvedValue({ ownerId: 'baska-biri' });
+    db.staff.findFirst.mockResolvedValue({
+      id: 'staff-1',
+      businessId: BIZ,
+      userId: 'user-1',
+      permissions: [],
+      isActive: true,
+    });
+    db.$transaction.mockImplementation(async (fn: (tx: typeof db) => unknown) => fn(db));
+    db.staff.update.mockResolvedValue({ id: 'staff-1', slotIntervalMinutes: 30 });
+    db.staff.findUniqueOrThrow.mockResolvedValue({
+      id: 'staff-1', firstName: 'Ahmet', lastName: 'Yilmaz', permissions: [], staffServices: [], slotIntervalMinutes: 30,
+    });
+
+    await expect(
+      staffService.update(BIZ, 'staff-1', 'user-1', 'STAFF', {
+        slotIntervalMinutes: 30,
+      }),
+    ).resolves.toBeDefined();
+
+    expect(db.staff.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'staff-1' },
+        data: expect.objectContaining({ slotIntervalMinutes: 30 }),
+      }),
+    );
+  });
+
+  it('still requires staff.manage when updating another staff member slotIntervalMinutes', async () => {
+    db.business.findUnique.mockResolvedValue({ ownerId: 'baska-biri' });
+    db.staff.findFirst.mockResolvedValue({
+      id: 'staff-1',
+      businessId: BIZ,
+      userId: 'user-1',
+      permissions: [],
+      isActive: true,
+    });
+
+    await expect(
+      staffService.update(BIZ, 'staff-2', 'user-1', 'STAFF', {
+        slotIntervalMinutes: 30,
+      }),
+    ).rejects.toThrow(/Personel yönetir/);
+  });
+
   it('every locked key is enough to reach the permissions screen end-to-end', () => {
     // Kilit listesi ile kaydetme kapisinin gerektirdikleri BIRBIRINI TUTMALI.
     // Kapi artik yalnizca STAFF_PERMISSIONS_MANAGE istiyor; o da kilitte.

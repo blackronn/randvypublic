@@ -27,6 +27,7 @@ import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { api } from '@/services/api';
 import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
@@ -85,7 +86,9 @@ function Row({
 
 function EntegrasyonlarScreen() {
   const qc = useQueryClient();
-  const { businessId, staffId, staffProfile, business, isLoading } = useOwnedBusiness();
+  const { businessId, staffId, staffProfile, business, isLoading, isOwner } = useOwnedBusiness();
+  const perm = useMyPermissions();
+  const canManageSettings = isOwner || perm.has(PERM.SETTINGS_MANAGE);
 
   const [autoConfirm, setAutoConfirm] = useState(false);
   const [whatsappConfirmation, setWhatsappConfirmation] = useState(false);
@@ -285,7 +288,7 @@ function EntegrasyonlarScreen() {
   // `settings.manage` ile aciliyor (bkz. dosya sonundaki withPermission).
   // Ek bir `isOwner` sarti, yetkilendirilmis personelden ayari sebepsiz
   // gizlerdi.
-  const whatsappAvailable = business?.isApproved === true;
+  const whatsappAvailable = business?.isApproved === true && canManageSettings;
 
   if (isLoading) return <LoadingSpinner fullScreen />;
 
@@ -495,6 +498,6 @@ const s = StyleSheet.create({
 // Yetki kapisi — ekran bileseni sarmalanir, icine kosul konmaz
 // (erken donus ekranin kendi hook'larindan once gelmeli).
 export default withPermission(EntegrasyonlarScreen, {
-  any: [PERM.SETTINGS_MANAGE],
+  any: [PERM.SETTINGS_VIEW, PERM.SETTINGS_MANAGE],
   title: 'Entegrasyonlar',
 });

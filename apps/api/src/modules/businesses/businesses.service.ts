@@ -795,7 +795,8 @@ export class BusinessesService {
       throw new AppError('Tek randevuda en fazla 5 hizmet seçilebilir', 400, ErrorCodes.BAD_REQUEST);
     }
 
-    const [services, staff, dayHours] = await Promise.all([
+    const dayOfWeek = new Date(`${dateStr}T12:00:00`).getDay();
+    const [services, staff, dayHours, staffWorkHour] = await Promise.all([
       prisma.service.findMany({
         where: { id: { in: orderedServiceIds }, businessId, isActive: true },
         select: { id: true, durationMinutes: true },
@@ -807,7 +808,15 @@ export class BusinessesService {
         where: {
           businessId_dayOfWeek: {
             businessId,
-            dayOfWeek: new Date(`${dateStr}T12:00:00`).getDay(),
+            dayOfWeek,
+          },
+        },
+      }),
+      prisma.staffWorkHour.findUnique({
+        where: {
+          staffId_dayOfWeek: {
+            staffId,
+            dayOfWeek,
           },
         },
       }),
@@ -833,14 +842,16 @@ export class BusinessesService {
       }
     }
 
-    if (!dayHours || dayHours.isClosed) {
+    // Personelin kendi çalışma saati varsa o geçerlidir; yoksa işletmenin çalışma saatine düşer.
+    const effectiveHours = staffWorkHour ?? dayHours;
+    if (!effectiveHours || effectiveHours.isClosed) {
       return [];
     }
 
     const durationById = new Map(services.map((service) => [service.id, service.durationMinutes]));
     const duration = orderedServiceIds.reduce((sum, id) => sum + (durationById.get(id) ?? 0), 0);
-    const openMin = parseTimeToMinutes(dayHours.openTime);
-    const closeMin = parseTimeToMinutes(dayHours.closeTime);
+    const openMin = parseTimeToMinutes(effectiveHours.openTime);
+    const closeMin = parseTimeToMinutes(effectiveHours.closeTime);
 
     const { start: dayStart, end: dayEnd } = getIstanbulDateRange(dateStr);
 
@@ -867,11 +878,16 @@ export class BusinessesService {
     const now = new Date();
     const isToday = dateStr === getLocalDateString(now);
 
+    const effectiveSlotInterval =
+      staff.slotIntervalMinutes !== null && staff.slotIntervalMinutes !== undefined
+        ? staff.slotIntervalMinutes
+        : (business as any).slotIntervalMinutes ?? 15;
+
     return generateAvailableSlots({
       openMinute: openMin,
       closeMinute: closeMin,
       durationMinutes: duration,
-      slotIntervalMinutes: (business as any).slotIntervalMinutes ?? 15,
+      slotIntervalMinutes: effectiveSlotInterval,
       occupiedRanges: [
         ...appointments.map((appointment: { startTime: Date; endTime: Date }) => ({
           startMinute: getLocalMinutesFromDate(appointment.startTime),

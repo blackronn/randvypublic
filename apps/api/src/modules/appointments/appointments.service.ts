@@ -719,16 +719,29 @@ export class AppointmentsService {
     const primaryService = appointmentServices[0];
     const endTime = snapshot.endTime;
 
-    const dayHours = await prisma.businessHour.findUnique({
-      where: {
-        businessId_dayOfWeek: {
-          businessId: data.businessId,
-          dayOfWeek: getLocalDayOfWeek(startTime),
+    const dayOfWeek = getLocalDayOfWeek(startTime);
+    const [dayHours, staffWorkHour] = await Promise.all([
+      prisma.businessHour.findUnique({
+        where: {
+          businessId_dayOfWeek: {
+            businessId: data.businessId,
+            dayOfWeek,
+          },
         },
-      },
-    });
+      }),
+      data.staffId
+        ? prisma.staffWorkHour.findUnique({
+            where: {
+              staffId_dayOfWeek: {
+                staffId: data.staffId,
+                dayOfWeek,
+              },
+            },
+          })
+        : null,
+    ]);
 
-    this.validateWorkingHours(startTime, endTime, dayHours);
+    this.validateWorkingHours(startTime, endTime, staffWorkHour ?? dayHours);
     await this.validateTimeOff(data.businessId, data.staffId, startTime, endTime);
 
     const appointment = await prisma.$transaction(
@@ -1085,15 +1098,28 @@ export class AppointmentsService {
     const primaryService = appointmentServices[0];
     const endTime = snapshot.endTime;
 
-    const dayHours = await prisma.businessHour.findUnique({
-      where: {
-        businessId_dayOfWeek: {
-          businessId: data.businessId,
-          dayOfWeek: getLocalDayOfWeek(startTime),
+    const dayOfWeek = getLocalDayOfWeek(startTime);
+    const [dayHours, staffWorkHour] = await Promise.all([
+      prisma.businessHour.findUnique({
+        where: {
+          businessId_dayOfWeek: {
+            businessId: data.businessId,
+            dayOfWeek,
+          },
         },
-      },
-    });
-    this.validateWorkingHours(startTime, endTime, dayHours);
+      }),
+      data.staffId
+        ? prisma.staffWorkHour.findUnique({
+            where: {
+              staffId_dayOfWeek: {
+                staffId: data.staffId,
+                dayOfWeek,
+              },
+            },
+          })
+        : null,
+    ]);
+    this.validateWorkingHours(startTime, endTime, staffWorkHour ?? dayHours);
     await this.validateTimeOff(data.businessId, data.staffId, startTime, endTime);
 
     const fullName = `${data.firstName.trim()} ${(data.lastName ?? '').trim()}`.trim();

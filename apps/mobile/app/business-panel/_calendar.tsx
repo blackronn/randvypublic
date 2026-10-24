@@ -309,11 +309,13 @@ export default function BusinessCalendarScreen({
 } = {}) {
   const queryClient = useQueryClient();
   const router = useRouter();
-  const { businessId, business } = useOwnedBusiness();
+  const { businessId, business, staffId, isOwner } = useOwnedBusiness();
   const currentUserId = useAuthStore((s) => s.user?.id);
   // Randevu ACMA ayri bir yetki: takvimi gorebilen herkes randevu yazamaz.
   const perm = useMyPermissions();
+  const canViewAll = isOwner || perm.has(PERM.APPOINTMENTS_VIEW_ALL);
   const canCreateAppointment = perm.has(PERM.APPOINTMENTS_CREATE_OWN);
+  const canCreateForOthers = isOwner || perm.has(PERM.APPOINTMENTS_CREATE_ALL);
   // Randevuyu BASKA personele aktarmak ayri bir anahtar: erteleme yetkisi olan
   // herkes ciroyu bir baskasinin uzerine tasiyamamali (sunucudaki kuralin
   // aynisi, bkz. appointments.service.ts reschedule).
@@ -337,6 +339,12 @@ export default function BusinessCalendarScreen({
 
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [staffFilter, setStaffFilter] = useState<string | 'ALL'>('ALL');
+
+  useEffect(() => {
+    if (!canViewAll && staffId) {
+      setStaffFilter(staffId);
+    }
+  }, [canViewAll, staffId]);
   const [refreshing, setRefreshing] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [autoSyncOn, setAutoSyncOn] = useState(false);
@@ -687,11 +695,17 @@ export default function BusinessCalendarScreen({
   }, [allAppointments]);
 
   // ── Visible staff columns ──────────────────────────────────────────────────
+  const effectiveStaffFilter = canViewAll ? staffFilter : (staffId ?? 'ALL');
+
   const visibleStaff = useMemo(() => {
     const list = staffList ?? [];
-    if (staffFilter === 'ALL') return list;
-    return list.filter((s) => s.id === staffFilter);
-  }, [staffList, staffFilter]);
+    if (!canViewAll) {
+      if (!staffId) return [];
+      return list.filter((s) => s.id === staffId);
+    }
+    if (effectiveStaffFilter === 'ALL') return list;
+    return list.filter((s) => s.id === effectiveStaffFilter);
+  }, [staffList, effectiveStaffFilter, canViewAll, staffId]);
 
   const gridWidth = Math.max(visibleStaff.length * COLUMN_W, 240);
 
@@ -758,7 +772,7 @@ export default function BusinessCalendarScreen({
    * "Bu saate randevu ekle" bu yolu aciyor.
    */
   const openManualSheet = (prefillTime?: string, prefillStaffId?: string) => {
-    setManualStaffId(prefillStaffId ?? '');
+    setManualStaffId(prefillStaffId ?? (!canCreateForOthers ? (staffId ?? '') : ''));
     setManualServiceIds([]);
     setServiceModalOpen(false);
     setManualTime(prefillTime ?? '09:00');
@@ -1218,7 +1232,10 @@ export default function BusinessCalendarScreen({
                             { width: COLUMN_W },
                             isActive && styles.staffColHeaderActive,
                           ]}
-                          onPress={() => setStaffFilter(isActive ? 'ALL' : s.id)}
+                          onPress={() => {
+                            if (!canViewAll) return;
+                            setStaffFilter(isActive ? 'ALL' : s.id);
+                          }}
                         >
                           {/* Avatar circle */}
                           <View style={[
@@ -1504,7 +1521,9 @@ export default function BusinessCalendarScreen({
 
         <Text style={styles.fieldLabel}>Personel</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.selectorStrip}>
-          {(staffList ?? []).map((s) => {
+          {(staffList ?? [])
+            .filter((s) => canCreateForOthers || s.id === staffId)
+            .map((s) => {
             const chipColor = staffColorMap[s.id] ?? colors.primary;
             const isSelected = manualStaffId === s.id;
             return (

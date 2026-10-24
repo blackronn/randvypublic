@@ -79,6 +79,7 @@ export interface UpdateStaffInput {
   isAvailable?: boolean;
   sectionId?: string | null;
   permissions?: string[];
+  slotIntervalMinutes?: number | null;
 }
 
 export interface StaffHourInput {
@@ -187,6 +188,7 @@ export class StaffService {
       isActive: member.isActive,
       isAvailable: member.isAvailable,
       autoConfirmAppointments: member.autoConfirmAppointments,
+      slotIntervalMinutes: member.slotIntervalMinutes,
       isOwner: !!business && member.userId === business.ownerId,
       // Yetki ekrani icin. Isletme sahibinin yetkisi kisitlanamadigi icin
       // onun listesi anlamsizdir; arayuz isOwner'a bakip ekrani hic acmaz.
@@ -368,6 +370,7 @@ export class StaffService {
       bio: member.bio,
       color: member.color,
       isActive: member.isActive,
+      slotIntervalMinutes: member.slotIntervalMinutes,
       services: member.staffServices.map((ss) => ({
         ...ss.service,
         price: decimalToNumber(ss.service.price),
@@ -386,20 +389,21 @@ export class StaffService {
     await assertBusinessMember(businessId, userId, role);
     const scope = await resolveViewerScope(businessId, userId, role);
 
-    // YALNIZCA YETKI DEGISIYORSA staff.manage ARANMAZ.
-    //
-    // Yetki ekrani da bu ucu kullaniyor (govdede yalnizca `permissions`).
-    // Onceden her cagri staff.manage istiyordu; sonucu iki kilitti:
-    //  - isletme sahibi kendinden "personel yonetir"i kapatinca yetki
-    //    kaydetme kapisi da kapandi, geri donus yolu (OWNER_ALWAYS_ALLOWED)
-    //    ulasilamaz hale geldi — sahip bos ekranda kaldi;
-    //  - yalnizca yetki dagitma yetkisi verilen personel (resepsiyonist) ucu
-    //    hic kullanamiyordu.
-    // Kayit alanlari (ad, bolum, hizmet, aktiflik) hala staff.manage ister.
+    // YALNIZCA YETKI DEGISIYORSA staff.manage ARANMAZ (STAFF_PERMISSIONS_MANAGE bakılır).
+    // Personel kendi randevu aralığını (slotIntervalMinutes) değiştiriyorsa da staff.manage aranmaz.
+    // Diğer alanlar (ad, soyad, bölüm, aktiflik vb.) her zaman STAFF_MANAGE ister.
+    const isSelf = staffId === scope.staffId;
     const yalnizcaYetki =
       data.permissions !== undefined &&
       Object.entries(data).every(([anahtar, deger]) => anahtar === 'permissions' || deger === undefined);
-    if (!yalnizcaYetki) {
+    const kendiRandevuAraligi =
+      isSelf &&
+      data.slotIntervalMinutes !== undefined &&
+      Object.entries(data).every(
+        ([anahtar, deger]) => anahtar === 'slotIntervalMinutes' || deger === undefined,
+      );
+
+    if (!yalnizcaYetki && !kendiRandevuAraligi) {
       assertPermission(scope, STAFF_PERMISSIONS.STAFF_MANAGE);
     }
 
@@ -443,6 +447,7 @@ export class StaffService {
           ...(data.isActive !== undefined && { isActive: data.isActive }),
           ...(data.isAvailable !== undefined && { isAvailable: data.isAvailable }),
           ...(data.sectionId !== undefined && { sectionId: data.sectionId }),
+          ...(data.slotIntervalMinutes !== undefined && { slotIntervalMinutes: data.slotIntervalMinutes }),
           // Gecersiz anahtarlar sessizce atilir; katalog disi bir dize
           // veritabaninda birikmemeli.
           ...(data.permissions !== undefined && {

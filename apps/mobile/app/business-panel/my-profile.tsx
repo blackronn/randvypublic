@@ -161,6 +161,20 @@ export default function MyProfileScreen() {
     }
   };
 
+  // ── Randevu aralığı kaydet ──
+  const handleSaveSlotInterval = async (val: number | null) => {
+    if (!businessId || !staffId) return;
+    try {
+      await api.put(`/api/businesses/${businessId}/staff/${staffId}`, {
+        slotIntervalMinutes: val,
+      });
+      Toast.show({ type: 'success', text1: 'Randevu aralığı güncellendi' });
+      void qc.invalidateQueries();
+    } catch {
+      Toast.show({ type: 'error', text1: 'Güncelleme başarısız' });
+    }
+  };
+
   // ── Müsaitlik toggle ──
   const toggleAvailability = async () => {
     if (!businessId || !staffId) return;
@@ -379,6 +393,40 @@ export default function MyProfileScreen() {
           </TouchableOpacity>
         </Card>
 
+        {/* Randevu aralığı */}
+        <Card padding="md" style={s.cardGap}>
+          <View style={s.sectionHeader}>
+            <View style={[s.iconBox, { backgroundColor: '#8b5cf618' }]}>
+              <Feather name="calendar" size={18} color="#8b5cf6" />
+            </View>
+            <View style={{ flex: 1, marginLeft: spacing[3] }}>
+              <Text style={s.rowTitle}>Randevu Aralığı</Text>
+              <Text style={s.rowDesc}>Takvimde randevuların başlayacağı dakika aralığı</Text>
+            </View>
+          </View>
+          <View style={s.slotOptionsRow}>
+            {[
+              { label: 'İşletme Varsayılanı', val: null },
+              { label: '15 dk', val: 15 },
+              { label: '30 dk', val: 30 },
+              { label: '45 dk', val: 45 },
+              { label: '60 dk', val: 60 },
+            ].map((opt) => {
+              const active = (myRecord.slotIntervalMinutes ?? null) === opt.val;
+              return (
+                <TouchableOpacity
+                  key={String(opt.val)}
+                  style={[s.slotChip, active && s.slotChipActive]}
+                  onPress={() => handleSaveSlotInterval(opt.val)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[s.slotChipText, active && s.slotChipTextActive]}>{opt.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </Card>
+
         {/* Hizmetlerim */}
         <Card padding="md" style={s.cardGap}>
           <View style={s.sectionHeader}>
@@ -503,4 +551,21 @@ const s = StyleSheet.create({
 
   // Butonlar
   btnRow: { flexDirection: 'row', gap: spacing[3], marginTop: spacing[4] },
+
+  // Randevu aralığı
+  slotOptionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2], marginTop: spacing[1] },
+  slotChip: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.full,
+    paddingHorizontal: spacing[3],
+    paddingVertical: 6,
+  },
+  slotChipActive: {
+    backgroundColor: '#8b5cf6',
+    borderColor: '#8b5cf6',
+  },
+  slotChipText: { fontSize: fontSize.xs, color: colors.textSecondary, fontWeight: fontWeight.medium },
+  slotChipTextActive: { color: colors.white, fontWeight: fontWeight.semibold },
 });

@@ -24,7 +24,7 @@ const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 export default function SettingsPage(): React.JSX.Element {
-  const { data: business } = useOwnedBusiness();
+  const { data: business, staffId: myStaffId, isOwner, isStaff } = useOwnedBusiness();
   const qc = useQueryClient();
   const [hours, setHours] = useState<Hour[]>([]);
   const [slotInterval, setSlotInterval] = useState<number>(15);
@@ -32,19 +32,40 @@ export default function SettingsPage(): React.JSX.Element {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [applyPrompt, setApplyPrompt] = useState(false);
 
-  useEffect(() => {
-    if (business) {
-      setSlotInterval((business as any).slotIntervalMinutes ?? 15);
-    }
-  }, [business]);
+  const isSelfStaff = isStaff && !isOwner && !!myStaffId;
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['hours', business?.id],
+  // Personel ise kendi saatlerini (/staff/:id/hours) çeker, işletme sahibi ise işletme saatlerini (/hours) çeker.
+  const hoursUrl = isSelfStaff
+    ? `/api/businesses/${business!.id}/staff/${myStaffId}/hours`
+    : `/api/businesses/${business!.id}/hours`;
+
+  const { data: staffList } = useQuery({
+    queryKey: ['staff-manage', business?.id],
     queryFn: () =>
       api
-        .get<{ data: Hour[] }>(`/api/businesses/${business!.id}/hours`)
+        .get<{ data: any[] }>(`/api/businesses/${business!.id}/staff/manage`)
         .then(unwrap),
-    enabled: !!business,
+    enabled: !!business && isSelfStaff,
+  });
+
+  useEffect(() => {
+    if (isSelfStaff && staffList && myStaffId) {
+      const me = staffList.find((s: any) => s.id === myStaffId);
+      if (me) {
+        setSlotInterval(me.slotIntervalMinutes ?? (business as any)?.slotIntervalMinutes ?? 15);
+      }
+    } else if (business && !isSelfStaff) {
+      setSlotInterval((business as any).slotIntervalMinutes ?? 15);
+    }
+  }, [business, isSelfStaff, staffList, myStaffId]);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['hours', business?.id, isSelfStaff ? myStaffId : 'business'],
+    queryFn: () =>
+      api
+        .get<{ data: Hour[] }>(hoursUrl)
+        .then(unwrap),
+    enabled: !!business && (!isSelfStaff || !!myStaffId),
   });
 
   useEffect(() => {
@@ -112,15 +133,28 @@ export default function SettingsPage(): React.JSX.Element {
         openTime: /^\d{2}:\d{2}$/.test(h.openTime) ? h.openTime : '09:00',
         closeTime: /^\d{2}:\d{2}$/.test(h.closeTime) ? h.closeTime : '18:00',
       }));
-      await api.put(`/api/businesses/${business.id}/hours`, {
-        hours: payload,
-        slotIntervalMinutes: slotInterval,
-      });
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ['auth', 'me', 'business'] }),
-        qc.invalidateQueries({ queryKey: ['business-detail', business.slug] }),
-      ]);
-      setMsg({ ok: true, text: 'Çalışma saatleri ve randevu aralığı kaydedildi ✓' });
+      if (isSelfStaff) {
+        await Promise.all([
+          api.put(`/api/businesses/${business.id}/staff/${myStaffId}/hours`, { hours: payload }),
+          api.put(`/api/businesses/${business.id}/staff/${myStaffId}`, { slotIntervalMinutes: slotInterval }),
+        ]);
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ['staff-manage', business.id] }),
+          qc.invalidateQueries({ queryKey: ['hours', business.id, myStaffId] }),
+        ]);
+        setMsg({ ok: true, text: 'Çalışma saatleriniz ve randevu aralığınız kaydedildi ✓' });
+      } else {
+        await api.put(`/api/businesses/${business.id}/hours`, {
+          hours: payload,
+          slotIntervalMinutes: slotInterval,
+        });
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ['auth', 'me', 'business'] }),
+          qc.invalidateQueries({ queryKey: ['business-detail', business.slug] }),
+          qc.invalidateQueries({ queryKey: ['hours', business.id, 'business'] }),
+        ]);
+        setMsg({ ok: true, text: 'Çalışma saatleri ve randevu aralığı kaydedildi ✓' });
+      }
     } catch (e: any) {
       setMsg({ ok: false, text: e?.response?.data?.message ?? 'Kaydedilemedi, tekrar deneyin.' });
     } finally {
@@ -130,7 +164,14 @@ export default function SettingsPage(): React.JSX.Element {
 
   return (
     <div className="p-6 sm:p-8 max-w-3xl space-y-6">
-      <PanelHeader title="Çalışma Saatleri & Randevu Aralığı" subtitle="Açılış saatlerini, tatil günlerini ve randevu aralıklarını ayarla" />
+      <PanelHeader
+        title={isSelfStaff ? 'Çalışma Saatlerim & Randevu Aralığım' : 'Çalışma Saatleri & Randevu Aralığı'}
+        subtitle={
+          isSelfStaff
+            ? 'Kendi çalışma saatlerinizi, kapalı günlerinizi ve randevu aralığınızı ayarlayın'
+            : 'Açılış saatlerini, tatil günlerini ve randevu aralıklarını ayarla'
+        }
+      />
 
       {/* Randevu Başlangıç Aralığı (Slot Periyodu) */}
       <div className="bg-white rounded-xl border border-border-soft p-6 space-y-4">
@@ -260,7 +301,7 @@ export default function SettingsPage(): React.JSX.Element {
       )}
 
       {/* Isletme silme: dogrudan degil, admin onayli talep. */}
-      {business && <DeletionRequestCard businessId={business.id} />}
+      {business && !isSelfStaff && <DeletionRequestCard businessId={business.id} />}
     </div>
   );
 }

@@ -375,7 +375,7 @@ export default function MenuScreen() {
       title: 'İşletme Yönetimi',
       items: [
         { icon: 'credit-card', iconBg: '#f59e0b', label: 'Borç Takibi', subtitle: 'Borcu olan müşteriler ve tahsilat', href: '/business-panel/borc-takibi', perm: [PERM.DEBTS_VIEW] },
-        { icon: 'zap', iconBg: '#8b5cf6', label: 'Entegrasyonlar', subtitle: 'Otomatik onay, mesaj bildirimleri ve takvim', href: '/business-panel/entegrasyonlar', perm: [PERM.SETTINGS_MANAGE] },
+        { icon: 'zap', iconBg: '#8b5cf6', label: 'Entegrasyonlar', subtitle: 'Otomatik onay, mesaj bildirimleri ve takvim', href: '/business-panel/entegrasyonlar', perm: [PERM.SETTINGS_VIEW, PERM.SETTINGS_MANAGE] },
         { icon: 'message-square', iconBg: '#14b8a6', label: 'Müşteri Geri Bildirimleri', subtitle: 'Yorumları ve puanları incele', href: '/business-panel/geri-bildirimler', perm: [PERM.REVIEWS_VIEW] },
         { icon: 'scissors', iconBg: '#0c8a5c', label: 'Hizmetler Kurulumu', subtitle: 'Hizmet ekle, düzenle ve kategorilere ayır', href: '/business-panel/services', perm: [PERM.SERVICES_VIEW] },
         { icon: 'gift', iconBg: '#8b5cf6', label: 'Paketler', subtitle: 'Seans paketleri oluştur, sat ve müşteri paketlerini yönet', href: '/business-panel/paketler', perm: [PERM.PACKAGES_TEMPLATES_MANAGE, PERM.PACKAGES_SELL, PERM.PACKAGES_ADJUST] },

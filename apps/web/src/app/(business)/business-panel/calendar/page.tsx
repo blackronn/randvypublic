@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useState, useCallback } from 'react';
+import { useMemo, useState, useCallback, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -191,11 +191,12 @@ function matchesFilter(a: CalendarAppointment, f: FilterState): boolean {
 
 export default function CalendarPage() {
   const router = useRouter();
-  const { data: business, staffId: myStaffId } = useOwnedBusiness();
+  const { data: business, staffId: myStaffId, isOwner } = useOwnedBusiness();
   const { can } = useMyPermissions();
   const qc = useQueryClient();
 
   // Kapsam ayrimi: dar anahtar sorulur, genis anahtar takvimi/aksiyonlari acar.
+  const canViewAll = isOwner || can(PERMISSIONS.APPOINTMENTS_VIEW_ALL);
   const canCreate = can(PERMISSIONS.APPOINTMENTS_CREATE_OWN);
   const canCreateForOthers = can(PERMISSIONS.APPOINTMENTS_CREATE_ALL);
   const canManage = can(PERMISSIONS.APPOINTMENTS_MANAGE_OWN);
@@ -230,7 +231,15 @@ export default function CalendarPage() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'personel' | 'liste'>('personel');
   // Mobildeki gibi tek personel odağı: 'ALL' = herkes, aksi halde sadece seçilen personel görünür.
+  // canViewAll yetkisi yoksa personel daima kendi kaydına kilitlidir.
   const [staffView, setStaffView] = useState<string | 'ALL'>('ALL');
+  const effectiveStaffView = canViewAll ? staffView : (myStaffId ?? 'ALL');
+
+  useEffect(() => {
+    if (!canViewAll && myStaffId) {
+      setStaffView(myStaffId);
+    }
+  }, [canViewAll, myStaffId]);
 
   const dateStr = useMemo(() => formatLocalDate(date), [date]);
   const weekStart = useMemo(() => startOfWeek(date, { weekStartsOn: 1 }), [date]);
@@ -360,18 +369,26 @@ export default function CalendarPage() {
     enabled: !!business && modalOpen && showCustomerDropdown,
   });
 
+  // canViewAll yetkisi yoksa dükkandaki diğer personeller takvime ASLA çizilmez
+  const allowedStaffList = useMemo(() => {
+    const list = staffList ?? [];
+    if (canViewAll) return list;
+    if (!myStaffId) return [];
+    return list.filter((s: any) => s.id === myStaffId);
+  }, [staffList, canViewAll, myStaffId]);
+
   // ── Personel odağı (mobil mantığı): seçilen personel dışındakileri GİZLE ──────
   const staffScopedData = useMemo(
-    () => (staffView === 'ALL' ? (data ?? []) : (data ?? []).filter((a: any) => a.staff?.id === staffView)),
-    [data, staffView],
+    () => (effectiveStaffView === 'ALL' ? (data ?? []) : (data ?? []).filter((a: any) => a.staff?.id === effectiveStaffView)),
+    [data, effectiveStaffView],
   );
   const staffScopedRange = useMemo(
-    () => (staffView === 'ALL' ? (rangeData ?? []) : (rangeData ?? []).filter((a: any) => a.staff?.id === staffView)),
-    [rangeData, staffView],
+    () => (effectiveStaffView === 'ALL' ? (rangeData ?? []) : (rangeData ?? []).filter((a: any) => a.staff?.id === effectiveStaffView)),
+    [rangeData, effectiveStaffView],
   );
   const visibleStaffCols = useMemo(
-    () => (staffView === 'ALL' ? (staffList ?? []) : (staffList ?? []).filter((s: any) => s.id === staffView)),
-    [staffList, staffView],
+    () => (effectiveStaffView === 'ALL' ? allowedStaffList : allowedStaffList.filter((s: any) => s.id === effectiveStaffView)),
+    [allowedStaffList, effectiveStaffView],
   );
 
   // ── Müşteri seçimi (mobil mantığı) ───────────────────────────────────────────
@@ -770,9 +787,9 @@ export default function CalendarPage() {
             </FilterGroup>
 
             {/* Staff */}
-            {staffList && staffList.length > 0 && (
+            {canViewAll && allowedStaffList && allowedStaffList.length > 1 && (
               <FilterGroup label="Personel">
-                {staffList.map((s: any) => (
+                {allowedStaffList.map((s: any) => (
                   <FilterCheck
                     key={s.id}
                     color={s.color ?? '#6b7280'}
@@ -928,7 +945,7 @@ export default function CalendarPage() {
         <div className="flex-1 min-w-0">
           {/* Personel seçici (mobil mantığı): biri seçilince SADECE onun randevuları görünür,
               diğerleri gizlenir. Tekrar tıkla → "Tümü". Gün/Hafta/Ay hepsine uygulanır. */}
-          {staffList && staffList.length > 0 && (
+          {canViewAll && allowedStaffList && allowedStaffList.length > 1 && (
             <div className="mb-4 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
               <button
                 type="button"
@@ -942,7 +959,7 @@ export default function CalendarPage() {
               >
                 Tümü
               </button>
-              {staffList.map((s: any) => {
+              {allowedStaffList.map((s: any) => {
                 const active = staffView === s.id;
                 const color = s.color ?? '#6b7280';
                 return (

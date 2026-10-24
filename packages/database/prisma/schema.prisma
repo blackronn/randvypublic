@@ -978,6 +978,8 @@ model Staff {
   // Personel bazlı otomatik randevu onayı. Owner dahil herkes yalnızca kendi
   // staff kaydındaki tercihi açıp kapatır.
   autoConfirmAppointments Boolean  @default(false) @map("auto_confirm_appointments")
+  // Personel bazlı randevu aralığı (dk). Boş ise işletmenin slotIntervalMinutes'ı kullanılır.
+  slotIntervalMinutes     Int?     @map("slot_interval_minutes")
   createdAt               DateTime @default(now()) @map("created_at")
   updatedAt               DateTime @updatedAt @map("updated_at")
 

@@ -130,6 +130,8 @@ export interface BusinessStaff {
    * dolu gelir. `undefined` "yetkisi yok" degil "goremiyorsun" demektir.
    */
   permissions?: string[];
+  slotIntervalMinutes?: number | null;
+  workHours?: Array<{ dayOfWeek: number; openTime: string; closeTime: string; isClosed: boolean }>;
 }
 
 export interface BusinessReview {
