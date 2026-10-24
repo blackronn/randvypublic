@@ -1,7 +1,5 @@
-import { AppError, ErrorCodes } from '../../utils/errors.js';
-
 /**
- * Google Geocoding sarmalayicisi.
+ * Google & OpenStreetMap Geocoding sarmalayicisi.
  *
  * Hem GET /api/places/geocode ucu hem de sunucu tarafinda adres kaydeden
  * akislar (isletme adres guncelleme) ayni cagriyi yapiyor; URL, bolge ve dil

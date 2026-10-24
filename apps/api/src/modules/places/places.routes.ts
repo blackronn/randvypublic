@@ -4,7 +4,7 @@ import { asyncHandler, sendSuccess } from '../../utils/errors.js';
 import { validateRequest } from '../auth/auth.middleware.js';
 import { AppError, ErrorCodes } from '../../utils/errors.js';
 import { placesRateLimiter } from '../../middleware/security-rate-limit.js';
-import { geocodeAddress, isGeocodingConfigured } from './geocoding.js';
+import { geocodeAddress } from './geocoding.js';
 
 export const placesRouter = Router();
 
