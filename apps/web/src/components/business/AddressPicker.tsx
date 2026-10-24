@@ -118,8 +118,8 @@ export function AddressPicker({ value, onChange, disabled, errors }: Props): JSX
     <div className="space-y-3">
       <div className="relative">
         <Input
-          label="Adres Ara (Google)"
-          placeholder="Sokak, mahalle veya işletme adı yaz..."
+          label="Adres Ara"
+          placeholder="Sokak, mahalle, ilçe veya işletme adı yaz..."
           value={searchInput}
           disabled={disabled}
           onChange={(e) => handleSearch(e.target.value)}

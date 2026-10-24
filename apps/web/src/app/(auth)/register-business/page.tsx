@@ -554,7 +554,7 @@ export default function RegisterBusinessPage() {
             onClick={() => setManualAddress((v) => !v)}
             className="text-sm text-primary hover:underline"
           >
-            {manualAddress ? 'Google ile ara' : 'İşletmemi bulamadım, adresi elle gireceğim'}
+            {manualAddress ? 'Adres ara' : 'İşletmemi bulamadım, adresi elle gireceğim'}
           </button>
 
           {manualAddress && (

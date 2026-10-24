@@ -15,35 +15,74 @@ export interface GeocodeResult {
   formattedAddress: string;
 }
 
-/** Anahtar yoksa geocode yapilamaz; cagiran taraf bunu hata degil "atla" olarak ele alabilir. */
+/** Anahtar yoksa bile OpenStreetMap Nominatim her zaman hazır olduğu için geocode yapılabilir. */
 export function isGeocodingConfigured(): boolean {
-  return Boolean(process.env.GOOGLE_PLACES_API_KEY);
+  return true;
 }
 
 /**
- * Serbest metin adresi koordinata cevirir. Sonuc bulunamazsa null; servise
- * ulasilamazsa 502 AppError firlatir (cagiran taraf yutup yutmayacagina karar verir).
+ * OpenStreetMap Nominatim ile adres çözümleme (Tamamen ücretsiz, API key gerektirmez).
+ */
+export async function geocodeWithNominatim(address: string): Promise<GeocodeResult | null> {
+  try {
+    const response = await fetch(
+      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(address)}&countrycodes=tr&format=json&limit=1`,
+      {
+        headers: {
+          'User-Agent': 'Randvy-App/1.0 (destek@randvy.com)',
+          'Accept-Language': 'tr-TR,tr;q=0.9',
+        },
+      },
+    );
+    if (!response.ok) return null;
+    const list = (await response.json()) as { lat?: string; lon?: string; display_name?: string }[];
+    const first = list?.[0];
+    if (!first?.lat || !first?.lon) return null;
+    const lat = Number.parseFloat(first.lat);
+    const lng = Number.parseFloat(first.lon);
+    if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
+    return {
+      latitude: lat,
+      longitude: lng,
+      formattedAddress: first.display_name ?? address,
+    };
+  } catch (err) {
+    console.warn('[geocoding] OpenStreetMap Nominatim geocode hatasi:', err);
+    return null;
+  }
+}
+
+/**
+ * Serbest metin adresi koordinata çevirir.
+ * Google Places API key varsa ve geçerliyse önce Google dener;
+ * hata, limit veya key yokluğunda otomatik olarak OpenStreetMap (Nominatim) kullanır.
  */
 export async function geocodeAddress(address: string): Promise<GeocodeResult | null> {
   const apiKey = process.env.GOOGLE_PLACES_API_KEY;
-  if (!apiKey) {
-    throw new AppError('Google Places API key eksik', 500, ErrorCodes.INTERNAL_ERROR);
+  if (apiKey) {
+    try {
+      const response = await fetch(
+        `${GEOCODING_API}?address=${encodeURIComponent(address)}&region=tr&language=tr&key=${encodeURIComponent(apiKey)}`,
+      );
+      if (response.ok) {
+        const data = (await response.json()) as {
+          status?: string;
+          results?: { formatted_address?: string; geometry?: { location?: { lat?: number; lng?: number } } }[];
+        };
+        const first = data.results?.[0];
+        const lat = first?.geometry?.location?.lat;
+        const lng = first?.geometry?.location?.lng;
+        if (typeof lat === 'number' && typeof lng === 'number') {
+          return { latitude: lat, longitude: lng, formattedAddress: first?.formatted_address ?? address };
+        }
+      }
+    } catch (err) {
+      console.warn('[geocoding] Google Geocoding basarisiz, OpenStreetMap deneniyor:', err);
+    }
   }
-  const response = await fetch(
-    `${GEOCODING_API}?address=${encodeURIComponent(address)}&region=tr&language=tr&key=${encodeURIComponent(apiKey)}`,
-  );
-  if (!response.ok) {
-    throw new AppError('Adres çözümleme servisine ulaşılamadı', 502, ErrorCodes.SERVICE_UNAVAILABLE);
-  }
-  const data = await response.json() as {
-    status?: string;
-    results?: { formatted_address?: string; geometry?: { location?: { lat?: number; lng?: number } } }[];
-  };
-  const first = data.results?.[0];
-  const lat = first?.geometry?.location?.lat;
-  const lng = first?.geometry?.location?.lng;
-  if (typeof lat !== 'number' || typeof lng !== 'number') return null;
-  return { latitude: lat, longitude: lng, formattedAddress: first?.formatted_address ?? address };
+
+  // Google key yoksa veya REQUEST_DENIED / kota hatası verirse OpenStreetMap (Nominatim) devreye girer
+  return geocodeWithNominatim(address);
 }
 
 /**
