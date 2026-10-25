@@ -1244,16 +1244,34 @@ export default function BusinessCalendarScreen({
               {/* Spacer aligning with staff header row */}
               <View style={{ height: STAFF_HEADER_H, borderBottomWidth: 1, borderColor: colors.border + '40' }} />
 
-              {/* Hour labels */}
+              {/* Hour & interval labels based on slotInterval */}
               <View style={{ height: totalHeight, position: 'relative' }}>
-                {Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, i) => (
-                  <Text
-                    key={START_HOUR + i}
-                    style={[styles.hourLabel, { top: minutesToY(i * 60, pxPerMin) - 8 }]}
-                  >
-                    {String(START_HOUR + i).padStart(2, '0')}:00
-                  </Text>
-                ))}
+                {Array.from({ length: Math.floor(TOTAL_MINUTES / slotInterval) + 1 }, (_, i) => {
+                  const minOffset = i * slotInterval;
+                  const totalMin = START_HOUR * 60 + minOffset;
+                  const hh = String(Math.floor(totalMin / 60)).padStart(2, '0');
+                  const mm = String(totalMin % 60).padStart(2, '0');
+                  const isFullHour = mm === '00';
+
+                  // 15dk ve kompakt modda yazılar üst üste binmesin diye 30dk'da bir göster
+                  if (slotInterval === 15 && gridSize === 'compact' && mm !== '00' && mm !== '30') {
+                    return null;
+                  }
+
+                  return (
+                    <Text
+                      key={minOffset}
+                      style={[
+                        styles.hourLabel,
+                        { top: minutesToY(minOffset, pxPerMin) - 7 },
+                        isFullHour && styles.hourLabelBold,
+                        !isFullHour && { fontSize: 9 },
+                      ]}
+                    >
+                      {hh}:{mm}
+                    </Text>
+                  );
+                })}
 
                 {/* Now badge */}
                 {showNow && (
@@ -2459,6 +2477,10 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: colors.textTertiary,
     fontWeight: fontWeight.medium as any,
+  },
+  hourLabelBold: {
+    color: colors.textSecondary,
+    fontWeight: fontWeight.semibold as any,
   },
   nowGutterBadge: {
     position: 'absolute',
