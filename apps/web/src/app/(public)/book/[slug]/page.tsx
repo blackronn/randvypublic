@@ -68,16 +68,52 @@ function formatKurusAsTl(kurus: number): string {
   return Number.isInteger(tl) ? String(tl) : tl.toFixed(2);
 }
 
-function normalizeGuestPhone(phone: string): string | null {
+/** Girilen yerel telefon numarasını (+90 için) 5XX XXX XX XX biçimine getirir. */
+function formatLocalPhone(raw: string, countryCode: string = '+90'): string {
+  const ccDigits = countryCode.replace(/\D/g, '');
+  if (ccDigits !== '90') {
+    return raw;
+  }
+  let digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('90') && digits.length > 10) {
+    digits = digits.slice(2);
+  } else if (digits.startsWith('0')) {
+    digits = digits.slice(1);
+  }
+  digits = digits.slice(0, 10);
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 3)} ${digits.slice(3)}`;
+  if (digits.length <= 8) return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`;
+  return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 8)} ${digits.slice(8)}`;
+}
+
+function normalizeGuestPhone(phone: string, countryCode: string = '+90'): string | null {
   const trimmed = phone.trim();
-  const digits = trimmed.replace(/\D/g, '');
-  if (digits.length < 10) return null;
-  if (trimmed.startsWith('+')) return `+${digits}`;
-  if (digits.startsWith('00') && digits.length > 11) return `+${digits.slice(2)}`;
-  if (digits.startsWith('90') && digits.length === 12) return `+${digits}`;
-  if (digits.startsWith('0') && digits.length === 11) return `+90${digits.slice(1)}`;
-  if (digits.length === 10) return `+90${digits}`;
-  return `+${digits}`;
+  if (trimmed.startsWith('+')) {
+    const digits = trimmed.replace(/\D/g, '');
+    return digits.length >= 10 ? `+${digits}` : null;
+  }
+
+  const ccDigits = countryCode.replace(/\D/g, '') || '90';
+  let localDigits = trimmed.replace(/\D/g, '');
+
+  if (ccDigits === '90') {
+    if (localDigits.startsWith('0')) {
+      localDigits = localDigits.slice(1);
+    }
+    if (localDigits.startsWith('90') && localDigits.length === 12) {
+      localDigits = localDigits.slice(2);
+    }
+    if (localDigits.length !== 10) return null;
+    return `+90${localDigits}`;
+  }
+
+  if (localDigits.startsWith('0')) {
+    localDigits = localDigits.slice(1);
+  }
+  const fullDigits = `${ccDigits}${localDigits}`;
+  if (fullDigits.length < 8 || fullDigits.length > 15) return null;
+  return `+${fullDigits}`;
 }
 
 export default function BookingPage() {
@@ -107,6 +143,7 @@ export default function BookingPage() {
   // Misafir checkout state
   const [guestMode, setGuestMode] = useState(true);
   const [guestFullName, setGuestFullName] = useState('');
+  const [guestCountryCode, setGuestCountryCode] = useState('+90');
   const [guestPhone, setGuestPhone] = useState('');
   const [guestEmail, setGuestEmail] = useState('');
   const [guestOtp, setGuestOtp] = useState('');
@@ -431,6 +468,7 @@ export default function BookingPage() {
             guestMode={guestMode}
             onToggleGuest={() => setGuestMode((v) => !v)}
             guestFullName={guestFullName}
+            guestCountryCode={guestCountryCode}
             guestPhone={guestPhone}
             guestEmail={guestEmail}
             guestOtp={guestOtp}
@@ -438,8 +476,19 @@ export default function BookingPage() {
             sentCouponCode={sentCouponCode}
             onGuestChange={(field, value) => {
               if (field === 'fullName') setGuestFullName(value);
+              if (field === 'countryCode') {
+                let cleaned = value.replace(/[^\d+]/g, '');
+                if (cleaned.length > 0 && !cleaned.startsWith('+')) {
+                  cleaned = `+${cleaned.replace(/\+/g, '')}`;
+                } else if (cleaned.startsWith('+')) {
+                  cleaned = `+${cleaned.slice(1).replace(/\+/g, '')}`;
+                }
+                setGuestCountryCode(cleaned);
+                setGuestVerificationId(null);
+                setGuestOtp('');
+              }
               if (field === 'phone') {
-                setGuestPhone(value);
+                setGuestPhone(formatLocalPhone(value, guestCountryCode));
                 setGuestVerificationId(null);
                 setGuestOtp('');
               }
@@ -454,8 +503,8 @@ export default function BookingPage() {
                 const nameParts = guestFullName.trim().split(/\s+/).filter(Boolean);
                 if (nameParts.length < 2) { setError('Ad ve soyad zorunlu'); return; }
                 const [firstName, ...lastNameParts] = nameParts;
-                const phone = normalizeGuestPhone(guestPhone);
-                if (!phone) { setError('Gecerli telefon numarasi girin (en az 10 hane)'); return; }
+                const phone = normalizeGuestPhone(guestPhone, guestCountryCode);
+                if (!phone) { setError('Geçerli telefon numarası girin (en az 10 hane)'); return; }
                 setGuestSubmitting(true);
                 try {
                   // Kod randevuda METIN olarak saklanir, adisyon kesilirken
@@ -961,7 +1010,7 @@ function ConfirmStep({
   onToggleExtraService, onBack, onConfirm, loading, error,
   couponCode, couponPreview, couponChecking, couponError, onCouponChange, onApplyCoupon,
   isLoggedIn, guestMode, onToggleGuest,
-  guestFullName, guestPhone, guestEmail, guestOtp, guestOtpSent, sentCouponCode, onGuestChange,
+  guestFullName, guestCountryCode, guestPhone, guestEmail, guestOtp, guestOtpSent, sentCouponCode, onGuestChange,
 }: {
   business: { name: string };
   service: BusinessService;
@@ -988,13 +1037,14 @@ function ConfirmStep({
   guestMode: boolean;
   onToggleGuest: () => void;
   guestFullName: string;
+  guestCountryCode: string;
   guestPhone: string;
   guestEmail: string;
   guestOtp: string;
   guestOtpSent: boolean;
   /** Dogrulama istegiyle GERCEKTEN giden kod; gitmediyse null. */
   sentCouponCode: string | null;
-  onGuestChange: (field: 'fullName' | 'phone' | 'email' | 'otp', value: string) => void;
+  onGuestChange: (field: 'fullName' | 'countryCode' | 'phone' | 'email' | 'otp', value: string) => void;
 }) {
   const start = new Date(startTime);
 
@@ -1029,7 +1079,7 @@ function ConfirmStep({
   const firstMissingGuestField = (): React.RefObject<HTMLInputElement | null> | null => {
     if (isLoggedIn || !guestMode) return null;
     if (guestFullName.trim().split(/\s+/).filter(Boolean).length < 2) return guestNameRef;
-    if (!normalizeGuestPhone(guestPhone)) return guestPhoneRef;
+    if (!normalizeGuestPhone(guestPhone, guestCountryCode)) return guestPhoneRef;
     if (guestOtpSent && guestOtp.length !== 6) return guestOtpRef;
     return null;
   };
@@ -1273,15 +1323,30 @@ function ConfirmStep({
                 autoComplete="name"
                 className="w-full p-2.5 rounded-md border border-border-soft text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               />
-              <div className="flex items-center bg-white border border-border-soft rounded-md focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
-                <input
-                  ref={guestPhoneRef}
-                  placeholder="+90 5XX XXX XX XX"
-                  value={guestPhone}
-                  onChange={(e) => onGuestChange('phone', e.target.value)}
-                  inputMode="tel"
-                  className="flex-1 p-2.5 text-sm bg-transparent focus:outline-none"
-                />
+              <div className="flex gap-2">
+                <div className="w-20 sm:w-24 flex items-center bg-white border border-border-soft rounded-md focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
+                  <input
+                    type="text"
+                    inputMode="tel"
+                    placeholder="+90"
+                    value={guestCountryCode}
+                    onChange={(e) => onGuestChange('countryCode', e.target.value)}
+                    maxLength={5}
+                    aria-label="Ülke kodu"
+                    className="w-full p-2.5 text-sm bg-transparent text-center font-medium focus:outline-none"
+                  />
+                </div>
+                <div className="flex-1 flex items-center bg-white border border-border-soft rounded-md focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
+                  <input
+                    ref={guestPhoneRef}
+                    placeholder="5XX XXX XX XX"
+                    value={guestPhone}
+                    onChange={(e) => onGuestChange('phone', e.target.value)}
+                    inputMode="tel"
+                    aria-label="Telefon numarası"
+                    className="w-full p-2.5 text-sm bg-transparent focus:outline-none"
+                  />
+                </div>
               </div>
               {guestOtpSent && (
                 <div className="space-y-2">
