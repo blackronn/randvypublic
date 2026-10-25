@@ -51,6 +51,7 @@ import {
   setAutoSyncEnabled,
   type WritableCalendar,
 } from '@/utils/google-calendar';
+import { getSecureItem, setSecureItem } from '@/utils/secure-storage';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { getApiError } from '@/utils/api-error';
 import { istanbulMinutesOfDay, istanbulTime } from '@/utils/date';
@@ -62,12 +63,21 @@ import {
   appointmentServiceSummary,
 } from '@/utils/appointment-display';
 
-// ─── Grid Constants ────────────────────────────────────────────────────────────
+// ─── Grid Constants & View Types ───────────────────────────────────────────────
 const START_HOUR = 7;
 const END_HOUR = 22;
 const TOTAL_MINUTES = (END_HOUR - START_HOUR) * 60; // 900 min
-const PX_PER_MIN = 1.6;
-const TOTAL_HEIGHT = TOTAL_MINUTES * PX_PER_MIN; // 1440px
+
+export type CalendarInterval = 15 | 30 | 45 | 60;
+export type CalendarGridSize = 'compact' | 'normal' | 'spacious';
+
+export const GRID_SCALE_MAP: Record<CalendarGridSize, number> = {
+  compact: 1.2,
+  normal: 1.6,
+  spacious: 2.1,
+};
+
+const CALENDAR_SETTINGS_KEY = 'randvy_calendar_view_settings';
 
 /** Sunucu dogrulayicisi (createManualAppointmentValidator) ile ayni tavan. */
 const MAX_MANUAL_SERVICES = 5;
@@ -83,23 +93,23 @@ const STAFF_PALETTE = [
 ];
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
-function minutesToY(relMin: number): number {
-  return Math.max(0, relMin * PX_PER_MIN);
+function minutesToY(relMin: number, pxPerMin: number = 1.6): number {
+  return Math.max(0, relMin * pxPerMin);
 }
 
-function apptTopY(startTime: string): number {
+function apptTopY(startTime: string, pxPerMin: number = 1.6): number {
   // Istanbul dakikasi: grid Turkiye duvar saatiyle cizilir. Cihaz dilimi
   // kullanilsaydi UTC+2 telefonda tum kartlar 1 saat yukari kayardi.
-  return minutesToY(istanbulMinutesOfDay(startTime) - START_HOUR * 60);
+  return minutesToY(istanbulMinutesOfDay(startTime) - START_HOUR * 60, pxPerMin);
 }
 
-function apptHeight(startTime: string, endTime: string): number {
+function apptHeight(startTime: string, endTime: string, pxPerMin: number = 1.6): number {
   const dur = (new Date(endTime).getTime() - new Date(startTime).getTime()) / 60000;
-  return Math.max(dur * PX_PER_MIN, 28);
+  return Math.max(dur * pxPerMin, 24);
 }
 
-function nowRelativeY(): number {
-  return minutesToY(istanbulMinutesOfDay(new Date()) - START_HOUR * 60);
+function nowRelativeY(pxPerMin: number = 1.6): number {
+  return minutesToY(istanbulMinutesOfDay(new Date()) - START_HOUR * 60, pxPerMin);
 }
 
 function timeToPickerDate(time: string): Date {
@@ -180,20 +190,22 @@ function AppointmentCard({
   staffColor,
   onPress,
   colWidth,
+  pxPerMin = 1.6,
 }: {
   positioned: PositionedAppt;
   staffColor: string;
   onPress: (appt: PanelAppointment) => void;
   colWidth: number;
+  pxPerMin?: number;
 }) {
   const { appt, leftPct, widthPct } = positioned;
-  const top = apptTopY(appt.startTime);
-  const height = apptHeight(appt.startTime, appt.endTime);
+  const top = apptTopY(appt.startTime, pxPerMin);
+  const height = apptHeight(appt.startTime, appt.endTime, pxPerMin);
   const name = appointmentDisplayName(appt);
   const startStr = istanbulTime(appt.startTime);
   const endStr = istanbulTime(appt.endTime);
-  const showService = height >= 38;
-  const showTime = height >= 52;
+  const showService = height >= 32;
+  const showTime = height >= 46;
   const isCancelled = CANCELLED_STATUSES.includes(appt.status);
   const isCompleted = appt.status === 'COMPLETED' || appt.status === 'CHECKED_OUT';
   const isNoShow = appt.status === 'NO_SHOW';
@@ -350,27 +362,75 @@ export default function BusinessCalendarScreen({
   const [autoSyncOn, setAutoSyncOn] = useState(false);
   const [selectedAppt, setSelectedAppt] = useState<PanelAppointment | null>(null);
 
-  // ── Now indicator ──────────────────────────────────────────────────────────
-  const [nowY, setNowY] = useState(() => nowRelativeY());
+  // ── Grid & View Settings ───────────────────────────────────────────────────
+  const [slotInterval, setSlotInterval] = useState<CalendarInterval>(30);
+  const [gridSize, setGridSize] = useState<CalendarGridSize>('normal');
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [tempInterval, setTempInterval] = useState<CalendarInterval>(30);
+  const [tempGridSize, setTempGridSize] = useState<CalendarGridSize>('normal');
+
   useEffect(() => {
-    const tick = () => setNowY(nowRelativeY());
+    void getSecureItem(CALENDAR_SETTINGS_KEY).then((raw) => {
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed.slotInterval && [15, 30, 45, 60].includes(parsed.slotInterval)) {
+          setSlotInterval(parsed.slotInterval);
+        }
+        if (parsed.gridSize && ['compact', 'normal', 'spacious'].includes(parsed.gridSize)) {
+          setGridSize(parsed.gridSize);
+        }
+      } catch {
+        /* yoksay */
+      }
+    });
+  }, []);
+
+  const pxPerMin = GRID_SCALE_MAP[gridSize] ?? 1.6;
+  const totalHeight = TOTAL_MINUTES * pxPerMin;
+
+  const openSettingsModal = useCallback(() => {
+    setTempInterval(slotInterval);
+    setTempGridSize(gridSize);
+    setSettingsModalOpen(true);
+  }, [slotInterval, gridSize]);
+
+  const handleSaveSettings = useCallback(async () => {
+    setSlotInterval(tempInterval);
+    setGridSize(tempGridSize);
+    setSettingsModalOpen(false);
+    try {
+      await setSecureItem(
+        CALENDAR_SETTINGS_KEY,
+        JSON.stringify({ slotInterval: tempInterval, gridSize: tempGridSize }),
+      );
+      Toast.show({ type: 'success', text1: 'Takvim ayarları kaydedildi' });
+    } catch {
+      /* yoksay */
+    }
+  }, [tempInterval, tempGridSize]);
+
+  // ── Now indicator ──────────────────────────────────────────────────────────
+  const [nowY, setNowY] = useState(() => nowRelativeY(pxPerMin));
+  useEffect(() => {
+    const tick = () => setNowY(nowRelativeY(pxPerMin));
     tick();
     const id = setInterval(tick, 60_000);
     return () => clearInterval(id);
-  }, []);
+  }, [pxPerMin]);
 
   // ── Auto-scroll to now ─────────────────────────────────────────────────────
   const scrollToNow = useCallback(() => {
-    const y = nowRelativeY() + STAFF_HEADER_H;
+    const y = nowRelativeY(pxPerMin) + STAFF_HEADER_H;
     vScrollRef.current?.scrollTo({ y: Math.max(0, y - 160), animated: true });
-  }, []);
+  }, [pxPerMin]);
 
   /** Belirli bir saate kaydirir (randevuya odaklanmak icin). */
   const scrollToTime = useCallback((target: Date) => {
     const relMin = istanbulMinutesOfDay(target) - START_HOUR * 60;
-    const y = minutesToY(relMin) + STAFF_HEADER_H;
+    const y = minutesToY(relMin, pxPerMin) + STAFF_HEADER_H;
     vScrollRef.current?.scrollTo({ y: Math.max(0, y - 160), animated: true });
-  }, []);
+  }, [pxPerMin]);
 
   // Randevuya odaklanma istegi varken "simdi"ye kaydirma devreye girmemeli;
   // ikisi ayni anda calisirsa saat cizgisi randevunun onune geciyor.
@@ -744,8 +804,8 @@ export default function BusinessCalendarScreen({
         if (to > from) {
           blocks.push({
             staffId: t.staffId,
-            top: minutesToY(from - START_HOUR * 60),
-            height: (to - from) * PX_PER_MIN,
+            top: minutesToY(from - START_HOUR * 60, pxPerMin),
+            height: (to - from) * pxPerMin,
           });
         }
         continue;
@@ -756,7 +816,7 @@ export default function BusinessCalendarScreen({
     }
 
     return { offStaff: set, businessClosed: closed, partialBlocks: blocks };
-  }, [timeOffList, dateStr]);
+  }, [timeOffList, dateStr, pxPerMin]);
   const isStaffOff = (id: string) => businessClosed || offStaff.has(id);
   /** Bir personel sütununa düşen saatlik izin bantları (null staffId = tüm işletme). */
   const staffPartialBlocks = (id: string) =>
@@ -1042,7 +1102,7 @@ export default function BusinessCalendarScreen({
       return [...current, id];
     });
   const todayFlag = isToday(selectedDate);
-  const showNow = todayFlag && nowY >= 0 && nowY <= TOTAL_HEIGHT;
+  const showNow = todayFlag && nowY >= 0 && nowY <= totalHeight;
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
@@ -1074,7 +1134,7 @@ export default function BusinessCalendarScreen({
         <TouchableOpacity
           style={styles.syncBtn}
           onPress={() => void handleGoogleSync()}
-          onLongPress={openCalendarSettings}
+          onLongPress={openSettingsModal}
           disabled={syncing}
           activeOpacity={0.8}
         >
@@ -1089,9 +1149,9 @@ export default function BusinessCalendarScreen({
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.calendarTargetBtn}
-          onPress={openCalendarSettings}
+          onPress={openSettingsModal}
           disabled={syncing}
-          accessibilityLabel="Takvim senkronizasyon ayarları"
+          accessibilityLabel="Takvim görünüm ayarları"
         >
           <Feather name="more-horizontal" size={17} color={colors.primary} />
         </TouchableOpacity>
@@ -1185,11 +1245,11 @@ export default function BusinessCalendarScreen({
               <View style={{ height: STAFF_HEADER_H, borderBottomWidth: 1, borderColor: colors.border + '40' }} />
 
               {/* Hour labels */}
-              <View style={{ height: TOTAL_HEIGHT, position: 'relative' }}>
+              <View style={{ height: totalHeight, position: 'relative' }}>
                 {Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, i) => (
                   <Text
                     key={START_HOUR + i}
-                    style={[styles.hourLabel, { top: minutesToY(i * 60) - 8 }]}
+                    style={[styles.hourLabel, { top: minutesToY(i * 60, pxPerMin) - 8 }]}
                   >
                     {String(START_HOUR + i).padStart(2, '0')}:00
                   </Text>
@@ -1265,17 +1325,18 @@ export default function BusinessCalendarScreen({
                 </View>
 
                 {/* Grid body */}
-                <View style={{ height: TOTAL_HEIGHT, flexDirection: 'row', position: 'relative' }}>
+                <View style={{ height: totalHeight, flexDirection: 'row', position: 'relative' }}>
 
-                  {/* Hour and half-hour lines */}
-                  {Array.from({ length: (END_HOUR - START_HOUR) * 2 + 1 }, (_, i) => {
-                    const isHour = i % 2 === 0;
+                  {/* Grid lines based on slotInterval */}
+                  {Array.from({ length: Math.floor(TOTAL_MINUTES / slotInterval) + 1 }, (_, i) => {
+                    const minOffset = i * slotInterval;
+                    const isHour = minOffset % 60 === 0;
                     return (
                       <View
                         key={i}
                         style={[
                           styles.gridLine,
-                          { top: minutesToY(i * 30), width: gridWidth },
+                          { top: minutesToY(minOffset, pxPerMin), width: gridWidth },
                           isHour ? styles.gridLineHour : styles.gridLineHalf,
                         ]}
                       />
@@ -1302,11 +1363,12 @@ export default function BusinessCalendarScreen({
                         activeOpacity={1}
                         style={[
                           styles.staffColumn,
+                          { height: totalHeight },
                           idx > 0 && styles.staffColumnBorder,
                         ]}
                         onPress={(e) => {
                           const y = e.nativeEvent.locationY;
-                          const relMin = Math.floor(y / PX_PER_MIN / 15) * 15; // snap to 15min
+                          const relMin = Math.floor(y / pxPerMin / slotInterval) * slotInterval; // snap to configured slot interval
                           const totalMin = START_HOUR * 60 + relMin;
                           const hh = String(Math.floor(totalMin / 60)).padStart(2, '0');
                           const mm = String(totalMin % 60).padStart(2, '0');
@@ -1346,6 +1408,7 @@ export default function BusinessCalendarScreen({
                             staffColor={color}
                             onPress={handleApptPress}
                             colWidth={COLUMN_W}
+                            pxPerMin={pxPerMin}
                           />
                         ))}
                       </TouchableOpacity>
@@ -2105,6 +2168,126 @@ export default function BusinessCalendarScreen({
           </View>
         </View>
       </Modal>
+
+      {/* ── Takvim Ayarları Modal (Ufak & Ekran Ortası) ── */}
+      <Modal
+        visible={settingsModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSettingsModalOpen(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalBackdrop}
+          activeOpacity={1}
+          onPress={() => setSettingsModalOpen(false)}
+        >
+          <View
+            style={styles.settingsModalCard}
+            onStartShouldSetResponder={() => true}
+          >
+            {/* Header */}
+            <View style={styles.settingsModalHeader}>
+              <View style={styles.settingsModalTitleRow}>
+                <View style={styles.settingsModalIconBox}>
+                  <Feather name="sliders" size={15} color={colors.primary} />
+                </View>
+                <Text style={styles.settingsModalTitle}>Takvim Ayarları</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setSettingsModalOpen(false)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                style={styles.settingsModalCloseBtn}
+              >
+                <Feather name="x" size={18} color={colors.textTertiary} />
+              </TouchableOpacity>
+            </View>
+
+            {/* 1. Zaman Aralığı */}
+            <View style={styles.settingsSection}>
+              <Text style={styles.settingsSectionLabel}>Zaman Aralığı</Text>
+              <View style={styles.optionsRow}>
+                {([15, 30, 45, 60] as CalendarInterval[]).map((val) => {
+                  const isSelected = tempInterval === val;
+                  return (
+                    <TouchableOpacity
+                      key={val}
+                      style={[
+                        styles.optionChip,
+                        isSelected && styles.optionChipActive,
+                      ]}
+                      onPress={() => setTempInterval(val)}
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        style={[
+                          styles.optionChipText,
+                          isSelected && styles.optionChipTextActive,
+                        ]}
+                      >
+                        {val} dk
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* 2. Grid Boyutu */}
+            <View style={styles.settingsSection}>
+              <Text style={styles.settingsSectionLabel}>Grid Boyutu</Text>
+              <View style={styles.optionsRow}>
+                {[
+                  { id: 'compact', label: 'Kompakt' },
+                  { id: 'normal', label: 'Normal' },
+                  { id: 'spacious', label: 'Geniş' },
+                ].map((item) => {
+                  const isSelected = tempGridSize === item.id;
+                  return (
+                    <TouchableOpacity
+                      key={item.id}
+                      style={[
+                        styles.optionChip,
+                        isSelected && styles.optionChipActive,
+                      ]}
+                      onPress={() => setTempGridSize(item.id as CalendarGridSize)}
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        style={[
+                          styles.optionChipText,
+                          isSelected && styles.optionChipTextActive,
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Kaydet Butonu */}
+            <Button
+              title="Kaydet"
+              onPress={handleSaveSettings}
+              style={{ marginTop: spacing[2] }}
+            />
+
+            {/* Entegrasyonlar bağlantısı */}
+            <TouchableOpacity
+              style={styles.settingsIntegrationsLink}
+              onPress={() => {
+                setSettingsModalOpen(false);
+                router.push('/business-panel/entegrasyonlar');
+              }}
+            >
+              <Text style={styles.settingsIntegrationsText}>
+                Senkronizasyon & Entegrasyonlar →
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </View>
   );
 }
@@ -2403,7 +2586,6 @@ const styles = StyleSheet.create({
   // Staff column
   staffColumn: {
     width: COLUMN_W,
-    height: TOTAL_HEIGHT,
     position: 'relative',
   },
   staffColumnBorder: {
@@ -3023,5 +3205,106 @@ const styles = StyleSheet.create({
     fontSize: fontSize.sm,
     fontWeight: fontWeight.bold as any,
     color: colors.white,
+  },
+
+  // ── Takvim Ayarları Modal (ufak, ekran ortası) ──
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: spacing[4],
+  },
+  settingsModalCard: {
+    width: '100%',
+    maxWidth: 320,
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing[4],
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    elevation: 8,
+    borderWidth: 1,
+    borderColor: colors.border + '30',
+  },
+  settingsModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing[3],
+    paddingBottom: spacing[2],
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border + '25',
+  },
+  settingsModalTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+  },
+  settingsModalIconBox: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary + '14',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  settingsModalTitle: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.bold as any,
+    color: colors.textPrimary,
+  },
+  settingsModalCloseBtn: {
+    padding: 4,
+  },
+  settingsSection: {
+    marginBottom: spacing[3],
+  },
+  settingsSectionLabel: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold as any,
+    color: colors.textSecondary,
+    marginBottom: spacing[2],
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  optionsRow: {
+    flexDirection: 'row',
+    gap: spacing[2],
+  },
+  optionChip: {
+    flex: 1,
+    paddingVertical: 9,
+    paddingHorizontal: 2,
+    borderRadius: radius.md,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  optionChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  optionChipText: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold as any,
+    color: colors.textPrimary,
+  },
+  optionChipTextActive: {
+    color: colors.white,
+  },
+  settingsIntegrationsLink: {
+    marginTop: spacing[2],
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  settingsIntegrationsText: {
+    fontSize: fontSize.xs,
+    color: colors.textTertiary,
+    textDecorationLine: 'underline',
   },
 });
