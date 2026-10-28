@@ -18,7 +18,8 @@ export function startWaitlistJob(): void {
     return;
   }
 
-  cron.schedule('*/30 * * * *', () => {
+  // 08:00 ile 23:59 arasında diğer cron'larla aynı dakikalarda (*/20) çalışır; gece DB'yi uyutur.
+  cron.schedule('*/20 8-23 * * *', () => {
     void expireStaleOffers()
       .then(({ expired }) => {
         if (expired > 0) console.log(`[bekleme-listesi] ${expired} teklifin suresi doldu`);
@@ -26,7 +27,9 @@ export function startWaitlistJob(): void {
       .catch((error) => {
         console.error('[bekleme-listesi] Hata:', error);
       });
+  }, {
+    timezone: 'Europe/Istanbul',
   });
 
-  console.log('[bekleme-listesi] Zamanlandi: 30 dakikada bir');
+  console.log('[bekleme-listesi] Zamanlandı: 08:00-23:00 arası her 20 dakikada');
 }

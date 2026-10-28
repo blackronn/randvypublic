@@ -84,6 +84,8 @@ export function startSubscriptionJob(): void {
   cron.schedule('0 1 * * *', () => {
     void expireSubscriptions();
     void sendExpiryWarnings();
+  }, {
+    timezone: 'Europe/Istanbul',
   });
 
   console.log('[subscription-job] Zamanlandı: her gün 01:00');

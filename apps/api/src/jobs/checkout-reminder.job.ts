@@ -88,12 +88,14 @@ export function startCheckoutReminderJob(): void {
     return;
   }
 
-  // Her saatin başında çalış
-  cron.schedule('0 * * * *', () => {
+  // 09:00 ile 23:00 arasında saat başlarında çalışır (dakika :00 diğer cron'larla ortak); gece DB'yi uyutur.
+  cron.schedule('0 9-23 * * *', () => {
     void checkPendingCheckouts().catch((err) => {
       console.error('[checkout-reminder] Hata:', err);
     });
+  }, {
+    timezone: 'Europe/Istanbul',
   });
 
-  console.log('[checkout-reminder] Zamanlandı: her saat başı');
+  console.log('[checkout-reminder] Zamanlandı: 09:00-23:00 arası her saat başı');
 }

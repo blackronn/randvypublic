@@ -120,11 +120,14 @@ export function startAppointmentExpireJob() {
     console.error('[appointment-maintenance] İlk çalıştırma hatası:', err);
   });
 
-  cron.schedule('*/5 * * * *', () => {
+  // Mesai saatlerinde (08:00 - 23:59) her 20 dakikada bir çalışır; gece DB'yi uyutur.
+  cron.schedule('*/20 8-23 * * *', () => {
     void runAppointmentMaintenance().catch((err) => {
       console.error('[appointment-maintenance] Cron hatası:', err);
     });
+  }, {
+    timezone: 'Europe/Istanbul',
   });
 
-  console.log('[appointment-maintenance] Job başlatıldı — her 5 dakikada çalışacak');
+  console.log('[appointment-maintenance] Job başlatıldı — 08:00-23:00 arası her 20 dakikada çalışacak');
 }

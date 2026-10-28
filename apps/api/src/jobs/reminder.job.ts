@@ -148,9 +148,12 @@ export function startReminderJob(): void {
     return;
   }
 
-  cron.schedule('*/20 * * * *', () => {
+  // 06:00 ile 22:59 arasında çalışır (06:00'da başlayan job saat 08:00 randevularını kapsar; gece 23:00-06:00 arası durur)
+  cron.schedule('*/20 6-22 * * *', () => {
     void sendTwoHourReminders();
+  }, {
+    timezone: 'Europe/Istanbul',
   });
 
-  console.log('[reminder-job] Zamanlandi: 2 saatlik hatirlatma her 20 dakikada');
+  console.log('[reminder-job] Zamanlandı: 06:00-22:00 arası her 20 dakikada');
 }
