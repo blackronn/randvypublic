@@ -28,7 +28,7 @@ customersRouter.get(
     param('businessId').isUUID(),
     query('search').optional().isString(),
     query('page').optional().isInt({ min: 1 }),
-    query('limit').optional().isInt({ min: 1, max: 100 }),
+    query('limit').optional().isInt({ min: 1, max: 2000 }),
   ],
   validateRequest,
   asyncHandler(async (req, res) => {
@@ -39,7 +39,7 @@ customersRouter.get(
     const canSeeContact = canViewCustomerContact(scope);
     const search = (req.query.search as string | undefined)?.trim();
     const page  = parseInt((req.query.page  as string | undefined) ?? '1');
-    const limit = parseInt((req.query.limit as string | undefined) ?? '50');
+    const limit = parseInt((req.query.limit as string | undefined) ?? '1500');
     const skip  = (page - 1) * limit;
 
     // Telefon/e-posta uzerinden ARAMA da bir okuma yoludur: yanittan alani
