@@ -78,6 +78,11 @@ export const forgotPasswordValidator = [
   body('email').isEmail().withMessage('Gecerli bir e-posta adresi girin').normalizeEmail(),
 ];
 
+export const resendVerificationValidator = [
+  body('email').isEmail().withMessage('Gecerli bir e-posta adresi girin').normalizeEmail(),
+  body('channel').optional().isIn(['email', 'whatsapp']).withMessage('Gecersiz iletim kanali'),
+];
+
 export const resetPasswordValidator = [
   body('token').trim().notEmpty().withMessage("Sifirlama token'i zorunludur"),
   body('newPassword')

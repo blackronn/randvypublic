@@ -15,7 +15,7 @@ const NAV = [
   { href: '/account/notifications', label: 'Bildirimler', icon: Bell },
 ];
 
-export default function AccountLayout({ children }: { children: React.ReactNode }) {
+export default function AccountLayout({ children }: { children: React.ReactNode }): React.JSX.Element | null {
   const router = useRouter();
   const pathname = usePathname();
   const { user, isHydrated, isSessionValidated } = useAuthStore();

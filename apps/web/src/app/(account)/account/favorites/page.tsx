@@ -8,7 +8,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Button } from '@/components/ui/Button';
 import type { BusinessListItem } from '@/types';
 
-export default function FavoritesPage() {
+export default function FavoritesPage(): React.JSX.Element {
   const { data, isLoading } = useQuery({
     queryKey: ['favorites'],
     queryFn: () =>

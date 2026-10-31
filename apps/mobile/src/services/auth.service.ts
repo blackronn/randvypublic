@@ -94,10 +94,10 @@ export const authService = {
     });
   },
 
-  async resendVerification(email: string) {
+  async resendVerification(email: string, channel?: 'whatsapp' | 'email') {
     const { data } = await api.post<ApiSuccessResponse<{ message: string }>>(
       '/api/auth/resend-verification',
-      { email },
+      { email, channel },
     );
     return data.data;
   },

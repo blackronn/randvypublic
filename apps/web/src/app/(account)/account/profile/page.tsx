@@ -16,7 +16,7 @@ const schema = z.object({
 });
 type FormData = z.infer<typeof schema>;
 
-export default function ProfilePage() {
+export default function ProfilePage(): React.JSX.Element | null {
   const { user } = useAuthStore();
   const update = useUpdateMe();
   const changePassword = useChangePassword();

@@ -21,6 +21,7 @@ import {
   changePasswordValidator,
   confirmEmailChangeValidator,
   forgotPasswordValidator,
+  resendVerificationValidator,
   loginValidator,
   logoutValidator,
   refreshTokenValidator,
@@ -54,7 +55,7 @@ authRouter.post(
   '/resend-verification',
   resendVerificationIpRateLimiter,
   resendVerificationRateLimiter,
-  forgotPasswordValidator,
+  resendVerificationValidator,
   validateRequest,
   authController.resendVerification,
 );

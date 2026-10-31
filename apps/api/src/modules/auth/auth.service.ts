@@ -254,7 +254,7 @@ export class AuthService {
    * generic mesajı döner (enumeration'a karşı). Sadece doğrulanmamış ve aktif
    * kullanıcılar için gerçekten yeni kod üretir; eski kodlar invalidate edilir.
    */
-  async resendVerification(email: string) {
+  async resendVerification(email: string, channel?: 'whatsapp' | 'email') {
     const user = await prisma.user.findUnique({ where: { email } });
     if (user && !user.isVerified && user.isActive) {
       const otp = generateOtp();
@@ -271,17 +271,25 @@ export class AuthService {
       ]);
       const appUrl = WEB_APP_URL;
       const verificationLink = `${appUrl}/verify-email?token=${otp}&email=${encodeURIComponent(user.email)}`;
-      void notifyVerificationCode({
-        email: user.email,
-        phone: user.phone,
-        firstName: user.firstName,
-        verificationLink,
-        otp,
-      });
+
+      if (channel === 'email') {
+        // Kullanıcı özellikle e-posta istediyse doğrudan e-posta gönder (WhatsApp'ı bekleme)
+        await notifyWelcomeEmail(user.email, user.firstName, verificationLink, otp);
+      } else {
+        void notifyVerificationCode({
+          email: user.email,
+          phone: user.phone,
+          firstName: user.firstName,
+          verificationLink,
+          otp,
+        });
+      }
     }
     return {
       message:
-        'Eğer e-posta adresiniz kayıtlı ve henüz doğrulanmadıysa yeni bir doğrulama kodu gönderdik.',
+        channel === 'email'
+          ? 'Doğrulama kodunu e-posta adresinize gönderdik. Lütfen gelen kutunuzu ve Spam klasörünüzü kontrol edin.'
+          : 'Eğer e-posta adresiniz kayıtlı ve henüz doğrulanmadıysa yeni bir doğrulama kodu gönderdik.',
     };
   }
 

@@ -39,6 +39,8 @@ export default function VerifyEmailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [countdown, setCountdown] = useState(RESEND_COOLDOWN);
+  const [emailCountdown, setEmailCountdown] = useState(0);
+  const [isSendingEmail, setIsSendingEmail] = useState(false);
   const [resendMessage, setResendMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -46,6 +48,12 @@ export default function VerifyEmailScreen() {
     const t = setInterval(() => setCountdown((c) => c - 1), 1000);
     return () => clearInterval(t);
   }, [countdown]);
+
+  useEffect(() => {
+    if (emailCountdown <= 0) return;
+    const t = setInterval(() => setEmailCountdown((c) => c - 1), 1000);
+    return () => clearInterval(t);
+  }, [emailCountdown]);
 
   const { data: pendingBiz, clearPending } = usePendingBusiness();
   const { login } = useAuth();
@@ -102,14 +110,25 @@ export default function VerifyEmailScreen() {
     }
   };
 
-  const handleResend = async () => {
-    if (countdown > 0 || !email) return;
+  const handleResend = async (channel?: 'whatsapp' | 'email') => {
+    if (!email) return;
+    if (channel === 'email' && emailCountdown > 0) return;
+    if (!channel && countdown > 0) return;
+
+    if (channel === 'email') setIsSendingEmail(true);
+    setResendMessage(null);
     try {
-      const result = await authService.resendVerification(email);
+      const result = await authService.resendVerification(email, channel);
       setResendMessage(result.message);
-      setCountdown(RESEND_COOLDOWN);
+      if (channel === 'email') {
+        setEmailCountdown(RESEND_COOLDOWN);
+      } else {
+        setCountdown(RESEND_COOLDOWN);
+      }
     } catch (err) {
       setResendMessage(getApiError(err).message);
+    } finally {
+      if (channel === 'email') setIsSendingEmail(false);
     }
   };
 
@@ -125,24 +144,39 @@ export default function VerifyEmailScreen() {
           showsVerticalScrollIndicator={false}
         >
           <AuthScreenHeader
-            title="Hesabini Dogrula"
-            subtitle="Hesabini aktiflestirmek icin kodu gir"
+            title="Hesabını Doğrula"
+            subtitle="Hesabını aktifleştirmek için kodu gir"
           />
           {displayPhone ? (
             <Text style={styles.info}>
               Doğrulama kodunu{' '}
               <Text style={styles.contactBold}>{displayPhone}</Text>{' '}
-              numarasına WhatsApp ile gönderdik. WhatsApp ile ulaştırılamazsa kodu{' '}
-              <Text style={styles.contactBold}>{displayEmail}</Text>{' '}
-              adresine e-posta ile gönderiyoruz.
+              numaralı hattına WhatsApp üzerinden ilettik.
             </Text>
           ) : (
             <Text style={styles.info}>
-              Doğrulama kodunu{' '}
-              <Text style={styles.contactBold}>{displayEmail}</Text>{' '}
-              adresine gönderdik.
+              Doğrulama kodunu kayıt sırasında verdiğin cep telefonuna WhatsApp üzerinden ilettik.
             </Text>
           )}
+
+          <View style={styles.emailFallbackCard}>
+            <Text style={styles.emailFallbackTitle}>
+              ✉️ WhatsApp kullanmıyor musun ya da mesaj gelmedi mi?
+            </Text>
+            <Button
+              title={
+                isSendingEmail
+                  ? 'E-posta Gönderiliyor…'
+                  : emailCountdown > 0
+                  ? `E-posta Gönderildi (${emailCountdown}s)`
+                  : `E-posta ile Kod Al (${displayEmail})`
+              }
+              variant="outline"
+              size="sm"
+              onPress={() => handleResend('email')}
+              disabled={emailCountdown > 0 || isSendingEmail}
+            />
+          </View>
 
           <OtpInput value={otp} onChange={setOtp} error={error ?? undefined} />
 
@@ -159,10 +193,10 @@ export default function VerifyEmailScreen() {
           <View style={styles.resendWrap}>
             <Button
               title={
-                countdown > 0 ? `Kodu Tekrar Gönder (${countdown}s)` : 'Kodu Tekrar Gönder'
+                countdown > 0 ? `WhatsApp ile Tekrar Gönder (${countdown}s)` : 'WhatsApp ile Tekrar Gönder'
               }
               variant="ghost"
-              onPress={handleResend}
+              onPress={() => handleResend('whatsapp')}
               disabled={countdown > 0}
               fullWidth
             />
@@ -187,9 +221,25 @@ const styles = StyleSheet.create({
     fontSize: fontSize.md,
     color: colors.textSecondary,
     lineHeight: 24,
-    marginBottom: spacing[6],
+    marginBottom: spacing[3],
   },
   contactBold: { color: colors.textPrimary, fontWeight: fontWeight.bold },
+  emailFallbackCard: {
+    backgroundColor: '#fffbeb',
+    borderColor: '#fef3c7',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: spacing[3],
+    marginBottom: spacing[5],
+    alignItems: 'center',
+    gap: spacing[2],
+  },
+  emailFallbackTitle: {
+    fontSize: fontSize.xs,
+    color: '#92400e',
+    fontWeight: fontWeight.medium,
+    textAlign: 'center',
+  },
   verifyBtn: { marginTop: spacing[6], minHeight: 56 },
   resendWrap: { marginTop: spacing[6], gap: spacing[2] },
   resendOk: { fontSize: fontSize.sm, color: colors.success, textAlign: 'center' },

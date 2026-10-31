@@ -31,18 +31,19 @@ function getTwoHourReminderRange(): { start: Date; end: Date } {
 }
 
 async function sendTwoHourReminders(): Promise<void> {
-  console.log('[two-hour-reminder-job] Basliyor...');
+  try {
+    console.log('[two-hour-reminder-job] Basliyor...');
 
-  const { start, end } = getTwoHourReminderRange();
+    const { start, end } = getTwoHourReminderRange();
 
-  const appointments = await prisma.appointment.findMany({
-    where: {
-      status: AppointmentStatus.CONFIRMED,
-      twoHourReminderSentAt: null,
-      startTime: { gte: start, lte: end },
-    },
-    include: {
-      customer: { select: { id: true, phone: true, firstName: true } },
+    const appointments = await prisma.appointment.findMany({
+      where: {
+        status: AppointmentStatus.CONFIRMED,
+        twoHourReminderSentAt: null,
+        startTime: { gte: start, lte: end },
+      },
+      include: {
+        customer: { select: { id: true, phone: true, firstName: true } },
       manualCustomer: { select: { phone: true, firstName: true } },
       business: {
         select: {
@@ -138,7 +139,10 @@ async function sendTwoHourReminders(): Promise<void> {
     }
   }
 
-  console.log('[two-hour-reminder-job] Tamamlandi');
+    console.log('[two-hour-reminder-job] Tamamlandi');
+  } catch (err) {
+    console.error('[two-hour-reminder-job] Genel hata:', err);
+  }
 }
 
 export function startReminderJob(): void {
@@ -150,7 +154,9 @@ export function startReminderJob(): void {
 
   // 06:00 ile 22:59 arasında çalışır (06:00'da başlayan job saat 08:00 randevularını kapsar; gece 23:00-06:00 arası durur)
   cron.schedule('*/20 6-22 * * *', () => {
-    void sendTwoHourReminders();
+    void sendTwoHourReminders().catch((err) => {
+      console.error('[reminder-job] Cron hatası:', err);
+    });
   }, {
     timezone: 'Europe/Istanbul',
   });

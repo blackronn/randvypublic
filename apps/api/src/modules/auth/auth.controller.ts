@@ -68,7 +68,7 @@ export class AuthController {
    * Başarı (200) — güvenlik için her zaman generic mesaj
    */
   resendVerification = asyncHandler(async (req: Request, res: Response) => {
-    const result = await authService.resendVerification(req.body.email);
+    const result = await authService.resendVerification(req.body.email, req.body.channel);
     sendSuccess(res, result);
   });
 

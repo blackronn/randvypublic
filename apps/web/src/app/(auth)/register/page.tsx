@@ -85,7 +85,7 @@ export default function RegisterPage() {
         termsAccepted: true,
         termsVersion: LEGAL.versions.customerTerms,
       });
-      router.push(`/verify-email?email=${encodeURIComponent(data.email)}`);
+      router.push(`/verify-email?email=${encodeURIComponent(data.email)}&phone=${encodeURIComponent(phone)}`);
     } catch (e: any) {
       setApiError(e.response?.data?.message ?? e.response?.data?.error ?? 'Kayıt başarısız');
     }

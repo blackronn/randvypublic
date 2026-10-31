@@ -82,8 +82,8 @@ async function sendExpiryWarnings() {
 export function startSubscriptionJob(): void {
   // Her gün 01:00'de çalışır
   cron.schedule('0 1 * * *', () => {
-    void expireSubscriptions();
-    void sendExpiryWarnings();
+    void expireSubscriptions().catch((err) => console.error('[subscription-job] Expire hatası:', err));
+    void sendExpiryWarnings().catch((err) => console.error('[subscription-job] Warning hatası:', err));
   }, {
     timezone: 'Europe/Istanbul',
   });

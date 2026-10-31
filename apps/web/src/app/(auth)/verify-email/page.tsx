@@ -9,10 +9,20 @@ import { api } from '@/lib/api';
 
 const RESEND_COOLDOWN = 60;
 
+function formatDisplayPhone(p?: string | null): string | null {
+  if (!p) return null;
+  const digits = p.replace(/\D/g, '');
+  const local = digits.length >= 10 ? digits.slice(-10) : digits;
+  if (local.length !== 10) return p;
+  return `+90 ${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6, 8)} ${local.slice(8)}`;
+}
+
 function VerifyEmailInner() {
   const router = useRouter();
   const params = useSearchParams();
   const email = params.get('email') ?? '';
+  const phone = params.get('phone') ?? '';
+  const displayPhone = formatDisplayPhone(phone);
   const urlToken = params.get('token') ?? '';
 
   const [apiError, setApiError] = useState<string | null>(null);
@@ -20,6 +30,8 @@ function VerifyEmailInner() {
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [resendCountdown, setResendCountdown] = useState(RESEND_COOLDOWN);
+  const [emailResendCountdown, setEmailResendCountdown] = useState(0);
+  const [isSendingEmail, setIsSendingEmail] = useState(false);
   const [resendMessage, setResendMessage] = useState<string | null>(null);
   const verify = useVerifyEmail();
 
@@ -32,18 +44,39 @@ function VerifyEmailInner() {
     return () => window.clearInterval(timer);
   }, [resendCountdown]);
 
-  async function resendCode() {
-    if (!email || resendCountdown > 0) return;
+  useEffect(() => {
+    if (emailResendCountdown <= 0) return;
+    const timer = window.setInterval(
+      () => setEmailResendCountdown((current) => Math.max(0, current - 1)),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [emailResendCountdown]);
+
+  async function resendCode(channel?: 'email' | 'whatsapp') {
+    if (!email) return;
+    if (channel === 'email' && emailResendCountdown > 0) return;
+    if (!channel && resendCountdown > 0) return;
+
     setResendMessage(null);
+    if (channel === 'email') setIsSendingEmail(true);
     try {
-      const response = await api.post('/api/auth/resend-verification', { email });
+      const response = await api.post('/api/auth/resend-verification', { email, channel });
       setResendMessage(
         response.data?.data?.message
-          ?? 'Yeni doğrulama kodunu WhatsApp ile, ulaştırılamazsa e-posta ile gönderdik.',
+          ?? (channel === 'email'
+            ? 'Doğrulama kodunu e-posta adresinize gönderdik. Lütfen gelen kutunuzu ve Spam klasörünüzü kontrol edin.'
+            : 'Yeni doğrulama kodunu WhatsApp ile gönderdik.'),
       );
-      setResendCountdown(RESEND_COOLDOWN);
+      if (channel === 'email') {
+        setEmailResendCountdown(RESEND_COOLDOWN);
+      } else {
+        setResendCountdown(RESEND_COOLDOWN);
+      }
     } catch (error: any) {
       setResendMessage(error?.response?.data?.message ?? 'Kod yeniden gönderilemedi. Tekrar dene.');
+    } finally {
+      if (channel === 'email') setIsSendingEmail(false);
     }
   }
 
@@ -123,17 +156,45 @@ function VerifyEmailInner() {
           <path d="m3 7 9 6 9-6" />
         </svg>
       </div>
-      <h1 className="text-2xl font-bold mb-2">Hesabini dogrula</h1>
-      <p className="text-ink-dim text-sm mb-6 leading-relaxed">
-        Doğrulama kodunu<span className="font-medium text-ink"> kayıt sırasında verdiğin cep telefonuna WhatsApp ile gönderdik.</span>
-        WhatsApp ile ulaştırılamazsa kodu{' '}
-        {email ? <span className="font-medium text-ink">{email}</span> : 'kayıtlı e-posta adresine'}{' '}
-        e-posta ile gönderiyoruz. Kodu aşağıya gir.
-      </p>
+      <h1 className="text-2xl font-bold mb-2">Hesabını Doğrula</h1>
+      {displayPhone ? (
+        <p className="text-ink-dim text-sm mb-4 leading-relaxed">
+          Doğrulama kodunu <span className="font-semibold text-ink">{displayPhone}</span> numaralı hattına <span className="font-semibold text-emerald-600">WhatsApp</span> üzerinden ilettik.
+        </p>
+      ) : (
+        <p className="text-ink-dim text-sm mb-4 leading-relaxed">
+          Doğrulama kodunu kayıt sırasında verdiğin cep telefonuna <span className="font-semibold text-emerald-600">WhatsApp</span> üzerinden ilettik.
+        </p>
+      )}
+
+      {/* WhatsApp kullanmıyor musun ya da mesaj gelmedi mi? */}
+      <div className="mb-6 p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-center">
+        <p className="text-xs text-ink-mid mb-2.5 font-medium">
+          ✉️ WhatsApp kullanmıyor musun ya da mesaj gelmedi mi?
+        </p>
+        <button
+          type="button"
+          onClick={() => void resendCode('email')}
+          disabled={!email || emailResendCountdown > 0 || isSendingEmail}
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-white text-ink border border-border-soft hover:bg-slate-50 transition shadow-sm disabled:opacity-50"
+        >
+          {isSendingEmail
+            ? 'E-posta Gönderiliyor…'
+            : emailResendCountdown > 0
+            ? `E-posta Gönderildi (${emailResendCountdown}s)`
+            : `E-posta ile Kod Al (${email || 'e-posta'})`}
+        </button>
+      </div>
 
       {apiError && (
         <div className="p-3 mb-4 bg-red-50 border border-red-200 border-l-4 border-l-danger rounded-lg text-sm text-danger text-left">
           {apiError}
+        </div>
+      )}
+
+      {resendMessage && (
+        <div className="p-3 mb-4 bg-emerald-50 border border-emerald-200 border-l-4 border-l-emerald-500 rounded-lg text-sm text-emerald-800 text-left">
+          {resendMessage}
         </div>
       )}
 
@@ -164,7 +225,7 @@ function VerifyEmailInner() {
       </form>
 
       <p className="mt-5 text-sm text-ink-dim">
-        Kod gelmedi mi? WhatsApp mesajlarını ve e-postandaki{' '}
+        WhatsApp mesajlarını ve e-postandaki{' '}
         <span className="text-ink-mid">Spam / Önemsiz</span> klasörünü kontrol et.
       </p>
       <Button
@@ -173,13 +234,12 @@ function VerifyEmailInner() {
         fullWidth
         className="mt-2"
         disabled={!email || resendCountdown > 0}
-        onClick={() => void resendCode()}
+        onClick={() => void resendCode('whatsapp')}
       >
         {resendCountdown > 0
-          ? `Kodu Tekrar Gönder (${resendCountdown}s)`
-          : 'Kodu Tekrar Gönder'}
+          ? `WhatsApp ile Kodu Tekrar Gönder (${resendCountdown}s)`
+          : 'WhatsApp ile Kodu Tekrar Gönder'}
       </Button>
-      {resendMessage && <p className="mt-2 text-sm text-ink-dim">{resendMessage}</p>}
       <p className="mt-3 text-sm text-ink-dim">
         <Link href="/login" className="text-primary font-medium hover:underline">
           Giriş sayfasına dön

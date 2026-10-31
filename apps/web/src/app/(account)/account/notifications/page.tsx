@@ -12,7 +12,7 @@ interface Notification {
   createdAt: string;
 }
 
-export default function NotificationsPage() {
+export default function NotificationsPage(): React.JSX.Element {
   const { data, isLoading } = useQuery({
     queryKey: ['notifications'],
     queryFn: () =>
