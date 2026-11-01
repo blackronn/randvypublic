@@ -21,10 +21,11 @@ async function checkPendingCheckouts(): Promise<void> {
       status: AppointmentStatus.CONFIRMED,
       endTime: { lte: thirtyMinAgo, gte: sixHoursAgo },
       checkout: { is: null }, // checkout yok
+      business: { checkoutReminderEnabled: true },
       // reminderSentAt benzeri bir alan yok → spam önlemek için data tracking yapacağız
     },
     include: {
-      business: { select: { id: true, name: true, ownerId: true } },
+      business: { select: { id: true, name: true, ownerId: true, checkoutReminderEnabled: true } },
       customer: { select: { firstName: true, lastName: true } },
       service:  { select: { name: true } },
       services: {

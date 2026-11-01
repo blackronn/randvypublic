@@ -30,6 +30,7 @@ export interface OwnedBusinessSummary {
   /** `/api/auth/me` işletme kaydını `include` ile döndüğü için bu bayraklar da gelir. */
   whatsappConfirmationEnabled?: boolean;
   whatsappReminderEnabled?: boolean;
+  checkoutReminderEnabled?: boolean;
 }
 
 interface MeResponse {

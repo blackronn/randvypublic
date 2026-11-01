@@ -552,6 +552,7 @@ export class BusinessesService {
       coverUrl?: string | null;
       whatsappConfirmationEnabled?: boolean;
       whatsappReminderEnabled?: boolean;
+      checkoutReminderEnabled?: boolean;
       cancellationMinHours?: number;
       slotIntervalMinutes?: number;
     },
@@ -591,8 +592,8 @@ export class BusinessesService {
     // after'da olur ve degismemis deger "degisti" diye kaydedilirdi.
     const updatableKeys = [
       'name', 'description', 'phone', 'email', 'website', 'avatarUrl', 'coverUrl',
-      'whatsappConfirmationEnabled', 'whatsappReminderEnabled', 'cancellationMinHours',
-      'slotIntervalMinutes',
+      'whatsappConfirmationEnabled', 'whatsappReminderEnabled', 'checkoutReminderEnabled',
+      'cancellationMinHours', 'slotIntervalMinutes',
     ] as const;
     const sentKeys = updatableKeys.filter((k) => data[k] !== undefined);
     const previous = sentKeys.length > 0
@@ -602,6 +603,7 @@ export class BusinessesService {
             name: true, description: true, phone: true, email: true, website: true,
             avatarUrl: true, coverUrl: true,
             whatsappConfirmationEnabled: true, whatsappReminderEnabled: true,
+            checkoutReminderEnabled: true,
             cancellationMinHours: true,
             slotIntervalMinutes: true,
           },
@@ -620,6 +622,7 @@ export class BusinessesService {
         ...(data.coverUrl !== undefined && { coverUrl: data.coverUrl }),
         ...(data.whatsappConfirmationEnabled !== undefined && { whatsappConfirmationEnabled: data.whatsappConfirmationEnabled }),
         ...(data.whatsappReminderEnabled !== undefined && { whatsappReminderEnabled: data.whatsappReminderEnabled }),
+        ...(data.checkoutReminderEnabled !== undefined && { checkoutReminderEnabled: data.checkoutReminderEnabled }),
         ...(data.cancellationMinHours !== undefined && { cancellationMinHours: data.cancellationMinHours }),
         ...(data.slotIntervalMinutes !== undefined && { slotIntervalMinutes: data.slotIntervalMinutes }),
       },

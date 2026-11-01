@@ -220,6 +220,7 @@ export const BUSINESS_PROFILE_AUDIT_FIELDS = [
   'coverUrl',
   'whatsappConfirmationEnabled',
   'whatsappReminderEnabled',
+  'checkoutReminderEnabled',
   'categoryId',
   'googleReviewUrl',
   'isActive',

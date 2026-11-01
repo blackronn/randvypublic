@@ -109,6 +109,7 @@ export default function IntegrationsPage() {
   const [autoConfirm, setAutoConfirm] = useState(false);
   const [whatsappConfirmation, setWhatsappConfirmation] = useState(false);
   const [whatsappReminder, setWhatsappReminder] = useState(false);
+  const [checkoutReminder, setCheckoutReminder] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -145,7 +146,8 @@ export default function IntegrationsPage() {
   useEffect(() => {
     setWhatsappConfirmation(summary?.whatsappConfirmationEnabled === true);
     setWhatsappReminder(summary?.whatsappReminderEnabled === true);
-  }, [summary?.whatsappConfirmationEnabled, summary?.whatsappReminderEnabled]);
+    setCheckoutReminder(summary?.checkoutReminderEnabled !== false);
+  }, [summary?.whatsappConfirmationEnabled, summary?.whatsappReminderEnabled, summary?.checkoutReminderEnabled]);
 
   // Google dönüşünde callback `?googleCalendar=...` ekler; durumu tazeleyip bildir.
   useEffect(() => {
@@ -182,12 +184,17 @@ export default function IntegrationsPage() {
     }
   };
 
-  const toggleWhatsApp = async (
-    key: 'whatsappConfirmationEnabled' | 'whatsappReminderEnabled',
+  const toggleBusinessSetting = async (
+    key: 'whatsappConfirmationEnabled' | 'whatsappReminderEnabled' | 'checkoutReminderEnabled',
     next: boolean,
   ) => {
     if (!businessId) return;
-    const setter = key === 'whatsappConfirmationEnabled' ? setWhatsappConfirmation : setWhatsappReminder;
+    const setter =
+      key === 'whatsappConfirmationEnabled'
+        ? setWhatsappConfirmation
+        : key === 'whatsappReminderEnabled'
+        ? setWhatsappReminder
+        : setCheckoutReminder;
     setter(next);
     setSaving(key);
     setError(null);
@@ -268,7 +275,7 @@ export default function IntegrationsPage() {
       )}
 
       <p className="text-xs font-bold text-ink-dim tracking-wide mb-2">RANDEVU</p>
-      <div className="bg-white rounded-xl border border-border-soft overflow-hidden">
+      <div className="bg-white rounded-xl border border-border-soft overflow-hidden divide-y divide-border-soft">
         <Row
           icon={<Check size={18} />}
           title="Randevuları otomatik onayla"
@@ -279,6 +286,19 @@ export default function IntegrationsPage() {
               checked={autoConfirm}
               onChange={(next) => void toggleAutoConfirm(next)}
               disabled={busy || staffQuery.isLoading || !myStaff}
+            />
+          }
+        />
+        <Row
+          icon={<Bell size={18} />}
+          title="Randevu sonrası bildirimi"
+          subtitle="Randevu bittiğinde adisyon/tahsilat almayı hatırlatan bildirim gönderilir"
+          right={
+            <Toggle
+              label="Randevu sonrası bildirimi"
+              checked={checkoutReminder}
+              onChange={(next) => void toggleBusinessSetting('checkoutReminderEnabled', next)}
+              disabled={busy || !can(PERMISSIONS.SETTINGS_MANAGE)}
             />
           }
         />
@@ -300,7 +320,7 @@ export default function IntegrationsPage() {
             <Toggle
               label="Randevu onay mesajı"
               checked={whatsappConfirmation}
-              onChange={(next) => void toggleWhatsApp('whatsappConfirmationEnabled', next)}
+              onChange={(next) => void toggleBusinessSetting('whatsappConfirmationEnabled', next)}
               disabled={!whatsappAvailable || busy}
             />
           }
@@ -314,7 +334,7 @@ export default function IntegrationsPage() {
             <Toggle
               label="Randevu hatırlatma mesajı"
               checked={whatsappReminder}
-              onChange={(next) => void toggleWhatsApp('whatsappReminderEnabled', next)}
+              onChange={(next) => void toggleBusinessSetting('whatsappReminderEnabled', next)}
               disabled={!whatsappAvailable || busy}
             />
           }

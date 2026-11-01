@@ -52,6 +52,7 @@ export const updateBusinessValidator = [
   body('coverUrl').optional({ values: 'null' }).custom(isAllowedStoredImageUrl),
   body('whatsappConfirmationEnabled').optional().isBoolean(),
   body('whatsappReminderEnabled').optional().isBoolean(),
+  body('checkoutReminderEnabled').optional().isBoolean(),
   body('cancellationMinHours').optional().isInt({ min: 1, max: 72 }).withMessage('İptal süresi 1 ile 72 saat arasında olmalıdır'),
   body('slotIntervalMinutes').optional().isInt({ min: 5, max: 120 }).withMessage('Randevu aralığı 5 ile 120 dakika arasında olmalıdır'),
 ];

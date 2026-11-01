@@ -18,6 +18,7 @@ export interface OwnedBusiness {
   slotIntervalMinutes?: number;
   whatsappConfirmationEnabled?: boolean;
   whatsappReminderEnabled?: boolean;
+  checkoutReminderEnabled?: boolean;
   category?: { id: string; name: string; slug: string };
   address?: {
     street: string;

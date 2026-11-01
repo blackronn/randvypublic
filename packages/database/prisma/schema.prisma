@@ -325,6 +325,7 @@ model Business {
   autoConfirmAppointments Boolean @default(false) @map("auto_confirm_appointments")
   whatsappConfirmationEnabled Boolean @default(false) @map("whatsapp_confirmation_enabled")
   whatsappReminderEnabled     Boolean @default(false) @map("whatsapp_reminder_enabled")
+  checkoutReminderEnabled     Boolean @default(true)  @map("checkout_reminder_enabled")
   cancellationMinHours        Int     @default(2)     @map("cancellation_min_hours")
   slotIntervalMinutes         Int     @default(15)    @map("slot_interval_minutes")
 

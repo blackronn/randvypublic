@@ -93,6 +93,7 @@ function EntegrasyonlarScreen() {
   const [autoConfirm, setAutoConfirm] = useState(false);
   const [whatsappConfirmation, setWhatsappConfirmation] = useState(false);
   const [whatsappReminder, setWhatsappReminder] = useState(false);
+  const [checkoutReminder, setCheckoutReminder] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
 
   /**
@@ -193,7 +194,8 @@ function EntegrasyonlarScreen() {
   useEffect(() => {
     setWhatsappConfirmation(business?.whatsappConfirmationEnabled === true);
     setWhatsappReminder(business?.whatsappReminderEnabled === true);
-  }, [business?.whatsappConfirmationEnabled, business?.whatsappReminderEnabled]);
+    setCheckoutReminder(business?.checkoutReminderEnabled !== false);
+  }, [business?.whatsappConfirmationEnabled, business?.whatsappReminderEnabled, business?.checkoutReminderEnabled]);
 
   const { data: calendar, refetch: refetchCalendar } = useApiQuery<CalendarStatus>(
     ['biz-calendar-status', businessId],
@@ -225,12 +227,17 @@ function EntegrasyonlarScreen() {
     }
   };
 
-  const toggleWhatsApp = async (
-    key: 'whatsappConfirmationEnabled' | 'whatsappReminderEnabled',
+  const toggleBusinessSetting = async (
+    key: 'whatsappConfirmationEnabled' | 'whatsappReminderEnabled' | 'checkoutReminderEnabled',
     next: boolean,
   ) => {
     if (!businessId) return;
-    const setter = key === 'whatsappConfirmationEnabled' ? setWhatsappConfirmation : setWhatsappReminder;
+    const setter =
+      key === 'whatsappConfirmationEnabled'
+        ? setWhatsappConfirmation
+        : key === 'whatsappReminderEnabled'
+        ? setWhatsappReminder
+        : setCheckoutReminder;
     setter(next);
     setSaving(key);
     try {
@@ -312,6 +319,21 @@ function EntegrasyonlarScreen() {
               />
             }
           />
+          <View style={s.divider} />
+          <Row
+            icon="bell"
+            title="Randevu sonrası bildirimi"
+            subtitle="Randevu bittiğinde adisyon/tahsilat almayı hatırlatan bildirim gönderilir"
+            right={
+              <Switch
+                value={checkoutReminder}
+                onValueChange={(next) => void toggleBusinessSetting('checkoutReminderEnabled', next)}
+                disabled={saving !== null || !canManageSettings}
+                trackColor={{ false: colors.border, true: colors.primaryLight }}
+                thumbColor={checkoutReminder ? colors.primary : colors.outline}
+              />
+            }
+          />
         </View>
 
         <Text style={s.section}>MESAJ BİLDİRİMLERİ</Text>
@@ -324,7 +346,7 @@ function EntegrasyonlarScreen() {
             right={
               <Switch
                 value={whatsappConfirmation}
-                onValueChange={(next) => void toggleWhatsApp('whatsappConfirmationEnabled', next)}
+                onValueChange={(next) => void toggleBusinessSetting('whatsappConfirmationEnabled', next)}
                 disabled={!whatsappAvailable || saving !== null}
                 trackColor={{ false: colors.border, true: colors.primaryLight }}
                 thumbColor={whatsappConfirmation ? colors.primary : colors.outline}
@@ -340,7 +362,7 @@ function EntegrasyonlarScreen() {
             right={
               <Switch
                 value={whatsappReminder}
-                onValueChange={(next) => void toggleWhatsApp('whatsappReminderEnabled', next)}
+                onValueChange={(next) => void toggleBusinessSetting('whatsappReminderEnabled', next)}
                 disabled={!whatsappAvailable || saving !== null}
                 trackColor={{ false: colors.border, true: colors.primaryLight }}
                 thumbColor={whatsappReminder ? colors.primary : colors.outline}
