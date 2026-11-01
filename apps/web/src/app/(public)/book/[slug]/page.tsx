@@ -1090,6 +1090,7 @@ function ConfirmStep({
 }) {
   const start = new Date(startTime);
   const [fallbackEmail, setFallbackEmail] = useState('');
+  const [emailCardOpen, setEmailCardOpen] = useState(false);
 
   /**
    * ONAY BUTONU FORMU GORMEDEN BASILIYOR.
@@ -1412,14 +1413,30 @@ function ConfirmStep({
                     />
                   </div>
 
-                  {/* WhatsApp ulaşmadıysa / E-posta ile Kod Al Kartı */}
-                  <div className="p-3.5 bg-surface-subtle/80 border border-border-soft rounded-xl text-left space-y-2">
-                    <div className="flex items-start gap-2.5">
-                      <span className="text-base leading-none mt-0.5">✉️</span>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-semibold text-ink">
+                  {/* WhatsApp ulaşmadı mı? Tıklanabilir Açılır Buton ve Kart */}
+                  <div className="rounded-xl border border-border-soft bg-surface-subtle/80 overflow-hidden text-left transition-all">
+                    <button
+                      type="button"
+                      onClick={() => setEmailCardOpen((prev) => !prev)}
+                      className="w-full p-3 flex items-center justify-between gap-2.5 text-left hover:bg-surface-subtle transition-colors focus:outline-none cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-base leading-none">✉️</span>
+                        <span className="text-xs font-semibold text-ink">
                           {emailSentTo ? 'Kodu E-postana Gönderdik' : 'WhatsApp kodu ulaşmadı mı?'}
-                        </p>
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 text-[11px] font-medium text-primary shrink-0">
+                        <span>{(emailCardOpen || !!emailSentTo) ? 'Gizle' : 'E-posta ile Kod Al'}</span>
+                        <ChevronDown
+                          size={14}
+                          className={cn('transition-transform duration-200', (emailCardOpen || !!emailSentTo) && 'rotate-180')}
+                        />
+                      </div>
+                    </button>
+
+                    {(emailCardOpen || !!emailSentTo) && (
+                      <div className="px-3.5 pb-3.5 pt-1 border-t border-border-soft/60 space-y-2.5">
                         <p className="text-[11px] text-ink-dim leading-snug">
                           {emailSentTo ? (
                             <>Gelen kutunu (ve spam klasörünü) kontrol et. Kodu yukarıdaki alana girerek randevunu tamamla.</>
@@ -1427,43 +1444,43 @@ function ConfirmStep({
                             <>WhatsApp bildirimi gelmediyse e-posta adresini girerek kodu e-postana alabilirsin.</>
                           )}
                         </p>
-                      </div>
-                    </div>
 
-                    {!emailSentTo ? (
-                      <div className="space-y-1.5 pt-0.5">
-                        <div className="flex flex-col sm:flex-row gap-2">
-                          <input
-                            type="email"
-                            placeholder="E-posta adresin"
-                            value={fallbackEmail}
-                            onChange={(e) => {
-                              setFallbackEmail(e.target.value);
-                              if (emailError) onClearEmailError();
-                            }}
-                            className="flex-1 p-2 text-xs bg-white rounded-lg border border-border-soft focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/20"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => onSendEmailOtp(fallbackEmail)}
-                            disabled={emailLoading || !fallbackEmail.trim()}
-                            className="px-3.5 py-2 text-xs font-semibold text-white bg-primary hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors whitespace-nowrap"
-                          >
-                            {emailLoading ? 'Gönderiliyor...' : 'E-posta ile Kod Al'}
-                          </button>
-                        </div>
-                        {emailError && <p className="text-[11px] text-danger">{emailError}</p>}
-                      </div>
-                    ) : (
-                      <div className="pt-1 flex items-center justify-between text-[11px]">
-                        <span className="text-emerald-700 font-medium">✓ Kod e-postaya iletildi</span>
-                        <button
-                          type="button"
-                          onClick={onResetEmailSent}
-                          className="text-primary hover:underline font-medium"
-                        >
-                          Farklı e-posta dene
-                        </button>
+                        {!emailSentTo ? (
+                          <div className="space-y-1.5 pt-0.5">
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <input
+                                type="email"
+                                placeholder="E-posta adresin"
+                                value={fallbackEmail}
+                                onChange={(e) => {
+                                  setFallbackEmail(e.target.value);
+                                  if (emailError) onClearEmailError();
+                                }}
+                                className="flex-1 p-2 text-xs bg-white rounded-lg border border-border-soft focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/20"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => onSendEmailOtp(fallbackEmail)}
+                                disabled={emailLoading || !fallbackEmail.trim()}
+                                className="px-3.5 py-2 text-xs font-semibold text-white bg-primary hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                              >
+                                {emailLoading ? 'Gönderiliyor...' : 'E-posta ile Kod Al'}
+                              </button>
+                            </div>
+                            {emailError && <p className="text-[11px] text-danger">{emailError}</p>}
+                          </div>
+                        ) : (
+                          <div className="pt-1 flex items-center justify-between text-[11px]">
+                            <span className="text-emerald-700 font-medium">✓ Kod e-postaya iletildi</span>
+                            <button
+                              type="button"
+                              onClick={onResetEmailSent}
+                              className="text-primary hover:underline font-medium cursor-pointer"
+                            >
+                              Farklı e-posta dene
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
