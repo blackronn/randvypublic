@@ -13,6 +13,7 @@ import {
 import {
   guestBookingRateLimiter,
   guestOtpConfirmRateLimiter,
+  guestOtpEmailRateLimiter,
   guestOtpIpRateLimiter,
   guestOtpPhoneRateLimiter,
 } from '../../middleware/security-rate-limit.js';
@@ -54,6 +55,17 @@ appointmentsRouter.post(
   ],
   validateRequest,
   appointmentsController.requestGuestOtp,
+);
+
+appointmentsRouter.post(
+  '/guest/resend-email-otp',
+  guestOtpEmailRateLimiter,
+  [
+    body('verificationId').isUUID(),
+    body('email').trim().isEmail().normalizeEmail(),
+  ],
+  validateRequest,
+  appointmentsController.resendGuestEmailOtp,
 );
 
 appointmentsRouter.post(

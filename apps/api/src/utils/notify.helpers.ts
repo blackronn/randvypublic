@@ -4,6 +4,7 @@ import {
   buildIcsEvent,
   emailChangedSecurityEmail,
   emailChangeCodeEmail,
+  guestAppointmentOtpEmail,
   passwordResetEmail,
   sendEmail,
   welcomeEmail,
@@ -16,6 +17,16 @@ import {
 import { notificationsService } from '../modules/notifications/notifications.service.js';
 import type { NotificationType, Prisma } from '@prisma/client';
 import { formatIstanbulDateTR, formatIstanbulTimeTR } from './time.js';
+
+export async function notifyGuestAppointmentOtpEmail(
+  email: string,
+  firstName: string,
+  businessName: string,
+  code: string,
+): Promise<void> {
+  const tpl = guestAppointmentOtpEmail(firstName, businessName, code);
+  await sendEmail({ to: email, subject: tpl.subject, html: tpl.html });
+}
 
 export async function notifyWelcomeEmail(
   email: string,

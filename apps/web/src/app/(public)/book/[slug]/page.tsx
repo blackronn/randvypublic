@@ -153,6 +153,33 @@ export default function BookingPage() {
   // olabilir, o durumda "gonderildi" demek yanlis beklenti yaratirdi.
   const [sentCouponCode, setSentCouponCode] = useState<string | null>(null);
   const [guestSubmitting, setGuestSubmitting] = useState(false);
+  const [emailSentTo, setEmailSentTo] = useState<string | null>(null);
+  const [emailLoading, setEmailLoading] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
+
+  const handleSendEmailOtp = async (email: string) => {
+    if (!guestVerificationId) return;
+    const trimmed = email.trim();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setEmailError('Geçerli bir e-posta adresi girin');
+      return;
+    }
+    setEmailLoading(true);
+    setEmailError(null);
+    try {
+      const { data } = await api.post('/api/appointments/guest/resend-email-otp', {
+        verificationId: guestVerificationId,
+        email: trimmed,
+      });
+      const sentEmail = data?.data?.email ?? trimmed;
+      setEmailSentTo(sentEmail);
+      setGuestEmail(sentEmail);
+    } catch (err: any) {
+      setEmailError(err.response?.data?.message ?? err.response?.data?.error ?? 'E-posta kodu gönderilemedi');
+    } finally {
+      setEmailLoading(false);
+    }
+  };
 
   // Misafir randevu başarı ekranı (giriş yapmadan alındığında onay göster)
   const [done, setDone] = useState<null | {
@@ -470,10 +497,15 @@ export default function BookingPage() {
             guestFullName={guestFullName}
             guestCountryCode={guestCountryCode}
             guestPhone={guestPhone}
-            guestEmail={guestEmail}
             guestOtp={guestOtp}
             guestOtpSent={!!guestVerificationId}
             sentCouponCode={sentCouponCode}
+            emailSentTo={emailSentTo}
+            emailLoading={emailLoading}
+            emailError={emailError}
+            onSendEmailOtp={handleSendEmailOtp}
+            onResetEmailSent={() => setEmailSentTo(null)}
+            onClearEmailError={() => setEmailError(null)}
             onGuestChange={(field, value) => {
               if (field === 'fullName') setGuestFullName(value);
               if (field === 'countryCode') {
@@ -486,11 +518,15 @@ export default function BookingPage() {
                 setGuestCountryCode(cleaned);
                 setGuestVerificationId(null);
                 setGuestOtp('');
+                setEmailSentTo(null);
+                setEmailError(null);
               }
               if (field === 'phone') {
                 setGuestPhone(formatLocalPhone(value, guestCountryCode));
                 setGuestVerificationId(null);
                 setGuestOtp('');
+                setEmailSentTo(null);
+                setEmailError(null);
               }
               if (field === 'email') setGuestEmail(value);
               if (field === 'otp') setGuestOtp(value.replace(/\D/g, '').slice(0, 6));
@@ -1010,7 +1046,8 @@ function ConfirmStep({
   onToggleExtraService, onBack, onConfirm, loading, error,
   couponCode, couponPreview, couponChecking, couponError, onCouponChange, onApplyCoupon,
   isLoggedIn, guestMode, onToggleGuest,
-  guestFullName, guestCountryCode, guestPhone, guestEmail, guestOtp, guestOtpSent, sentCouponCode, onGuestChange,
+  guestFullName, guestCountryCode, guestPhone, guestOtp, guestOtpSent, sentCouponCode, onGuestChange,
+  emailSentTo, emailLoading, emailError, onSendEmailOtp, onResetEmailSent, onClearEmailError,
 }: {
   business: { name: string };
   service: BusinessService;
@@ -1039,14 +1076,20 @@ function ConfirmStep({
   guestFullName: string;
   guestCountryCode: string;
   guestPhone: string;
-  guestEmail: string;
   guestOtp: string;
   guestOtpSent: boolean;
   /** Dogrulama istegiyle GERCEKTEN giden kod; gitmediyse null. */
   sentCouponCode: string | null;
+  emailSentTo: string | null;
+  emailLoading: boolean;
+  emailError: string | null;
+  onSendEmailOtp: (email: string) => void;
+  onResetEmailSent: () => void;
+  onClearEmailError: () => void;
   onGuestChange: (field: 'fullName' | 'countryCode' | 'phone' | 'email' | 'otp', value: string) => void;
 }) {
   const start = new Date(startTime);
+  const [fallbackEmail, setFallbackEmail] = useState('');
 
   /**
    * ONAY BUTONU FORMU GORMEDEN BASILIYOR.
@@ -1349,26 +1392,83 @@ function ConfirmStep({
                 </div>
               </div>
               {guestOtpSent && (
-                <div className="space-y-2">
-                  <p className="text-xs text-ink-dim">WhatsApp ile gelen 6 haneli kodu gir.</p>
-                  <input
-                    ref={guestOtpRef}
-                    placeholder="WhatsApp kodu"
-                    value={guestOtp}
-                    onChange={(e) => onGuestChange('otp', e.target.value)}
-                    inputMode="numeric"
-                    maxLength={6}
-                    className="w-full p-2.5 rounded-md border border-border-soft text-sm tracking-[0.35em] text-center font-semibold placeholder:text-xs placeholder:tracking-normal placeholder:font-normal focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-                  />
+                <div className="space-y-3 pt-1">
+                  <div className="space-y-1.5">
+                    <p className="text-xs text-ink-dim">
+                      {emailSentTo ? (
+                        <>Doğrulama kodunu <strong className="text-ink font-medium">{emailSentTo}</strong> e-posta adresine gönderdik.</>
+                      ) : (
+                        <>WhatsApp ile gelen 6 haneli kodu gir.</>
+                      )}
+                    </p>
+                    <input
+                      ref={guestOtpRef}
+                      placeholder="6 Haneli Kod"
+                      value={guestOtp}
+                      onChange={(e) => onGuestChange('otp', e.target.value)}
+                      inputMode="numeric"
+                      maxLength={6}
+                      className="w-full p-2.5 rounded-md border border-border-soft text-sm tracking-[0.35em] text-center font-semibold placeholder:text-xs placeholder:tracking-normal placeholder:font-normal focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    />
+                  </div>
+
+                  {/* WhatsApp ulaşmadıysa / E-posta ile Kod Al Kartı */}
+                  <div className="p-3.5 bg-surface-subtle/80 border border-border-soft rounded-xl text-left space-y-2">
+                    <div className="flex items-start gap-2.5">
+                      <span className="text-base leading-none mt-0.5">✉️</span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-semibold text-ink">
+                          {emailSentTo ? 'Kodu E-postana Gönderdik' : 'WhatsApp kodu ulaşmadı mı?'}
+                        </p>
+                        <p className="text-[11px] text-ink-dim leading-snug">
+                          {emailSentTo ? (
+                            <>Gelen kutunu (ve spam klasörünü) kontrol et. Kodu yukarıdaki alana girerek randevunu tamamla.</>
+                          ) : (
+                            <>WhatsApp bildirimi gelmediyse e-posta adresini girerek kodu e-postana alabilirsin.</>
+                          )}
+                        </p>
+                      </div>
+                    </div>
+
+                    {!emailSentTo ? (
+                      <div className="space-y-1.5 pt-0.5">
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="email"
+                            placeholder="E-posta adresin"
+                            value={fallbackEmail}
+                            onChange={(e) => {
+                              setFallbackEmail(e.target.value);
+                              if (emailError) onClearEmailError();
+                            }}
+                            className="flex-1 p-2 text-xs bg-white rounded-lg border border-border-soft focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/20"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => onSendEmailOtp(fallbackEmail)}
+                            disabled={emailLoading || !fallbackEmail.trim()}
+                            className="px-3.5 py-2 text-xs font-semibold text-white bg-primary hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors whitespace-nowrap"
+                          >
+                            {emailLoading ? 'Gönderiliyor...' : 'E-posta ile Kod Al'}
+                          </button>
+                        </div>
+                        {emailError && <p className="text-[11px] text-danger">{emailError}</p>}
+                      </div>
+                    ) : (
+                      <div className="pt-1 flex items-center justify-between text-[11px]">
+                        <span className="text-emerald-700 font-medium">✓ Kod e-postaya iletildi</span>
+                        <button
+                          type="button"
+                          onClick={onResetEmailSent}
+                          className="text-primary hover:underline font-medium"
+                        >
+                          Farklı e-posta dene
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
-              <input
-                placeholder="E-posta (opsiyonel)"
-                value={guestEmail}
-                onChange={(e) => onGuestChange('email', e.target.value)}
-                type="email"
-                className="w-full p-2.5 rounded-md border border-border-soft text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-              />
               {/*
                 KVKK m.10: veri elde edilirken aydınlatma zorunlu. Misafir randevuda
                 üyelik sözleşmesi kabulü alınmadığı için metin yalnızca bilgilendirme

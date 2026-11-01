@@ -17,6 +17,11 @@ export class AppointmentsController {
     sendSuccess(res, result, 200, 'Dogrulama kodu gonderildi');
   });
 
+  resendGuestEmailOtp = asyncHandler(async (req: Request, res: Response) => {
+    const result = await appointmentsService.resendGuestOtpViaEmail(req.body);
+    sendSuccess(res, result, 200, 'Doğrulama kodu e-postanıza gönderildi');
+  });
+
   confirmGuestOtp = asyncHandler(async (req: Request, res: Response) => {
     const result = await appointmentsService.confirmGuestOtp(req.body);
     sendSuccess(res, result, 201, 'Randevu olusturuldu');

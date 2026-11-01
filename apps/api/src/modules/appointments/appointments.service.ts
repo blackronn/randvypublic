@@ -30,6 +30,7 @@ import { deliverAppointmentReschedule } from '../../utils/appointment-reschedule
 import {
   dispatchInAppNotification,
   notifyAppointmentCancelled,
+  notifyGuestAppointmentOtpEmail,
 } from '../../utils/notify.helpers.js';
 import {
   appointmentRequestedSMS,
@@ -970,6 +971,69 @@ export class AppointmentsService {
     });
 
     return { verification, otpRequired: true };
+  }
+
+  async resendGuestOtpViaEmail(data: { verificationId: string; email: string }) {
+    const email = data.email?.trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new AppError('Geçerli bir e-posta adresi girin', 422, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const verification = await prisma.guestAppointmentVerification.findUnique({
+      where: { id: data.verificationId },
+    });
+
+    if (
+      !verification
+      || verification.usedAt
+      || verification.expiresAt <= new Date()
+      || verification.attemptCount >= MAX_GUEST_OTP_ATTEMPTS
+    ) {
+      throw new AppError('Geçersiz veya süresi dolmuş doğrulama oturumu', 400, ErrorCodes.VALIDATION_ERROR);
+    }
+
+    const payload = (verification.payload && typeof verification.payload === 'object'
+      ? verification.payload
+      : {}) as Record<string, unknown>;
+
+    const businessId = typeof payload.businessId === 'string' ? payload.businessId : undefined;
+    const firstName = typeof payload.firstName === 'string' ? payload.firstName : 'Müşterimiz';
+
+    const business = businessId
+      ? await prisma.business.findUnique({
+          where: { id: businessId },
+          select: { name: true },
+        })
+      : null;
+
+    const otp = generateGuestOtp();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+    const updatedPayload = {
+      ...payload,
+      email,
+    };
+
+    await prisma.guestAppointmentVerification.update({
+      where: { id: verification.id },
+      data: {
+        token: hashGuestOtp(otp),
+        payload: updatedPayload as unknown as Prisma.InputJsonValue,
+        expiresAt,
+      },
+    });
+
+    await notifyGuestAppointmentOtpEmail(
+      email,
+      firstName,
+      business?.name ?? 'Randvy',
+      otp,
+    );
+
+    return {
+      success: true,
+      email,
+    };
   }
 
   async confirmGuestOtp(data: ConfirmGuestAppointmentInput) {

@@ -73,6 +73,19 @@ export const guestOtpConfirmRateLimiter = rateLimit({
   keyGenerator: (req) => `${ipKey(req)}:${privateRateLimitKey(String(req.body?.verificationId ?? 'unknown'))}`,
 });
 
+export const guestOtpEmailRateLimiter = rateLimit({
+  store: createRateLimitStore('guest-otp-email'),
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: jsonMessage('Bu doğrulama için çok fazla e-posta kodu istendi. Lütfen daha sonra tekrar deneyin.'),
+  keyGenerator: (req) => {
+    const verificationId = String(req.body?.verificationId ?? 'unknown');
+    return `${ipKey(req)}:${privateRateLimitKey(verificationId)}`;
+  },
+});
+
 export const guestBookingRateLimiter = rateLimit({
   store: createRateLimitStore('guest-booking'),
   windowMs: 24 * 60 * 60 * 1000,

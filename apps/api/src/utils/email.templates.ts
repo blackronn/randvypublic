@@ -155,6 +155,24 @@ export function welcomeEmail(
   };
 }
 
+export function guestAppointmentOtpEmail(
+  firstName: string,
+  businessName: string,
+  code: string,
+): { subject: string; html: string } {
+  return {
+    subject: `${escapeHtml(businessName)} — Randevu Doğrulama Kodun: ${code}`,
+    html: shell(
+      'Randevunu Doğrula',
+      `${p(`Merhaba ${strong(firstName)},`)}
+       ${p(`${strong(businessName)} için randevunu tamamlamak üzere aşağıdaki 6 haneli doğrulama kodunu ekrana gir:`)}
+       ${codeBox(code)}
+       ${p('Bu kodu randevu onay ekranına girerek randevunuzu hemen tamamlayabilirsiniz.')}
+       ${muted('Bu randevu talebini siz başlatmadıysanız bu e-postayı dikkate almayınız.')}`,
+    ),
+  };
+}
+
 export function passwordResetEmail(firstName: string, resetLink: string): { subject: string; html: string } {
   return {
     subject: 'Şifre sıfırlama isteği',
