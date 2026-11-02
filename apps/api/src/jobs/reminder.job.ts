@@ -8,6 +8,8 @@ import { customerCanReceivePush } from '../utils/appointment-confirmation.js';
 import { notificationsService } from '../modules/notifications/notifications.service.js';
 import { formatIstanbulDateTR, formatIstanbulTimeTR } from '../utils/time.js';
 import { canUseBusinessWhatsApp } from '../modules/businesses/business-whatsapp-settings.js';
+import { sendEmail } from '../utils/email.service.js';
+import { appointmentReminderEmail } from '../utils/email.templates.js';
 
 function formatDateTR(date: Date): string {
   return formatIstanbulDateTR(date, {
@@ -43,33 +45,63 @@ async function sendTwoHourReminders(): Promise<void> {
         startTime: { gte: start, lte: end },
       },
       include: {
-        customer: { select: { id: true, phone: true, firstName: true } },
-      manualCustomer: { select: { phone: true, firstName: true } },
-      business: {
-        select: {
-          name: true,
-          phone: true,
-          isActive: true,
-          isApproved: true,
-          whatsappReminderEnabled: true,
-          subscription: { select: { status: true, endDate: true } },
+        customer: { select: { id: true, phone: true, firstName: true, email: true } },
+        manualCustomer: { select: { phone: true, firstName: true, email: true } },
+        business: {
+          select: {
+            name: true,
+            phone: true,
+            isActive: true,
+            isApproved: true,
+            whatsappReminderEnabled: true,
+            subscription: { select: { status: true, endDate: true } },
+          },
+        },
+        service: { select: { name: true } },
+        services: {
+          orderBy: { sortOrder: 'asc' },
+          select: { service: { select: { name: true } } },
         },
       },
-      service: { select: { name: true } },
-      services: {
-        orderBy: { sortOrder: 'asc' },
-        select: { service: { select: { name: true } } },
-      },
-    },
-  });
+    });
 
   console.log(`[two-hour-reminder-job] ${appointments.length} randevu bulundu`);
 
   for (const appointment of appointments) {
     try {
       const phone = appointment.customer?.phone ?? appointment.manualCustomer?.phone ?? null;
+      const email = appointment.customer?.email ?? appointment.manualCustomer?.email ?? null;
       const customerName =
         appointment.customer?.firstName ?? appointment.manualCustomer?.firstName ?? 'Musteri';
+
+      const dateStr = formatDateTR(appointment.startTime);
+      const timeStr = formatTimeTR(appointment.startTime);
+      const serviceName = appointment.services.length
+        ? appointment.services.map((service) => service.service.name).join(', ')
+        : appointment.service.name;
+
+      // E-posta doğrulamasını seçen misafir müşterilere hatırlatma doğrudan e-posta ile gider
+      if (appointment.notificationChannel === 'EMAIL' && email) {
+        const tpl = appointmentReminderEmail(
+          customerName,
+          appointment.business.name,
+          dateStr,
+          timeStr,
+          appointment.business.phone ?? '',
+          serviceName,
+        );
+        void sendEmail({
+          to: email,
+          subject: tpl.subject,
+          html: tpl.html,
+        });
+
+        await prisma.appointment.update({
+          where: { id: appointment.id },
+          data: { twoHourReminderSentAt: new Date() },
+        });
+        continue;
+      }
 
       if (!phone) {
         console.log('[two-hour-reminder-job] Telefonu olmayan randevu atlandi:', appointment.id);
@@ -79,12 +111,6 @@ async function sendTwoHourReminders(): Promise<void> {
         });
         continue;
       }
-
-      const dateStr = formatDateTR(appointment.startTime);
-      const timeStr = formatTimeTR(appointment.startTime);
-      const serviceName = appointment.services.length
-        ? appointment.services.map((service) => service.service.name).join(', ')
-        : appointment.service.name;
 
       // Push alabilen uygulama kullanıcısına ücretli kanal gönderme.
       const canPush = await customerCanReceivePush(appointment.customer?.id ?? null);

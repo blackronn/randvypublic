@@ -81,6 +81,8 @@ export interface AppointmentConfirmationInput {
   suppressPaidCustomerChannels?: boolean;
   /** Manuel işletme randevularında push'a ek olarak WhatsApp da gönder. */
   sendWhatsAppAlongsidePush?: boolean;
+  /** Müşterinin doğrulandığı ve tercih ettiği kanal ('WHATSAPP' | 'EMAIL') */
+  notificationChannel?: string | null;
 }
 
 /**
@@ -136,6 +138,26 @@ export async function deliverAppointmentConfirmation(
   const cancelLink = buildAppointmentCancelLink(input.appointmentId, input.startTime);
   const fallbackCancelUrl = canPush ? undefined : cancelLink?.url;
 
+  // Müşteri kod doğrulamasında e-posta kanalını tercih ettiyse (WhatsApp ulaşmadıysa),
+  // bildirimler de doğrudan e-postasına iletilir, WhatsApp/SMS denenmez.
+  if (input.notificationChannel === 'EMAIL' && input.customerEmail) {
+    await notifyAppointmentConfirmed({
+      customerId: input.customerId,
+      customerEmail: input.customerEmail,
+      customerPhone: input.customerPhone,
+      customerName: input.customerName,
+      businessName: input.businessName,
+      serviceName: input.serviceName,
+      staffName: input.staffName,
+      startTime: input.startTime,
+      endTime: input.endTime,
+      appointmentId: input.appointmentId,
+      skipSms: true,
+      cancelUrl: fallbackCancelUrl,
+    });
+    return;
+  }
+
   // Atlama nedeni LOGLANIR: WhatsApp gitmeyince log tamamen sessiz kaliyordu ve
   // "sablon mu, abonelik mi, push mu" sorusu ancak tahminle cevaplaniyordu.
   // Telefon numarasi yazilmaz; yalnizca randevu kimligi ve neden.
@@ -167,7 +189,7 @@ export async function deliverAppointmentConfirmation(
   };
 
   const sendFallback = async (): Promise<void> => {
-    if (input.customerId && input.customerEmail) {
+    if (input.customerEmail) {
       await notifyAppointmentConfirmed({
         customerId: input.customerId,
         customerEmail: input.customerEmail,

@@ -359,6 +359,7 @@ export interface CreateGuestAppointmentInput {
   notes?: string;
   couponCode?: string | null;
   verificationToken?: string;
+  notificationChannel?: 'WHATSAPP' | 'EMAIL';
 }
 
 export interface ConfirmGuestAppointmentInput {
@@ -883,6 +884,7 @@ export class AppointmentsService {
           endTime,
           appointmentId: appointment.id,
           suppressPaidCustomerChannels: options.source === 'mobile',
+          notificationChannel: appointment.notificationChannel,
         });
       });
     } else {
@@ -931,6 +933,7 @@ export class AppointmentsService {
       lastName: data.lastName?.trim() || undefined,
       email: data.email?.trim() || undefined,
       notes: data.notes?.trim() || undefined,
+      notificationChannel: 'WHATSAPP',
     } satisfies CreateGuestAppointmentInput;
 
     const existingVerification = await findValidGuestPhoneVerification(phone);
@@ -1012,6 +1015,7 @@ export class AppointmentsService {
     const updatedPayload = {
       ...payload,
       email,
+      notificationChannel: 'EMAIL',
     };
 
     await prisma.guestAppointmentVerification.update({
@@ -1236,12 +1240,19 @@ export class AppointmentsService {
           });
           console.log('[createGuest] Yeni misafir müşteri oluşturuldu:', manualCustomer.id);
         } else {
-          if (shouldRefreshGuestCustomerName(manualCustomer)) {
+          const shouldUpdateName = shouldRefreshGuestCustomerName(manualCustomer);
+          const shouldUpdateEmail = Boolean(data.email?.trim() && !manualCustomer.email);
+          if (shouldUpdateName || shouldUpdateEmail) {
             manualCustomer = await tx.manualCustomer.update({
               where: { id: manualCustomer.id },
               data: {
-                firstName: data.firstName.trim(),
-                lastName: data.lastName?.trim() || null,
+                ...(shouldUpdateName ? {
+                  firstName: data.firstName.trim(),
+                  lastName: data.lastName?.trim() || null,
+                } : {}),
+                ...(shouldUpdateEmail ? {
+                  email: data.email?.trim(),
+                } : {}),
               },
             });
           }
@@ -1271,6 +1282,7 @@ export class AppointmentsService {
             totalPrice: snapshot.totalPrice,
             currency: primaryService.currency,
             status: autoConfirm ? AppointmentStatus.CONFIRMED : AppointmentStatus.PENDING,
+            notificationChannel: data.notificationChannel ?? 'WHATSAPP',
           },
         });
         await tx.appointmentService.createMany({
@@ -1316,7 +1328,7 @@ export class AppointmentsService {
           businessName: business.name,
           businessPhone: appointment.business?.phone ?? null,
           customerId: null,
-          customerEmail: data.email?.trim() || null,
+          customerEmail: data.email?.trim() || appointment.manualCustomer?.email || null,
           customerPhone: guestPhoneE164,
           customerName: data.firstName.trim(),
           serviceName: snapshot.serviceNames,
@@ -1324,6 +1336,7 @@ export class AppointmentsService {
           startTime,
           endTime,
           appointmentId: appointment.id,
+          notificationChannel: appointment.notificationChannel,
         });
       });
     }
@@ -1596,6 +1609,7 @@ export class AppointmentsService {
           // İşletme takvimden manuel eklediyse, ayar açıksa müşterinin
           // telefonuna WhatsApp gönder; bağlı hesap push alıyor olsa da atlama.
           sendWhatsAppAlongsidePush: true,
+          notificationChannel: appointment.notificationChannel,
         });
       });
     }
@@ -1746,6 +1760,7 @@ export class AppointmentsService {
         startTime: updated.startTime,
         endTime: updated.endTime,
         appointmentId: updated.id,
+        notificationChannel: updated.notificationChannel,
       });
     });
 
@@ -1921,6 +1936,7 @@ export class AppointmentsService {
             startTime: updated.startTime,
             cancellationReason,
             sendWhatsAppAlongsidePush: updated.isManual,
+            notificationChannel: updated.notificationChannel,
           });
           return;
         }

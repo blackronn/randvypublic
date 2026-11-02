@@ -66,7 +66,7 @@ export async function notifyEmailChangedSecurity(
 }
 
 export async function notifyAppointmentConfirmed(params: {
-  customerId: string;
+  customerId?: string | null;
   customerEmail: string;
   customerPhone: string | null;
   customerName: string;

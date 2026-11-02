@@ -251,19 +251,22 @@ export function appointmentReminderEmail(
   appointmentDate: string,
   appointmentTime: string,
   businessPhone: string,
+  serviceName?: string,
 ): { subject: string; html: string } {
+  const rows: [string, string][] = [];
+  if (serviceName) rows.push(['Hizmet', serviceName]);
+  rows.push(['Tarih', appointmentDate]);
+  rows.push(['Saat', appointmentTime]);
+  if (businessPhone) rows.push(['İşletme İletişim', businessPhone]);
+
   return {
-    subject: 'Yarın randevun var',
+    subject: safeSubject(`Randevu Hatırlatması — ${businessName}`),
     html: shell(
-      'Yarın randevun var',
+      'Randevunu Hatırlatırız',
       `${p(`Merhaba ${strong(customerName)},`)}
-       ${p(`${strong(businessName)} işletmesinde yarın bir randevun bulunuyor. Unutma!`)}
-       ${detailRows([
-         ['Tarih', appointmentDate],
-         ['Saat', appointmentTime],
-         ['Telefon', businessPhone],
-       ])}
-       ${muted('İptal veya değişiklik için Randvy uygulamasını kullanabilirsin.')}`,
+       ${p(`${strong(businessName)} işletmesindeki randevun yaklaşıyor!`)}
+       ${detailRows(rows)}
+       ${muted('Randevunuza zamanında gelmenizi rica ederiz.')}`,
     ),
   };
 }

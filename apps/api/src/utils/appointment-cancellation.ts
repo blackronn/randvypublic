@@ -17,6 +17,8 @@ export interface AppointmentCancellationInput {
   cancellationReason: string;
   /** İşletmenin takvimden elle oluşturduğu randevularda push olsa da WhatsApp gönder. */
   sendWhatsAppAlongsidePush?: boolean;
+  /** Müşterinin doğrulandığı ve tercih ettiği kanal ('WHATSAPP' | 'EMAIL') */
+  notificationChannel?: string | null;
 }
 
 /**
@@ -47,6 +49,20 @@ export async function deliverAppointmentCancellation(
     year: 'numeric',
   });
   const timeStr = formatIstanbulTimeTR(input.startTime);
+
+  // Müşteri e-posta doğrulamasıyla randevu aldıysa, iptal/ret bildirimi de doğrudan e-postasına gider.
+  if (input.notificationChannel === 'EMAIL' && input.customerEmail) {
+    await notifyAppointmentCancellationContact({
+      recipientEmail: input.customerEmail,
+      recipientPhone: input.customerPhone,
+      recipientName: input.customerName,
+      businessName: input.businessName,
+      appointmentDate: `${dateStr} ${timeStr}`,
+      reason: input.cancellationReason,
+      skipSms: true,
+    });
+    return;
+  }
 
   await confirmationChannel(
     async () => {

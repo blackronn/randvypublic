@@ -1071,6 +1071,7 @@ model Appointment {
   cancellationReason String?           @map("cancellation_reason")
   totalPrice         Decimal           @map("total_price") @db.Decimal(10, 2)
   currency           String            @default("TRY")
+  notificationChannel String?          @default("WHATSAPP") @map("notification_channel")
   reminderSentAt     DateTime?         @map("reminder_sent_at")
   twoHourReminderSentAt DateTime?      @map("two_hour_reminder_sent_at")
   noShowMarkedAt     DateTime?         @map("no_show_marked_at")
