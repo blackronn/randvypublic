@@ -27,6 +27,7 @@ async function checkPendingCheckouts(): Promise<void> {
     include: {
       business: { select: { id: true, name: true, ownerId: true, checkoutReminderEnabled: true } },
       customer: { select: { firstName: true, lastName: true } },
+      manualCustomer: { select: { firstName: true, lastName: true } },
       service:  { select: { name: true } },
       services: {
         orderBy: { sortOrder: 'asc' },
@@ -60,9 +61,10 @@ async function checkPendingCheckouts(): Promise<void> {
   for (const appt of candidates) {
     if (notifiedAppts.has(appt.id)) continue;
 
-    const customerName = appt.customer
-      ? `${appt.customer.firstName} ${appt.customer.lastName}`
-      : 'Müşteri';
+    const customer = appt.customer ?? appt.manualCustomer;
+    const customerName = customer
+      ? `${customer.firstName} ${customer.lastName ?? ''}`.trim()
+      : (appt.walkInName || 'Müşteri');
     const serviceName = appt.services.length
       ? appt.services.map((service) => service.service.name).join(', ')
       : appt.service.name;
