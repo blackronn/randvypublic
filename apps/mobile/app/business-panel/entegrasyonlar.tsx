@@ -231,7 +231,7 @@ function EntegrasyonlarScreen() {
     key: 'whatsappConfirmationEnabled' | 'whatsappReminderEnabled' | 'checkoutReminderEnabled',
     next: boolean,
   ) => {
-    if (!businessId) return;
+    if (!businessId || saving) return;
     const setter =
       key === 'whatsappConfirmationEnabled'
         ? setWhatsappConfirmation
@@ -242,7 +242,16 @@ function EntegrasyonlarScreen() {
     setSaving(key);
     try {
       await api.put(`/api/businesses/${businessId}`, { [key]: next });
-      await qc.invalidateQueries({ queryKey: ['owned-business'] });
+      qc.setQueryData(['auth', 'me', 'business'], (old: any) => {
+        if (!old) return old;
+        const currentBiz = old.ownedBusiness ?? old.data?.ownedBusiness;
+        if (!currentBiz) return old;
+        return {
+          ...old,
+          ownedBusiness: { ...currentBiz, [key]: next },
+        };
+      });
+      await qc.invalidateQueries({ queryKey: ['auth', 'me', 'business'] });
       Toast.show({ type: 'success', text1: 'Ayar kaydedildi' });
     } catch (e: any) {
       setter(!next);
@@ -328,7 +337,7 @@ function EntegrasyonlarScreen() {
               <Switch
                 value={checkoutReminder}
                 onValueChange={(next) => void toggleBusinessSetting('checkoutReminderEnabled', next)}
-                disabled={saving !== null || !canManageSettings}
+                disabled={!canManageSettings}
                 trackColor={{ false: colors.border, true: colors.primaryLight }}
                 thumbColor={checkoutReminder ? colors.primary : colors.outline}
               />
@@ -347,7 +356,7 @@ function EntegrasyonlarScreen() {
               <Switch
                 value={whatsappConfirmation}
                 onValueChange={(next) => void toggleBusinessSetting('whatsappConfirmationEnabled', next)}
-                disabled={!whatsappAvailable || saving !== null}
+                disabled={!whatsappAvailable || !canManageSettings}
                 trackColor={{ false: colors.border, true: colors.primaryLight }}
                 thumbColor={whatsappConfirmation ? colors.primary : colors.outline}
               />
@@ -363,7 +372,7 @@ function EntegrasyonlarScreen() {
               <Switch
                 value={whatsappReminder}
                 onValueChange={(next) => void toggleBusinessSetting('whatsappReminderEnabled', next)}
-                disabled={!whatsappAvailable || saving !== null}
+                disabled={!whatsappAvailable || !canManageSettings}
                 trackColor={{ false: colors.border, true: colors.primaryLight }}
                 thumbColor={whatsappReminder ? colors.primary : colors.outline}
               />
