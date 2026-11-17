@@ -22,8 +22,13 @@ import { colors, fontSize, fontWeight } from '@/constants/theme';
 import { LoadingSpinner } from '@/components/ui';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { PERM, type PermissionKey } from '@/constants/permissions';
+import { useStatusBarAppearance } from '@/hooks/useStatusBarAppearance';
+import {
+  DEFAULT_STATUS_BAR_APPEARANCE,
+  type StatusBarAppearance,
+} from '@/stores/status-bar.store';
 
-import TodayScreen from './_today';
+import TodayScreen, { TODAY_HEADER_GRADIENT } from './_today';
 import CalendarScreen from './_calendar';
 import CustomersScreen from './_musteriler';
 import MenuScreen from './_menu';
@@ -52,6 +57,17 @@ const ALL_TABS: TabDef[] = [
   { key: 'menu', label: 'Menü', icon: 'menu' },
 ];
 
+/**
+ * Sekme basina durum cubugu gorunumu.
+ *
+ * Yalnizca Bugun'un ustu koyu (yesil gradyan): serit de ayni yesile boyanir,
+ * ikonlar aciga doner. Takvim / Musteriler / Menu acik zeminli oldugu icin
+ * listede yok; varsayilan beyaz serit + koyu ikon onlar icin dogru.
+ */
+const PANEL_STATUS_BAR: Partial<Record<PanelTab, StatusBarAppearance>> = {
+  index: { background: TODAY_HEADER_GRADIENT[0], style: 'light' },
+};
+
 export default function BusinessPanelMaster() {
   const insets = useSafeAreaInsets();
   const pagerRef = useRef<PagerView>(null);
@@ -65,7 +81,12 @@ export default function BusinessPanelMaster() {
   );
 
   // URL'den initial tab al (/business-panel?tab=calendar)
-  const params = useLocalSearchParams<{ tab?: string; focusAt?: string; focusNonce?: string }>();
+  const params = useLocalSearchParams<{
+    tab?: string;
+    focusAt?: string;
+    focusNonce?: string;
+    createNonce?: string;
+  }>();
   const initialTabKey = params.tab as PanelTab | undefined;
   const initialIndex = initialTabKey
     ? TABS.findIndex((t) => t.key === initialTabKey)
@@ -125,6 +146,27 @@ export default function BusinessPanelMaster() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTabKey, perm.isLoading]);
 
+  /**
+   * Durum cubugu bildirimi.
+   *
+   * `isFocused` SART: panelin ustune baska bir ekran push edildiginde (Bugun →
+   * Bildirimler) bu ekran mount kalir; bildirim geri cekilmezse yesil serit
+   * beyaz ekranin ustunde kalirdi.
+   */
+  const [isFocused, setIsFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+      return () => setIsFocused(false);
+    }, []),
+  );
+
+  const visibleTab = TABS[currentIndex]?.key;
+  useStatusBarAppearance(
+    (visibleTab && PANEL_STATUS_BAR[visibleTab]) || DEFAULT_STATUS_BAR_APPEARANCE,
+    isFocused,
+  );
+
   const bottomPad = Math.max(insets.bottom, 8);
 
   if (perm.isLoading) return <LoadingSpinner fullScreen message="Yükleniyor..." />;
@@ -146,7 +188,11 @@ export default function BusinessPanelMaster() {
           <View key={t.key} style={styles.page} collapsable={false}>
             {t.key === 'index' && <TodayScreen />}
             {t.key === 'calendar' && (
-              <CalendarScreen focusAt={params.focusAt} focusNonce={params.focusNonce} />
+              <CalendarScreen
+                focusAt={params.focusAt}
+                focusNonce={params.focusNonce}
+                createNonce={params.createNonce}
+              />
             )}
             {t.key === 'musteriler' && <CustomersScreen />}
             {t.key === 'menu' && <MenuScreen />}

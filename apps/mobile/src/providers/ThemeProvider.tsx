@@ -1,4 +1,4 @@
-import * as SecureStore from 'expo-secure-store';
+import { getSecureItem, setSecureItem } from '@/utils/secure-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useColorScheme } from 'react-native';
 import { darkColors, lightColors, type ThemeColors } from '@/constants/theme';
@@ -33,14 +33,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (FORCE_LIGHT_UNTIL_MIGRATION_DONE) return;
-    void SecureStore.getItemAsync(STORAGE_KEY).then((stored) => {
+    void getSecureItem(STORAGE_KEY).then((stored) => {
       if (stored === 'light' || stored === 'dark' || stored === 'system') setPreferenceState(stored);
     });
   }, []);
 
   const setPreference = useCallback(async (next: ThemePreference) => {
     setPreferenceState(next);
-    await SecureStore.setItemAsync(STORAGE_KEY, next);
+    await setSecureItem(STORAGE_KEY, next);
   }, []);
 
   const resolvedTheme: ResolvedTheme = FORCE_LIGHT_UNTIL_MIGRATION_DONE
@@ -53,8 +53,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setPreference,
   }), [preference, resolvedTheme, setPreference]);
 
-  // Durum çubuğu stili tek yerden yönetilir (`StatusBarBackdrop`): çubuğun
-  // arkası her ekranda koyu yeşile boyandığı için ikonlar daima açık renk.
+  // Durum çubuğu tek yerden yönetilir (`StatusBarBackdrop`): zemin ve ikon
+  // rengi görünür ekranın bildirimine göre değişir (`useStatusBarAppearance`),
+  // bildirim yoksa beyaz zemin + koyu ikon.
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

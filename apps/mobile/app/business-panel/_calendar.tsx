@@ -314,11 +314,18 @@ function AppointmentCard({
 export default function BusinessCalendarScreen({
   focusAt,
   focusNonce,
+  createNonce,
 }: {
   /** Odaklanilacak randevunun ISO zamani (Bugun ekranindaki "Siradaki" karti). */
   focusAt?: string;
   /** Ayni randevuya tekrar basildiginda da odaklansin diye her dokunusta degisir. */
   focusNonce?: string;
+  /**
+   * Bugun ekranindaki "+ Yeni" dugmesi bos randevu formunu burada aciyor.
+   * Form bu ekranin icinde yasiyor (openManualSheet); her dokunusta degisen
+   * nonce sayesinde ikinci kez basildiginda da acilir.
+   */
+  createNonce?: string;
 } = {}) {
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -846,6 +853,23 @@ export default function BusinessCalendarScreen({
     setShowCustomerDropdown(false);
     manualSheetRef.current?.expand();
   };
+
+  /**
+   * Bugun ekranindaki "+ Yeni" → bos "Randevu Olustur" formu.
+   *
+   * Pager bu ekrani surekli mount tuttugu icin dogrudan prop ile tetikliyoruz.
+   * Bugun ekrani ayni dokunusta focusAt da gonderiyor; yukarideki focus effect
+   * takvimi bugune getirip 400ms'de saate kaydiriyor. Sheet onun ardindan
+   * acilsin diye 500ms bekliyoruz.
+   */
+  useEffect(() => {
+    if (!createNonce) return;
+    if (!canCreateAppointment) return;
+    const t = setTimeout(() => openManualSheet(), 500);
+    return () => clearTimeout(t);
+    // openManualSheet her render'da yeniden olusuyor; nonce tek tetikleyici.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createNonce, canCreateAppointment]);
 
   const selectExistingCustomer = (c: { id: string; firstName: string; lastName?: string | null; linkedUser?: { id: string } | null }) => {
     // Her zaman manual customer id gönder. Backend linkedUser varsa appointment.customerId'yi
