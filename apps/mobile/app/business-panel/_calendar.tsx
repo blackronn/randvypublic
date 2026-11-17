@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Modal,
   Platform,
   RefreshControl,
@@ -1689,17 +1690,40 @@ export default function BusinessCalendarScreen({
       </AppBottomSheet>
 
       {/* ── Appointment Detail Sheet ── */}
-      <AppBottomSheet ref={detailSheetRef} title="Randevu Detayı" snapPoints={['55%']}>
+      <AppBottomSheet ref={detailSheetRef} title="Randevu Detayı" snapPoints={['60%']}>
         {selectedAppt && (() => {
           const appt = selectedAppt;
           const staffColor = staffColorMap[appt.staff.id] ?? colors.primary;
           const start = new Date(appt.startTime);
           const end = new Date(appt.endTime);
           const name = appointmentDisplayName(appt);
+          const customerPhone = appt.customer?.phone || appt.manualCustomer?.phone;
+          const cleanPhone = customerPhone?.replace(/[^0-9+]/g, '');
           return (
             <View>
               <View style={[styles.detailAccent, { backgroundColor: staffColor }]} />
-              <Text style={styles.detailName}>{name}</Text>
+              <View style={styles.detailHeaderRow}>
+                <View style={styles.detailHeaderNameCol}>
+                  <Text style={styles.detailName}>{name}</Text>
+                  {customerPhone ? (
+                    <Text style={styles.detailPhone}>{customerPhone}</Text>
+                  ) : null}
+                </View>
+                {cleanPhone ? (
+                  <SheetTouchableOpacity
+                    style={styles.callCustomerBtn}
+                    onPress={() => {
+                      void Linking.openURL(`tel:${cleanPhone}`).catch(() => {
+                        Alert.alert('Arama Başlatılamadı', 'Cihazınızda telefon araması başlatılamadı.');
+                      });
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <Feather name="phone-call" size={14} color="#ffffff" />
+                    <Text style={styles.callCustomerBtnText}>Müşteriyi Ara</Text>
+                  </SheetTouchableOpacity>
+                ) : null}
+              </View>
               <Text style={styles.detailService}>
                 {appointmentServiceSummary(appt)}
                 {'\n'}Toplam · {appointmentDurationMinutes(appt)} dk
@@ -1721,6 +1745,12 @@ export default function BusinessCalendarScreen({
                   <Text style={styles.detailIcon}>💰</Text>
                   <Text style={styles.detailText}>₺{appt.totalPrice}</Text>
                 </View>
+                {customerPhone ? (
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailIcon}>📞</Text>
+                    <Text style={styles.detailText}>{customerPhone}</Text>
+                  </View>
+                ) : null}
                 {appt.isManual && (
                   <View style={styles.detailRow}>
                     <Text style={styles.detailIcon}>✏️</Text>
@@ -3106,11 +3136,39 @@ const styles = StyleSheet.create({
 
   // Detail sheet
   detailAccent: { height: 4, borderRadius: 2, marginBottom: spacing[4] },
+  detailHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+    gap: spacing[2],
+  },
+  detailHeaderNameCol: {
+    flex: 1,
+  },
   detailName: {
     fontSize: fontSize.lg,
     fontWeight: fontWeight.bold as any,
     color: colors.textPrimary,
-    marginBottom: 4,
+  },
+  detailPhone: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
+  callCustomerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#10b981',
+    paddingHorizontal: spacing[3],
+    paddingVertical: 7,
+    borderRadius: radius.full,
+  },
+  callCustomerBtnText: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold as any,
+    color: '#ffffff',
   },
   detailService: {
     fontSize: fontSize.sm,
