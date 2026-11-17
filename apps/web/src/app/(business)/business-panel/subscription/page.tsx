@@ -13,7 +13,6 @@ import { cn } from '@/lib/utils';
 import { canRenewSubscription } from '@/lib/subscription-policy';
 import { LEGAL } from '@/lib/legal-info';
 import { LegalDocumentLink } from '@/components/legal/LegalDocumentLink';
-import { PaymentTrustBar } from '@/components/legal/PaymentTrustBar';
 import { parsePaymentReturn, type PaymentCapabilities } from '@/lib/payment-checkout';
 
 type SubStatus = 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'TRIALING';
@@ -149,7 +148,7 @@ export default function SubscriptionPage() {
       setPaymentNotice({
         kind: 'warning',
         title: 'Ödemeniz kontrol ediliyor',
-        message: 'iyzico onayı bekleniyor. Bu işlem 20 saniyeye kadar sürebilir; lütfen sayfayı kapatmayın.',
+        message: 'Ödeme onayı bekleniyor. Bu işlem 20 saniyeye kadar sürebilir; lütfen sayfayı kapatmayın.',
       });
 
       const deadline = Date.now() + PAYMENT_VERIFY_TIMEOUT_MS;
@@ -200,7 +199,7 @@ export default function SubscriptionPage() {
           title: 'Ödeme kontrolü devam ediyor',
           message: lastErrorMessage
             ? `${lastErrorMessage} Yeniden ödeme yapmadan önce birkaç dakika sonra abonelik durumunuzu yenileyin.`
-            : 'iyzico henüz kesin sonuç vermedi. Yeniden ödeme yapmayın; birkaç dakika sonra abonelik durumunuzu yenileyin.',
+            : 'Ödeme sistemi henüz kesin sonuç vermedi. Yeniden ödeme yapmayın; birkaç dakika sonra abonelik durumunuzu yenileyin.',
         });
         router.replace('/business-panel/subscription');
       }
@@ -259,7 +258,7 @@ export default function SubscriptionPage() {
       setPaymentNotice({
         kind: 'warning',
         title: 'Ödeme tekrar deneniyor',
-        message: 'iyzico sonucu geldiğinde abonelik durumunuz otomatik güncellenecek.',
+        message: 'Ödeme sonucu geldiğinde abonelik durumunuz otomatik güncellenecek.',
       });
       await qc.invalidateQueries({ queryKey: ['business-subscription', business.id] });
     } catch (error: unknown) {
@@ -516,7 +515,7 @@ export default function SubscriptionPage() {
 
               <div className="mb-5 rounded-lg border border-border-soft bg-surface-low p-3">
                 <p className="mb-2 text-xs leading-relaxed text-ink-mid">
-                  Seçilen tutar KDV dâhildir. Ödeme {LEGAL.paymentProvider} altyapısı üzerinden alınır.
+                  Seçilen tutar KDV dâhildir.
                 </p>
                 <label className="flex cursor-pointer items-start gap-2.5">
                   <input
@@ -597,7 +596,6 @@ export default function SubscriptionPage() {
               <p className="mt-3 text-center text-xs text-ink-dim">
                 Seçtiğiniz dönem sonunda otomatik yenilenir. İstediğiniz zaman iptal edebilirsiniz.
               </p>
-              <PaymentTrustBar compact className="mt-4" />
             </div>
           )}
 

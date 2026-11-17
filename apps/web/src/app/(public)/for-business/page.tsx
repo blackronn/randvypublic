@@ -136,7 +136,7 @@ const FAQ: { q: string; a: string }[] = [
   {
     q: '1 ay ücretsiz denemeden nasıl yararlanırım?',
     a: '1 ay ücretsiz deneme yalnızca App Store veya Google Play üzerinden abonelik başlatan '
-      + 'uygun yeni aboneler için geçerlidir. Web üzerinden alınan abonelikler iyzico ile '
+      + 'uygun yeni aboneler için geçerlidir. Web üzerinden alınan abonelikler '
       + 'satın alındığı anda ücretli olarak başlar.',
   },
   {
@@ -418,7 +418,7 @@ export default async function ForBusinessPage() {
               uygun yeni aboneler için geçerlidir.
             </p>
             <p className="border-l-2 border-border-soft pl-4 text-sm text-ink-dim">
-              Fiyatlara KDV dâhildir. Ödeme iyzico altyapısıyla güvenle alınır.
+              Fiyatlara KDV dâhildir.
             </p>
             <p className="border-l-2 border-border-soft pl-4 text-sm text-ink-dim">
               İptal edersen ödediğin dönem sonuna kadar kullanmaya devam edersin, kalan günün yanmaz.

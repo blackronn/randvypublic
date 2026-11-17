@@ -2,7 +2,6 @@
 import Link from 'next/link';
 import { LEGAL_PAGES } from '@/lib/legal-info';
 import { RandvyLogo } from '@/components/brand/RandvyLogo';
-import { PaymentTrustBar } from '@/components/legal/PaymentTrustBar';
 
 // Popüler şehir × kategori aramaları — iç linkleme (SEO) + hızlı erişim.
 const POPULAR_SEARCHES: { href: string; label: string }[] = [
@@ -55,10 +54,6 @@ const SOCIAL = [
 export function Footer() {
   return (
     <footer className="border-t border-border-soft bg-white mt-20 print:hidden">
-      <div className="max-w-container mx-auto px-4 sm:px-6 pt-10">
-        <PaymentTrustBar className="mb-8" />
-      </div>
-
       <div className="max-w-container mx-auto px-4 sm:px-6 py-12 grid grid-cols-2 sm:grid-cols-5 gap-8">
         <div className="col-span-2 sm:col-span-1">
           <Link href="/" className="inline-flex">

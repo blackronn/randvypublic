@@ -56,11 +56,11 @@ export default function CookiesPage() {
         otomatik olarak temizlenir.
       </p>
 
-      <h2>3. iyzico Ödeme Sayfası</h2>
+      <h2>3. Güvenli Ödeme Sayfası</h2>
       <p>
-        Ödeme sırasında {LEGAL.paymentProvider} tarafından barındırılan sayfaya yönlendirilebilirsiniz.
+        Ödeme sırasında yetkili ödeme kuruluşu tarafından barındırılan güvenli sayfaya yönlendirilebilirsiniz.
         Bu sayfada ödeme güvenliği, dolandırıcılığın önlenmesi ve mevzuat yükümlülükleri için
-        iyzico&apos;nun zorunlu çerezleri kullanılabilir. Bu kayıtlar ilgili ödeme kuruluşunun kendi politikalarına tabidir.
+        ödeme altyapısının zorunlu çerezleri kullanılabilir. Bu kayıtlar ilgili ödeme kuruluşunun kendi politikalarına tabidir.
       </p>
 
       <h2>4. Yönetim</h2>
