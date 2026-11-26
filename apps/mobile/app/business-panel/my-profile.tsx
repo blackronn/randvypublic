@@ -35,6 +35,11 @@ import {
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { PanelStaff, StaffWorkHour } from '@/types/business-panel';
 import {
+  isCustomInterval,
+  parseCustomInterval,
+  resolveEditableHours,
+} from '@/utils/working-hours';
+import {
   pickAndUploadStaffAvatar,
   deleteStaffAvatar,
 } from '@/utils/avatar-upload';
@@ -129,7 +134,7 @@ export default function MyProfileScreen() {
     `/api/businesses/${businessId}/staff/manage`,
     { enabled: !!businessId },
   );
-  const { data: businessHours } = useApiQuery<StaffWorkHour[]>(
+  const { data: businessHours, isFetched: businessHoursFetched } = useApiQuery<StaffWorkHour[]>(
     ['business-hours', businessId],
     `/api/businesses/${businessId}/hours`,
     { enabled: !!businessId },
@@ -139,14 +144,12 @@ export default function MyProfileScreen() {
   const myRecord = me?.find((s) => s.id === staffId) ?? null;
 
   useEffect(() => {
-    if (!hoursMode || !myRecord || !businessHours || hoursInitialized.current) return;
-    setWorkHours(DAY_ORDER.map((day) =>
-      myRecord.workHours?.find((h) => h.dayOfWeek === day)
-      ?? businessHours.find((h) => h.dayOfWeek === day)
-      ?? { dayOfWeek: day, openTime: '09:00', closeTime: '18:00', isClosed: day === 0 },
-    ));
+    // isFetched: sorgu hata verse de (ör. eski API'de yetki) editor acilsin;
+    // yoksa saat listesi bos kalir ve kullanici hicbir sey duzenleyemezdi.
+    if (!hoursMode || !myRecord || !businessHoursFetched || hoursInitialized.current) return;
+    setWorkHours(resolveEditableHours(DAY_ORDER, myRecord.workHours, businessHours));
     hoursInitialized.current = true;
-  }, [hoursMode, myRecord, businessHours]);
+  }, [hoursMode, myRecord, businessHours, businessHoursFetched]);
 
   // ── Düzenleme aç ──
   const openEdit = () => {
@@ -197,8 +200,8 @@ export default function MyProfileScreen() {
   };
 
   const handleSaveCustomInterval = () => {
-    const value = Number(customInterval);
-    if (!Number.isInteger(value) || value < 5 || value > 240) {
+    const value = parseCustomInterval(customInterval);
+    if (value === null) {
       Toast.show({ type: 'error', text1: '5–240 dakika arasında tam sayı girin' });
       return;
     }
@@ -337,12 +340,12 @@ export default function MyProfileScreen() {
                   <Text style={s.slotChipText}>{opt.label}</Text>
                 </TouchableOpacity>
               ))}
-              <TouchableOpacity style={[s.slotChip, (customIntervalOpen || (myRecord.slotIntervalMinutes != null && ![15, 30, 45, 60].includes(myRecord.slotIntervalMinutes))) && s.slotChipActive]}
+              <TouchableOpacity style={[s.slotChip, (customIntervalOpen || isCustomInterval(myRecord.slotIntervalMinutes)) && s.slotChipActive]}
                 onPress={() => {
                   setCustomInterval(String(myRecord.slotIntervalMinutes ?? 40));
                   setCustomIntervalOpen(true);
                 }}>
-                <Text style={s.slotChipText}>Özel{myRecord.slotIntervalMinutes != null && ![15, 30, 45, 60].includes(myRecord.slotIntervalMinutes) ? ` (${myRecord.slotIntervalMinutes} dk)` : ''}</Text>
+                <Text style={s.slotChipText}>Özel{isCustomInterval(myRecord.slotIntervalMinutes) ? ` (${myRecord.slotIntervalMinutes} dk)` : ''}</Text>
               </TouchableOpacity>
             </View>
             {customIntervalOpen && (
@@ -503,7 +506,7 @@ export default function MyProfileScreen() {
               );
             })}
             <TouchableOpacity
-              style={[s.slotChip, (customIntervalOpen || (myRecord.slotIntervalMinutes != null && ![15, 30, 45, 60].includes(myRecord.slotIntervalMinutes))) && s.slotChipActive]}
+              style={[s.slotChip, (customIntervalOpen || isCustomInterval(myRecord.slotIntervalMinutes)) && s.slotChipActive]}
               onPress={() => {
                 setCustomInterval(String(myRecord.slotIntervalMinutes ?? 40));
                 setCustomIntervalOpen(true);
