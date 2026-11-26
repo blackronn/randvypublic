@@ -17,6 +17,7 @@ import {
   getLocalMinutesFromDate,
 } from '../../utils/time.js';
 import { generateAvailableSlots } from './availability-slots.js';
+import { resolveEffectiveHours } from './effective-hours.js';
 import { canUseBusinessWhatsApp } from './business-whatsapp-settings.js';
 import { resolveCampaignPrice } from '../campaigns/campaign-pricing.js';
 import { turkishSearchVariants } from '../../utils/turkish-search.js';
@@ -688,10 +689,8 @@ export class BusinessesService {
 
   async getHours(businessId: string, userId: string, role: string) {
     await assertBusinessMember(businessId, userId, role);
-    const scope = await resolveViewerScope(businessId, userId, role);
-    // Panelde isletme bilgisi ekraninin bir parcasi (herkese acik sayfa ayri
-    // uctan beslenir), o yuzden gorme anahtari settings.view.
-    assertPermission(scope, STAFF_PERMISSIONS.SETTINGS_VIEW);
+    // Personel kendi saatini işletme varsayılanıyla karşılaştırabilmeli.
+    // Bu uç yalnızca saatleri okur; değiştirme yetkisi updateHours'ta kalır.
     return prisma.businessHour.findMany({
       where: { businessId },
       orderBy: { dayOfWeek: 'asc' },
@@ -845,9 +844,9 @@ export class BusinessesService {
       }
     }
 
-    // Personelin kendi çalışma saati varsa o geçerlidir; yoksa işletmenin çalışma saatine düşer.
-    const effectiveHours = staffWorkHour ?? dayHours;
-    if (!effectiveHours || effectiveHours.isClosed) {
+    // İşletme kapalıysa personel saatleri randevu açamaz; özel saatler açık aralıkla kesişir.
+    const effectiveHours = resolveEffectiveHours(dayHours, staffWorkHour);
+    if (!effectiveHours) {
       return [];
     }
 

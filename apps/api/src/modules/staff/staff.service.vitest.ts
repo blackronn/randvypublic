@@ -17,12 +17,19 @@ const db = vi.hoisted(() => ({
   business: { findUnique: vi.fn() },
   staff: { findFirst: vi.fn(), update: vi.fn(), findUniqueOrThrow: vi.fn() },
   staffService: { deleteMany: vi.fn(), createMany: vi.fn() },
+  staffWorkHour: { findMany: vi.fn(), deleteMany: vi.fn() },
   service: { findMany: vi.fn() },
   section: { findFirst: vi.fn() },
   $transaction: vi.fn(),
 }));
 
 vi.mock('@appointly/database', () => ({ prisma: db }));
+vi.mock('../../lib/business-audit.js', () => ({
+  recordBusinessChange: vi.fn(async () => undefined),
+  resolveAuditActor: vi.fn(() => ({ userId: 'user-sahip' })),
+  hoursSnapshot: vi.fn((hours: unknown) => hours),
+  staffSnapshot: vi.fn((staff: unknown) => staff),
+}));
 vi.mock('../../lib/business-access.js', () => ({
   assertBusinessMember: vi.fn(async () => undefined),
   assertBusinessOwnerOrAdmin: vi.fn(async () => undefined),
@@ -142,7 +149,7 @@ describe('isletme sahibi yetki ekranini her zaman kaydedebilir', () => {
     );
   });
 
-  it('still requires staff.manage when updating another staff member slotIntervalMinutes', async () => {
+  it('rejects staff changing another person\'s slotIntervalMinutes', async () => {
     db.business.findUnique.mockResolvedValue({ ownerId: 'baska-biri' });
     db.staff.findFirst.mockResolvedValue({
       id: 'staff-1',
@@ -156,7 +163,7 @@ describe('isletme sahibi yetki ekranini her zaman kaydedebilir', () => {
       staffService.update(BIZ, 'staff-2', 'user-1', 'STAFF', {
         slotIntervalMinutes: 30,
       }),
-    ).rejects.toThrow(/Personel yönetir/);
+    ).rejects.toMatchObject({ statusCode: 403 });
   });
 
   it('every locked key is enough to reach the permissions screen end-to-end', () => {
@@ -165,5 +172,32 @@ describe('isletme sahibi yetki ekranini her zaman kaydedebilir', () => {
     expect(OWNER_ALWAYS_ALLOWED).toContain(STAFF_PERMISSIONS.STAFF_PERMISSIONS_MANAGE);
     expect(OWNER_ALWAYS_ALLOWED).toContain(STAFF_PERMISSIONS.STAFF_PERMISSIONS_VIEW);
     expect(OWNER_ALWAYS_ALLOWED).toContain(STAFF_PERMISSIONS.STAFF_VIEW);
+  });
+
+  it('rejects owner changing another person\'s appointment-start interval', async () => {
+    sahipKaydi([...OWNER_ALWAYS_ALLOWED, STAFF_PERMISSIONS.STAFF_MANAGE]);
+    await expect(staffService.update(BIZ, 'staff-ismail', OWNER_USER, 'BUSINESS_OWNER', {
+      slotIntervalMinutes: 40,
+    })).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('rejects owner changing another person\'s working hours', async () => {
+    sahipKaydi([...OWNER_ALWAYS_ALLOWED, STAFF_PERMISSIONS.STAFF_HOURS_MANAGE]);
+    await expect(staffService.updateStaffHours(BIZ, 'staff-ismail', OWNER_USER, 'BUSINESS_OWNER', [])).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('allows owner to reset only their own working hours to business inheritance', async () => {
+    sahipKaydi([...OWNER_ALWAYS_ALLOWED]);
+    db.staffWorkHour.findMany.mockResolvedValue([{ staffId: OWNER_STAFF, dayOfWeek: 1, openTime: '09:00', closeTime: '18:00', isClosed: false }]);
+    db.staffWorkHour.deleteMany.mockResolvedValue({ count: 1 });
+    await expect(staffService.resetStaffHours(BIZ, OWNER_STAFF, OWNER_USER, 'BUSINESS_OWNER')).resolves.toEqual([]);
+    expect(db.staffWorkHour.deleteMany).toHaveBeenCalledWith({ where: { staffId: OWNER_STAFF } });
+  });
+
+  it('preserves platform admin ability to maintain staff hours', async () => {
+    sahipKaydi([...OWNER_ALWAYS_ALLOWED]);
+    db.$transaction.mockResolvedValue([]);
+    db.staffWorkHour.findMany.mockResolvedValue([]);
+    await expect(staffService.updateStaffHours(BIZ, 'staff-ismail', OWNER_USER, 'ADMIN', [])).resolves.toEqual([]);
   });
 });

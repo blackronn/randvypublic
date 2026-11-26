@@ -393,6 +393,9 @@ export class StaffService {
     // Personel kendi randevu aralığını (slotIntervalMinutes) değiştiriyorsa da staff.manage aranmaz.
     // Diğer alanlar (ad, soyad, bölüm, aktiflik vb.) her zaman STAFF_MANAGE ister.
     const isSelf = staffId === scope.staffId;
+    if (data.slotIntervalMinutes !== undefined && !isSelf && role !== 'ADMIN') {
+      throw new AppError('Randevu başlangıç aralığını yalnızca personelin kendisi değiştirebilir', 403, ErrorCodes.FORBIDDEN);
+    }
     const yalnizcaYetki =
       data.permissions !== undefined &&
       Object.entries(data).every(([anahtar, deger]) => anahtar === 'permissions' || deger === undefined);
@@ -555,10 +558,9 @@ export class StaffService {
   ) {
     await assertBusinessMember(businessId, userId, role);
     const scope = await resolveViewerScope(businessId, userId, role);
-    // Kendi calisma saatini degistirmek yetki gerektirmez; personel kendi
-    // ayarina her zaman hakimdir. Baskasininki yonetim isidir.
-    if (staffId !== scope.staffId) {
-      assertPermission(scope, STAFF_PERMISSIONS.STAFF_HOURS_MANAGE);
+    // Kişisel çalışma saatlerini yalnızca ilgili kişi değiştirebilir.
+    if (staffId !== scope.staffId && role !== 'ADMIN') {
+      throw new AppError('Çalışma saatlerini yalnızca personelin kendisi değiştirebilir', 403, ErrorCodes.FORBIDDEN);
     }
 
     const existing = await prisma.staff.findFirst({ where: { id: staffId, businessId } });
@@ -596,6 +598,30 @@ export class StaffService {
     });
 
     return nextHours;
+  }
+
+  async resetStaffHours(businessId: string, staffId: string, userId: string, role: string) {
+    await assertBusinessMember(businessId, userId, role);
+    const scope = await resolveViewerScope(businessId, userId, role);
+    if (staffId !== scope.staffId && role !== 'ADMIN') {
+      throw new AppError('Çalışma saatlerini yalnızca personelin kendisi değiştirebilir', 403, ErrorCodes.FORBIDDEN);
+    }
+    const existing = await prisma.staff.findFirst({ where: { id: staffId, businessId } });
+    if (!existing) throw new AppError('Personel bulunamadı', 404, ErrorCodes.NOT_FOUND);
+    const previousHours = await prisma.staffWorkHour.findMany({ where: { staffId } });
+    await prisma.staffWorkHour.deleteMany({ where: { staffId } });
+    await recordBusinessChange({
+      businessId,
+      actor: resolveAuditActor(userId, role, scope),
+      action: 'staff_hours.update',
+      entityType: 'staff_hours',
+      entityId: staffId,
+      entityLabel: `${existing.firstName} ${existing.lastName}`.trim(),
+      before: hoursSnapshot(previousHours),
+      after: hoursSnapshot([]),
+      diff: false,
+    });
+    return [];
   }
 
   /**

@@ -5,7 +5,7 @@
  * - Hangi hizmetleri verdiğini görebilir
  * - Hesap şifresini değiştirebilir (PUT /api/auth/me yok, doğrudan staff update)
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   ScrollView,
@@ -17,7 +17,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import { useQueryClient } from '@tanstack/react-query';
@@ -43,6 +43,9 @@ const DAY_LABELS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'C
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 export default function MyProfileScreen() {
+  const { hours: hoursParam } = useLocalSearchParams<{ hours?: string }>();
+  const router = useRouter();
+  const hoursInitialized = useRef(false);
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const { businessId, staffId } = useOwnedBusiness();
@@ -60,12 +63,15 @@ export default function MyProfileScreen() {
   // Tab ekranları unmount olmaz — focus geldiğinde modu resetle
   useFocusEffect(
     useCallback(() => {
+      hoursInitialized.current = false;
       setEditMode(false);
-      setHoursMode(false);
-    }, []),
+      setHoursMode(hoursParam === '1');
+    }, [hoursParam]),
   );
   const [workHours, setWorkHours] = useState<StaffWorkHour[]>([]);
   const [savingHours, setSavingHours] = useState(false);
+  const [customIntervalOpen, setCustomIntervalOpen] = useState(false);
+  const [customInterval, setCustomInterval] = useState('');
 
   // ── Avatar yükleme ──
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -123,9 +129,24 @@ export default function MyProfileScreen() {
     `/api/businesses/${businessId}/staff/manage`,
     { enabled: !!businessId },
   );
+  const { data: businessHours } = useApiQuery<StaffWorkHour[]>(
+    ['business-hours', businessId],
+    `/api/businesses/${businessId}/hours`,
+    { enabled: !!businessId },
+  );
 
   // Kendi staff kaydını bul
   const myRecord = me?.find((s) => s.id === staffId) ?? null;
+
+  useEffect(() => {
+    if (!hoursMode || !myRecord || !businessHours || hoursInitialized.current) return;
+    setWorkHours(DAY_ORDER.map((day) =>
+      myRecord.workHours?.find((h) => h.dayOfWeek === day)
+      ?? businessHours.find((h) => h.dayOfWeek === day)
+      ?? { dayOfWeek: day, openTime: '09:00', closeTime: '18:00', isClosed: day === 0 },
+    ));
+    hoursInitialized.current = true;
+  }, [hoursMode, myRecord, businessHours]);
 
   // ── Düzenleme aç ──
   const openEdit = () => {
@@ -175,6 +196,16 @@ export default function MyProfileScreen() {
     }
   };
 
+  const handleSaveCustomInterval = () => {
+    const value = Number(customInterval);
+    if (!Number.isInteger(value) || value < 5 || value > 240) {
+      Toast.show({ type: 'error', text1: '5–240 dakika arasında tam sayı girin' });
+      return;
+    }
+    void handleSaveSlotInterval(value);
+    setCustomIntervalOpen(false);
+  };
+
   // ── Müsaitlik toggle ──
   const toggleAvailability = async () => {
     if (!businessId || !staffId) return;
@@ -189,17 +220,15 @@ export default function MyProfileScreen() {
   // ── Çalışma saatleri aç ──
   const openHours = () => {
     if (!myRecord) return;
-    const existing = myRecord.workHours ?? [];
-    setWorkHours(
-      DAY_ORDER.map((day) => {
-        const ex = existing.find((h) => h.dayOfWeek === day);
-        return ex ?? { dayOfWeek: day, openTime: '09:00', closeTime: '18:00', isClosed: day === 0 };
-      }),
-    );
+    hoursInitialized.current = false;
     setHoursMode(true);
   };
 
-  const cancelHours = () => setHoursMode(false);
+  const cancelHours = () => {
+    hoursInitialized.current = false;
+    if (hoursParam === '1') router.back();
+    else setHoursMode(false);
+  };
 
   const updateHour = (idx: number, field: keyof StaffWorkHour, value: string | boolean) =>
     setWorkHours((prev) => prev.map((h, i) => (i === idx ? { ...h, [field]: value } : h)));
@@ -211,9 +240,24 @@ export default function MyProfileScreen() {
       await api.put(`/api/businesses/${businessId}/staff/${staffId}/hours`, { hours: workHours });
       Toast.show({ type: 'success', text1: 'Saatler kaydedildi' });
       void qc.invalidateQueries();
-      setHoursMode(false);
+      cancelHours();
     } catch {
       Toast.show({ type: 'error', text1: 'Kayıt başarısız' });
+    } finally {
+      setSavingHours(false);
+    }
+  };
+
+  const handleResetHours = async () => {
+    if (!businessId || !staffId) return;
+    setSavingHours(true);
+    try {
+      await api.delete(`/api/businesses/${businessId}/staff/${staffId}/hours`);
+      await qc.invalidateQueries({ queryKey: ['business-staff-manage', businessId] });
+      Toast.show({ type: 'success', text1: 'İşletme saatleri varsayılanına dönüldü' });
+      cancelHours();
+    } catch {
+      Toast.show({ type: 'error', text1: 'Varsayılana dönülemedi' });
     } finally {
       setSavingHours(false);
     }
@@ -276,6 +320,40 @@ export default function MyProfileScreen() {
               ))}
             </View>
           </Card>
+          <Card padding="md" style={s.cardGap}>
+            <Text style={s.rowTitle}>Randevu Başlangıç Aralığım</Text>
+            <Text style={s.rowDesc}>Müşterilerin göreceği başlangıç saatleri arasındaki süre.</Text>
+            <View style={s.slotOptionsRow}>
+              {[
+                { label: 'İşletme Varsayılanı', val: null },
+                { label: '15 dk', val: 15 },
+                { label: '30 dk', val: 30 },
+                { label: '45 dk', val: 45 },
+                { label: '60 dk', val: 60 },
+              ].map((opt) => (
+                <TouchableOpacity key={String(opt.val)}
+                  style={[s.slotChip, (myRecord.slotIntervalMinutes ?? null) === opt.val && s.slotChipActive]}
+                  onPress={() => handleSaveSlotInterval(opt.val)}>
+                  <Text style={s.slotChipText}>{opt.label}</Text>
+                </TouchableOpacity>
+              ))}
+              <TouchableOpacity style={[s.slotChip, (customIntervalOpen || (myRecord.slotIntervalMinutes != null && ![15, 30, 45, 60].includes(myRecord.slotIntervalMinutes))) && s.slotChipActive]}
+                onPress={() => {
+                  setCustomInterval(String(myRecord.slotIntervalMinutes ?? 40));
+                  setCustomIntervalOpen(true);
+                }}>
+                <Text style={s.slotChipText}>Özel{myRecord.slotIntervalMinutes != null && ![15, 30, 45, 60].includes(myRecord.slotIntervalMinutes) ? ` (${myRecord.slotIntervalMinutes} dk)` : ''}</Text>
+              </TouchableOpacity>
+            </View>
+            {customIntervalOpen && (
+              <View style={s.slotOptionsRow}>
+                <TextInput value={customInterval} onChangeText={setCustomInterval} keyboardType="number-pad"
+                  placeholder="40 veya 50 dk" style={s.hourInput} />
+                <Button title="Kaydet" onPress={handleSaveCustomInterval} />
+              </View>
+            )}
+          </Card>
+          <Button title="İşletme saatlerini kullan" variant="outline" onPress={handleResetHours} loading={savingHours} />
           <View style={s.btnRow}>
             <Button title="İptal" variant="outline" onPress={cancelHours} style={{ flex: 1 }} />
             <Button
@@ -424,7 +502,29 @@ export default function MyProfileScreen() {
                 </TouchableOpacity>
               );
             })}
+            <TouchableOpacity
+              style={[s.slotChip, (customIntervalOpen || (myRecord.slotIntervalMinutes != null && ![15, 30, 45, 60].includes(myRecord.slotIntervalMinutes))) && s.slotChipActive]}
+              onPress={() => {
+                setCustomInterval(String(myRecord.slotIntervalMinutes ?? 40));
+                setCustomIntervalOpen(true);
+              }}
+              activeOpacity={0.7}
+            >
+              <Text style={s.slotChipText}>Özel</Text>
+            </TouchableOpacity>
           </View>
+          {customIntervalOpen && (
+            <View style={s.slotOptionsRow}>
+              <TextInput
+                value={customInterval}
+                onChangeText={setCustomInterval}
+                keyboardType="number-pad"
+                placeholder="Örn. 40 veya 50 dk"
+                style={s.hourInput}
+              />
+              <Button title="Kaydet" onPress={handleSaveCustomInterval} />
+            </View>
+          )}
         </Card>
 
         {/* Hizmetlerim */}

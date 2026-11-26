@@ -70,6 +70,11 @@ export class StaffController {
     sendSuccess(res, hours, 200, 'Çalışma saatleri güncellendi');
   });
 
+  resetHours = asyncHandler(async (req: Request, res: Response) => {
+    const hours = await staffService.resetStaffHours(req.params.businessId, req.params.staffId, req.user!.userId, req.user!.role);
+    sendSuccess(res, hours, 200, 'İşletme çalışma saatleri varsayılanına dönüldü');
+  });
+
   toggleAvailability = asyncHandler(async (req: Request, res: Response) => {
     const member = await staffService.toggleAvailability(
       req.params.businessId,

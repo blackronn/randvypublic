@@ -383,7 +383,8 @@ export default function MenuScreen() {
         { icon: 'layers', iconBg: '#0891b2', label: 'Kaynaklar', subtitle: 'Oda, kabin ve cihazları tanımla, hizmetlere bağla', href: '/business-panel/kaynaklar', perm: [PERM.RESOURCES_VIEW] },
         { icon: 'tag', iconBg: '#e11d48', label: 'Kampanyalar', subtitle: 'Süreli indirim ve hizmet kampanyaları oluştur', href: '/business-panel/campaigns', perm: [PERM.CAMPAIGNS_MANAGE] },
         { icon: 'percent', iconBg: '#e11d48', label: 'Kuponlar', subtitle: 'İndirim kodu tanımla, adisyonda kullandır', href: '/business-panel/kuponlar', perm: [PERM.COUPONS_VIEW] },
-        { icon: 'clock', iconBg: '#10b981', label: 'Çalışma Saatleri', subtitle: 'Açılış saatlerini ve tatil günlerini ayarla', href: '/business-panel/settings', perm: [PERM.HOURS_MANAGE] },
+        { icon: 'clock', iconBg: '#10b981', label: 'İşletme Çalışma Saatleri', subtitle: 'Salonun açılış ve kapanış saatleri', href: '/business-panel/settings', ownerOnly: true },
+        ...(isOwner ? [{ icon: 'user', iconBg: '#0c8a5c', label: 'Kendi Çalışma Saatlerim', subtitle: 'Kendi saatlerim ve randevu başlangıç aralığım', href: '/business-panel/my-profile?hours=1' } as MenuItem] : []),
         { icon: 'users', iconBg: '#f59e0b', label: 'Personel Yönetimi', subtitle: 'Personel ekle, düzenle ve izinleri yönet', href: '/business-panel/staff', perm: [PERM.STAFF_VIEW] },
         // Buradaki giris YONETICI gorunumu (kurallar, hakedis, odeme). Yalnizca
         // kendi primini goren personel bunu degil, asagidaki "Primim"i gorur.
@@ -412,6 +413,7 @@ export default function MenuScreen() {
             items: [
               // Kendi profili yetkiye bagli degil; herkes kendi bilgisini gorur.
               { icon: 'user', iconBg: '#0c8a5c', label: 'Profilim', subtitle: 'Bio, hizmetler ve çalışma saatlerini düzenle', href: '/business-panel/my-profile' },
+              { icon: 'clock', iconBg: '#10b981', label: 'Kendi Çalışma Saatlerim', subtitle: 'Kendi saatlerim ve randevu başlangıç aralığım', href: '/business-panel/my-profile?hours=1' },
               // Personel yalnizca kendi primini gorur; sunucu ozeti kendi
               // kaydina daraltiyor, kurallar ucu ise 403 donuyor.
               //

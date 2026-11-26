@@ -215,9 +215,14 @@ const NAV_GROUPS: NavGroup[] = [
       },
       {
         href: '/business-panel/settings',
-        label: 'Çalışma Saatleri',
+        label: 'İşletme Çalışma Saatleri',
         icon: Settings,
-        permission: PERMISSIONS.SETTINGS_VIEW,
+        ownerOnly: true,
+      },
+      {
+        href: '/business-panel/settings/own',
+        label: 'Kendi Çalışma Saatlerim',
+        icon: Settings,
       },
       {
         href: '/business-panel/integrations',

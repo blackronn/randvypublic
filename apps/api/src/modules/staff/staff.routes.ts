@@ -70,6 +70,14 @@ staffRouter.put(
   staffController.updateHours,
 );
 
+staffRouter.delete(
+  '/:staffId/hours',
+  authenticate,
+  staffIdParamValidator,
+  validateRequest,
+  staffController.resetHours,
+);
+
 staffRouter.patch(
   '/:staffId/availability',
   authenticate,
