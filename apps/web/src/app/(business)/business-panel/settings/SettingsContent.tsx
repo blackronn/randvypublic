@@ -36,7 +36,7 @@ export function SettingsContent({ personal = false }: { personal?: boolean }): R
   const isSelfStaff = isPersonalView && !!myStaffId;
 
   // Personel ise kendi saatlerini (/staff/:id/hours) çeker, işletme sahibi ise işletme saatlerini (/hours) çeker.
-  const hoursUrl = isSelfStaff
+  const hoursUrl = !business ? '' : isSelfStaff
     ? `/api/businesses/${business!.id}/staff/${myStaffId}/hours`
     : `/api/businesses/${business!.id}/hours`;
 
@@ -144,10 +144,15 @@ export function SettingsContent({ personal = false }: { personal?: boolean }): R
         closeTime: /^\d{2}:\d{2}$/.test(h.closeTime) ? h.closeTime : '18:00',
       }));
       if (isSelfStaff) {
-        await Promise.all([
-          api.put(`/api/businesses/${business.id}/staff/${myStaffId}/hours`, { hours: payload }),
-          api.put(`/api/businesses/${business.id}/staff/${myStaffId}`, { slotIntervalMinutes: slotInterval }),
-        ]);
+        const hoursChanged = payload.some((h) => {
+          const inherited = businessHoursData?.find((x) => x.dayOfWeek === h.dayOfWeek);
+          return !inherited || inherited.isClosed !== h.isClosed || inherited.openTime !== h.openTime || inherited.closeTime !== h.closeTime;
+        });
+        const operations = [api.put(`/api/businesses/${business.id}/staff/${myStaffId}`, { slotIntervalMinutes: slotInterval })];
+        if ((data?.length ?? 0) > 0 || hoursChanged) {
+          operations.push(api.put(`/api/businesses/${business.id}/staff/${myStaffId}/hours`, { hours: payload }));
+        }
+        await Promise.all(operations);
         await Promise.all([
           qc.invalidateQueries({ queryKey: ['staff-manage', business.id] }),
           qc.invalidateQueries({ queryKey: ['hours', business.id, myStaffId] }),
@@ -274,7 +279,7 @@ export function SettingsContent({ personal = false }: { personal?: boolean }): R
         </p>
       </div>
 
-      {isLoading ? (
+      {isLoading || (isSelfStaff && !businessHoursData) ? (
         <div className="space-y-2">{[...Array(7)].map((_, i) => <Skeleton key={i} className="h-14" />)}</div>
       ) : (
         <div className="bg-white rounded-xl border border-border-soft">

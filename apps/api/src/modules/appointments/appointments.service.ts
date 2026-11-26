@@ -23,6 +23,7 @@ import {
   resolveViewerScope,
 } from '../../lib/staff-permissions.js';
 import { normalizeCouponCode } from '../coupons/coupon-policy.js';
+import { resolveEffectiveHours } from '../businesses/effective-hours.js';
 import { canViewCustomerContact, stripCustomerContact } from '../../lib/customer-visibility.js';
 import { deliverAppointmentConfirmation } from '../../utils/appointment-confirmation.js';
 import { deliverAppointmentCancellation } from '../../utils/appointment-cancellation.js';
@@ -661,9 +662,11 @@ export class AppointmentsService {
   private validateWorkingHours(
     startTime: Date,
     endTime: Date,
-    hours: { openTime: string; closeTime: string; isClosed: boolean } | null,
+    staffHours: { openTime: string; closeTime: string; isClosed: boolean } | null,
+    businessHours: { openTime: string; closeTime: string; isClosed: boolean } | null,
   ) {
-    if (!hours || hours.isClosed) {
+    const hours = resolveEffectiveHours(businessHours, staffHours);
+    if (!hours) {
       throw new AppError('İşletme bu gün kapalı', 400, ErrorCodes.BAD_REQUEST);
     }
 
@@ -743,7 +746,7 @@ export class AppointmentsService {
         : null,
     ]);
 
-    this.validateWorkingHours(startTime, endTime, staffWorkHour ?? dayHours);
+    this.validateWorkingHours(startTime, endTime, staffWorkHour, dayHours);
     await this.validateTimeOff(data.businessId, data.staffId, startTime, endTime);
 
     const appointment = await prisma.$transaction(
@@ -1187,7 +1190,7 @@ export class AppointmentsService {
           })
         : null,
     ]);
-    this.validateWorkingHours(startTime, endTime, staffWorkHour ?? dayHours);
+    this.validateWorkingHours(startTime, endTime, staffWorkHour, dayHours);
     await this.validateTimeOff(data.businessId, data.staffId, startTime, endTime);
 
     const fullName = `${data.firstName.trim()} ${(data.lastName ?? '').trim()}`.trim();

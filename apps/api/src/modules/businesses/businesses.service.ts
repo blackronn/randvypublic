@@ -1,6 +1,6 @@
 import { prisma } from '@appointly/database';
 import { AppointmentPackageUsageStatus, AppointmentStatus, UserRole } from '@prisma/client';
-import { assertBusinessMember, getBusinessOrThrow } from '../../lib/business-access.js';
+import { assertBusinessMember, assertBusinessOwnerOrAdmin, getBusinessOrThrow } from '../../lib/business-access.js';
 import {
   STAFF_PERMISSIONS,
   assertPermission,
@@ -563,6 +563,9 @@ export class BusinessesService {
     await assertBusinessMember(businessId, userId, role);
     const scope = await resolveViewerScope(businessId, userId, role);
     assertPermission(scope, STAFF_PERMISSIONS.SETTINGS_MANAGE);
+    if (data.slotIntervalMinutes !== undefined) {
+      await assertBusinessOwnerOrAdmin(businessId, userId, role);
+    }
 
     const changesWhatsAppPreferences =
       data.whatsappConfirmationEnabled !== undefined
@@ -704,6 +707,7 @@ export class BusinessesService {
     hours: BusinessHourInput[],
     slotIntervalMinutes?: number,
   ) {
+    await assertBusinessOwnerOrAdmin(businessId, userId, role);
     await assertBusinessMember(businessId, userId, role);
     const scope = await resolveViewerScope(businessId, userId, role);
     assertPermission(scope, STAFF_PERMISSIONS.HOURS_MANAGE);

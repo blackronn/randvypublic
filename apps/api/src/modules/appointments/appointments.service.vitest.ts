@@ -6,7 +6,18 @@ import {
   resolveBusinessAppointmentImage,
   shouldRefreshGuestCustomerName,
   shouldAutoConfirmAppointment,
+  appointmentsService,
 } from './appointments.service.js';
+
+describe('booking write working-hour guard', () => {
+  it('rejects a booking when business is closed despite personal hours being open', () => {
+    const start = new Date('2026-11-27T10:00:00Z');
+    const end = new Date('2026-11-27T10:30:00Z');
+    const closedBusiness = { openTime: '09:00', closeTime: '21:00', isClosed: true };
+    const openStaff = { openTime: '09:00', closeTime: '18:00', isClosed: false };
+    expect(() => (appointmentsService as any).validateWorkingHours(start, end, openStaff, closedBusiness)).toThrow();
+  });
+});
 
 describe('appointment auto-confirm policy', () => {
   it('auto-confirms when the assigned staff enabled auto-confirm', () => {

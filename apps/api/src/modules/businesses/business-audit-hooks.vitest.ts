@@ -74,13 +74,13 @@ describe('updateHours audit hook', () => {
     errorSpy.mockRestore();
   });
 
-  it('marks an active staff member as STAFF', async () => {
+  it('rejects staff changes to business hours even when hours.manage was granted', async () => {
     db.staff.findFirst.mockResolvedValue({
       id: 'staff-1', businessId: BIZ, userId: 'user-personel', isActive: true,
       permissions: ['hours.manage'],
     });
-    await businessesService.updateHours(BIZ, 'user-personel', 'STAFF', input);
-    expect(db.businessAuditLog.create.mock.calls[0]![0].data.actorRole).toBe('STAFF');
+    await expect(businessesService.updateHours(BIZ, 'user-personel', 'STAFF', input)).rejects.toMatchObject({ statusCode: 403 });
+    expect(db.businessAuditLog.create).not.toHaveBeenCalled();
   });
 });
 
