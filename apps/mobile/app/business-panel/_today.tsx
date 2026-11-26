@@ -949,17 +949,6 @@ export default function TodayScreen() {
                                   <TouchableOpacity
                                     activeOpacity={0.8}
                                     style={[s.actionBtn, s.actionCall]}
-                                    onPress={() => {
-                                      router.push('/business-panel/appointments');
-                                    }}
-                                  >
-                                    <Feather name="rotate-cw" size={13} color="#15211d" />
-                                    <Text style={s.actionCallText}>Tekrar Randevu</Text>
-                                  </TouchableOpacity>
-
-                                  <TouchableOpacity
-                                    activeOpacity={0.8}
-                                    style={[s.actionBtn, s.actionCall]}
                                     onPress={() => handleCall(item.customerPhone)}
                                   >
                                     <Feather name="phone" size={13} color="#15211d" />
