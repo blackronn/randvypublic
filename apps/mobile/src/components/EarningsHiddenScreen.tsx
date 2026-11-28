@@ -21,10 +21,6 @@ export function EarningsHiddenScreen({ title }: { title: string }) {
           <Feather name="eye-off" size={26} color={colors.textTertiary} />
         </View>
         <Text style={styles.title}>Kazanç tutarları gizli</Text>
-        <Text style={styles.desc}>
-          Kayıtlarınız silinmedi. Profilim → &quot;Kazancımı göster&quot; ile tekrar
-          açtığınızda geçmiş kayıtlar olduğu gibi görünür.
-        </Text>
         <Button
           title="Profilim'e git"
           variant="outline"
@@ -53,10 +49,4 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border + '55',
   },
   title: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-  desc: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
 });
