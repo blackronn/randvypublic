@@ -10,6 +10,7 @@ import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } 
 import { Feather } from '@expo/vector-icons';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { EarningsHiddenScreen } from '@/components/EarningsHiddenScreen';
 import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type PaymentMethod } from '@/constants/payment';
@@ -58,7 +59,7 @@ function Section({
 }
 
 function KasaRaporuScreen() {
-  const { businessId } = useOwnedBusiness();
+  const { businessId, showEarnings } = useOwnedBusiness();
   const [range, setRange] = useState<DateRangeValue>(() => initialRange('today'));
 
   const { data, isLoading, error, refetch, isRefetching } = useApiQuery<CashReport>(
@@ -67,6 +68,8 @@ function KasaRaporuScreen() {
     { enabled: !!businessId },
   );
 
+  // Kisinin "Kazancimi goster" tercihi kapaliysa tutarlar hic cizilmez.
+  if (!showEarnings) return <EarningsHiddenScreen title="Kasa Raporu" />;
   if (isLoading) return <LoadingSpinner fullScreen />;
 
   return (

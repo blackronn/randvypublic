@@ -19,6 +19,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { EarningsHiddenScreen } from '@/components/EarningsHiddenScreen';
 import { getDateFnsLocale } from '@/i18n';
 import { api } from '@/services/api';
 import { Button, Card, EmptyState, Input, LoadingSpinner, ScreenHeader } from '@/components/ui';
@@ -72,7 +73,7 @@ type Tab = 'rules' | 'summary';
 
 // ─── Ana ekran ───────────────────────────────────────────────────────────────
 function PrimScreen() {
-  const { businessId } = useOwnedBusiness();
+  const { businessId, showEarnings } = useOwnedBusiness();
   // Ekran `commissions.view.own` ile aciliyor. Kural sekmesi, personel
   // filtresi ve odeme kaydi ayri anahtarlara bagli; bunlar olmadan ekran
   // yalnizca kisinin kendi prim ozetini gosterir.
@@ -87,6 +88,8 @@ function PrimScreen() {
 
   // Kurallar ucu yetkisiz personelde 403 doner; sekmeyi hic gostermiyoruz.
   const tab: Tab = canViewRules ? selectedTab : 'summary';
+
+  if (!showEarnings) return <EarningsHiddenScreen title="Prim" />;
 
   return (
     <View style={s.root}>

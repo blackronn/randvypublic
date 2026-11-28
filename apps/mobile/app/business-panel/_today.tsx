@@ -140,13 +140,13 @@ export default function TodayScreen() {
   const qc = useQueryClient();
 
   // İşletme bilgisi ve yetkiler
-  const { business, refetch: rBusiness } = useOwnedBusiness();
+  const { business, showEarnings, refetch: rBusiness } = useOwnedBusiness();
   const businessId = business?.id;
   const businessName = business?.name || 'Randvy İşletme';
-  // Isletme ayari: tutarlar 0 gosterilsin mi? (businesses.hide_earned_revenue)
-  // Tek bir kutuyu gizlemek yetmez — ayni ekranda gun toplamlari ve kart
-  // fiyatlari da para gosteriyor, hepsi ayni bayraga bagli.
-  const hideAmounts = business?.hideEarnedRevenue === true;
+  // Kisinin kendi "Kazancimi goster" tercihi (Profilim). Kapaliyken tutarlar
+  // 0 gosterilir: "•••" gizlendigini belli eder, 0 etmez. Tek bir kutuyu
+  // gizlemek yetmez — gun toplamlari ve kart fiyatlari da ayni tercihe bagli.
+  const hideAmounts = !showEarnings;
   const tl = (num: number) => formatTL(hideAmounts ? 0 : num);
 
   const perm = useMyPermissions();

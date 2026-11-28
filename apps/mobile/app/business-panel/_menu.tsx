@@ -385,6 +385,9 @@ export default function MenuScreen() {
         { icon: 'percent', iconBg: '#e11d48', label: 'Kuponlar', subtitle: 'İndirim kodu tanımla, adisyonda kullandır', href: '/business-panel/kuponlar', perm: [PERM.COUPONS_VIEW] },
         { icon: 'clock', iconBg: '#10b981', label: 'İşletme Çalışma Saatleri', subtitle: 'Salonun açılış ve kapanış saatleri', href: '/business-panel/settings', ownerOnly: true },
         ...(isOwner ? [{ icon: 'user', iconBg: '#0c8a5c', label: 'Kendi Çalışma Saatlerim', subtitle: 'Kendi saatlerim ve randevu başlangıç aralığım', href: '/business-panel/my-profile?hours=1' } as MenuItem] : []),
+        // Sahibin de bir personel kaydi var; "Kazancimi goster" gibi kisisel
+        // tercihleri bu ekranda. Baska yerden ulasilamiyordu.
+        ...(isOwner ? [{ icon: 'eye', iconBg: '#0c8a5c', label: 'Profilim', subtitle: 'Kişisel ayarlarım ve kazanç gösterimi', href: '/business-panel/my-profile' } as MenuItem] : []),
         { icon: 'users', iconBg: '#f59e0b', label: 'Personel Yönetimi', subtitle: 'Personel ekle, düzenle ve izinleri yönet', href: '/business-panel/staff', perm: [PERM.STAFF_VIEW] },
         // Buradaki giris YONETICI gorunumu (kurallar, hakedis, odeme). Yalnizca
         // kendi primini goren personel bunu degil, asagidaki "Primim"i gorur.

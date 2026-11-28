@@ -250,6 +250,8 @@ export interface PanelStaff {
   services: { id: string; name: string }[];
   workHours?: StaffWorkHour[];
   slotIntervalMinutes?: number | null;
+  /** Kisinin kendi tercihi; varsayilan acik (undefined = acik). */
+  showEarnings?: boolean;
 }
 
 export interface DashboardStats {

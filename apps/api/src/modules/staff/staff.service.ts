@@ -80,6 +80,8 @@ export interface UpdateStaffInput {
   sectionId?: string | null;
   permissions?: string[];
   slotIntervalMinutes?: number | null;
+  /** Kisinin kendi tercihi; yalnizca kendisi degistirebilir. */
+  showEarnings?: boolean;
 }
 
 export interface StaffHourInput {
@@ -189,6 +191,7 @@ export class StaffService {
       isAvailable: member.isAvailable,
       autoConfirmAppointments: member.autoConfirmAppointments,
       slotIntervalMinutes: member.slotIntervalMinutes,
+      showEarnings: member.showEarnings,
       isOwner: !!business && member.userId === business.ownerId,
       // Yetki ekrani icin. Isletme sahibinin yetkisi kisitlanamadigi icin
       // onun listesi anlamsizdir; arayuz isOwner'a bakip ekrani hic acmaz.
@@ -396,17 +399,25 @@ export class StaffService {
     if (data.slotIntervalMinutes !== undefined && !isSelf && role !== 'ADMIN') {
       throw new AppError('Randevu başlangıç aralığını yalnızca personelin kendisi değiştirebilir', 403, ErrorCodes.FORBIDDEN);
     }
+    // Kazanc gosterimi kisisel bir tercih: sahip dahil kimse baskasininkini
+    // acip kapatamaz.
+    if (data.showEarnings !== undefined && !isSelf && role !== 'ADMIN') {
+      throw new AppError('Kazanç gösterimini yalnızca personelin kendisi değiştirebilir', 403, ErrorCodes.FORBIDDEN);
+    }
     const yalnizcaYetki =
       data.permissions !== undefined &&
       Object.entries(data).every(([anahtar, deger]) => anahtar === 'permissions' || deger === undefined);
-    const kendiRandevuAraligi =
+    // Kisinin yalnizca KENDI tercihlerini degistirdigi istek staff.manage
+    // istemez (randevu araligi, kazanc gosterimi).
+    const KENDI_AYARLARI = new Set(['slotIntervalMinutes', 'showEarnings']);
+    const kendiAyarlari =
       isSelf &&
-      data.slotIntervalMinutes !== undefined &&
+      Object.entries(data).some(([anahtar, deger]) => KENDI_AYARLARI.has(anahtar) && deger !== undefined) &&
       Object.entries(data).every(
-        ([anahtar, deger]) => anahtar === 'slotIntervalMinutes' || deger === undefined,
+        ([anahtar, deger]) => KENDI_AYARLARI.has(anahtar) || deger === undefined,
       );
 
-    if (!yalnizcaYetki && !kendiRandevuAraligi) {
+    if (!yalnizcaYetki && !kendiAyarlari) {
       assertPermission(scope, STAFF_PERMISSIONS.STAFF_MANAGE);
     }
 
@@ -451,6 +462,7 @@ export class StaffService {
           ...(data.isAvailable !== undefined && { isAvailable: data.isAvailable }),
           ...(data.sectionId !== undefined && { sectionId: data.sectionId }),
           ...(data.slotIntervalMinutes !== undefined && { slotIntervalMinutes: data.slotIntervalMinutes }),
+          ...(data.showEarnings !== undefined && { showEarnings: data.showEarnings }),
           // Gecersiz anahtarlar sessizce atilir; katalog disi bir dize
           // veritabaninda birikmemeli.
           ...(data.permissions !== undefined && {

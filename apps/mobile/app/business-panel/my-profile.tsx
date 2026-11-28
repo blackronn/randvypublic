@@ -209,6 +209,25 @@ export default function MyProfileScreen() {
     setCustomIntervalOpen(false);
   };
 
+  // ── Kazancımı göster (kişisel tercih) ──
+  const [savingEarnings, setSavingEarnings] = useState(false);
+  const toggleShowEarnings = async (next: boolean) => {
+    if (!businessId || !staffId) return;
+    setSavingEarnings(true);
+    try {
+      await api.put(`/api/businesses/${businessId}/staff/${staffId}`, { showEarnings: next });
+      Toast.show({
+        type: 'success',
+        text1: next ? 'Kazanç tutarları gösteriliyor' : 'Kazanç tutarları gizlendi',
+      });
+      void qc.invalidateQueries();
+    } catch {
+      Toast.show({ type: 'error', text1: 'Güncelleme başarısız' });
+    } finally {
+      setSavingEarnings(false);
+    }
+  };
+
   // ── Müsaitlik toggle ──
   const toggleAvailability = async () => {
     if (!businessId || !staffId) return;
@@ -406,6 +425,7 @@ export default function MyProfileScreen() {
 
   // ── Ana profil görünümü ──
   const isAvailable = myRecord.isAvailable !== false;
+  const showEarnings = myRecord.showEarnings !== false;
 
   return (
     <View style={[s.container, { paddingBottom: insets.bottom }]}>
@@ -456,6 +476,30 @@ export default function MyProfileScreen() {
               onValueChange={toggleAvailability}
               trackColor={{ false: colors.border, true: '#10b98155' }}
               thumbColor={isAvailable ? '#10b981' : colors.outline}
+            />
+          </View>
+        </Card>
+
+        {/* Kazancımı göster */}
+        <Card padding="md" style={s.cardGap}>
+          <View style={s.row}>
+            <View style={[s.iconBox, { backgroundColor: (showEarnings ? '#0c8a5c' : colors.border) + '22' }]}>
+              <Feather name={showEarnings ? 'eye' : 'eye-off'} size={18} color={showEarnings ? '#0c8a5c' : colors.textTertiary} />
+            </View>
+            <View style={{ flex: 1, marginLeft: spacing[3] }}>
+              <Text style={s.rowTitle}>Kazancımı göster</Text>
+              <Text style={s.rowDesc}>
+                {showEarnings
+                  ? 'Ana ekranda ve raporlarda kazanç tutarları görünür'
+                  : 'Kazanç tutarları gizli; kayıtlar silinmez, açınca geri gelir'}
+              </Text>
+            </View>
+            <Switch
+              value={showEarnings}
+              onValueChange={toggleShowEarnings}
+              disabled={savingEarnings}
+              trackColor={{ false: colors.border, true: '#0c8a5c55' }}
+              thumbColor={showEarnings ? '#0c8a5c' : colors.outline}
             />
           </View>
         </Card>

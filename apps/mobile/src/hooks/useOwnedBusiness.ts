@@ -19,12 +19,6 @@ export interface OwnedBusiness {
   whatsappConfirmationEnabled?: boolean;
   whatsappReminderEnabled?: boolean;
   checkoutReminderEnabled?: boolean;
-  /**
-   * Acikken Bugun ekranindaki tutarlar 0 gosterilir. Isletme sahibinin
-   * telefonuna bakan ucuncu kisiler ciroyu gormesin diye; DB'de isletme
-   * bazli acilir (businesses.hide_earned_revenue).
-   */
-  hideEarnedRevenue?: boolean;
   category?: { id: string; name: string; slug: string };
   address?: {
     street: string;
@@ -46,6 +40,8 @@ interface StaffProfile {
   id: string;
   userId?: string;
   autoConfirmAppointments?: boolean;
+  /** Kisinin kendi "Kazancimi goster" tercihi; varsayilan acik. */
+  showEarnings?: boolean;
 }
 
 export function useOwnedBusiness() {
@@ -80,6 +76,9 @@ export function useOwnedBusiness() {
     businessId,
     staffId,
     staffProfile: myStaff,
+    // "Kazancimi goster". Kayit gelmeden (yukleniyor) ya da alan yoksa ACIK
+    // kabul edilir: varsayilan herkes icin acik, kapatmak kisinin secimi.
+    showEarnings: myStaff ? myStaff.showEarnings !== false : true,
     isLoading: meQuery.isLoading,
     isError: meQuery.isError,
     refetch: meQuery.refetch,

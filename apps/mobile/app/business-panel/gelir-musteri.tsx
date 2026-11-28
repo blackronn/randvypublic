@@ -27,6 +27,7 @@ import { format } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { EarningsHiddenScreen } from '@/components/EarningsHiddenScreen';
 import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { ReportData } from '@/types/business-panel';
@@ -44,7 +45,7 @@ function money(value: number): string {
 }
 
 function GelirMusteriScreen() {
-  const { businessId } = useOwnedBusiness();
+  const { businessId, showEarnings } = useOwnedBusiness();
   const params = useLocalSearchParams<{ from?: string; to?: string; period?: string }>();
   const from = params.from ?? '';
   const to = params.to ?? '';
@@ -81,6 +82,7 @@ function GelirMusteriScreen() {
   const unsupported = !!report && report.byCustomer === undefined
     && report.summary.completedAppointments > 0;
 
+  if (!showEarnings) return <EarningsHiddenScreen title="Müşteriye Göre Gelir" />;
   if (isLoading) return <LoadingSpinner fullScreen />;
 
   return (

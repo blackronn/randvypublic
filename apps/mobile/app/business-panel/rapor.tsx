@@ -12,6 +12,7 @@ import { Feather } from '@expo/vector-icons';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, startOfDay, endOfDay } from 'date-fns';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { EarningsHiddenScreen } from '@/components/EarningsHiddenScreen';
 import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { ReportData } from '@/types/business-panel';
@@ -116,7 +117,7 @@ function BarRow({
 
 // ─── Main Screen ───────────────────────────────────────────────────────────────
 function RaporScreen() {
-  const { businessId } = useOwnedBusiness();
+  const { businessId, showEarnings } = useOwnedBusiness();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ period?: string }>();
   const [period, setPeriod] = useState<Period>(() => toPeriod(params.period));
@@ -140,6 +141,9 @@ function RaporScreen() {
 
   const maxService = useMemo(() => Math.max(...(report?.byService.map((s) => s.revenue) ?? [1])), [report]);
   const maxStaff = useMemo(() => Math.max(...(report?.byStaff.map((s) => s.revenue) ?? [1])), [report]);
+
+  // Tum hook'lardan SONRA: erken donus hook sirasini bozmamali.
+  if (!showEarnings) return <EarningsHiddenScreen title="Gelir Raporu" />;
 
   return (
     <View style={{ flex: 1, backgroundColor: st.container.backgroundColor }}>

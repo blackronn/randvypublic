@@ -201,3 +201,36 @@ describe('isletme sahibi yetki ekranini her zaman kaydedebilir', () => {
     await expect(staffService.updateStaffHours(BIZ, 'staff-ismail', OWNER_USER, 'ADMIN', [])).resolves.toEqual([]);
   });
 });
+
+describe('kazanc gosterimi kisisel tercihtir', () => {
+  it('lets a person turn off their own earnings without staff.manage', async () => {
+    // Sahip "personel yonetir"i kapatmis olsa bile kendi tercihini degistirebilmeli.
+    sahipKaydi([...OWNER_ALWAYS_ALLOWED]);
+    expect(OWNER_ALWAYS_ALLOWED).not.toContain(STAFF_PERMISSIONS.STAFF_MANAGE);
+
+    await expect(
+      staffService.update(BIZ, OWNER_STAFF, OWNER_USER, 'BUSINESS_OWNER', { showEarnings: false }),
+    ).resolves.toBeDefined();
+    expect(db.staff.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: OWNER_STAFF }, data: expect.objectContaining({ showEarnings: false }) }),
+    );
+  });
+
+  it('rejects changing someone else\'s earnings visibility, even for the owner', async () => {
+    sahipKaydi([...OWNER_ALWAYS_ALLOWED, STAFF_PERMISSIONS.STAFF_MANAGE]);
+    await expect(
+      staffService.update(BIZ, 'staff-ismail', OWNER_USER, 'BUSINESS_OWNER', { showEarnings: false }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(db.staff.update).not.toHaveBeenCalled();
+  });
+
+  it('still requires staff.manage when the self-update carries other fields', async () => {
+    sahipKaydi([...OWNER_ALWAYS_ALLOWED]);
+    await expect(
+      staffService.update(BIZ, OWNER_STAFF, OWNER_USER, 'BUSINESS_OWNER', {
+        showEarnings: false,
+        firstName: 'Yeni',
+      }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+  });
+});

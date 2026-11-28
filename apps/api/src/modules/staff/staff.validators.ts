@@ -46,6 +46,7 @@ export const updateStaffValidator = [
   body('serviceIds.*').optional().isUUID(),
   body('isActive').optional().isBoolean(),
   body('isAvailable').optional().isBoolean(),
+  body('showEarnings').optional().isBoolean(),
   body('slotIntervalMinutes').optional({ values: 'null' }).isInt({ min: 5, max: 240 }).withMessage('Randevu aralığı 5 ile 240 dakika arasında olmalıdır'),
 ];
 

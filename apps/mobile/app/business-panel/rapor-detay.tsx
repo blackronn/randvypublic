@@ -21,6 +21,7 @@ import { format } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import { useApiQuery } from '@/hooks/useApi';
 import { useOwnedBusiness } from '@/hooks/useOwnedBusiness';
+import { EarningsHiddenScreen } from '@/components/EarningsHiddenScreen';
 import { LoadingSpinner, ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import type { ReportData } from '@/types/business-panel';
@@ -61,7 +62,7 @@ interface DetailRow {
 }
 
 function RaporDetayScreen() {
-  const { businessId } = useOwnedBusiness();
+  const { businessId, showEarnings } = useOwnedBusiness();
   const params = useLocalSearchParams<{
     kind?: string;
     from?: string;
@@ -141,6 +142,7 @@ function RaporDetayScreen() {
   const periodLabel = PERIOD_LABEL[params.period ?? ''] ?? '';
   const totalAmount = rows.reduce((sum, row) => sum + (row.amount ?? 0), 0);
 
+  if (!showEarnings) return <EarningsHiddenScreen title={TITLE[kind]} />;
   if (isLoading) return <LoadingSpinner fullScreen />;
 
   return (
