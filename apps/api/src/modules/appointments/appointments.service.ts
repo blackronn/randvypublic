@@ -129,7 +129,10 @@ const appointmentInclude = {
       },
     },
   },
-  staff: { select: { id: true, firstName: true, lastName: true, avatarUrl: true } },
+  // color SART: Bugun ekrani randevu kartinin sol seridini ve personel
+  // noktasini bu alandan boyuyor. Secilmedigi surece istemci rengi hic
+  // gormuyor ve sahibin personel yonetiminden atadigi renk ise yaramiyordu.
+  staff: { select: { id: true, firstName: true, lastName: true, avatarUrl: true, color: true } },
   business: {
     select: {
       id: true,
@@ -361,6 +364,10 @@ export interface CreateGuestAppointmentInput {
   couponCode?: string | null;
   verificationToken?: string;
   notificationChannel?: 'WHATSAPP' | 'EMAIL';
+}
+
+export function shouldDispatchGuestConfirmation(input: { skipCustomerConfirmation?: boolean }): boolean {
+  return input.skipCustomerConfirmation !== true;
 }
 
 export interface ConfirmGuestAppointmentInput {
@@ -1123,7 +1130,7 @@ export class AppointmentsService {
     return this.createGuest({ ...data, phone, verificationToken: undefined });
   }
 
-  async createGuest(data: CreateGuestAppointmentInput) {
+  async createGuest(data: CreateGuestAppointmentInput, options: { skipCustomerConfirmation?: boolean } = {}) {
     const startTime = new Date(data.startTime);
     if (Number.isNaN(startTime.getTime())) {
       throw new AppError('Geçersiz başlangıç zamanı', 422, ErrorCodes.VALIDATION_ERROR);
@@ -1323,7 +1330,7 @@ export class AppointmentsService {
 
     const guestPhoneE164 = normalizePhone(phone) ?? phone;
     syncGoogleCalendarAsync(appointment.id);
-    if (appointment.status === AppointmentStatus.CONFIRMED) {
+    if (appointment.status === AppointmentStatus.CONFIRMED && shouldDispatchGuestConfirmation(options)) {
       // Onaylandı → Güvenli C. Misafirde customerId/email yok → yedek SMS olur.
       setImmediate(() => {
         void deliverAppointmentConfirmation({

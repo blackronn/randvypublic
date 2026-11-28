@@ -87,14 +87,6 @@ interface DisplayAppointment {
  */
 export const TODAY_HEADER_GRADIENT = ['#0a6b49', '#083a2a'] as const;
 
-const STAFF_PALETTE: Record<string, string> = {
-  Yusuf: '#0c8a5c',
-  Emir: '#3b82f6',
-  Ahmet: '#8b5cf6',
-  Mehmet: '#f59e0b',
-  Default: '#0c8a5c',
-};
-
 const PERIOD_OPTIONS: Array<{ key: PeriodKey; label: string }> = [
   { key: 3, label: 'Son 3 gün' },
   { key: 7, label: '1 hafta' },
@@ -272,7 +264,11 @@ export default function TodayScreen() {
       }
 
       const sName = ap.staff ? `${ap.staff.firstName} ${ap.staff.lastName}`.trim() : 'Personel';
-      const color = ap.staff?.color || STAFF_PALETTE[ap.staff?.firstName || ''] || '#0c8a5c';
+      // Sahibin personel yonetiminden atadigi renk. Isme gore sabit bir
+      // palet YOK: prototipten kalan o liste gercek personel adlariyla
+      // eslesmedigi icin atanan rengi sessizce ezip varsayilan yesile
+      // dusuruyordu.
+      const color = ap.staff?.color || '#0c8a5c';
       const phone = ap.customer?.phone || ap.manualCustomer?.phone || (ap as any).user?.phone || undefined;
 
       return {
