@@ -151,6 +151,11 @@ export default function TodayScreen() {
   const { business, refetch: rBusiness } = useOwnedBusiness();
   const businessId = business?.id;
   const businessName = business?.name || 'Randvy İşletme';
+  // Isletme ayari: tutarlar 0 gosterilsin mi? (businesses.hide_earned_revenue)
+  // Tek bir kutuyu gizlemek yetmez — ayni ekranda gun toplamlari ve kart
+  // fiyatlari da para gosteriyor, hepsi ayni bayraga bagli.
+  const hideAmounts = business?.hideEarnedRevenue === true;
+  const tl = (num: number) => formatTL(hideAmounts ? 0 : num);
 
   const perm = useMyPermissions();
   const seesAllAppointments = perm.has(PERM.APPOINTMENTS_VIEW_ALL);
@@ -379,14 +384,14 @@ export default function TodayScreen() {
     groups.forEach((g) => {
       if (activeTab === 'done') {
         const total = g.items.reduce((s, it) => s + it.price, 0);
-        g.meta = `${g.items.length} · ${formatTL(total)}`;
+        g.meta = `${g.items.length} · ${tl(total)}`;
       } else {
         g.meta = `${g.items.length} randevu`;
       }
     });
 
     return groups;
-  }, [displayList, activeTab]);
+  }, [displayList, activeTab, hideAmounts]);
 
   // ── Hızlı İşlemler (Onayla / Reddet / Tamamla / Ara) ─────────────────────────
   const handleAction = async (item: DisplayAppointment, action: 'confirm' | 'reject' | 'complete') => {
@@ -520,7 +525,7 @@ export default function TodayScreen() {
                 setPendingOnly(false);
               }}
             >
-              <Text style={s.statValue}>{formatTL(earnedRevenue)}</Text>
+              <Text style={s.statValue}>{tl(earnedRevenue)}</Text>
               <Text style={s.statLabel}>Kazanılan</Text>
             </TouchableOpacity>
 
@@ -687,7 +692,7 @@ export default function TodayScreen() {
                 </View>
                 <View style={s.doneSummaryCard}>
                   <Text style={[s.doneSummaryValue, { color: '#0c8a5c' }]}>
-                    {formatTL(doneRevenue)}
+                    {tl(doneRevenue)}
                   </Text>
                   <Text style={s.doneSummaryLabel}>toplam kazanç</Text>
                 </View>
@@ -863,7 +868,7 @@ export default function TodayScreen() {
 
                             {/* Sağ Fiyat & Durum Sütunu */}
                             <View style={s.priceCol}>
-                              <Text style={s.priceText}>{formatTL(item.price)}</Text>
+                              <Text style={s.priceText}>{tl(item.price)}</Text>
                               <View style={[s.statusPill, { backgroundColor: statusConfig.bg }]}>
                                 <Text style={[s.statusPillText, { color: statusConfig.fg }]}>
                                   {statusConfig.text}

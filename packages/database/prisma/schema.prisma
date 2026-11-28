@@ -326,6 +326,10 @@ model Business {
   whatsappConfirmationEnabled Boolean @default(false) @map("whatsapp_confirmation_enabled")
   whatsappReminderEnabled     Boolean @default(false) @map("whatsapp_reminder_enabled")
   checkoutReminderEnabled     Boolean @default(true)  @map("checkout_reminder_enabled")
+  /// Bugun ekranindaki tutarlari (kazanilan, gun toplami, kart fiyatlari) 0
+  /// gosterir. Isletme sahibinin telefonuna bakan ucuncu kisiler ciroyu
+  /// gormesin diye istege bagli kapatilir; varsayilan KAPALI.
+  hideEarnedRevenue           Boolean @default(false) @map("hide_earned_revenue")
   cancellationMinHours        Int     @default(2)     @map("cancellation_min_hours")
   slotIntervalMinutes         Int     @default(15)    @map("slot_interval_minutes")
 

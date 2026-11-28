@@ -19,6 +19,12 @@ export interface OwnedBusiness {
   whatsappConfirmationEnabled?: boolean;
   whatsappReminderEnabled?: boolean;
   checkoutReminderEnabled?: boolean;
+  /**
+   * Acikken Bugun ekranindaki tutarlar 0 gosterilir. Isletme sahibinin
+   * telefonuna bakan ucuncu kisiler ciroyu gormesin diye; DB'de isletme
+   * bazli acilir (businesses.hide_earned_revenue).
+   */
+  hideEarnedRevenue?: boolean;
   category?: { id: string; name: string; slug: string };
   address?: {
     street: string;
