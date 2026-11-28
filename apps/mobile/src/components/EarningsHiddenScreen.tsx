@@ -1,16 +1,13 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { router } from 'expo-router';
 
-import { Button, ScreenHeader } from '@/components/ui';
+import { ScreenHeader } from '@/components/ui';
 import { colors, fontSize, fontWeight, spacing } from '@/constants/theme';
 
 /**
  * Kisi "Kazancimi goster" tercihini kapattiginda kazanc raporlari yerine
- * gosterilen ekran.
- *
- * Veri silinmez; yalnizca gosterilmez. Tercih tekrar acildiginda gecmis
- * kayitlar aynen gorunur. Tercih kisiseldir (Profilim), baskasi degistiremez.
+ * gosterilen ekran. Bilerek sade: tercihe yonlendirmez, neden gizli oldugunu
+ * anlatmaz (ekrana bakan ucuncu kisiye ipucu vermesin).
  */
 export function EarningsHiddenScreen({ title }: { title: string }) {
   return (
@@ -20,12 +17,7 @@ export function EarningsHiddenScreen({ title }: { title: string }) {
         <View style={styles.iconCircle}>
           <Feather name="eye-off" size={26} color={colors.textTertiary} />
         </View>
-        <Text style={styles.title}>Kazanç tutarları gizli</Text>
-        <Button
-          title="Profilim'e git"
-          variant="outline"
-          onPress={() => router.push('/business-panel/my-profile' as never)}
-        />
+        <Text style={styles.title}>Kazançlarınız hesaplanmıyor</Text>
       </View>
     </View>
   );
@@ -48,5 +40,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.border + '55',
   },
-  title: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+  title: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.semibold,
+    color: colors.textPrimary,
+    textAlign: 'center',
+  },
 });
