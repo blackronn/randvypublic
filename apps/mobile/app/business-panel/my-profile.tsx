@@ -488,11 +488,6 @@ export default function MyProfileScreen() {
             </View>
             <View style={{ flex: 1, marginLeft: spacing[3] }}>
               <Text style={s.rowTitle}>Kazancımı göster</Text>
-              <Text style={s.rowDesc}>
-                {showEarnings
-                  ? 'Ana ekranda ve raporlarda kazanç tutarları görünür'
-                  : 'Kazanç tutarları gizli; kayıtlar silinmez, açınca geri gelir'}
-              </Text>
             </View>
             <Switch
               value={showEarnings}
