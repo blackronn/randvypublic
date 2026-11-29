@@ -144,6 +144,8 @@ export interface BusinessReview {
 
 export interface BusinessDetail extends BusinessListItem {
   autoConfirmAppointments?: boolean;
+  /** Randevu linkinde once personel, sonra o personelin hizmetleri. */
+  staffFirstBooking?: boolean;
   cancellationMinHours?: number;
   slotIntervalMinutes?: number;
   phone?: string | null;

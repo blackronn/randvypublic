@@ -198,7 +198,7 @@ export default function BookingPage() {
         businessSlug: business.slug,
         businessName: business.name,
       });
-      setStep('service');
+      setStep(business.staffFirstBooking ? 'staff' : 'service');
       return;
     }
     if (initialServiceId && business?.services && !booking.service) {
@@ -310,10 +310,29 @@ export default function BookingPage() {
     );
   }
 
+  /**
+   * Personel-once akis: isletme acmissa ve link belirli bir hizmetle
+   * (?serviceId=) gelmediyse once personel, sonra o personelin hizmetleri.
+   * Hizmetli linkte musteri hizmeti zaten secmistir; akis eskisi gibi kalir.
+   */
+  const staffFirst = !!business.staffFirstBooking && entryMode === 'fresh';
+
   const eligibleStaff = (business.staff ?? []).filter((s) => {
+    // Hic hizmeti olmayan personelden randevu alinamaz; listede durmasin.
+    if (staffFirst) return (s.services ?? []).length > 0;
     if (!booking.service) return true;
     return (s.services ?? []).some((x) => x.id === booking.service!.id);
   });
+
+  /**
+   * Personel-once akista hizmet listesi: secili personelin verdigi hizmetler.
+   * Kampanya fiyati ve bolum bilgisi business.services'te oldugu icin oradan
+   * suzulur (personelin kendi listesi yalnizca kimlik icin kullanilir).
+   */
+  const staffServices = staffFirst && booking.staff
+    ? (business.services ?? []).filter((service) =>
+        (booking.staff!.services ?? []).some((x) => x.id === service.id))
+    : (business.services ?? []);
 
   const toggleExtraService = (serviceId: string) => {
     if (booking.service?.id === serviceId) return;
@@ -396,7 +415,7 @@ export default function BookingPage() {
         <ArrowLeft size={14} /> {business.name}’e dön
       </Link>
 
-      <Stepper current={step} />
+      <Stepper current={step} staffFirst={staffFirst} />
 
       {booking.service && (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
@@ -415,13 +434,19 @@ export default function BookingPage() {
           )}
         </div>
       )}
+      {staffFirst && !booking.service && booking.staff && step === 'service' && (
+        <div className="mt-3 text-sm">
+          <span className="font-semibold text-ink">{booking.staff.firstName} {booking.staff.lastName}</span>
+        </div>
+      )}
 
       <div className="bg-white rounded-2xl border border-border-soft p-4 sm:p-6 mt-4 sm:mt-6">
         {step === 'service' && (
           <ServiceStep
-            services={business.services ?? []}
+            services={staffServices}
             sections={business.sections ?? NO_SECTIONS}
             selectedId={booking.service?.id}
+            onBack={staffFirst ? () => setStep('staff') : undefined}
             onPick={(s) => {
               booking.set({
                 service: s,
@@ -429,7 +454,7 @@ export default function BookingPage() {
                 businessSlug: business.slug,
                 businessName: business.name,
               });
-              setStep('staff');
+              setStep(staffFirst ? 'datetime' : 'staff');
             }}
           />
         )}
@@ -438,8 +463,16 @@ export default function BookingPage() {
           <StaffStep
             staff={eligibleStaff}
             selectedId={booking.staff?.id}
-            onBack={() => setStep('service')}
+            emptyText={staffFirst ? 'Şu an randevu alınabilecek personel yok.' : undefined}
+            onBack={staffFirst ? undefined : () => setStep('service')}
             onPick={(s) => {
+              if (staffFirst) {
+                // Personel degisti: onceki secim bu kiside yoksa dusur.
+                const keep = booking.service && (s.services ?? []).some((x) => x.id === booking.service!.id);
+                booking.set({ staff: s, ...(keep ? {} : { service: null }), date: null, startTime: null });
+                setStep('service');
+                return;
+              }
               booking.set({ staff: s });
               setStep('datetime');
             }}
@@ -455,7 +488,7 @@ export default function BookingPage() {
             selectedDate={booking.date}
             selectedTime={booking.startTime}
             notice={timeNotice}
-            onBack={() => setStep('staff')}
+            onBack={() => setStep(staffFirst ? 'service' : 'staff')}
             onPick={(date, isoStart) => {
               setTimeNotice(null);
               booking.set({ date, startTime: isoStart });
@@ -650,10 +683,11 @@ export default function BookingPage() {
   );
 }
 
-function Stepper({ current }: { current: Step }) {
+function Stepper({ current, staffFirst = false }: { current: Step; staffFirst?: boolean }) {
+  const service = { id: 'service' as Step, label: 'Hizmet' };
+  const staff = { id: 'staff' as Step, label: 'Personel' };
   const steps: { id: Step; label: string }[] = [
-    { id: 'service', label: 'Hizmet' },
-    { id: 'staff', label: 'Personel' },
+    ...(staffFirst ? [staff, service] : [service, staff]),
     { id: 'datetime', label: 'Tarih ve Saat' },
     { id: 'confirm', label: 'Onay' },
   ];
@@ -699,11 +733,14 @@ function ServiceStep({
   services,
   sections,
   selectedId,
+  onBack,
   onPick,
 }: {
   services: BusinessService[];
   sections: BusinessSection[];
   selectedId?: string;
+  /** Personel-once akista hizmet ikinci adimdir; geri personele doner. */
+  onBack?: () => void;
   onPick: (s: BusinessService) => void;
 }) {
   /** Secili bolum sekmesi. Varsayilan "Tümü": filtre kapali baslar. */
@@ -796,7 +833,12 @@ function ServiceStep({
 
   return (
     <div>
-      <h2 className="text-lg sm:text-xl font-semibold mb-4">Hizmet seç</h2>
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-lg sm:text-xl font-semibold">Hizmet seç</h2>
+        {onBack && (
+          <button onClick={onBack} className="text-sm text-ink-dim hover:text-primary">← Geri</button>
+        )}
+      </div>
 
       {/* Bolum seridi: "Erkek Bölümü" / "Kadın Bölümü". Ayrim yoksa cizilmez. */}
       <SectionTabs tabs={sectionTabs} activeKey={activeSection} onSelect={setSectionKey} />
@@ -852,15 +894,24 @@ function ServiceStep({
   );
 }
 
-function StaffStep({ staff, selectedId, onBack, onPick }: { staff: BusinessStaff[]; selectedId?: string; onBack: () => void; onPick: (s: BusinessStaff) => void }) {
+function StaffStep({ staff, selectedId, emptyText, onBack, onPick }: {
+  staff: BusinessStaff[];
+  selectedId?: string;
+  emptyText?: string;
+  /** Personel-once akista ilk adimdir; geri dugmesi cizilmez. */
+  onBack?: () => void;
+  onPick: (s: BusinessStaff) => void;
+}) {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg sm:text-xl font-semibold">Personel seç</h2>
-        <button onClick={onBack} className="text-sm text-ink-dim hover:text-primary">← Geri</button>
+        {onBack && (
+          <button onClick={onBack} className="text-sm text-ink-dim hover:text-primary">← Geri</button>
+        )}
       </div>
       {staff.length === 0 ? (
-        <div className="text-center py-10 text-ink-dim">Bu hizmeti veren personel yok.</div>
+        <div className="text-center py-10 text-ink-dim">{emptyText ?? 'Bu hizmeti veren personel yok.'}</div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {staff.map((s) => (

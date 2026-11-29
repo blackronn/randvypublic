@@ -402,6 +402,8 @@ export class BusinessesService {
       autoConfirmAppointments: (business as any).autoConfirmAppointments ?? false,
       cancellationMinHours: (business as any).cancellationMinHours ?? 2,
       slotIntervalMinutes: (business as any).slotIntervalMinutes ?? 15,
+      // Randevu linkinde once personel secilsin mi (isletme bazli).
+      staffFirstBooking: business.staffFirstBooking ?? false,
       category: business.category,
       address: business.address,
       businessHours: business.hours,

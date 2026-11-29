@@ -329,6 +329,9 @@ model Business {
   /// KULLANILMIYOR: yerini kisi bazli staff.show_earnings aldi. Kolon
   /// canlida var; calisan API onu sectigi icin ayri bir adimda dusurulecek.
   hideEarnedRevenue           Boolean @default(false) @map("hide_earned_revenue")
+  /// Randevu linkinde (/book/:slug) once personel, sonra o personelin
+  /// hizmetleri secilir. Varsayilan kapali: hizmet once.
+  staffFirstBooking           Boolean @default(false) @map("staff_first_booking")
   cancellationMinHours        Int     @default(2)     @map("cancellation_min_hours")
   slotIntervalMinutes         Int     @default(15)    @map("slot_interval_minutes")
 
